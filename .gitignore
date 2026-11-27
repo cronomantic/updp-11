@@ -1,0 +1,14 @@
+# Simulación
+sim/build/
+*.vcd
+*.fst
+*.vvp
+obj_dir/
+__pycache__/
+*.pyc
+
+# Efinity
+boards/*/outflow/
+boards/*/work_*/
+boards/*/*.bak
+abc.history
