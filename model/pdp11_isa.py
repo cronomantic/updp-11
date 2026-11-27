@@ -13,6 +13,7 @@ desviaciones documentadas de esta implementación:
     al opcode.
   - Dirección de instrucción impar: trap a 004 apilando el PC impar.
   - EIS, FIS, FPU, MFPI/MTPI, MFPT: reservados (trap a 010) por ahora.
+  - PSW mapeado en 177776 (psw_mmio=True): las escrituras no cambian el bit T.
 
 Uso: cpu = CPU(); cpu.r[...] = ...; cpu.mem[...]; cpu.step()
 Un acceso de palabra a dirección impar en un dato lanza OddAddress.
@@ -40,35 +41,62 @@ def sext8(v):
 
 
 class CPU:
-    def __init__(self):
+    PSW_ADDR = 0o177776
+
+    def __init__(self, psw_mmio=True):
         self.r = [0] * 8          # R0..R7 (R7 = PC)
         self.psw = 0
         self.mem = bytearray(65536)
         self.halted = False
         self.waiting = False
+        self.psw_mmio = psw_mmio
 
     # ---------------------------------------------------------------- memoria
+    def is_psw(self, a):
+        return self.psw_mmio and (a & 0xFFFE) == self.PSW_ADDR
+
+    def set_psw_mmio(self, v):
+        self.psw = (v & ~0o20) | (self.psw & 0o20)      # el bit T no se escribe
+
     def rw(self, a):
         a &= M16
         if a & 1:
             raise OddAddress(a)
+        if self.is_psw(a):
+            return self.psw
         return self.mem[a] | (self.mem[a + 1] << 8)
 
     def ww(self, a, v):
         a &= M16
         if a & 1:
             raise OddAddress(a)
+        if self.is_psw(a):
+            self.set_psw_mmio(v & M16)
+            return
         self.mem[a] = v & 0xFF
         self.mem[a + 1] = (v >> 8) & 0xFF
 
     def rb(self, a):
-        return self.mem[a & M16]
+        a &= M16
+        if self.is_psw(a):
+            return (self.psw >> 8) & 0xFF if a & 1 else self.psw & 0xFF
+        return self.mem[a]
 
     def wb(self, a, v):
-        self.mem[a & M16] = v & 0xFF
+        a &= M16
+        if self.is_psw(a):
+            if a & 1:
+                self.set_psw_mmio((self.psw & 0xFF) | ((v & 0xFF) << 8))
+            else:
+                self.set_psw_mmio((self.psw & 0xFF00) | (v & 0xFF))
+            return
+        self.mem[a] = v & 0xFF
 
     def fetch(self):
-        v = self.rw(self.r[7])
+        a = self.r[7]
+        if a & 1:
+            raise OddAddress(a)
+        v = self.mem[a] | (self.mem[(a + 1) & M16] << 8)   # el fetch no ve el PSW mapeado
         self.r[7] = (self.r[7] + 2) & M16
         return v
 

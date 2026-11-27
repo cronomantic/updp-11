@@ -536,6 +536,8 @@ module updp11_decode (
             phase    <= 4'd0;
             tvec     <= trap_vec;
             tpc      <= trap_pc;
+            // HALT/WAIT vistos en un camino especulativo no cuentan
+            halted   <= 1'b0;
             waiting  <= 1'b0;
         end else begin
             if (u_ready) u_valid <= 1'b0;

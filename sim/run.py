@@ -37,6 +37,22 @@ def post_decode():
     return decode_check.check(os.path.join(BUILD, "decode_dump.txt"))
 
 
+def prep_core():
+    import core_check
+    d = os.path.join(BUILD, "core")
+    core_check.gen(d)
+    return ["+dir=" + d.replace("\\", "/"), f"+n={core_check.N_PROGS}"]
+
+
+def post_core():
+    import core_check
+    return core_check.check(os.path.join(BUILD, "core"))
+
+
+CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
+            "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
+            "sim/tb/tb_updp11_core.v"]
+
 DECODE = ["rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "sim/tb/tb_updp11_decode.v"]
 ARB = ["rtl/core/updp11_wb_arb2.v", "sim/tb/tb_updp11_wb_arb2.v"]
 ARB_TOP = "tb_updp11_wb_arb2"
@@ -55,6 +71,8 @@ TESTS = {
     "fetch_2_3": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=2", f"-P{FETCH_TOP}.QDEPTH=3"]),
     # Con comprobación posterior en Python
     "decode": ("tb_updp11_decode", DECODE, prep_decode, [], post_decode),
+    "core": ("tb_updp11_core", CORE_SRC, prep_core, [], post_core),
+    "core_fast": ("tb_updp11_core", CORE_SRC, prep_core, ["-Ptb_updp11_core.FAST=1"], post_core),
 }
 
 

@@ -72,7 +72,7 @@ def make_case(i):
     """Estado inicial e instrucción del caso i (reproducible). None si falla."""
     for attempt in range(50):
         rnd = random.Random(SEED * 1000003 + i * 101 + attempt)
-        cpu = pdp11_isa.CPU()
+        cpu = pdp11_isa.CPU(psw_mmio=False)      # el intérprete de micro-ops no lo modela
         cpu.mem[:] = rnd.randbytes(65536)
         for k in range(7):
             v = rnd.randrange(65536)
@@ -89,7 +89,7 @@ def make_case(i):
                 a = (ipc + 2 * k) & 0xFFFF
                 cpu.mem[a] = w & 0xFF
                 cpu.mem[(a + 1) & 0xFFFF] = w >> 8
-        ref = pdp11_isa.CPU()
+        ref = pdp11_isa.CPU(psw_mmio=False)
         ref.r = list(cpu.r)
         ref.psw = cpu.psw
         ref.mem[:] = cpu.mem
@@ -165,14 +165,14 @@ def check(dump_path, max_report=15):
                 diffs = []
                 for k in range(7):
                     if st.r[k] != ref.r[k]:
-                        diffs.append(f"R{k}={st.r[k]:06o} (ref {ref.r[k]:06o})")
+                        diffs.append(f"R{k}={st.r[k]:04X} (ref {ref.r[k]:04X})")
                 if pc != ref.r[7]:
-                    diffs.append(f"PC={pc:06o} (ref {ref.r[7]:06o})")
+                    diffs.append(f"PC={pc:04X} (ref {ref.r[7]:04X})")
                 if st.psw != ref.psw:
-                    diffs.append(f"PSW={st.psw:06o} (ref {ref.psw:06o})")
+                    diffs.append(f"PSW={st.psw:04X} (ref {ref.psw:04X})")
                 if st.mem != ref.mem:
                     a = next(k for k in range(65536) if st.mem[k] != ref.mem[k])
-                    diffs.append(f"mem[{a:06o}]={st.mem[a]:03o} (ref {ref.mem[a]:03o})")
+                    diffs.append(f"mem[{a:04X}]={st.mem[a]:02X} (ref {ref.mem[a]:02X})")
                 if d["halted"] != int(ref.halted) or d["waiting"] != int(ref.waiting):
                     diffs.append(f"halt/wait={d['halted']}/{d['waiting']} "
                                  f"(ref {int(ref.halted)}/{int(ref.waiting)})")
@@ -183,8 +183,8 @@ def check(dump_path, max_report=15):
         if msg:
             bad += 1
             if bad <= max_report:
-                print(f"ERROR caso {i}: ipc={ipc:06o} instr={words[0]:06o} {words[1]:06o} "
-                      f"{words[2]:06o}: {msg}")
+                print(f"ERROR caso {i}: PC={ipc:04X} instr={words[0]:04X}h ({words[0]:06o}o) {words[1]:04X} "
+                      f"{words[2]:04X}: {msg}")
                 if d:
                     for u in d["uops"]:
                         print("      ", u)

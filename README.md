@@ -31,5 +31,23 @@ Requiere Python 3 e Icarus Verilog (`iverilog`, `vvp`) en el `PATH`.
 
 ```
 python sim/run.py           # todas las pruebas
-python sim/run.py alu       # solo una
+python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
+```
+
+| Prueba | Qué comprueba |
+|---|---|
+| `alu` | ALU contra el modelo de referencia (semántica de SIMH) |
+| `regfile` | Banco de registros |
+| `wb_arb2_*` | Árbitro Wishbone con esperas, abortos y rendimiento |
+| `fetch_*` | Etapa de fetch con redirecciones, pausas y rendimiento |
+| `decode` | Decodificador: las micro-ops emitidas hacen lo mismo que el modelo ISA |
+| `core`, `core_fast` | Core completo en lockstep con el modelo ISA |
+
+## Síntesis
+
+Requiere Efinity (se busca en `EFINITY_HOME` o en `C:\Efinity\<versión>`):
+
+```
+python tools/efx_synth.py           # todos los bloques y el core
+python tools/efx_synth.py core      # solo el core
 ```

@@ -30,8 +30,8 @@ class Uop:
         kind = ["ALU", "LD", "ST", "BR", "EIS", "SYS"][self.kind]
         op = OPS[self.op] if self.kind == UK_ALU and self.op < len(OPS) else self.op
         return (f"{kind}:{op} b={self.byte} rd={self.rd} rs1={self.rs1} rs2={self.rs2} "
-                f"aimm={self.a_imm} bimm={self.b_imm} imm={self.imm:06o} cc={self.setcc} "
-                f"last={self.last} npc={self.next_pc:06o}")
+                f"aimm={self.a_imm} bimm={self.b_imm} imm={self.imm:04X} cc={self.setcc} "
+                f"last={self.last} npc={self.next_pc:04X}")
 
 
 def sext8(v):
@@ -77,13 +77,13 @@ class State:
     def rw(self, a):
         a &= M16
         if a & 1:
-            raise UopError(f"acceso de palabra impar {a:06o}")
+            raise UopError(f"acceso de palabra impar {a:04X}")
         return self.mem[a] | (self.mem[a + 1] << 8)
 
     def ww(self, a, v):
         a &= M16
         if a & 1:
-            raise UopError(f"acceso de palabra impar {a:06o}")
+            raise UopError(f"acceso de palabra impar {a:04X}")
         self.mem[a] = v & 0xFF
         self.mem[a + 1] = (v >> 8) & 0xFF
 

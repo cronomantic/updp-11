@@ -22,6 +22,9 @@ module updp11_regfile (
 
     // Sin reset: como en el PDP-11 real, los registros quedan indefinidos
     // al arrancar (y así no se gasta un multiplexor por bit).
+    // En biestables, no en RAM de bloque: deja los bloques de RAM para la
+    // memoria del SoC (decisión de diseño, ver docs/core.md §4.9).
+    (* syn_ramstyle = "registers" *)
     reg [15:0] regs [0:11];
 
     always @(posedge clk) begin

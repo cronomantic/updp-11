@@ -5,6 +5,9 @@ El SoC es genérico: memorias, interconexión Wishbone, mapa de memoria y perif�
 configuran por parámetros, y cada sistema concreto (un "PDP-11 clásico", una consola…)
 es un **perfil** que fija esa configuración.
 
+**Notación:** direcciones en octal, como en la documentación de DEC, con el hexadecimal
+entre paréntesis.
+
 ---
 
 ## 1. Plataforma inicial: Xyloni (Trion T8F81C2)
@@ -85,7 +88,7 @@ asunto del perfil (el vídeo suele necesitar la más alta).
 - Como cada esclavo tiene su latencia, el decodificador solo deja transacciones en vuelo
   hacia un mismo esclavo; si la siguiente va a otro, hace `stall` hasta vaciar las pendientes.
   Así las respuestas siempre llegan en orden.
-- Una dirección que no cae en ningún esclavo termina con `err` (trap a `004` en el core).
+- Una dirección que no cae en ningún esclavo termina con `err` (trap a `004 (04)` en el core).
 
 ### 4.2 Registros de mapeo (previsto, no implementado aún)
 
@@ -113,14 +116,14 @@ Solo como ilustración de lo que fijaría cada perfil; ninguna de estas direccio
 
 *Perfil "PDP-11 clásico"* (compatible con software DEC):
 
-| Rango (octal) | Uso |
+| Rango, octal (hex) | Uso |
 |---|---|
-| `000000`–`0xxxxx` | RAM (los vectores `000`–`776` caen aquí) |
-| `160000`–`177777` | Página de E/S |
-| `173000`–`173777` | ROM de arranque / monitor (`RESET_PC = 173000`) |
-| `177546` | Reloj de línea tipo KW11-L (vector `100`) |
-| `177560`–`177567` | Consola tipo DL11 (vectores `060`/`064`) |
-| `177776` | PSW (`PSW_ADDR`, dentro del core) |
+| `000000`–… (`0000`–…) | RAM (los vectores `000`–`776`, `00`–`1FE`, caen aquí) |
+| `160000`–`177777` (`E000`–`FFFF`) | Página de E/S |
+| `173000`–`173777` (`F600`–`F7FF`) | ROM de arranque / monitor (`RESET_PC = 173000`) |
+| `177546` (`FF66`) | Reloj de línea tipo KW11-L (vector `100`, `40`) |
+| `177560`–`177567` (`FF70`–`FF77`) | Consola tipo DL11 (vectores `060`/`064`, `30`/`34`) |
+| `177776` (`FFFE`) | PSW (`PSW_ADDR`, dentro del core) |
 
 *Perfil "consola"*: RAM baja con vectores, ventana de cartucho (con registros de mapeo),
 registros de vídeo, sonido y mandos donde convenga; el PSW mapeado puede desactivarse.

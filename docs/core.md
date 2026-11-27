@@ -3,7 +3,11 @@
 Documento vivo del **core**: la CPU compatible PDP-11 y nada más. Todo lo que rodea al core
 (memorias, interconexión, mapa de memoria, periféricos) está en [soc.md](soc.md).
 
-Lenguaje: **Verilog-2005** (sintetizable con Efinity y Yosys, simulable con Icarus y Verilator).
+Lenguaje: **Verilog-2005** (sintetizable con Efinity, simulable con Icarus y Verilator).
+
+**Notación:** los números propios del PDP-11 van en octal, como en la documentación de DEC,
+con el hexadecimal entre paréntesis: `177776 (FFFE)`. Los opcodes se dan en octal porque sus
+campos de modo y registro son dígitos octales.
 
 ---
 
@@ -17,7 +21,7 @@ mapeado en memoria.
 existen, ni si la memoria de instrucciones y la de datos son la misma. Las únicas direcciones
 que maneja son las que impone la propia arquitectura:
 
-- los vectores de trap e interrupción (`000`–`776`);
+- los vectores de trap e interrupción (`000`–`776`, `00`–`1FE`);
 - la dirección del PSW mapeado, que es un parámetro y se puede desactivar.
 
 El mismo core sirve para un SoC "PDP-11 clásico" o para una consola de videojuegos.
@@ -28,15 +32,14 @@ El mismo core sirve para un SoC "PDP-11 clásico" o para una consola de videojue
 
 | Parámetro | Defecto | Significado |
 |---|---|---|
-| `AW` | 16 | Ancho de la dirección de byte en los buses (18/22 con MMU) |
-| `RESET_PC` | `16'o000000` | PC tras reset si `RESET_FROM_VECTOR=0` (lo fija el SoC) |
-| `RESET_FROM_VECTOR` | 0 | 1 = cargar PC y PSW de `RESET_VECTOR` tras reset |
-| `RESET_VECTOR` | `16'o000024` | Vector de arranque (el de "power fail" de la LSI-11) |
-| `RESET_PSW` | `16'o000340` | PSW tras reset si `RESET_FROM_VECTOR=0` (prioridad 7) |
-| `HAS_EIS` | 1 | MUL, DIV, ASH, ASHC |
+| `RESET_PC` | `000000 (0000)` | PC tras reset (lo fija el SoC) |
+| `RESET_PSW` | `000340 (00E0)` | PSW tras reset (prioridad 7) |
 | `HAS_PSW_MMIO` | 1 | El PSW responde a accesos de datos en `PSW_ADDR` |
-| `PSW_ADDR` | `16'o177776` | Dirección del PSW mapeado |
-| `HAS_MMU` | 0 | Reservado (KT11, 18/22 bits, I/D separados) |
+| `PSW_ADDR` | `177776 (FFFE)` | Dirección del PSW mapeado |
+
+Previstos, aún no implementados: `RESET_FROM_VECTOR` / `RESET_VECTOR` (arrancar con PC y PSW
+leídos del vector `024 (14)` como la LSI-11), `HAS_EIS` (MUL, DIV, ASH, ASHC), `HAS_MMU` y un
+ancho de dirección `AW` mayor de 16 bits (KT11, 18/22 bits, I/D separados).
 
 ---
 
@@ -55,12 +58,12 @@ core (§3.2). A qué memorias van los puertos lo decide el SoC (ver [soc.md](soc
 | `x_cyc_o` | core→ | sí | sí | Ciclo de bus activo (alto mientras haya peticiones o respuestas pendientes) |
 | `x_stb_o` | core→ | sí | sí | Petición válida |
 | `x_we_o` | core→ | — | sí | 1 = escritura |
-| `x_adr_o[AW-1:1]` | core→ | sí | sí | Dirección de palabra (dirección de byte sin el bit 0) |
+| `x_adr_o[15:1]` | core→ | sí | sí | Dirección de palabra (dirección de byte sin el bit 0) |
 | `x_sel_o[1:0]` | core→ | — (`11`) | sí | Byte enables: `01` byte par, `10` byte impar, `11` palabra |
 | `x_dat_o[15:0]` | core→ | — | sí | Dato a escribir (un byte va replicado en ambas mitades) |
 | `x_dat_i[15:0]` | →core | sí | sí | Dato leído, válido con `ack` |
 | `x_ack_i` | →core | sí | sí | Fin de una transacción |
-| `x_err_i` | →core | sí | sí | Fin con error (dirección inexistente, timeout) → trap a `004` |
+| `x_err_i` | →core | sí | sí | Fin con error (dirección inexistente, timeout) → trap a `004 (04)` |
 | `x_stall_i` | →core | sí | sí | El esclavo no acepta la petición este ciclo |
 
 Reglas (Wishbone B4, modo *pipelined*):
@@ -68,9 +71,11 @@ Reglas (Wishbone B4, modo *pipelined*):
 1. Una petición se acepta en el flanco en que `cyc && stb && !stall`.
 2. Mientras `stall=1`, el core mantiene `stb` y las señales de la petición estables.
 3. Cada petición aceptada termina con exactamente un `ack` o un `err`, en el orden de aceptación.
-4. Transacciones en vuelo: `ibus` hasta 2 (1 acceso por ciclo con RAM de bloque), `dbus` 1.
-5. Al redirigir el fetch, el core **no aborta** el ciclo: cuenta las respuestas pendientes y
-   descarta las que ya no sirven. Así funciona con cualquier esclavo, aunque no implemente
+4. Transacciones en vuelo: `ibus` hasta 2, `dbus` 1. Ambos dan 1 acceso por ciclo con RAM de
+   bloque (`dbus` emite la siguiente petición en el mismo ciclo en que llega la respuesta
+   anterior).
+5. Al redirigir el fetch, el core **no aborta** el ciclo: las respuestas pendientes se marcan
+   como muertas y se descartan. Así funciona con cualquier esclavo, aunque no implemente
    bien el aborto por `cyc`.
 
 ### 3.2 Bus unificado opcional: árbitro `updp11_wb_arb2`
@@ -98,7 +103,7 @@ con los dos puertos.
 | Módulo | Puertos de bus | Contenido |
 |---|---|---|
 | `updp11_core` | `ibus_*` + `dbus_*` (Harvard) | La CPU |
-| `updp11_core_unified` | `bus_*` (uno, mismas señales que `dbus`) | `updp11_core` + `updp11_wb_arb2` (`m0 = dbus`, `m1 = ibus`) |
+| `updp11_core_unified` | `bus_*` (uno, mismas señales que `dbus`) | `updp11_core` + `updp11_wb_arb2` (`m0 = dbus`, `m1 = ibus`). *Pendiente de escribir* |
 
 Se prefirió un envoltorio a un parámetro para que cada módulo tenga solo los puertos que usa
 (sin puertos `ibus` colgando en modo unificado) y para que el core no lleve lógica condicional.
@@ -111,16 +116,24 @@ El core no sabe qué dispositivos existen. Ve **una petición ya arbitrada**:
 |---|---|---|
 | `irq_req` | →core | Hay una interrupción pendiente |
 | `irq_pri[2:0]` | →core | Prioridad (BR4..BR7 → 4..7; vale cualquier 1..7) |
-| `irq_vec[8:2]` | →core | Vector (dirección `000`..`774`, múltiplo de 4) |
+| `irq_vec[8:2]` | →core | Vector (dirección `000`..`774`, `00`..`1FC`, múltiplo de 4) |
 | `irq_ack` | core→ | Pulso: el core ha aceptado esa interrupción |
 
-Se acepta en una frontera de instrucción si `irq_pri > PSW[7:5]`. Quién genera la petición
-(un controlador de interrupciones, un único periférico…) es cosa del SoC.
+Se acepta entre instrucciones, con el pipeline vacío, si `irq_pri > PSW[7:5]`. Quién genera
+la petición (un controlador de interrupciones, un único periférico…) es cosa del SoC.
 
-### 3.4 Depuración / panel frontal
+### 3.4 Estado
 
-`dbg_halt`, `dbg_step`, lectura/escritura de registros y estado `halted`. Permite construir un
-"panel frontal" (examinar/depositar, ejecutar, paso a paso). Se definirá en detalle en la fase 4.
+| Señal | Dir. | Descripción |
+|---|---|---|
+| `halted` | core→ | Se ejecutó HALT y el pipeline está vacío |
+| `waiting` | core→ | Se ejecutó WAIT: el core espera una interrupción |
+| `bus_init_o` | core→ | Pulso de un ciclo al retirarse una instrucción `RESET` (como la señal INIT del Unibus) |
+
+### 3.5 Depuración / panel frontal
+
+`dbg_halt`, `dbg_step`, lectura/escritura de registros. Permite construir un "panel frontal"
+(examinar/depositar, ejecutar, paso a paso). Se definirá en detalle en la fase 4.
 
 ---
 
@@ -134,21 +147,21 @@ pipeline clásico con *forwarding*.
 
 ```
  IF        ID            RR             EX                MEM          WB
- fetch --> decodif. --> lectura de --> ALU / AGU /    --> acceso   --> escritura de
- + cola    + troceado   registros +    saltos / flags     dbus         registros,
- prefetch  en uops      riesgos                                        flags de loads
-   |                                                        |
-  ibus                                                     dbus
+ fetch --> decodif. --> lectura de --> ALU / AGU /    --> petición --> respuesta,
+ + cola    + troceado   registros      saltos / flags     en dbus      registros y PSW
+ prefetch  en uops                     PSW mapeado
+   |                                                        |             |
+  ibus                                                     dbus ---------+
 ```
 
-| Etapa | Función |
-|---|---|
-| **IF** | `updp11_fetch`. Pide palabras por `ibus` en secuencia (hasta 2 en vuelo); cola de prefetch de 4 palabras. ID ve las 3 primeras a la vez y retira de 0 a 3 por ciclo. Recibe redirecciones de ID (saltos con destino conocido o predichos) y de EX (fallos de predicción, escrituras en PC). Cada petición en vuelo lleva un bit "viva" que la redirección borra: sus respuestas se descartan sin abortar el bus. |
-| **ID** | `updp11_decode` + `updp11_ea`. Toma la instrucción completa de la cola (opcode y extensiones), la retira y la guarda. Genera **1 micro-op por ciclo**, la primera en el mismo ciclo en que empieza; si la instrucción necesita varias, se queda en ID emitiendo la secuencia. Resuelve los modos con PC (`#n`, `@#a`, `X(PC)`) convirtiéndolos en inmediatos: **las micro-ops nunca leen R7**. Inyecta las secuencias de trap/interrupción. |
-| **RR** | Lee el banco de registros (2 puertos), detecta riesgos y decide burbujas (load-use). |
-| **EX** | ALU (resultado y NZVC), sumador de direcciones, condiciones de salto con flags adelantados, escrituras en R7 → redirección. EIS multiciclo (MUL con los multiplicadores; DIV iterativo con parada). |
-| **MEM** | Acceso por `dbus`: alineamiento de bytes, extensión de signo, dirección impar, PSW mapeado. |
-| **WB** | Escribe registros; aplica flags de las micro-ops de carga (`MOV (R1),R2` pone N y Z). |
+| Etapa | Módulo | Función |
+|---|---|---|
+| **IF** | `updp11_fetch` | Pide palabras por `ibus` en secuencia (hasta 2 en vuelo); cola de prefetch de 4 palabras. ID ve las 3 primeras a la vez y retira de 0 a 3 por ciclo. Recibe redirecciones de ID (saltos con destino conocido o predichos) y de EX (fallos de predicción, escrituras en PC). Cada petición en vuelo lleva un bit "viva" que la redirección borra. |
+| **ID** | `updp11_decode`, `updp11_ea` | Toma la instrucción completa de la cola (opcode y extensiones), la retira y la guarda. Genera **1 micro-op por ciclo**, la primera en el mismo ciclo en que empieza. Resuelve los modos con PC (`#n`, `@#a`, `X(PC)`) convirtiéndolos en inmediatos: **las micro-ops nunca leen R7**. Inyecta las secuencias de trap/interrupción. Su registro de salida es la etapa RR. |
+| **RR** | `updp11_core` | Lee el banco de registros (2 puertos) y el PSW, con adelanto del valor que WB escribe en ese mismo ciclo. |
+| **EX** | `updp11_core`, `updp11_alu` | ALU (resultado y NZVC) o sumador de direcciones, condiciones de salto, escrituras en R7 → redirección, PSW mapeado (§4.5), dirección impar (trap a `004`), código automodificable (§4.4). |
+| **MEM** | `updp11_core` | Petición en `dbus` (byte enables, dato replicado en bytes). Solo se emite si WB no espera una respuesta, o si esta llega en ese mismo ciclo sin error. |
+| **WB** | `updp11_core` | Respuesta de `dbus` (selección de byte, extensión de signo); escribe registros y PSW, incluidos los flags de las cargas (`MOV (R1),R2` pone N y Z). Un `err` del bus vacía lo que va detrás y genera el trap a `004`. |
 
 Rendimiento ideal: 1 micro-op/ciclo. `MOV R1,R2` = 1 uop; `ADD R1,(R2)` = 3 uops (LD, ADD, ST);
 `MOV @X(R1),@Y(R2)` ≈ 4 uops.
@@ -193,7 +206,7 @@ sin uso apuntan al registro cero.
   (SOB). `imm` = destino. Si el resultado no coincide con `pred` (ID ya redirigió cuando
   `pred = 1`), EX redirige a `imm` o a `next_pc`.
 - **SYS**: `MTPS` (PSW[7:5] y NZVC desde A; bit T y byte alto intactos), `SPL` (PSW[7:5] =
-  `imm`), `RESET` (pulso de reset de bus).
+  `imm`), `RESET` (pulso `bus_init_o` al retirarse).
 
 MOVB a registro extiende signo; el resto de operaciones de byte sobre un registro conservan
 el byte alto. La semántica exacta de cada micro-op está en `model/uop_interp.py`.
@@ -207,9 +220,9 @@ Operando fuente en modo *m* sobre Rn (`inc` = 1 en bytes, 2 en palabras o si Rn 
 | 0 | `Rn` | — | Rn |
 | 1 | `(Rn)` | `LD T0,[Rn+0]` | T0 |
 | 2 | `(Rn)+` | `LD T0,[Rn+0]`; `ADD Rn,Rn,#inc` | T0 |
-| 3 | `@(Rn)+` | `LD T2,[Rn+0]`; `ADD Rn,Rn,#2`; `LD T0,[T2+0]` | T0 |
-| 4 | `-(Rn)` | `ADD Rn,Rn,#-inc`; `LD T0,[Rn+0]` | T0 |
-| 5 | `@-(Rn)` | `ADD Rn,Rn,#-2`; `LD T2,[Rn+0]`; `LD T0,[T2+0]` | T0 |
+| 3 | `@(Rn)+` | `LD T2,[Rn+0]`; `LD T0,[T2+0]`; `ADD Rn,Rn,#2` | T0 |
+| 4 | `-(Rn)` | `LD T0,[Rn-inc]`; `ADD Rn,Rn,#-inc` | T0 |
+| 5 | `@-(Rn)` | `LD T2,[Rn-2]`; `LD T0,[T2+0]`; `ADD Rn,Rn,#-2` | T0 |
 | 6 | `X(Rn)` | `LD T0,[Rn+X]` | T0 |
 | 7 | `@X(Rn)` | `LD T2,[Rn+X]`; `LD T0,[T2+0]` | T0 |
 | 2, PC | `#n` | — | inmediato *n* |
@@ -217,33 +230,51 @@ Operando fuente en modo *m* sobre Rn (`inc` = 1 en bytes, 2 en palabras o si Rn 
 | 6, PC | `a` (relativo) | `LD T0,[Z+(PC+X)]` | T0 |
 | 7, PC | `@a` | `LD T2,[Z+(PC+X)]`; `LD T0,[T2+0]` | T0 |
 
+La actualización del registro (autoincremento/decremento) va siempre **después** del acceso,
+con la dirección ya ajustada; el efecto es el mismo y simplifica el troceado.
+
 Operando destino de lectura-modificación-escritura: se carga en T1, se opera y se escribe
-con `ST` recalculando la misma dirección. **El autoincremento/decremento del destino se
-emite al final** (`LD T1,[Rn-2]` … `ST [Rn-2],T1`; `ADD Rn,#-2`). Esto da la semántica de
-los PDP-11/34/40/45/70: en `OPR R,(R)+` y `OPR R,-(R)` la fuente es el valor **inicial**
-de R. Los destinos de solo escritura (MOV, CLR) omiten el LD; los de solo lectura
-(CMP, BIT, TST) omiten el ST.
+con `ST` recalculando la misma dirección; la actualización del registro va al final. Esto da
+la semántica de los PDP-11/34/40/45/70: en `OPR R,(R)+` y `OPR R,-(R)` la fuente es el valor
+**inicial** de R. Los destinos de solo escritura (MOV, CLR) omiten el LD; los de solo lectura
+(CMP, BIT, TST) omiten el ST. `MOV` de memoria a registro carga directamente en el registro,
+y `MOV` de registro a memoria pone los flags en el propio `ST`.
 
 Toda escritura en R7 es la **última** micro-op de su instrucción (JMP, RTS, `MOV x,PC`…),
 así la redirección nunca descarta micro-ops de la propia instrucción.
 
-### 4.4 Riesgos y forwarding
+### 4.4 Riesgos y adelantos (forwarding)
 
-- Forwarding de EX→EX y MEM/WB→EX para registros y para NZVC.
-- Load-use (p. ej. modos indirectos, `LD T2` seguido de `LD [T2]`): 1 burbuja.
-- `dbus` con espera: parada global del pipeline.
-- Escrituras al PSW (MTPS, RTI, store en `PSW_ADDR`): **serializan** — se vacía lo que va
-  detrás y se reanuda en `next_pc`.
-- Código automodificable: un `ST` cuya dirección cae en la ventana de prefetch vacía la cola.
-  (Solo tiene sentido si `ibus` y `dbus` ven la misma memoria.)
+- **EX** toma cada operando de la etapa M (resultado de la micro-op anterior) o de W
+  (incluido el dato de una carga que llega ese ciclo); **RR** toma el valor que WB escribe en
+  ese mismo ciclo. El PSW se adelanta igual que un registro, así que MTPS, RTI o las
+  escrituras en el PSW mapeado no necesitan vaciar el pipeline.
+- **Load-use**: si la micro-op de EX necesita el resultado o los flags de una carga que está en
+  M, espera un ciclo (la carga pasa a W y se adelanta desde allí).
+- Si WB espera la respuesta de `dbus`, EX tampoco avanza. Mientras EX espera, sus operandos
+  se refrescan con los adelantos, para no perder valores de productores que se retiran.
+- **Código automodificable**: si un `ST` escribe en las 16 palabras siguientes a su
+  instrucción, cuando esa instrucción termina en EX se vacía lo que va detrás y se vuelve a
+  leer desde `next_pc`. No se detecta un store sobre código ya leído por el camino de un salto
+  tomado (el destino de un `BR` predicho). Solo tiene sentido si `ibus` y `dbus` ven la misma
+  memoria.
 
-### 4.5 Saltos
+### 4.5 PSW mapeado
 
-- `BR`, `JMP` con destino calculable en ID, `JSR`: redirección desde ID (1–2 ciclos).
-- Condicionales (`Bxx`, `SOB`): predicción estática **hacia atrás = tomado**, hacia delante =
-  no tomado. Se resuelven en EX; fallo = vaciar IF/ID/RR (3 ciclos). Más adelante: BHT pequeña.
+Con `HAS_PSW_MMIO = 1`, los LD/ST de datos a `PSW_ADDR` (y a `PSW_ADDR+1` en bytes) los
+resuelve EX sin salir al bus: una lectura devuelve el PSW adelantado y una escritura lo
+reemplaza, salvo el bit T. Si la instrucción pone flags (MOV), primero se aplican los flags y
+luego el dato encima, como en SIMH: escribir el byte alto deja los flags del MOV en el bajo.
+El fetch no ve el PSW mapeado.
 
-### 4.6 Traps, interrupciones y fallos
+### 4.6 Saltos
+
+- `BR`, `SOB`, `Bxx` hacia atrás (predichos tomados) y `JMP`/`JSR` con destino absoluto o
+  relativo al PC redirigen el fetch desde ID, al empezar la instrucción.
+- Los condicionales se resuelven en EX; si la predicción falla, EX redirige y se vacían ID y RR.
+  Más adelante: una BHT pequeña.
+
+### 4.7 Traps, interrupciones y fallos
 
 Una secuencia de trap la inyecta ID como micro-ops normales. Como en SIMH, el vector se
 lee antes de apilar:
@@ -254,14 +285,24 @@ ST  [SP-2],PSW   ; ST [SP-4],T1  ; ADD SP,SP,#-4
 ADD PSW,T3,#0    ; ADD PC,T0,#0  (last)
 ```
 
-- **Interrupciones**: solo entre instrucciones, sin escrituras de PSW pendientes, si
-  `irq_pri > PSW.prio`.
-- **Traps de instrucción** (EMT, TRAP, BPT, IOT, ilegal/reservada): ID los conoce al decodificar.
-- **Fallos en MEM** (dirección impar en acceso de palabra, `err`): vacían el pipeline y ID
-  inyecta el trap a `004` con `next_pc` de la instrucción que falló. Los efectos laterales
-  ya hechos (autoincrementos) no se deshacen, como en la mayoría de modelos reales.
+| Vector | Causa |
+|---|---|
+| `004 (04)` | Dirección impar en un dato o en el fetch, error de bus, JMP/JSR con modo 0 |
+| `010 (08)` | Instrucción o modo reservado |
+| `014 (0C)` | BPT |
+| `020 (10)` | IOT |
+| `030 (18)` | EMT |
+| `034 (1C)` | TRAP |
 
-### 4.7 Semántica elegida y desviaciones
+- **Interrupciones**: solo entre instrucciones y con el pipeline vacío, si `irq_pri > PSW.prio`.
+- **Traps de instrucción**: ID los conoce al decodificar.
+- **Fallos de datos** (dirección impar en EX, `err` en WB): se vacía lo que va detrás, la
+  micro-op que falla no se completa y ID inyecta el trap a `004` con `next_pc` de esa
+  instrucción. Los efectos laterales ya hechos (autoincrementos) no se deshacen, como en la
+  mayoría de modelos reales.
+- Un HALT o WAIT decodificado en un camino que luego se vacía no tiene efecto.
+
+### 4.8 Semántica elegida y desviaciones
 
 La referencia es un PDP-11/40 con la semántica de SIMH (`model/pdp11_isa.py`). Diferencias y
 casos dudosos, decididos así:
@@ -275,9 +316,29 @@ casos dudosos, decididos así:
 | Instrucción en dirección impar o error de bus en el fetch | Trap a `004` apilando la dirección de la instrucción |
 | `RTS SP` | SP queda con el valor sacado de la pila, sin `+2` (como SIMH) |
 | `MTPS` | Cambia PSW[7:5] y NZVC; no toca el bit T ni el byte alto (no hay modos: siempre kernel) |
+| Escritura en el PSW mapeado | No cambia el bit T; los flags de MOV se aplican antes del dato |
 | EIS (MUL, DIV, ASH, ASHC) | Pendiente (fase 4): ahora trap a `010` |
 | MFPI, MTPI, MFPD, MTPD, MFPT, FIS, FPU | Reservadas: trap a `010` |
 | Bit T (traza) | Pendiente: ahora se ignora |
+| Fallo dentro de una secuencia de trap (pila impar) | Pendiente: hoy repite el trap; el hardware real se detiene |
+
+### 4.9 Recursos (Efinity, Trion T8F81)
+
+`python tools/efx_synth.py` sintetiza cada bloque y el core completo (solo mapeo).
+
+| Bloque | LUT4 | ADD | FF | RAM 5K |
+|---|---|---|---|---|
+| `updp11_core` completo | 2814 | 173 | 747 | 0 |
+| de ello: decodificador | 955 | 107 | 153 | 0 |
+| de ello: fetch | 396 | 29 | 143 | 0 |
+| de ello: ALU | 441 | 20 | 0 | 0 |
+| de ello: banco de registros | 15 | 0 | 192 | 0 |
+| de ello: RR/EX/MEM/WB y adelantos | 1007 | 17 | 259 | 0 |
+
+Unos 3.000 LEs de 7.384 (41 %). El banco de registros va en **biestables**
+(`syn_ramstyle = "registers"`): sus multiplexores de lectura quedan en la lógica del core.
+Si Efinity lo infiere en RAM de bloque ocupa 2 bloques y ahorra unas 346 LUT4 y 191 FF; se
+eligió dejar todos los bloques de RAM para la memoria del SoC.
 
 ---
 
@@ -296,11 +357,11 @@ En modo byte el bit de signo es el 7 y `y[15:8] = b[15:8]` (salvo MOV, que extie
 | MOV | a (byte: extendido) | NZ, V=0, C= |
 | CLR | 0 | N=0 Z=1 V=0 C=0 |
 | COM | ~b | NZ, V=0, C=1 |
-| INC / DEC | b±1 | NZ, V=(y==100000 / 077777), C= |
-| NEG | −b | NZ, V=(y==100000), C=(y≠0) |
-| ADC / SBC | b±C | NZ, V=C∧(y==100000 / 077777), C=C∧(y==0 / 177777) |
+| INC / DEC | b±1 | NZ, V=(y==100000 (8000) / 077777 (7FFF)), C= |
+| NEG | −b | NZ, V=(y==100000 (8000)), C=(y≠0) |
+| ADC / SBC | b±C | NZ, V=C∧(y==8000 / 7FFF), C=C∧(y==0 / FFFF) |
 | TST | b | NZ, V=0, C=0 |
 | ROR / ROL / ASR / ASL | desplazamientos | NZ, C=bit saliente, V=N⊕C |
 | SWAB | bytes intercambiados | N,Z del byte bajo, V=0, C=0 |
-| SXT | N ? 177777 : 0 | Z=¬N, V=0 (N, C =) |
+| SXT | N ? 177777 (FFFF) : 0 | Z=¬N, V=0 (N, C =) |
 | CCOP | — | Set/clear de los flags en máscara (`SEC`, `CLV`, `SCC`…) |
