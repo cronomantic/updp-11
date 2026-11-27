@@ -62,4 +62,19 @@
 `define UK_EIS   3'd4
 `define UK_SYS   3'd5
 
+// ---------------------------------------------------------------------------
+// Subcódigos de las micro-ops SYS (en el campo aluop)
+// ---------------------------------------------------------------------------
+`define SYS_MTPS  5'd0    // PSW = {PSW[15:8], a[7:5], PSW[4], a[3:0]}
+`define SYS_SPL   5'd1    // PSW[7:5] = imm[2:0]
+`define SYS_RESET 5'd2    // pulso de reset de bus
+
+// ---------------------------------------------------------------------------
+// Micro-ops BR: aluop = {pred, cond[3:0]}
+//   cond = {IR[15], IR[10:8]} de la instrucción de salto (1..15),
+//   cond 0 = "rs1 != 0" (SOB). pred = 1 si ID ya redirigió al destino.
+//   imm = destino; si se toma y pred=0, o no se toma y pred=1, EX redirige.
+// ---------------------------------------------------------------------------
+`define BR_REGNZ  4'd0
+
 `endif

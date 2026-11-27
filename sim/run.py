@@ -24,8 +24,24 @@ def prep_alu():
     return ["+vectors=" + path.replace("\\", "/")]
 
 
+def prep_decode():
+    import decode_check
+    cases = os.path.join(BUILD, "decode_cases.hex")
+    decode_check.gen(cases)
+    dump = os.path.join(BUILD, "decode_dump.txt")
+    return ["+cases=" + cases.replace("\\", "/"), "+dump=" + dump.replace("\\", "/")]
+
+
+def post_decode():
+    import decode_check
+    return decode_check.check(os.path.join(BUILD, "decode_dump.txt"))
+
+
+DECODE = ["rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "sim/tb/tb_updp11_decode.v"]
 ARB = ["rtl/core/updp11_wb_arb2.v", "sim/tb/tb_updp11_wb_arb2.v"]
 ARB_TOP = "tb_updp11_wb_arb2"
+FETCH = ["rtl/core/updp11_fetch.v", "sim/tb/tb_updp11_fetch.v"]
+FETCH_TOP = "tb_updp11_fetch"
 
 # nombre -> (top, fuentes, preparación opcional, argumentos extra de iverilog)
 TESTS = {
@@ -34,11 +50,17 @@ TESTS = {
     "wb_arb2_1": (ARB_TOP, ARB, None, [f"-P{ARB_TOP}.MAX_OUT=1"]),
     "wb_arb2_2": (ARB_TOP, ARB, None, [f"-P{ARB_TOP}.MAX_OUT=2"]),
     "wb_arb2_4": (ARB_TOP, ARB, None, [f"-P{ARB_TOP}.MAX_OUT=4"]),
+    "fetch_2_4": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=2", f"-P{FETCH_TOP}.QDEPTH=4"]),
+    "fetch_1_4": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=1", f"-P{FETCH_TOP}.QDEPTH=4"]),
+    "fetch_2_3": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=2", f"-P{FETCH_TOP}.QDEPTH=3"]),
+    # Con comprobación posterior en Python
+    "decode": ("tb_updp11_decode", DECODE, prep_decode, [], post_decode),
 }
 
 
 def run(name):
-    top, srcs, prep, extra = TESTS[name]
+    top, srcs, prep, extra = TESTS[name][:4]
+    post = TESTS[name][4] if len(TESTS[name]) > 4 else None
     os.makedirs(BUILD, exist_ok=True)
     out = os.path.join(BUILD, name + ".vvp")
     cmd = ["iverilog", "-g2005", "-Wall", "-Wno-timescale", "-DSIMULATION",
@@ -54,7 +76,11 @@ def run(name):
     res = subprocess.run(["vvp", "-n", out] + args, capture_output=True, text=True, cwd=BUILD)
     text = res.stdout.strip()
     print(text)
-    return "PASS" in text and "FAIL" not in text
+    if "FAIL" in text:
+        return False
+    if post:
+        return post()
+    return "PASS" in text
 
 
 def main():

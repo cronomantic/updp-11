@@ -143,8 +143,8 @@ pipeline clásico con *forwarding*.
 
 | Etapa | Función |
 |---|---|
-| **IF** | Pide palabras por `ibus` en secuencia (hasta 2 en vuelo); cola de prefetch de 4 palabras con su dirección. Recibe redirecciones de ID (saltos incondicionales/predichos) y de EX (fallos de predicción, escrituras en PC). |
-| **ID** | Toma la palabra de opcode y las de extensión directamente de la cola. Genera **1 micro-op por ciclo**; si la instrucción necesita varias, se queda en ID emitiendo la secuencia. Resuelve los modos con PC (`#n`, `@#a`, `X(PC)`) convirtiéndolos en inmediatos: **las micro-ops nunca leen R7**. Inyecta las secuencias de trap/interrupción. |
+| **IF** | `updp11_fetch`. Pide palabras por `ibus` en secuencia (hasta 2 en vuelo); cola de prefetch de 4 palabras. ID ve las 3 primeras a la vez y retira de 0 a 3 por ciclo. Recibe redirecciones de ID (saltos con destino conocido o predichos) y de EX (fallos de predicción, escrituras en PC). Cada petición en vuelo lleva un bit "viva" que la redirección borra: sus respuestas se descartan sin abortar el bus. |
+| **ID** | `updp11_decode` + `updp11_ea`. Toma la instrucción completa de la cola (opcode y extensiones), la retira y la guarda. Genera **1 micro-op por ciclo**, la primera en el mismo ciclo en que empieza; si la instrucción necesita varias, se queda en ID emitiendo la secuencia. Resuelve los modos con PC (`#n`, `@#a`, `X(PC)`) convirtiéndolos en inmediatos: **las micro-ops nunca leen R7**. Inyecta las secuencias de trap/interrupción. |
 | **RR** | Lee el banco de registros (2 puertos), detecta riesgos y decide burbujas (load-use). |
 | **EX** | ALU (resultado y NZVC), sumador de direcciones, condiciones de salto con flags adelantados, escrituras en R7 → redirección. EIS multiciclo (MUL con los multiplicadores; DIV iterativo con parada). |
 | **MEM** | Acceso por `dbus`: alineamiento de bytes, extensión de signo, dirección impar, PSW mapeado. |
@@ -168,21 +168,35 @@ Rendimiento ideal: 1 micro-op/ciclo. `MOV R1,R2` = 1 uop; `ADD R1,(R2)` = 3 uops
 
 | Campo | Bits | Descripción |
 |---|---|---|
-| `kind` | 3 | `ALU`, `LD`, `ST`, `BR` (salto condicional), `EIS`, `SYS` (WAIT, HALT, RESET, serializar) |
-| `aluop` | 5 | Operación de ALU (§5) |
+| `kind` | 3 | `ALU`, `LD`, `ST`, `BR` (salto condicional), `EIS`, `SYS` |
+| `aluop` | 5 | Operación de ALU (§5), subcódigo SYS o `{pred, cond}` en BR |
 | `byte` | 1 | Operación/acceso de byte |
 | `rd` | 4 | Registro destino (`wen` implícito si `rd != 15`) |
 | `rs1` | 4 | Fuente A (base de dirección en LD/ST) |
 | `rs2` | 4 | Fuente B (dato a escribir en ST) |
-| `use_imm` | 1 | B de la ALU = `imm` en vez de `rs2` |
+| `a_imm` | 1 | A de la ALU = `imm` en vez de `rs1` (fuente inmediata `#n`) |
+| `b_imm` | 1 | B de la ALU = `imm` en vez de `rs2` (desplazamientos, constantes) |
 | `imm` | 16 | Inmediato (desplazamiento, constante, PC resuelto, destino de salto) |
 | `setcc` | 1 | Actualizar NZVC del PSW con los flags que la operación afecta |
 | `last` | 1 | Última micro-op de la instrucción (punto de interrupción, frontera de trap) |
-| `next_pc` | 16 | PC de la instrucción siguiente (para traps y fallos) |
+| `next_pc` | 16 | PC de la instrucción siguiente (para saltos no tomados, traps y fallos) |
 
-LD/ST: `dirección = rs1 + imm`; ST escribe `rs2`. LD con `setcc` aplica las reglas de MOV
-(N, Z, V=0). MOVB a registro extiende signo; el resto de operaciones de byte sobre un
-registro conservan el byte alto.
+Nunca son inmediatos A y B a la vez (ID mete la fuente en T0 si hace falta). Los operandos
+sin uso apuntan al registro cero.
+
+- **ALU**: `rd <- f(A, B)`. Con `rd = PC` redirige el fetch (siempre es la última de su
+  instrucción). Con `rd = PSW` escribe el PSW entero.
+- **LD**: `rd <- mem[rs1 + imm]`. Los bytes se extienden en signo. Con `setcc` aplica las
+  reglas de MOV (N, Z, V=0). Con `rd = PSW` carga el PSW entero (RTI). Nunca carga en PC.
+- **ST**: `mem[rs1 + imm] <- rs2`. Con `setcc` pone los flags de MOV a partir del dato.
+- **BR**: `aluop = {pred, cond}`; `cond = {IR[15], IR[10:8]}` del salto (1..15) o 0 = `rs1 != 0`
+  (SOB). `imm` = destino. Si el resultado no coincide con `pred` (ID ya redirigió cuando
+  `pred = 1`), EX redirige a `imm` o a `next_pc`.
+- **SYS**: `MTPS` (PSW[7:5] y NZVC desde A; bit T y byte alto intactos), `SPL` (PSW[7:5] =
+  `imm`), `RESET` (pulso de reset de bus).
+
+MOVB a registro extiende signo; el resto de operaciones de byte sobre un registro conservan
+el byte alto. La semántica exacta de cada micro-op está en `model/uop_interp.py`.
 
 ### 4.3 Troceado de los modos de direccionamiento
 
@@ -231,12 +245,13 @@ así la redirección nunca descarta micro-ops de la propia instrucción.
 
 ### 4.6 Traps, interrupciones y fallos
 
-Una secuencia de trap la inyecta ID como micro-ops normales:
+Una secuencia de trap la inyecta ID como micro-ops normales. Como en SIMH, el vector se
+lee antes de apilar:
 
 ```
-ADD  SP,SP,#-2 ; ST [SP+0],PSW
-ADD  SP,SP,#-2 ; ADD T1,Z,#next_pc ; ST [SP+0],T1
-LD   T0,[Z+vec] ; LD PSW,[Z+vec+2] ; ADD PC,T0,#0   (last)
+ADD T1,Z,#pc_ret ; LD T0,[Z+vec] ; LD T3,[Z+vec+2]
+ST  [SP-2],PSW   ; ST [SP-4],T1  ; ADD SP,SP,#-4
+ADD PSW,T3,#0    ; ADD PC,T0,#0  (last)
 ```
 
 - **Interrupciones**: solo entre instrucciones, sin escrituras de PSW pendientes, si
@@ -245,6 +260,24 @@ LD   T0,[Z+vec] ; LD PSW,[Z+vec+2] ; ADD PC,T0,#0   (last)
 - **Fallos en MEM** (dirección impar en acceso de palabra, `err`): vacían el pipeline y ID
   inyecta el trap a `004` con `next_pc` de la instrucción que falló. Los efectos laterales
   ya hechos (autoincrementos) no se deshacen, como en la mayoría de modelos reales.
+
+### 4.7 Semántica elegida y desviaciones
+
+La referencia es un PDP-11/40 con la semántica de SIMH (`model/pdp11_isa.py`). Diferencias y
+casos dudosos, decididos así:
+
+| Caso | Comportamiento |
+|---|---|
+| `OPR R,(R)+`, `OPR R,-(R)` | La fuente es el valor **inicial** de R (11/34/40/45/70) |
+| `-(PC)`, `@-(PC)` | Modo reservado: trap a `010` |
+| `SOB PC,…` | Reservada: trap a `010` |
+| Trap de instrucción (EMT, TRAP, BPT, IOT, reservada, JMP/JSR modo 0) | Sin efectos laterales de los operandos; apila la dirección siguiente al opcode |
+| Instrucción en dirección impar o error de bus en el fetch | Trap a `004` apilando la dirección de la instrucción |
+| `RTS SP` | SP queda con el valor sacado de la pila, sin `+2` (como SIMH) |
+| `MTPS` | Cambia PSW[7:5] y NZVC; no toca el bit T ni el byte alto (no hay modos: siempre kernel) |
+| EIS (MUL, DIV, ASH, ASHC) | Pendiente (fase 4): ahora trap a `010` |
+| MFPI, MTPI, MFPD, MTPD, MFPT, FIS, FPU | Reservadas: trap a `010` |
+| Bit T (traza) | Pendiente: ahora se ignora |
 
 ---
 

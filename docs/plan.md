@@ -18,4 +18,8 @@
   completo que sirve de *golden model*.
 - Testbenches autoverificables en Icarus (`sim/`); Verilator para lint.
 - Cada testbench se valida con mutaciones (se introduce un fallo y debe detectarse).
+- **Decodificador, verificación semántica** (`sim/decode_check.py`): instrucciones aleatorias
+  con estado aleatorio; las micro-ops que emite el RTL se ejecutan con `model/uop_interp.py` y
+  el resultado se compara con `model/pdp11_isa.py` (registros, PC, PSW, memoria, HALT/WAIT).
+  No depende de cómo se trocee cada instrucción, solo de que el efecto sea el correcto.
 - Comparación de trazas instrucción a instrucción core↔modelo (y más adelante contra SIMH).
