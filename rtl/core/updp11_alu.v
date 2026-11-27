@@ -1,6 +1,6 @@
 // updp11_alu.v - ALU combinacional del core uPDP-11
 //
-// Convención de operandos: a = fuente, b = destino (ver docs/arquitectura.md §5).
+// Convención de operandos: a = fuente, b = destino (ver docs/core.md §5).
 // Semántica de flags idéntica a SIMH (pdp11_cpu.c).
 //
 // En modo byte el bit de signo es el 7 y el resultado conserva b[15:8],

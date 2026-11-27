@@ -1,6 +1,6 @@
 // updp11_regfile.v - Banco de registros de las micro-ops
 //
-// Índices 0-11: R0..R7 y T0..T3 (ver docs/arquitectura.md §4.1).
+// Índices 0-11: R0..R7 y T0..T3 (ver docs/core.md §4.1).
 // Índices 12-15 leen 0 aquí: el PSW (12) se multiplexa fuera, en la etapa RR,
 // y el 15 es el registro cero. Las escrituras a 12-15 se ignoran.
 //

@@ -1,5 +1,5 @@
 // updp11_defs.vh - Constantes compartidas del core uPDP-11
-// Ver docs/arquitectura.md
+// Ver docs/core.md
 
 `ifndef UPDP11_DEFS_VH
 `define UPDP11_DEFS_VH

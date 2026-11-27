@@ -6,14 +6,18 @@ micro-operaciones, pensada como **core de propósito general** para SoCs: desde 
 
 Plataforma inicial: placa **Efinix Xyloni** (FPGA Trion T8F81C2).
 
-La arquitectura está en [docs/arquitectura.md](docs/arquitectura.md).
+Documentación:
+
+- [docs/core.md](docs/core.md) — el core `updp11`: interfaces, pipeline, ALU.
+- [docs/soc.md](docs/soc.md) — el SoC: bus Wishbone, configuraciones Harvard/unificada, mapa de memoria, periféricos.
+- [docs/plan.md](docs/plan.md) — fases y verificación.
 
 ## Estructura
 
 | Directorio | Contenido |
 |---|---|
-| `rtl/core/` | El core `updp11` (sin periféricos) |
-| `rtl/soc/` | Interconexión, memorias, puente Wishbone |
+| `rtl/core/` | El core `updp11` (sin periféricos), con su árbitro de bus opcional |
+| `rtl/soc/` | Interconexión Wishbone (decodificador, mapeador), memorias |
 | `rtl/periph/` | UART, timer, controlador de interrupciones, GPIO… |
 | `boards/xyloni/` | Proyecto Efinity, restricciones y top de la placa |
 | `model/` | Modelos de referencia en Python (golden model) |
