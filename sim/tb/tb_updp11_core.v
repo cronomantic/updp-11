@@ -13,6 +13,9 @@
 //   - escribe mem_<k>.out con la memoria final.
 // La comparación con el modelo la hacen core_check.py y directed_check.py.
 //
+// Con -DUNIFIED se prueba updp11_core_unified: su único puerto va al esclavo
+// de datos (que ve todo: instrucciones y datos).
+//
 // Con +devices=1 hay además dispositivos de prueba:
 //   - 177000-177377 (FE00-FEFF): memoria inexistente, responde con err
 //     (también en ibus).
@@ -42,6 +45,22 @@ module tb_updp11_core;
     reg  [8:2]  irq_vec = 0;
     wire        irq_ack, halted, waiting, bus_init;
 
+`ifdef UNIFIED
+    // Un único puerto: va al esclavo de datos; el de instrucciones queda sin uso
+    `define CORE dut.core
+    assign i_cyc = 1'b0;
+    assign i_stb = 1'b0;
+    assign i_adr = 15'd0;
+    updp11_core_unified #(.RESET_PC(16'o001000)) dut (
+        .clk(clk), .rst(rst),
+        .bus_cyc_o(d_cyc), .bus_stb_o(d_stb), .bus_we_o(d_we), .bus_adr_o(d_adr),
+        .bus_sel_o(d_sel), .bus_dat_o(d_wdat), .bus_dat_i(d_dat),
+        .bus_ack_i(d_ack), .bus_err_i(d_err), .bus_stall_i(d_stall),
+        .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
+        .halted(halted), .waiting(waiting), .bus_init_o(bus_init)
+    );
+`else
+    `define CORE dut
     updp11_core #(.RESET_PC(16'o001000)) dut (
         .clk(clk), .rst(rst),
         .ibus_cyc_o(i_cyc), .ibus_stb_o(i_stb), .ibus_adr_o(i_adr), .ibus_dat_i(i_dat),
@@ -52,6 +71,7 @@ module tb_updp11_core;
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
         .halted(halted), .waiting(waiting), .bus_init_o(bus_init)
     );
+`endif
 
     reg [15:0] mem [0:32767];
     integer    devices, cyc;
@@ -162,25 +182,25 @@ module tb_updp11_core;
             rst = 1;
             repeat (3) @(posedge clk);
             #1;
-            for (i = 0; i < 7; i = i + 1) dut.rf.regs[i] = init[i];
+            for (i = 0; i < 7; i = i + 1) `CORE.rf.regs[i] = init[i];
             rst = 0;
             @(posedge clk); #1;
-            dut.psw_q = init[7];
+            `CORE.psw_q = init[7];
 
             retired = 0; uops = 0; done = 0; resets = 0; irqs = 0; irq_q = 0;
             for (i = 0; i < MAX_CYC && !done; i = i + 1) begin
                 @(posedge clk);
-                if (dut.w_fire) uops = uops + 1;
+                if (`CORE.w_fire) uops = uops + 1;
                 if (bus_init) resets = resets + 1;
 `ifdef TRACE_W
-                if (dut.x_valid)
+                if (`CORE.x_valid)
                     $display("  X pc=%h kind=%0d op=%0d rd=%0d rs1=%0d rs2=%0d aimm=%b bimm=%b fa=%h fb=%h hold=%b ldhaz=%b",
-                             dut.x_pc, dut.x_kind, dut.x_op, dut.x_rd, dut.x_rs1, dut.x_rs2, dut.x_a_imm,
-                             dut.x_b_imm, dut.fa, dut.fb, dut.x_hold, dut.ld_haz);
-                if (dut.w_fire)
+                             `CORE.x_pc, `CORE.x_kind, `CORE.x_op, `CORE.x_rd, `CORE.x_rs1, `CORE.x_rs2, `CORE.x_a_imm,
+                             `CORE.x_b_imm, `CORE.fa, `CORE.fb, `CORE.x_hold, `CORE.ld_haz);
+                if (`CORE.w_fire)
                     $display("  W pc=%h rd=%0d gpr=%b val=%h pswwr=%b psw=%h last=%b",
-                             dut.w_pc, dut.w_rd, dut.w_gpr_we, dut.w_val, dut.w_psw_wr, dut.w_psw_v,
-                             dut.w_last_q);
+                             `CORE.w_pc, `CORE.w_rd, `CORE.w_gpr_we, `CORE.w_val, `CORE.w_psw_wr, `CORE.w_psw_v,
+                             `CORE.w_last_q);
 `endif
                 if (irq_req && !irq_q) $fdisplay(fo, "R");
                 irq_q = irq_req;
@@ -188,13 +208,13 @@ module tb_updp11_core;
                     $fdisplay(fo, "I %h %h", {7'd0, irq_vec, 2'b00}, irq_pri);
                     irqs = irqs + 1;
                 end
-                if (dut.w_fire && dut.w_last_q) begin
-                    rpc = dut.w_pc;             // antes de que W avance
+                if (`CORE.w_fire && `CORE.w_last_q) begin
+                    rpc = `CORE.w_pc;             // antes de que W avance
                     #1;
                     $fdisplay(fo, "T %h %h %h %h %h %h %h %h %h", rpc,
-                              dut.rf.regs[0], dut.rf.regs[1], dut.rf.regs[2],
-                              dut.rf.regs[3], dut.rf.regs[4], dut.rf.regs[5],
-                              dut.rf.regs[6], dut.psw_q);
+                              `CORE.rf.regs[0], `CORE.rf.regs[1], `CORE.rf.regs[2],
+                              `CORE.rf.regs[3], `CORE.rf.regs[4], `CORE.rf.regs[5],
+                              `CORE.rf.regs[6], `CORE.psw_q);
                     retired = retired + 1;
                 end
                 if (halted) done = 1;

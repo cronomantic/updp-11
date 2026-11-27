@@ -397,7 +397,9 @@ module updp11_core #(
     assign dbus_stb_o = m_valid & m_bus & w_ok;
     assign m_fire = m_valid & w_ok & (~m_bus | ~dbus_stall_i);
 
-    assign dbus_cyc_o = dbus_stb_o | (w_valid & w_bus);
+    // cyc solo depende de registros (no de ack): así no hay lazo combinacional
+    // con un árbitro que filtra las respuestas por cyc
+    assign dbus_cyc_o = (m_valid & m_bus) | (w_valid & w_bus);
     assign dbus_we_o  = m_st;
     assign dbus_adr_o = m_res[15:1];
     assign dbus_sel_o = !m_byte ? 2'b11 : m_res[0] ? 2'b10 : 2'b01;

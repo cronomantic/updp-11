@@ -97,13 +97,15 @@ con los dos puertos.
   aunque vuelva a subir `cyc`. Hacia el esclavo el ciclo se mantiene hasta vaciar lo pendiente.
   Si tenía una petición parada por `stall`, se retira.
 - Es un bloque genérico: el SoC lo reutiliza (encadenado) para añadir más maestros.
+- Con memoria sin esperas, compartir el bus cuesta poco: en las pruebas dirigidas, entre un 4 %
+  y un 8 % más de ciclos que en Harvard.
 
 **Cómo se elige:** instanciando un módulo u otro.
 
 | Módulo | Puertos de bus | Contenido |
 |---|---|---|
 | `updp11_core` | `ibus_*` + `dbus_*` (Harvard) | La CPU |
-| `updp11_core_unified` | `bus_*` (uno, mismas señales que `dbus`) | `updp11_core` + `updp11_wb_arb2` (`m0 = dbus`, `m1 = ibus`). *Pendiente de escribir* |
+| `updp11_core_unified` | `bus_*` (uno, mismas señales que `dbus`) | `updp11_core` + `updp11_wb_arb2` (`m0 = dbus`, `m1 = ibus`); parámetro extra `MAX_OUT` (transacciones en vuelo en el bus, defecto 2) |
 
 Se prefirió un envoltorio a un parámetro para que cada módulo tenga solo los puertos que usa
 (sin puertos `ibus` colgando en modo unificado) y para que el core no lleve lógica condicional.
@@ -332,7 +334,8 @@ casos dudosos, decididos así:
 
 | Bloque | LUT4 | ADD | FF | RAM 5K |
 |---|---|---|---|---|
-| `updp11_core` completo | 2846 | 173 | 812 | 0 |
+| `updp11_core` completo | 2889 | 173 | 812 | 0 |
+| `updp11_core_unified` (core + árbitro) | 2919 | 173 | 820 | 0 |
 | de ello: decodificador | 955 | 107 | 153 | 0 |
 | de ello: fetch | 396 | 29 | 143 | 0 |
 | de ello: ALU | 441 | 20 | 0 | 0 |

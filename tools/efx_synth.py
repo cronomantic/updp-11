@@ -33,6 +33,11 @@ BLOCKS = {
     "core":    ("updp11_core",    ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v",
                                    "rtl/core/updp11_fetch.v", "rtl/core/updp11_ea.v",
                                    "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v"]),
+    "core_unified": ("updp11_core_unified",
+                     ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v",
+                      "rtl/core/updp11_fetch.v", "rtl/core/updp11_ea.v",
+                      "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
+                      "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v"]),
 }
 
 
@@ -107,7 +112,7 @@ def main():
               f"{res['EFX_RAM_5K']:6} {res['EFX_MULT']:5}")
         for k, v in res.items():
             tot[k] = tot.get(k, 0) + v
-    if len(names) > 1 and tot and "core" not in names:
+    if len(names) > 1 and tot and not any(n.startswith("core") for n in names):
         print(f"{'TOTAL':10} {tot['EFX_LUT4']:6} {tot['EFX_ADD']:5} {tot['EFX_FF']:5} "
               f"{tot['EFX_RAM_5K']:6} {tot['EFX_MULT']:5}")
 

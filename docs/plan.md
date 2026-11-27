@@ -36,5 +36,6 @@
   resultados esperados escritos en cada programa (`; EXPECT`), que protegen también de un error
   compartido por el core y el modelo. El testbench añade un generador de interrupciones en
   `177400 (FF00)` y memoria inexistente en `177000–177377 (FE00–FEFF)`.
+- Las pruebas del core (aleatorias y dirigidas) se ejecutan también con `updp11_core_unified`.
 - Más adelante: comparación contra SIMH y diagnósticos de DEC (XXDP).
 - **Recursos**: `python tools/efx_synth.py` (Efinity, solo mapeo).

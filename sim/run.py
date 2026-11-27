@@ -65,6 +65,9 @@ CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp
             "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
             "sim/tb/tb_updp11_core.v"]
 
+CORE_U_SRC = CORE_SRC[:-1] + ["rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v",
+                               "sim/tb/tb_updp11_core.v"]
+
 DECODE = ["rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "sim/tb/tb_updp11_decode.v"]
 ARB = ["rtl/core/updp11_wb_arb2.v", "sim/tb/tb_updp11_wb_arb2.v"]
 ARB_TOP = "tb_updp11_wb_arb2"
@@ -88,6 +91,13 @@ TESTS = {
     "directed": ("tb_updp11_core", CORE_SRC, prep_directed, [], post_directed),
     "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
                       post_directed),
+    # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
+    "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
+    "unified_core_fast": ("tb_updp11_core", CORE_U_SRC, prep_core,
+                          ["-DUNIFIED", "-Ptb_updp11_core.FAST=1"], post_core),
+    "unified_directed": ("tb_updp11_core", CORE_U_SRC, prep_directed, ["-DUNIFIED"], post_directed),
+    "unified_directed_fast": ("tb_updp11_core", CORE_U_SRC, prep_directed,
+                              ["-DUNIFIED", "-Ptb_updp11_core.FAST=1"], post_directed),
 }
 
 

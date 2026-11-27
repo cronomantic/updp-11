@@ -43,6 +43,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `decode` | Decodificador: las micro-ops emitidas hacen lo mismo que el modelo ISA |
 | `core`, `core_fast` | Core completo con programas aleatorios, en lockstep con el modelo ISA |
 | `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado |
+| `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 
 Las variantes `_fast` usan memoria sin esperas; las demás, esperas y latencias aleatorias.
 Los programas de prueba se ensamblan con `tools/asm11.py`, un ensamblador mínimo estilo
