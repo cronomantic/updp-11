@@ -5,16 +5,27 @@
 // (respuestas en orden). Para cada programa k:
 //   - carga prog_<k>.hex y prog_<k>.init (R0..R6, PSW) por la puerta trasera,
 //   - ejecuta hasta HALT (o tiempo agotado),
-//   - escribe trace_<k>.txt: "T pc r0..r6 psw" por instrucción retirada y
-//     "S ..." con el estado final y el rendimiento,
+//   - escribe trace_<k>.txt:
+//       "T pc r0..r6 psw"  por instrucción retirada (o secuencia de trap)
+//       "R"                al subir la petición de interrupción
+//       "I vec pri"        al aceptar el core una interrupción
+//       "S ..."            estado final, pulsos de RESET y rendimiento
 //   - escribe mem_<k>.out con la memoria final.
-// La comparación con el modelo la hace core_check.py.
+// La comparación con el modelo la hacen core_check.py y directed_check.py.
+//
+// Con +devices=1 hay además dispositivos de prueba:
+//   - 177000-177377 (FE00-FEFF): memoria inexistente, responde con err
+//     (también en ibus).
+//   - 177400 (FF00): generador de interrupciones. Escribir una palabra v
+//     programa una petición dentro de v[15:4] ciclos con prioridad v[2:0];
+//     el vector es la palabra de 177402 (FF02). La petición se mantiene hasta
+//     que el core la acepta. Ambas direcciones se escriben también en memoria.
 `timescale 1ns/1ps
 
 module tb_updp11_core;
     parameter N_PROGS   = 40;
     parameter FAST      = 0;        // 1 = sin stall y latencia 1 (rendimiento)
-    parameter MAX_CYC   = 60000;
+    parameter MAX_CYC   = 200000;
     localparam QN = 16;
 
     reg clk = 0, rst = 1;
@@ -25,40 +36,51 @@ module tb_updp11_core;
     wire [1:0]  d_sel;
     wire [15:0] d_wdat;
     reg  [15:0] i_dat = 0, d_dat = 0;
-    reg         i_ack = 0, i_stall = 0, d_ack = 0, d_stall = 0;
+    reg         i_ack = 0, i_err = 0, i_stall = 0, d_ack = 0, d_err = 0, d_stall = 0;
+    reg         irq_req = 0;
+    reg  [2:0]  irq_pri = 0;
+    reg  [8:2]  irq_vec = 0;
     wire        irq_ack, halted, waiting, bus_init;
 
     updp11_core #(.RESET_PC(16'o001000)) dut (
         .clk(clk), .rst(rst),
         .ibus_cyc_o(i_cyc), .ibus_stb_o(i_stb), .ibus_adr_o(i_adr), .ibus_dat_i(i_dat),
-        .ibus_ack_i(i_ack), .ibus_err_i(1'b0), .ibus_stall_i(i_stall),
+        .ibus_ack_i(i_ack), .ibus_err_i(i_err), .ibus_stall_i(i_stall),
         .dbus_cyc_o(d_cyc), .dbus_stb_o(d_stb), .dbus_we_o(d_we), .dbus_adr_o(d_adr),
         .dbus_sel_o(d_sel), .dbus_dat_o(d_wdat), .dbus_dat_i(d_dat),
-        .dbus_ack_i(d_ack), .dbus_err_i(1'b0), .dbus_stall_i(d_stall),
-        .irq_req(1'b0), .irq_pri(3'd0), .irq_vec(7'd0), .irq_ack(irq_ack),
+        .dbus_ack_i(d_ack), .dbus_err_i(d_err), .dbus_stall_i(d_stall),
+        .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
         .halted(halted), .waiting(waiting), .bus_init_o(bus_init)
     );
 
     reg [15:0] mem [0:32767];
+    integer    devices, cyc;
+
+    function nxm(input [15:1] a);
+        nxm = (devices != 0) && (a >= 15'h7F00) && (a < 15'h7F80);
+    endfunction
 
     // ---------------- Esclavo ibus ----------------
     reg [15:0] iq_d [0:QN-1];
+    reg        iq_e [0:QN-1];
     integer    iq_r [0:QN-1];
-    integer    iq_h, iq_t, cyc;
+    integer    iq_h, iq_t;
     always @(posedge clk) begin
         if (rst) begin
-            iq_h = 0; iq_t = 0; i_ack <= 0; i_stall <= 0;
+            iq_h = 0; iq_t = 0; i_ack <= 0; i_err <= 0; i_stall <= 0;
         end else begin
-            if (i_ack) iq_h = iq_h + 1;
+            if (i_ack || i_err) iq_h = iq_h + 1;
             if (i_cyc && i_stb && !i_stall) begin
                 iq_d[iq_t % QN] = mem[i_adr];
+                iq_e[iq_t % QN] = nxm(i_adr);
                 iq_r[iq_t % QN] = FAST ? cyc + 1 : cyc + 1 + ({$random} % 3);
                 iq_t = iq_t + 1;
             end
             if (iq_h != iq_t && iq_r[iq_h % QN] <= cyc + 1) begin
-                i_ack <= 1; i_dat <= iq_d[iq_h % QN];
+                i_ack <= !iq_e[iq_h % QN]; i_err <= iq_e[iq_h % QN];
+                i_dat <= iq_e[iq_h % QN] ? 16'hxxxx : iq_d[iq_h % QN];
             end else begin
-                i_ack <= 0; i_dat <= 16'hxxxx;
+                i_ack <= 0; i_err <= 0; i_dat <= 16'hxxxx;
             end
             i_stall <= FAST ? 1'b0 : (({$random} % 5) == 0);
         end
@@ -66,17 +88,27 @@ module tb_updp11_core;
 
     // ---------------- Esclavo dbus ----------------
     reg [15:0] dq_d [0:QN-1];
+    reg        dq_e [0:QN-1];
     integer    dq_r [0:QN-1];
     integer    dq_h, dq_t;
+    integer    irq_cnt;                 // ciclos hasta la petición (-1 = nada)
     always @(posedge clk) begin
         if (rst) begin
-            dq_h = 0; dq_t = 0; d_ack <= 0; d_stall <= 0;
+            dq_h = 0; dq_t = 0; d_ack <= 0; d_err <= 0; d_stall <= 0;
+            irq_cnt = -1; irq_req <= 0;
         end else begin
-            if (d_ack) dq_h = dq_h + 1;
+            if (d_ack || d_err) dq_h = dq_h + 1;
             if (d_cyc && d_stb && !d_stall) begin
+                dq_e[dq_t % QN] = nxm(d_adr);
                 if (d_we) begin
-                    if (d_sel[0]) mem[d_adr][7:0]  = d_wdat[7:0];
-                    if (d_sel[1]) mem[d_adr][15:8] = d_wdat[15:8];
+                    if (!nxm(d_adr)) begin
+                        if (d_sel[0]) mem[d_adr][7:0]  = d_wdat[7:0];
+                        if (d_sel[1]) mem[d_adr][15:8] = d_wdat[15:8];
+                    end
+                    if (devices != 0 && d_adr == 15'h7F80 && d_sel == 2'b11) begin
+                        irq_cnt = d_wdat[15:4];
+                        irq_pri <= d_wdat[2:0];
+                    end
                     dq_d[dq_t % QN] = 16'hDEAD;
                 end else
                     dq_d[dq_t % QN] = mem[d_adr];
@@ -84,26 +116,37 @@ module tb_updp11_core;
                 dq_t = dq_t + 1;
             end
             if (dq_h != dq_t && dq_r[dq_h % QN] <= cyc + 1) begin
-                d_ack <= 1; d_dat <= dq_d[dq_h % QN];
+                d_ack <= !dq_e[dq_h % QN]; d_err <= dq_e[dq_h % QN];
+                d_dat <= dq_e[dq_h % QN] ? 16'hxxxx : dq_d[dq_h % QN];
             end else begin
-                d_ack <= 0; d_dat <= 16'hxxxx;
+                d_ack <= 0; d_err <= 0; d_dat <= 16'hxxxx;
             end
             d_stall <= FAST ? 1'b0 : (({$random} % 4) == 0);
+
+            // Generador de interrupciones
+            if (irq_ack) irq_req <= 0;
+            if (irq_cnt == 0) begin
+                irq_req <= 1;
+                irq_vec <= mem[15'h7F81][8:2];
+                irq_cnt = -1;
+            end else if (irq_cnt > 0)
+                irq_cnt = irq_cnt - 1;
         end
     end
 
     // ---------------- Programas ----------------
-    integer k, fd, fo, i, retired, uops, r, n_progs;
+    integer k, fd, fo, i, retired, uops, r, n_progs, resets, irqs;
     reg [1023:0] dir, fname;
     reg [15:0] init [0:7];
     reg [15:0] rpc;
-    reg        done;
+    reg        done, irq_q;
 
     always @(posedge clk) cyc = cyc + 1;
 
     initial begin
         if (!$value$plusargs("dir=%s", dir)) dir = ".";
         if (!$value$plusargs("n=%d", n_progs)) n_progs = N_PROGS;
+        if (!$value$plusargs("devices=%d", devices)) devices = 0;
         cyc = 0;
         for (k = 0; k < n_progs; k = k + 1) begin
             $sformat(fname, "%0s/prog_%0d.hex", dir, k);
@@ -124,22 +167,27 @@ module tb_updp11_core;
             @(posedge clk); #1;
             dut.psw_q = init[7];
 
-            retired = 0; uops = 0; done = 0;
+            retired = 0; uops = 0; done = 0; resets = 0; irqs = 0; irq_q = 0;
             for (i = 0; i < MAX_CYC && !done; i = i + 1) begin
                 @(posedge clk);
                 if (dut.w_fire) uops = uops + 1;
+                if (bus_init) resets = resets + 1;
 `ifdef TRACE_W
                 if (dut.x_valid)
-                    $display("  X pc=%h kind=%0d op=%0d rd=%0d rs1=%0d rs2=%0d aimm=%b bimm=%b fa=%h fb=%h xa=%h xb=%h hold=%b ldhaz=%b wwait=%b mfree=%b",
+                    $display("  X pc=%h kind=%0d op=%0d rd=%0d rs1=%0d rs2=%0d aimm=%b bimm=%b fa=%h fb=%h hold=%b ldhaz=%b",
                              dut.x_pc, dut.x_kind, dut.x_op, dut.x_rd, dut.x_rs1, dut.x_rs2, dut.x_a_imm,
-                             dut.x_b_imm, dut.fa, dut.fb, dut.x_a, dut.x_b, dut.x_hold, dut.ld_haz, dut.w_wait, dut.m_free);
-                if (dut.u_valid)
-                    $display("  U kind=%0d rs1=%0d rs2=%0d rr_a=%h rr_b=%h ready=%b", dut.u_kind, dut.u_rs1, dut.u_rs2, dut.rr_a, dut.rr_b, dut.u_ready);
+                             dut.x_b_imm, dut.fa, dut.fb, dut.x_hold, dut.ld_haz);
                 if (dut.w_fire)
-                    $display("  W pc=%h rd=%0d gpr=%b val=%h pswwr=%b psw=%h ld=%b ack=%b dat=%h last=%b",
+                    $display("  W pc=%h rd=%0d gpr=%b val=%h pswwr=%b psw=%h last=%b",
                              dut.w_pc, dut.w_rd, dut.w_gpr_we, dut.w_val, dut.w_psw_wr, dut.w_psw_v,
-                             dut.w_ld, d_ack, d_dat, dut.w_last_q);
+                             dut.w_last_q);
 `endif
+                if (irq_req && !irq_q) $fdisplay(fo, "R");
+                irq_q = irq_req;
+                if (irq_ack) begin
+                    $fdisplay(fo, "I %h %h", {7'd0, irq_vec, 2'b00}, irq_pri);
+                    irqs = irqs + 1;
+                end
                 if (dut.w_fire && dut.w_last_q) begin
                     rpc = dut.w_pc;             // antes de que W avance
                     #1;
@@ -153,8 +201,8 @@ module tb_updp11_core;
             end
             // Vaciar respuestas pendientes de los esclavos
             repeat (8) @(posedge clk);
-            $fdisplay(fo, "S halted=%0d ciclos=%0d instrucciones=%0d uops=%0d",
-                      halted, i, retired, uops);
+            $fdisplay(fo, "S halted=%0d ciclos=%0d instrucciones=%0d uops=%0d resets=%0d irqs=%0d",
+                      halted, i, retired, uops, resets, irqs);
             $fclose(fo);
             $sformat(fname, "%0s/mem_%0d.out", dir, k);
             $writememh(fname, mem);

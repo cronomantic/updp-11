@@ -255,7 +255,8 @@ así la redirección nunca descarta micro-ops de la propia instrucción.
   se refrescan con los adelantos, para no perder valores de productores que se retiran.
 - **Código automodificable**: si un `ST` escribe en las 16 palabras siguientes a su
   instrucción, cuando esa instrucción termina en EX se vacía lo que va detrás y se vuelve a
-  leer desde `next_pc`. No se detecta un store sobre código ya leído por el camino de un salto
+  leer desde `next_pc`; el fetch no pide nada hasta que el store ha llegado a memoria
+  (M y W vacías). No se detecta un store sobre código ya leído por el camino de un salto
   tomado (el destino de un `BR` predicho). Solo tiene sentido si `ibus` y `dbus` ven la misma
   memoria.
 
@@ -295,6 +296,8 @@ ADD PSW,T3,#0    ; ADD PC,T0,#0  (last)
 | `034 (1C)` | TRAP |
 
 - **Interrupciones**: solo entre instrucciones y con el pipeline vacío, si `irq_pri > PSW.prio`.
+  Mientras haya una petición de prioridad suficiente (según el PSW arquitectónico), ID no
+  empieza instrucciones nuevas, para que el pipeline se vacíe.
 - **Traps de instrucción**: ID los conoce al decodificar.
 - **Fallos de datos** (dirección impar en EX, `err` en WB): se vacía lo que va detrás, la
   micro-op que falla no se completa y ID inyecta el trap a `004` con `next_pc` de esa
@@ -317,6 +320,7 @@ casos dudosos, decididos así:
 | `RTS SP` | SP queda con el valor sacado de la pila, sin `+2` (como SIMH) |
 | `MTPS` | Cambia PSW[7:5] y NZVC; no toca el bit T ni el byte alto (no hay modos: siempre kernel) |
 | Escritura en el PSW mapeado | No cambia el bit T; los flags de MOV se aplican antes del dato |
+| `MOV` a memoria cuyo store falla (impar o error de bus) | Los flags no cambian (SIMH sí deja los del MOV); las demás operaciones ya los han puesto antes del store |
 | EIS (MUL, DIV, ASH, ASHC) | Pendiente (fase 4): ahora trap a `010` |
 | MFPI, MTPI, MFPD, MTPD, MFPT, FIS, FPU | Reservadas: trap a `010` |
 | Bit T (traza) | Pendiente: ahora se ignora |
@@ -328,14 +332,16 @@ casos dudosos, decididos así:
 
 | Bloque | LUT4 | ADD | FF | RAM 5K |
 |---|---|---|---|---|
-| `updp11_core` completo | 2814 | 173 | 747 | 0 |
+| `updp11_core` completo | 2846 | 173 | 812 | 0 |
 | de ello: decodificador | 955 | 107 | 153 | 0 |
 | de ello: fetch | 396 | 29 | 143 | 0 |
 | de ello: ALU | 441 | 20 | 0 | 0 |
 | de ello: banco de registros | 15 | 0 | 192 | 0 |
 | de ello: RR/EX/MEM/WB y adelantos | 1007 | 17 | 259 | 0 |
 
-Unos 3.000 LEs de 7.384 (41 %). El banco de registros va en **biestables**
+Unos 3.000 LEs de 7.384 (41 %). El desglose por bloques es de una síntesis anterior; desde
+entonces el PC de cada micro-op viaja hasta WB (para informar de los fallos y, más adelante,
+para la depuración), unos 65 FF más. El banco de registros va en **biestables**
 (`syn_ramstyle = "registers"`): sus multiplexores de lectura quedan en la lógica del core.
 Si Efinity lo infiere en RAM de bloque ocupa 2 bloques y ahorra unas 346 LUT4 y 191 FF; se
 eligió dejar todos los bloques de RAM para la memoria del SoC.

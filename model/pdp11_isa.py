@@ -14,6 +14,12 @@ desviaciones documentadas de esta implementación:
   - Dirección de instrucción impar: trap a 004 apilando el PC impar.
   - EIS, FIS, FPU, MFPI/MTPI, MFPT: reservados (trap a 010) por ahora.
   - PSW mapeado en 177776 (psw_mmio=True): las escrituras no cambian el bit T.
+  - Con odd_trap=True, un acceso de palabra impar a un dato, o un acceso a la
+    zona inexistente nxm=(desde, hasta), provoca un trap a 004 que apila la
+    dirección siguiente a la instrucción completa; los efectos laterales ya
+    hechos se quedan (como el core; los programas de prueba evitan los casos
+    en que el orden importa). Con odd_trap=False lanza OddAddress / NXM.
+  - Un fetch en dirección impar o inexistente: trap a 004 apilando su dirección.
 
 Uso: cpu = CPU(); cpu.r[...] = ...; cpu.mem[...]; cpu.step()
 Un acceso de palabra a dirección impar en un dato lanza OddAddress.
@@ -26,6 +32,33 @@ M16 = 0xFFFF
 
 class OddAddress(Exception):
     pass
+
+
+class NXM(Exception):
+    """Acceso a memoria inexistente."""
+
+
+class _FetchFault(Exception):
+    pass
+
+
+def n_ext(ir):
+    """Palabras de extensión que usa la instrucción ir."""
+    def ext(field):
+        m, r = (field >> 3) & 7, field & 7
+        return int(m in (6, 7) or (r == 7 and m in (2, 3)))
+    b15, op3, op6 = ir >> 15, (ir >> 12) & 7, (ir >> 6) & 0o77
+    if op3 in (1, 2, 3, 4, 5, 6):
+        return ext((ir >> 6) & 0o77) + ext(ir & 0o77)
+    one = False
+    if op3 == 7 and not b15 and ((ir >> 9) & 7) == 4:          # XOR
+        one = True
+    elif op3 == 0:
+        if 0o50 <= op6 <= 0o63 or op6 == 0o67 or (b15 and op6 == 0o64):
+            one = True
+        elif not b15 and (op6 in (0o01, 0o03) or (ir >> 9) == 0o04):
+            one = True
+    return ext(ir & 0o77) if one else 0
 
 
 class _Trap(Exception):
@@ -43,13 +76,20 @@ def sext8(v):
 class CPU:
     PSW_ADDR = 0o177776
 
-    def __init__(self, psw_mmio=True):
+    def __init__(self, psw_mmio=True, odd_trap=False, nxm=None):
         self.r = [0] * 8          # R0..R7 (R7 = PC)
         self.psw = 0
         self.mem = bytearray(65536)
         self.halted = False
         self.waiting = False
         self.psw_mmio = psw_mmio
+        self.odd_trap = odd_trap
+        self.nxm = nxm            # (desde, hasta): rango de bytes inexistente
+        self.resets = 0
+
+    def check_nxm(self, a):
+        if self.nxm and self.nxm[0] <= a < self.nxm[1]:
+            raise NXM(a)
 
     # ---------------------------------------------------------------- memoria
     def is_psw(self, a):
@@ -62,6 +102,7 @@ class CPU:
         a &= M16
         if a & 1:
             raise OddAddress(a)
+        self.check_nxm(a)
         if self.is_psw(a):
             return self.psw
         return self.mem[a] | (self.mem[a + 1] << 8)
@@ -70,6 +111,7 @@ class CPU:
         a &= M16
         if a & 1:
             raise OddAddress(a)
+        self.check_nxm(a)
         if self.is_psw(a):
             self.set_psw_mmio(v & M16)
             return
@@ -78,12 +120,14 @@ class CPU:
 
     def rb(self, a):
         a &= M16
+        self.check_nxm(a)
         if self.is_psw(a):
             return (self.psw >> 8) & 0xFF if a & 1 else self.psw & 0xFF
         return self.mem[a]
 
     def wb(self, a, v):
         a &= M16
+        self.check_nxm(a)
         if self.is_psw(a):
             if a & 1:
                 self.set_psw_mmio((self.psw & 0xFF) | ((v & 0xFF) << 8))
@@ -94,8 +138,8 @@ class CPU:
 
     def fetch(self):
         a = self.r[7]
-        if a & 1:
-            raise OddAddress(a)
+        if a & 1 or (self.nxm and self.nxm[0] <= a < self.nxm[1]):
+            raise _FetchFault(a)
         v = self.mem[a] | (self.mem[(a + 1) & M16] << 8)   # el fetch no ve el PSW mapeado
         self.r[7] = (self.r[7] + 2) & M16
         return v
@@ -198,12 +242,18 @@ class CPU:
         return y
 
     # ---------------------------------------------------------------- ejecución
+    def interrupt(self, vec):
+        """Acepta una interrupción entre instrucciones."""
+        self.waiting = False
+        self.trap(vec, self.r[7])
+
     def step(self):
         ipc = self.r[7]
-        if ipc & 1:
+        try:
+            ir = self.fetch()
+        except _FetchFault:
             self.trap(0o4, ipc)
             return
-        ir = self.fetch()
         regs = list(self.r)
         try:
             self.precheck(ir)
@@ -211,6 +261,13 @@ class CPU:
         except _Trap as t:
             self.r = regs                 # sin efectos laterales
             self.trap(t.vec, (ipc + 2) & M16)
+        except _FetchFault:               # palabra de extensión inexistente
+            self.r = regs
+            self.trap(0o4, ipc)
+        except (OddAddress, NXM):
+            if not self.odd_trap:
+                raise
+            self.trap(0o4, (ipc + 2 + 2 * n_ext(ir)) & M16)
 
     def precheck(self, ir):
         """Modos reservados en cualquier operando: trap antes de ejecutar."""
@@ -306,7 +363,8 @@ class CPU:
             if ir == 4:
                 raise _Trap(0o20)
             if ir == 5:
-                return                                  # RESET
+                self.resets += 1                        # RESET
+                return
             if op6 == 0o01:                             # JMP
                 if dm == 0:
                     raise _Trap(0o4)

@@ -21,6 +21,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "model"))
 sys.path.insert(0, HERE)
 import pdp11_isa  # noqa: E402
+from lockstep import zero_uop, compare, compare_memory  # noqa: E402
 
 N_PROGS = 300
 N_INSTR = 400
@@ -128,17 +129,6 @@ def ext_operands(ir):
 
 def data_addr(rnd):
     return rnd.randrange(PROTECT, 0o177000) & 0xFFFE
-
-
-def zero_uop(ir):
-    """Instrucciones que el decodificador resuelve sin micro-ops (no se retiran)."""
-    if (ir & 0o177400) == 0o000400:                         # BR
-        return True
-    if ir in (0o000240, 0o000260, 0o000000, 0o000001):      # NOP, HALT, WAIT
-        return True
-    if (ir & 0o177700) == 0o000100:                         # JMP destino conocido
-        return (ir & 7) == 7 and ((ir >> 3) & 7) in (1, 2, 3, 6)
-    return False
 
 
 def build(k):
@@ -250,51 +240,24 @@ def check(d, max_report=10):
     bad = 0
     total = 0
     for k in range(N_PROGS):
-        mem, regs, psw, events, cpu = prepare(k)
+        mem, regs, psw, events, _ = prepare(k)
         tpath = os.path.join(d, f"trace_{k}.txt")
         mpath = os.path.join(d, f"mem_{k}.out")
         if not os.path.isfile(tpath) or not os.path.isfile(mpath):
             print(f"ERROR programa {k}: falta la salida del testbench")
             bad += 1
             continue
-        got = []
-        status = None
-        for line in open(tpath):
-            p = line.split()
-            if p[0] == "T":
-                v = [int(x, 16) if all(ch in "0123456789abcdefABCDEF" for ch in x) else -1
-                     for x in p[1:]]            # bits indefinidos (x/z): -1
-                got.append((v[0], tuple(v[1:8]), v[8]))
-            elif p[0] == "S":
-                status = line.strip()
-        msg = None
-        for i, (e, g) in enumerate(zip(events, got)):
-            if e != g:
-                def h(v):
-                    return f"{v:04X}" if v >= 0 else "XXXX"
-
-                def fmt(t):
-                    return (f"PC={h(t[0])} " + " ".join(f"R{j}={h(r)}" for j, r in enumerate(t[1]))
-                            + f" PSW={h(t[2])}")
-                instr = cpu.mem[e[0]] | (cpu.mem[e[0] + 1] << 8) if e[0] < 65535 else 0
-                msg = (f"instrucción {i} ({instr:04X}h = {instr:06o}o):\n   esperado {fmt(e)}"
-                       f"\n   obtenido {fmt(g)}")
-                if i > 0:
-                    msg += f"\n   anterior PC={events[i-1][0]:04X}"
-                break
-        if msg is None and len(got) != len(events):
-            msg = f"{len(got)} instrucciones retiradas, esperadas {len(events)} ({status})"
+        cpu = pdp11_isa.CPU()
+        cpu.mem[:] = mem
+        cpu.r[:7] = regs
+        cpu.r[7] = RESET_PC
+        cpu.psw = psw
+        msg, n = compare(cpu, tpath)
+        if msg is None and n != len(events):
+            msg = f"{n} eventos comparados, esperados {len(events)}"
         if msg is None:
-            words = [int(x, 16) if all(ch in "0123456789abcdefABCDEF" for ch in x.strip()) else -1
-                     for x in open(mpath) if x.strip() and not x.startswith(("@", "//"))]
-            for a in range(0, 65536, 2):
-                ref = cpu.mem[a] | (cpu.mem[a + 1] << 8)
-                if words[a >> 1] != ref:
-                    got_w = words[a >> 1]
-                    msg = (f"memoria [{a:04X}] = {got_w:04X}, esperado {ref:04X}" if got_w >= 0
-                           else f"memoria [{a:04X}] indefinida, esperado {ref:04X}")
-                    break
-        total += len(events)
+            msg = compare_memory(cpu, mpath)
+        total += n
         if msg:
             bad += 1
             if bad <= max_report:

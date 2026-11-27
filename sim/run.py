@@ -49,6 +49,18 @@ def post_core():
     return core_check.check(os.path.join(BUILD, "core"))
 
 
+def prep_directed():
+    import directed_check
+    d = os.path.join(BUILD, "directed")
+    directed_check.gen(d)
+    return ["+dir=" + d.replace("\\", "/"), f"+n={len(directed_check.tests())}", "+devices=1"]
+
+
+def post_directed():
+    import directed_check
+    return directed_check.check(os.path.join(BUILD, "directed"))
+
+
 CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
             "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
             "sim/tb/tb_updp11_core.v"]
@@ -73,6 +85,9 @@ TESTS = {
     "decode": ("tb_updp11_decode", DECODE, prep_decode, [], post_decode),
     "core": ("tb_updp11_core", CORE_SRC, prep_core, [], post_core),
     "core_fast": ("tb_updp11_core", CORE_SRC, prep_core, ["-Ptb_updp11_core.FAST=1"], post_core),
+    "directed": ("tb_updp11_core", CORE_SRC, prep_directed, [], post_directed),
+    "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
+                      post_directed),
 }
 
 

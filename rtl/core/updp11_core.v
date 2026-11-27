@@ -98,6 +98,7 @@ module updp11_core #(
     wire [15:0] ex_redirect_pc;
     wire        fault_w, fault_x;
     wire [15:0] fault_pc;
+    wire [15:0] fault_ipc;              // instrucción que falló (para las trazas)
     wire        id_flush = ex_redirect | fault_w | fault_x;
 
     // =======================================================================
@@ -112,9 +113,14 @@ module updp11_core #(
     wire        f_redirect    = !booted | ex_redirect | (id_redirect & ~id_flush);
     wire [15:0] f_redirect_pc = !booted ? RESET_PC : ex_redirect ? ex_redirect_pc : id_redirect_pc;
 
+    // Tras vaciar por código automodificable, el fetch espera a que el store
+    // llegue a memoria (M y W vacías) antes de volver a leer.
+    reg         smc_hold;
+    wire        smc_flush;              // vaciado por código automodificable (este ciclo)
+
     updp11_fetch fetch (
         .clk(clk), .rst(rst),
-        .redirect(f_redirect), .redirect_pc(f_redirect_pc),
+        .redirect(f_redirect), .redirect_pc(f_redirect_pc), .hold(smc_hold | smc_flush),
         .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2),
         .q_err(q_err), .q_pc(q_pc), .q_consume(q_consume),
         .ibus_cyc_o(ibus_cyc_o), .ibus_stb_o(ibus_stb_o), .ibus_adr_o(ibus_adr_o),
@@ -140,6 +146,7 @@ module updp11_core #(
         .q_pc(q_pc), .q_consume(q_consume),
         .id_redirect(id_redirect), .id_redirect_pc(id_redirect_pc),
         .trap_req(fault_w | fault_x), .trap_vec(16'o000004), .trap_pc(fault_pc),
+        .trap_ipc(fault_ipc),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
         .psw_prio(psw_q[7:5]), .pipe_empty(pipe_empty),
         .halted(id_halted), .waiting(waiting), .idle(id_idle),
@@ -373,7 +380,9 @@ module updp11_core #(
 
     assign ex_redirect    = x_pass & (pc_write | br_redir | smc_redir);
     assign ex_redirect_pc = pc_write ? alu_y : br_redir ? (br_taken ? eb : x_next_pc) : x_next_pc;
+    assign smc_flush      = ex_redirect & smc_redir & ~pc_write & ~br_redir;
     assign fault_pc       = fault_w ? w_next_pc : x_next_pc;
+    assign fault_ipc      = fault_w ? w_pc : x_pc;
 
     // RR -> EX
     wire x_free  = ~x_valid | x_fire;
@@ -403,12 +412,17 @@ module updp11_core #(
         if (rst) begin
             booted  <= 1'b0;
             psw_q   <= RESET_PSW;
+            smc_hold <= 1'b0;
             x_valid <= 1'b0;
             x_smc   <= 1'b0;
             m_valid <= 1'b0;
             w_valid <= 1'b0;
         end else begin
             booted <= 1'b1;
+
+            // Espera del fetch tras un vaciado por código automodificable
+            if (smc_flush)                    smc_hold <= 1'b1;
+            else if (!m_valid && !w_valid)    smc_hold <= 1'b0;
 
             // ---- WB
             if (wb_psw) psw_q <= w_psw_v;

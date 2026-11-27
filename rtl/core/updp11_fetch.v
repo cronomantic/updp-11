@@ -27,6 +27,7 @@ module updp11_fetch #(
     // Redirección (desde ID o EX)
     input  wire          redirect,
     input  wire [15:0]   redirect_pc,
+    input  wire          hold,          // no emitir peticiones nuevas (las en curso siguen)
 
     // Vista de la cola para ID
     output wire [2:0]    q_valid,   // q_valid[i]: hay palabra i
@@ -103,7 +104,7 @@ module updp11_fetch #(
 
     // Hueco para una petición nueva el ciclo siguiente
     wire slot_free = ~(req_valid & ibus_stall_i);
-    wire issue     = slot_free & running_n
+    wire issue     = slot_free & running_n & ~hold
                    & ({1'b0, q_count_n} + {1'b0, inflight_cur_n} < QDEPTH)
                    & (fl_count_n < MAX_INFLIGHT);
 

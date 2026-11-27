@@ -32,7 +32,7 @@ module tb_updp11_fetch;
 
     updp11_fetch #(.QDEPTH(QDEPTH), .MAX_INFLIGHT(MAX_INFLIGHT)) dut (
         .clk(clk), .rst(rst),
-        .redirect(redirect), .redirect_pc(redirect_pc),
+        .redirect(redirect), .redirect_pc(redirect_pc), .hold(1'b0),
         .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2),
         .q_err(q_err), .q_pc(q_pc), .q_consume(q_consume),
         .ibus_cyc_o(cyc), .ibus_stb_o(stb), .ibus_adr_o(adr),

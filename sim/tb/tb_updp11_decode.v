@@ -29,7 +29,7 @@ module tb_updp11_decode;
         .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2), .q_err(3'b000),
         .q_pc(q_pc), .q_consume(q_consume),
         .id_redirect(id_redirect), .id_redirect_pc(id_redirect_pc),
-        .trap_req(1'b0), .trap_vec(16'd0), .trap_pc(16'd0),
+        .trap_req(1'b0), .trap_vec(16'd0), .trap_pc(16'd0), .trap_ipc(16'd0),
         .irq_req(1'b0), .irq_pri(3'd0), .irq_vec(7'd0), .irq_ack(irq_ack),
         .psw_prio(3'd0), .pipe_empty(1'b1),
         .halted(halted), .waiting(waiting), .idle(idle),

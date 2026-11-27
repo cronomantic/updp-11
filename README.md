@@ -41,7 +41,12 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `wb_arb2_*` | Árbitro Wishbone con esperas, abortos y rendimiento |
 | `fetch_*` | Etapa de fetch con redirecciones, pausas y rendimiento |
 | `decode` | Decodificador: las micro-ops emitidas hacen lo mismo que el modelo ISA |
-| `core`, `core_fast` | Core completo en lockstep con el modelo ISA |
+| `core`, `core_fast` | Core completo con programas aleatorios, en lockstep con el modelo ISA |
+| `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado |
+
+Las variantes `_fast` usan memoria sin esperas; las demás, esperas y latencias aleatorias.
+Los programas de prueba se ensamblan con `tools/asm11.py`, un ensamblador mínimo estilo
+MACRO-11 (números en octal; hexadecimal con `0x`).
 
 ## Síntesis
 

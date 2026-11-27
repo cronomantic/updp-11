@@ -45,6 +45,7 @@ module updp11_decode (
     input  wire        trap_req,
     input  wire [15:0] trap_vec,
     input  wire [15:0] trap_pc,
+    input  wire [15:0] trap_ipc,        // dirección de la instrucción que falló (trazas)
 
     // Interrupciones
     input  wire        irq_req,
@@ -495,9 +496,12 @@ module updp11_decode (
     // -----------------------------------------------------------------------
     // Control
     // -----------------------------------------------------------------------
-    wire irq_take = !busy && !u_valid && pipe_empty && irq_req && !halted &&
-                    (irq_pri > psw_prio);
-    wire can_go   = !busy && !halted && !waiting && !irq_take && out_free &&
+    // Con una interrupción pendiente de prioridad suficiente, ID deja de
+    // empezar instrucciones para que el pipeline se vacíe; entonces decide con
+    // el PSW ya exacto (si la prioridad cambió entretanto, sigue sin más).
+    wire irq_want = irq_req && !halted && (irq_pri > psw_prio);
+    wire irq_take = irq_want && !busy && !u_valid && pipe_empty;
+    wire can_go   = !busy && !halted && !waiting && !irq_want && out_free &&
                     q_valid[0] && (fetch_bad || q_valid[len - 2'd1]);
     wire start    = !flush && !trap_req && can_go;
     wire emit     = !flush && !trap_req && out_free &&
@@ -536,6 +540,7 @@ module updp11_decode (
             phase    <= 4'd0;
             tvec     <= trap_vec;
             tpc      <= trap_pc;
+            ipc      <= trap_ipc;
             // HALT/WAIT vistos en un camino especulativo no cuentan
             halted   <= 1'b0;
             waiting  <= 1'b0;
@@ -548,6 +553,7 @@ module updp11_decode (
                 phase    <= 4'd0;
                 tvec     <= {7'd0, irq_vec, 2'b00};
                 tpc      <= q_pc;
+                ipc      <= q_pc;
                 waiting  <= 1'b0;
             end else if (start) begin
                 ir  <= q_w0;
