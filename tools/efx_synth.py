@@ -45,6 +45,7 @@ BLOCKS = {
                       "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v"]),
     # SoC: caché de la SRAM serie
     "cache":   ("updp11_cache",   ["rtl/soc/updp11_cache.v"]),
+    "sdspi":   ("updp11_sdspi",   ["rtl/periph/updp11_sdspi.v"]),
 }
 
 

@@ -152,6 +152,7 @@ DEC_TOP = "tb_updp11_wb_dec"
 SQI = ["rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v", "sim/tb/tb_updp11_sqi.v"]
 CACHE = ["rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v",
          "sim/tb/tb_updp11_cache.v"]
+SDSPI = ["rtl/periph/updp11_sdspi.v", "sim/tb/sdcard_model.v", "sim/tb/tb_updp11_sdspi.v"]
 EIS = ["rtl/core/updp11_eis.v", "sim/tb/tb_updp11_eis.v"]
 EIS_TOP = "tb_updp11_eis"
 
@@ -177,6 +178,9 @@ TESTS = {
     "sqi_h2": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=2"]),
     "cache_h1": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=1"]),
     "cache_h2": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=2"]),
+    # Controlador SPI de tarjeta SD (bloque aparte, aún no está en el SoC)
+    "sdspi_hc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=1"]),
+    "sdspi_sc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=0"]),
     "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),
     "wb_dec_fixed": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=0"]),
     "wb_dec_allvar": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1", f"-P{DEC_TOP}.VAR_ALL=1"]),

@@ -408,7 +408,14 @@ está parada.
 
 ## 8. Periféricos previstos
 
-- GPIO (LEDs/botones), temporizador genérico.
-- SPI/SD (como disco RK05/RL02 sobre imágenes en la tarjeta).
-- Perfil consola: vídeo de tiles/sprites (LCD SPI o VGA por Pmod), sonido PWM, mandos.
+- GPIO (LEDs/botones), temporizador genérico, SPI, I²C.
+- **SD por bloques** (diseño propio, opcional). Ya existe el controlador SPI de la tarjeta,
+  [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v), fuera del SoC: inicialización
+  (CMD0, CMD8, ACMD41, CMD58; SDHC/SDXC y SDSC) y lectura y escritura de bloques de 512
+  bytes con control de flujo, probado contra un modelo de tarjeta
+  ([sim/tb/sdcard_model.v](../sim/tb/sdcard_model.v); pruebas `sdspi_hc` y `sdspi_sc`).
+  Ocupa demasiado (unos 740 LUTs): hay que replantearlo antes de meterlo en el SoC. En la
+  Xyloni, el zócalo SD1 va a `GPIOL_00` (G5, CS), `GPIOL_03` (G4, DI), `GPIOL_09` (J2, SCLK) y
+  `GPIOL_05` (J3, DO).
 - Puente a Wishbone classic para IP de terceros.
+- La consola (vídeo de tiles/sprites, sonido, mandos) irá en su propio proyecto.
