@@ -32,6 +32,16 @@ module tb_soc_pdp11;
         .sram_sio_i(sio)
     );
 
+    // Programa precargado en la RAM de bloques (+ram_lo=, +ram_hi=; sin SRAM)
+    generate if (!HAS_SRAM) begin : g_preload
+        reg [1023:0] f;
+        initial begin
+            #1;
+            if ($value$plusargs("ram_lo=%s", f)) $readmemh(f, soc.g_ram.ram.lo);
+            if ($value$plusargs("ram_hi=%s", f)) $readmemh(f, soc.g_ram.ram.hi);
+        end
+    end endgenerate
+
     // SRAM serie (con HAS_SRAM)
     assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
     assign #1 sio[1] = sio_oe[1] ? sio_o[1] : 1'bz;
@@ -104,10 +114,11 @@ module tb_soc_pdp11;
         integer t;
         begin
             t = 0;
-            while (!(last2 == "@" && last1 == " ") && t < 200000) begin
+            while (!(last2 == "@" && last1 == " ") && t < 200000 && !halted) begin
                 @(posedge clk); t = t + 1;
             end
-            if (t >= 200000) $display("AVISO: no llega el prompt");
+            if (halted) repeat (20 * DIV) @(posedge clk);       // lo que quede por salir
+            else if (t >= 200000) $display("AVISO: no llega el prompt");
             last1 = 0;
         end
     endtask

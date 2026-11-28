@@ -13,6 +13,7 @@ Documentación:
 - [docs/plan.md](docs/plan.md) — fases y verificación.
 - [docs/isa.md](docs/isa.md) — arquitectura y juego de instrucciones (visión del programador).
 - [docs/programar.md](docs/programar.md) — programar el sistema: mapa de memoria, periféricos, monitor, ensamblador, carga y ejemplos.
+- [docs/diag.md](docs/diag.md) — diagnósticos propios: batería autocomprobable para el modelo, el RTL y la placa.
 
 ## Estructura
 
@@ -50,6 +51,11 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado, EIS |
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
+| `soc_sram`, `soc_dbg_sram` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché |
+| `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back, contra el modelo de la 23AA02M |
+| `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
+| `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
+| `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
 | `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |
 | `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
 | `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |

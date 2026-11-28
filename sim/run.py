@@ -125,6 +125,26 @@ def prep_maindec():
     return ["+dir=" + d.replace("\\", "/"), f"+n={n}"]
 
 
+def prep_diag():
+    import diag_check
+    return diag_check.gen(os.path.join(BUILD, "diag"))
+
+
+def post_diag():
+    import diag_check
+    return diag_check.check(os.path.join(BUILD, "diag"))
+
+
+def prep_intr():
+    import intr_check
+    return intr_check.gen(BUILD)
+
+
+def post_intr():
+    import intr_check
+    return intr_check.check(BUILD)
+
+
 def post_maindec():
     import maindec_check
     return maindec_check.check(os.path.join(BUILD, "maindec"))
@@ -194,6 +214,10 @@ TESTS = {
     "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
                       post_directed),
     "soc": ("tb_soc_pdp11", SOC_SRC, prep_soc, [], post_soc),
+    # Diagnósticos propios (tools/diag.py) en el core, en lockstep con el modelo
+    "diag": ("tb_updp11_core", CORE_U_SRC, prep_diag,
+             ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=3000000"], post_diag),
+    "diag_irq": ("tb_soc_pdp11", SOC_SRC, prep_intr, [], post_intr),
     # Diagnósticos de DEC (si están descargados: tools/maindec.py descargar)
     "maindec": ("tb_updp11_core", CORE_U_SRC, prep_maindec,
                 ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=40000",

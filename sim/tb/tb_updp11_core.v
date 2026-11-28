@@ -82,9 +82,11 @@ module tb_updp11_core;
 
     reg [15:0] mem [0:32767];
     integer    devices, cyc;
+    integer    nxm_lo, nxm_hi;          // +nxm_lo/+nxm_hi: otra zona sin memoria (bytes, octal)
 
     function nxm(input [15:1] a);
-        nxm = (devices != 0) && (a >= 15'h7F00) && (a < 15'h7F80);
+        nxm = ((devices != 0) && (a >= 15'h7F00) && (a < 15'h7F80)) ||
+              ({a, 1'b0} >= nxm_lo && {a, 1'b0} < nxm_hi);
     endfunction
 
     // ---------------- Esclavo ibus ----------------
@@ -174,6 +176,8 @@ module tb_updp11_core;
         if (!$value$plusargs("dir=%s", dir)) dir = ".";
         if (!$value$plusargs("n=%d", n_progs)) n_progs = N_PROGS;
         if (!$value$plusargs("devices=%d", devices)) devices = 0;
+        if (!$value$plusargs("nxm_lo=%o", nxm_lo)) nxm_lo = 0;
+        if (!$value$plusargs("nxm_hi=%o", nxm_hi)) nxm_hi = 0;
         cyc = 0;
         for (k = 0; k < n_progs; k = k + 1) begin
             $sformat(fname, "%0s/prog_%0d.hex", dir, k);
