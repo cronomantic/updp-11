@@ -101,6 +101,7 @@ SOC_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp1
            "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v",
            "rtl/soc/updp11_wb_dec.v", "rtl/soc/updp11_wb_ram.v", "rtl/soc/updp11_intc.v",
            "rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v", "rtl/periph/updp11_kw11l.v",
+           "rtl/periph/updp11_swr.v",
            "rtl/soc/updp11_dbg.v", "rtl/soc/updp11_soc_pdp11.v", "sim/tb/tb_soc_pdp11.v"]
 
 def prep_soc_dbg():
@@ -114,6 +115,18 @@ def prep_soc_dbg():
 def post_soc_dbg():
     import dbg_check
     return dbg_check.check(os.path.join(BUILD, "dbg_output.txt"))
+
+
+def prep_maindec():
+    import maindec_check
+    d = os.path.join(BUILD, "maindec")
+    n = maindec_check.gen(d)
+    return ["+dir=" + d.replace("\\", "/"), f"+n={n}"]
+
+
+def post_maindec():
+    import maindec_check
+    return maindec_check.check(os.path.join(BUILD, "maindec"))
 
 
 def post_cargar():
@@ -169,6 +182,10 @@ TESTS = {
     "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
                       post_directed),
     "soc": ("tb_soc_pdp11", SOC_SRC, prep_soc, [], post_soc),
+    # Diagnósticos de DEC (si están descargados: tools/maindec.py descargar)
+    "maindec": ("tb_updp11_core", CORE_U_SRC, prep_maindec,
+                ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=40000",
+                 "-Ptb_updp11_core.START_PC=128"], post_maindec),
     "soc_dbg": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg, [], post_soc_dbg),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),

@@ -12,6 +12,8 @@ Uso desde la línea de órdenes (números en octal; 0x... en hexadecimal):
   python tools/updp11dbg.py dep DIR V1 V2 ...           depositar palabras
   python tools/updp11dbg.py set R V                     registro (r0..r7, pc, sp, psw) = V
   python tools/updp11dbg.py bp 0|1 DIR | off            punto de ruptura
+  python tools/updp11dbg.py sw V                        interruptores de la consola (177570)
+  python tools/updp11dbg.py disp                        registro de visualización (177570)
   python tools/updp11dbg.py load prog.s [--run]         cargar (y ejecutar) un programa
 
 Como biblioteca:
@@ -26,7 +28,8 @@ import time
 
 SIGNATURE = bytes([0xA5, 0x5A, 0xC3, 0x3C])
 
-PING, STATUS, HALT, RUN, STEP, RREG, WREG, RMEM, WMEM, WMEMB, SETBP, EXIT = range(1, 13)
+PING, STATUS, HALT, RUN, STEP, RREG, WREG, RMEM, WMEM, WMEMB, SETBP, EXIT, SETSW, GETDISP = \
+    range(1, 15)
 ST_OK, ST_CRC, ST_CMD, ST_BUS, ST_RUNNING = range(5)
 STATUS_TEXT = {ST_OK: "bien", ST_CRC: "CRC mal", ST_CMD: "orden desconocida",
                ST_BUS: "error de bus", ST_RUNNING: "la CPU no está parada"}
@@ -188,10 +191,42 @@ class Debugger:
         self.command(EXIT)
         self.active = False
 
+    def setsw(self, v):
+        """Interruptores de la consola (lo que lee la CPU en 177570)."""
+        self.check(self.command(SETSW, v), "interruptores")
+
+    def getdisp(self):
+        """Registro de visualización (lo que la CPU escribe en 177570)."""
+        return self.check(self.command(GETDISP), "visualización").value
+
+    def wmem_block(self, items, window=64):
+        """Escribe [(dirección, palabra), ...] en tandas de `window` órdenes sin
+        esperar cada respuesta (la latencia del USB domina si se espera una a
+        una). La placa lo aguanta: cada orden tarda 6 bytes en llegar y su
+        respuesta 5 en salir. Las que fallen o no contesten se repiten una a una."""
+        items = list(items)
+        for i in range(0, len(items), window):
+            chunk = items[i:i + window]
+            self.ser.write(b"".join(packet(WMEM, a, v) for a, v in chunk))
+            raw = self.ser.read(5 * len(chunk))
+            retry = []
+            for k, (a, v) in enumerate(chunk):
+                try:
+                    r = Reply(raw[5 * k:5 * k + 5])
+                    if r.status != ST_OK:
+                        retry.append((a, v))
+                except DebugError:
+                    retry = chunk[k:] if not retry else retry + chunk[k:]
+                    break
+            if retry:
+                time.sleep(0.01)
+                self.ser.reset_input_buffer()
+                for a, v in retry:
+                    self.wmem(a, v)
+
     def load(self, words):
         """Deposita {dirección: palabra}; devuelve cuántas."""
-        for a, w in sorted(words.items()):
-            self.wmem(a, w)
+        self.wmem_block(sorted(words.items()))
         return len(words)
 
 
@@ -266,6 +301,11 @@ def main():
         elif c == "bp":
             n = int(a[0])
             d.setbp(n, None if a[1].lower() == "off" else num(a[1]))
+        elif c == "sw":
+            d.setsw(num(a[0]))
+        elif c == "disp":
+            v = d.getdisp()
+            print(f"visualización: {v:06o} ({v:04X})")
         elif c == "load":
             import asm11
             asm = asm11.Assembler()

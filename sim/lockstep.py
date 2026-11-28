@@ -58,8 +58,11 @@ def fmt(pc, regs, psw):
     return f"PC={h(pc)} " + " ".join(f"R{j}={h(r)}" for j, r in enumerate(regs)) + f" PSW={h(psw)}"
 
 
-def compare(cpu, trace_path, max_steps=500000):
-    """Devuelve (None, n) si todo coincide, o (mensaje, n) con n eventos comparados."""
+def compare(cpu, trace_path, max_steps=500000, allow_running=False):
+    """Devuelve (None, n) si todo coincide, o (mensaje, n) con n eventos comparados.
+
+    allow_running: la traza se cortó por tiempo (programas que no acaban, como
+    los diagnósticos): basta con que coincida lo que hay, sin exigir HALT."""
     events, status = parse_trace(trace_path)
     steps = 0
     last_pc = None
@@ -153,6 +156,9 @@ def compare(cpu, trace_path, max_steps=500000):
                         f"{late} instrucciones y el core no la acepta"), n
         i += 1
         n += 1
+
+    if allow_running:
+        return None, n
 
     # El resto deben ser instrucciones sin micro-ops hasta HALT
     while not cpu.halted:

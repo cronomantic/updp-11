@@ -153,6 +153,7 @@ Todo el mapa está en ese fichero, en parámetros.
 | `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`) | 16 bloques; `017400`–`017777` los usa el monitor |
 | `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `172000` |
 | `177546` (`FF66`) | Reloj de línea KW11-L (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
+| `177570` (`FF78`) | Interruptores / visualización (`updp11_swr`) | Unidos al panel virtual (§7) |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11 (`updp11_dl11`) | 115200 8N1; vectores `060`/`064` (`30`/`34`), BR4 |
 | `177776` (`FFFE`) | PSW | dentro del core |
 | resto | — | `err` → trap a `004` |
@@ -242,6 +243,8 @@ lee y escribe memoria y E/S con la CPU en marcha.
 | `09` / `0A` | WMEM a, b / WMEMB a, b | escribir palabra / byte |
 | `0B` | SETBP a, b | punto de ruptura `b[0]` en a, activo si `b[8]` |
 | `0C` | EXIT | vuelta a la consola |
+| `0D` | SETSW a | interruptores de la consola (lo que la CPU lee en `177570`) = a |
+| `0E` | GETDISP | valor = registro de visualización (lo que la CPU escribe en `177570`) |
 
 Estados: 0 bien, 1 CRC mal (no se ejecuta), 2 orden desconocida, 3 error de bus, 4 la CPU no
 está parada.

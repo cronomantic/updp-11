@@ -11,8 +11,10 @@ modo depuración (la consola no funciona hasta continuar).
 
 Luces y botones, al estilo de los paneles de DEC:
   ADDRESS  dirección del panel (o el PC con la CPU parada)
-  DATA     el último dato examinado o depositado
-  SWITCHES registro de interruptores (pulsar cada uno para cambiarlo)
+  DATA     el último dato examinado o depositado; con la CPU en marcha, el
+           registro de visualización (lo que el programa escribe en 177570)
+  SWITCHES registro de interruptores (pulsar cada uno para cambiarlo); el
+           programa lo lee en 177570
   LOAD ADRS dirección <- interruptores      EXAM  dato <- memoria; avanza +2
   DEP       memoria <- interruptores; avanza  START PC <- dirección y continuar
   CONT      continuar   HALT  parar   STEP  una instrucción
@@ -189,10 +191,12 @@ class Panel:
         self.t_data.grid(row=2, column=5, sticky="w")
         row(3, "SWITCHES")
         self.t_sw = tk.Label(top, fg=TEXT, bg=PANEL, font=("Courier", 11))
-        self.sw = Switches(top, lambda v: self.t_sw.config(text=octhex(v)))
+        self.sw = Switches(top, self.switches_changed)
         self.sw.grid(row=3, column=1, columnspan=4, sticky="w")
         self.t_sw.grid(row=3, column=5, sticky="w")
+        self.sw_ready = False                   # el primer set(0) no va a la placa
         self.sw.set(0)
+        self.sw_ready = True
 
         btns = tk.Frame(root, bg=PANEL, padx=10, pady=6)
         btns.pack(fill="x")
@@ -220,6 +224,11 @@ class Panel:
         self.root.after(50, self.poll_console)
         self.root.after(1000, self.poll_status)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def switches_changed(self, v):
+        self.t_sw.config(text=octhex(v))
+        if self.sw_ready:
+            self.dbg(lambda d: d.setsw(v))
 
     # ------------------------------------------------------------ consola
     def key(self, e):
@@ -291,7 +300,10 @@ class Panel:
             except D.DebugError as e:
                 self.st_dbg.config(text=f"error: {e}")
         elif time.time() - self.last_key > 2.0:
-            self.dbg(lambda d: None)
+            v = self.dbg(lambda d: d.getdisp())
+            if v is not None and not self.halted:
+                self.data = v                   # en marcha: visualización (177570)
+                self.refresh_lights()
         self.root.after(1000, self.poll_status)
 
     def load_adrs(self):

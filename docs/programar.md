@@ -24,6 +24,7 @@ paréntesis: `177560 (FF70)`.
 | `174000`–`177545` (`F800`–`FF65`) | — | Trap a `004` |
 | `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11: `RCSR`, `RBUF`, `XCSR`, `XBUF` | §2.1 |
+| `177570` (`FF78`) | Interruptores / visualización de la consola | §2.5 |
 | `177776` (`FFFE`) | PSW | Dentro de la CPU ([isa.md](isa.md) §6.4) |
 | resto de `177550`–`177777` (`FF68`–`FFFF`) | — | Trap a `004` |
 
@@ -128,6 +129,23 @@ la placa: la DL11 (los dos `IE`, `DONE`, `OVERRUN` y la UART: **un carácter que
 enviando o recibiendo se corta**) y el KW11-L (`IE`, `MONITOR` y su contador). No reinicia
 la CPU (registros, PSW) ni la memoria. Antes de un `RESET`, espere a `READY` si acaba de
 escribir en la consola.
+
+### 2.5 Interruptores y visualización (`177570`)
+
+Como en los paneles de DEC, una sola dirección con dos registros:
+
+- **Leer** `177570 (FF78)` da el registro de **interruptores**: los del panel virtual
+  ([§5.1](#51-depurador-y-panel-frontal)), que el PC manda a la placa al cambiarlos
+  (`python tools/updp11dbg.py sw V` también). Sin panel, valen 0.
+- **Escribir** en él cambia el registro de **visualización**, que el panel muestra en sus
+  luces DATA con la CPU en marcha (`python tools/updp11dbg.py disp` lo lee). Admite `MOVB`
+  a cada byte.
+- RESET (o `bus_init`) pone a 0 la visualización; los interruptores no cambian.
+
+```
+        mov @#177570, r0        ; leer los interruptores
+        mov r0, @#177570        ; y mostrarlos en las luces
+```
 
 ---
 

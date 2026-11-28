@@ -5,6 +5,7 @@
 //   000000-017777 (0000-1FFF)  RAM, 8 KB
 //   172000-173777 (F400-F7FF)  ROM del monitor, 1 KB (arranque en 172000)
 //   177546        (FF66)       reloj de línea KW11-L    vector 100 (40), BR6
+//   177570        (FF78)       interruptores / visualización de la consola
 //   177560-177567 (FF70-FF77)  consola DL11             vectores 060/064 (30/34), BR4
 //   177776        (FFFE)       PSW (dentro del core)
 //
@@ -35,6 +36,7 @@ module updp11_soc_pdp11 #(
     localparam [15:0] ROM_BASE = 16'o172000, ROM_MASK = 16'o176000;   // 1 KB
     localparam [15:0] CON_BASE = 16'o177560, CON_MASK = 16'o177770;   // 8 bytes
     localparam [15:0] CLK_BASE = 16'o177546, CLK_MASK = 16'o177776;   // 2 bytes
+    localparam [15:0] SWR_BASE = 16'o177570, SWR_MASK = 16'o177776;   // 2 bytes
 
     // Reset del sistema: externo o instrucción RESET (INIT del Unibus)
     wire init = rst | bus_init;
@@ -54,6 +56,7 @@ module updp11_soc_pdp11 #(
     wire [15:1] dm_adr;
     wire [1:0]  dm_sel;
     wire [15:0] dm_wdat, dm_rdat;
+    wire [15:0] swr_sw, swr_disp;           // interruptores y visualización (177570)
     wire [15:1] adr;
     wire [1:0]  sel;
     wire [15:0] wdat, rdat;
@@ -88,7 +91,7 @@ module updp11_soc_pdp11 #(
     );
 
     // ------------------------------------------------------- Decodificador
-    localparam NS = 4;
+    localparam NS = 5;
     wire          s_cyc, s_we;
     wire [NS-1:0] s_stb, s_ack, s_err, s_stall;
     wire [15:1]   s_adr;
@@ -98,9 +101,9 @@ module updp11_soc_pdp11 #(
 
     updp11_wb_dec #(
         .N(NS), .PAW(16),
-        .BASES({CLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
-        .MASKS({CLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
-        .VAR_LAT(4'b0000)           // todos de latencia fija: ack al ciclo siguiente, sin stall
+        .BASES({SWR_BASE, CLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
+        .MASKS({SWR_MASK, CLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
+        .VAR_LAT(5'b00000)          // todos de latencia fija: ack al ciclo siguiente, sin stall
     ) dec (
         .clk(clk), .rst(rst),
         .m_cyc_i(b_cyc), .m_stb_i(b_stb), .m_we_i(b_we), .m_adr_i(b_adr), .m_sel_i(b_sel),
@@ -151,7 +154,8 @@ module updp11_soc_pdp11 #(
         .dbg_bp_en(d_bpen), .dbg_bp0(d_bp0), .dbg_bp1(d_bp1),
         .dbg_reg(d_reg), .dbg_rdat(d_rdat), .dbg_we(d_we), .dbg_wdat(d_wdat),
         .m_cyc(dm_cyc), .m_stb(dm_stb), .m_we(dm_we), .m_adr(dm_adr), .m_sel(dm_sel),
-        .m_dat_o(dm_wdat), .m_dat_i(dm_rdat), .m_ack(dm_ack), .m_err(dm_err), .m_stall(dm_stall)
+        .m_dat_o(dm_wdat), .m_dat_i(dm_rdat), .m_ack(dm_ack), .m_err(dm_err), .m_stall(dm_stall),
+        .swr_sw(swr_sw), .swr_disp(swr_disp)
     );
 
     updp11_dl11 con (
@@ -163,6 +167,14 @@ module updp11_soc_pdp11 #(
         .tx_irq(con_tx_irq), .tx_irq_ack(irq_acks[1]),
         .rx_valid(c_rxv), .rx_data(c_rxd), .rx_ferr(c_ferr),
         .tx_start(c_txs), .tx_data(c_txd), .tx_busy(c_txb)
+    );
+
+    updp11_swr swr (
+        .clk(clk), .rst(init),
+        .cyc_i(s_cyc), .stb_i(s_stb[4]), .we_i(s_we), .sel_i(s_sel),
+        .dat_i(s_wdat), .dat_o(s_rdat[4*16 +: 16]), .ack_o(s_ack[4]), .err_o(s_err[4]),
+        .stall_o(s_stall[4]),
+        .sw(swr_sw), .disp(swr_disp)
     );
 
     updp11_kw11l #(.CLK_HZ(CLK_HZ), .LINE_HZ(LINE_HZ)) lclk (

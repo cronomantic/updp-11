@@ -90,7 +90,7 @@ module updp11_decode #(
     input  wire [1:0]  dbg_bp_en,
     input  wire [15:0] dbg_bp0,
     input  wire [15:0] dbg_bp1,
-    output reg  [1:0]  stop_cause,      // 0 depurador, 1 HALT, 2 ruptura, 3 paso
+    output wire [1:0]  stop_cause,      // 0 depurador, 1 HALT, 2 ruptura, 3 paso
     output wire        idle,            // ID sin instrucción en curso ni micro-op pendiente
 
     // Micro-op hacia RR
@@ -628,6 +628,10 @@ module updp11_decode #(
     // =======================================================================
     // Parada: halted (HALT o ruptura, especulativa) y dstop (depurador)
     reg  halted, dstop;
+    // Causa por separado: la de halted (1 HALT, 2 ruptura), que puede ser
+    // especulativa y borrarse en un vaciado, y la del depurador (0 o 3 paso)
+    reg  [1:0] hcause, dcause;
+    assign stop_cause = halted ? hcause : dcause;
     reg  credit;                        // paso a paso: puede empezar una
     reg  skip;                          // no comprobar la ruptura en la siguiente
     reg  s_bpk;                         // la instrucción que acaba de empezar es una ruptura
@@ -663,7 +667,8 @@ module updp11_decode #(
             credit      <= 1'b0;
             skip        <= 1'b0;
             s_bpk       <= 1'b0;
-            stop_cause  <= 2'd0;
+            hcause      <= 2'd1;
+            dcause      <= 2'd0;
             waiting     <= 1'b0;
             u_valid     <= 1'b0;
             id_redirect <= 1'b0;
@@ -692,7 +697,7 @@ module updp11_decode #(
                 busy           <= 1'b0;
                 halted         <= 1'b1;
                 waiting        <= 1'b0;
-                stop_cause     <= 2'd2;
+                hcause         <= 2'd2;
                 id_redirect    <= 1'b1;
                 id_redirect_pc <= s_pc;
             end
@@ -775,7 +780,7 @@ module updp11_decode #(
                 if (!p_trap) begin
                     id_redirect    <= rd_en;
                     id_redirect_pc <= d_k;
-                    if (is_halt) begin halted <= 1'b1; stop_cause <= 2'd1; end
+                    if (is_halt) begin halted <= 1'b1; hcause <= 2'd1; end
                     if (is_wait) waiting <= 1'b1;
                 end
             end
@@ -783,9 +788,11 @@ module updp11_decode #(
 
         // ---- Órdenes del depurador (también durante un vaciado)
         if (!rst) begin
-            if (dbg_halt && !stop) begin
-                dstop      <= 1'b1;
-                stop_cause <= 2'd0;
+            // (una parada especulativa en curso, HALT o ruptura, no cuenta: se
+            // puede borrar en un vaciado y la petición se perdería)
+            if (dbg_halt && !dstop) begin
+                dstop  <= 1'b1;
+                dcause <= 2'd0;
             end
             if (dbg_run) begin
                 dstop  <= 1'b0;
@@ -797,7 +804,7 @@ module updp11_decode #(
                 halted     <= 1'b0;
                 credit     <= 1'b1;
                 skip       <= 1'b1;
-                stop_cause <= 2'd3;
+                dcause     <= 2'd3;
             end
         end
     end

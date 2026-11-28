@@ -29,6 +29,7 @@ module tb_updp11_core;
     parameter N_PROGS   = 40;
     parameter FAST      = 0;        // 1 = sin stall y latencia 1 (rendimiento)
     parameter MAX_CYC   = 200000;
+    parameter START_PC  = 16'o001000;   // dirección de arranque de los programas
     localparam QN = 16;
 
     reg clk = 0, rst = 1;
@@ -51,7 +52,7 @@ module tb_updp11_core;
     assign i_cyc = 1'b0;
     assign i_stb = 1'b0;
     assign i_adr = 15'd0;
-    updp11_core_unified #(.RESET_PC(16'o001000)) dut (
+    updp11_core_unified #(.RESET_PC(START_PC)) dut (
         .clk(clk), .rst(rst),
         .bus_cyc_o(d_cyc), .bus_stb_o(d_stb), .bus_we_o(d_we), .bus_adr_o(d_adr),
         .bus_sel_o(d_sel), .bus_dat_o(d_wdat), .bus_dat_i(d_dat),
@@ -64,7 +65,7 @@ module tb_updp11_core;
     );
 `else
     `define CORE dut
-    updp11_core #(.RESET_PC(16'o001000)) dut (
+    updp11_core #(.RESET_PC(START_PC)) dut (
         .clk(clk), .rst(rst),
         .ibus_cyc_o(i_cyc), .ibus_stb_o(i_stb), .ibus_adr_o(i_adr), .ibus_dat_i(i_dat),
         .ibus_ack_i(i_ack), .ibus_err_i(i_err), .ibus_stall_i(i_stall),

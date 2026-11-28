@@ -3,6 +3,8 @@
 // Lee dbg_input.txt, una acción por línea:
 //   B                  BREAK (20 bits a 0), pausa y la firma A5 5A C3 3C
 //   P b0 b1 ... b5     orden de 6 bytes (hex); espera los 5 de la respuesta
+//   M k                k órdenes (en las k líneas siguientes, 6 bytes cada una)
+//                      seguidas, sin esperar; después espera las 5k respuestas
 //   K b                un byte suelto (hex) por la línea (prueba de resincronización)
 //   W                  espera el prompt del monitor ("@ ")
 //   D n                espera n tiempos de carácter
@@ -70,6 +72,8 @@ module tb_soc_dbg;
 
     integer act = 0, c, n0, i, v;
     reg [7:0] b [0:5];
+    reg [7:0] mb [0:383];               // hasta 64 órdenes seguidas
+    integer   k2;
     initial begin
         fo = $fopen("dbg_output.txt", "w");
         fi = $fopen("dbg_input.txt", "r");
@@ -91,6 +95,15 @@ module tb_soc_dbg;
                 n0 = nrx;
                 for (i = 0; i < 6; i = i + 1) send(b[i]);
                 wait_n(n0, 5);
+            end else if (c == "M") begin
+                r = $fscanf(fi, "%d", v);
+                for (k2 = 0; k2 < v; k2 = k2 + 1) begin
+                    r = $fscanf(fi, "%h %h %h %h %h %h", b[0], b[1], b[2], b[3], b[4], b[5]);
+                    for (i = 0; i < 6; i = i + 1) mb[6 * k2 + i] = b[i];
+                end
+                n0 = nrx;
+                for (i = 0; i < 6 * v; i = i + 1) send(mb[i]);
+                wait_n(n0, 5 * v);
             end else if (c == "K") begin
                 r = $fscanf(fi, "%h", v);
                 send(v[7:0]);

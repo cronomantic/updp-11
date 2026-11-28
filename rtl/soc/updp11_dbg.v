@@ -32,6 +32,8 @@
 //   0A WMEMB a, b      byte en a = b[7:0]
 //   0B SETBP a, b      punto de ruptura b[0] en la dirección a, activo si b[8]
 //   0C EXIT            vuelta a modo consola (tras contestar)
+//   0D SETSW a         interruptores de la consola (177570) = a
+//   0E GETDISP         valor = registro de visualización de la consola
 
 module updp11_dbg #(
     parameter DIV = 289                 // ciclos por bit de la UART
@@ -81,7 +83,11 @@ module updp11_dbg #(
     input  wire [15:0] m_dat_i,
     input  wire        m_ack,
     input  wire        m_err,
-    input  wire        m_stall
+    input  wire        m_stall,
+
+    // Registro de interruptores y visualización de la consola
+    output reg  [15:0] swr_sw,
+    input  wire [15:0] swr_disp
 );
 
     localparam [7:0] SIG0 = 8'hA5, SIG1 = 8'h5A, SIG2 = 8'hC3, SIG3 = 8'h3C;
@@ -177,6 +183,7 @@ module updp11_dbg #(
             busy      <= 1'b0;
             exit_pend <= 1'b0;
             dbg_bp_en <= 2'b00;
+            swr_sw    <= 16'h0000;
             m_cyc     <= 1'b0;
             m_stb     <= 1'b0;
         end else begin
@@ -299,6 +306,8 @@ module updp11_dbg #(
                     respond(8'd0, 16'h0000);
                 end
                 8'h0C: begin exit_pend <= 1'b1; respond(8'd0, 16'h0000); end
+                8'h0D: begin swr_sw <= pa; respond(8'd0, 16'h0000); end
+                8'h0E: respond(8'd0, swr_disp);
                 default: respond(8'd2, 16'h0000);
                 endcase
             end else if (busy) begin

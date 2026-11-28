@@ -4,7 +4,8 @@
 // sim/tests_dbg/core_dbg.s (direcciones fijas). Comprueba: parar por petición,
 // leer y escribir registros, PC y PSW, paso a paso, puntos de ruptura (y
 // continuar desde uno), HALT que para en modo consola y continúa, que parado
-// no se acepta una interrupción y que un paso puede ser la entrada a una.
+// no se acepta una interrupción, que un paso puede ser la entrada a una y que
+// una parada pedida mientras hay un HALT especulativo en vuelo no se pierde.
 `timescale 1ns/1ps
 
 module tb_updp11_core_dbg;
@@ -57,7 +58,7 @@ module tb_updp11_core_dbg;
         .dbg_reg_i(d_reg), .dbg_rdat_o(d_rdat), .dbg_we_i(d_we), .dbg_wdat_i(d_wdat)
     );
 
-    integer errors = 0, n;
+    integer errors = 0, n, k;
     reg [15:0] v;
 
     task fail(input [8*72-1:0] msg);
@@ -197,6 +198,22 @@ module tb_updp11_core_dbg;
         repeat (5) @(negedge clk);
         if (!halted) fail("parar dos veces");
         expect_reg(4'd7, 16'o001212, "parar dos veces: PC");
+
+        // 8. Parar con un HALT especulativo en vuelo (tras un salto hacia
+        // delante predicho no tomado que sí se toma): la petición no se pierde
+        wr(4'd0, 16'd1);
+        wr(4'd7, 16'o001400);
+        for (k = 0; k < 200; k = k + 1) begin
+            pulse_run;
+            repeat (5 + (k % 11)) @(negedge clk);
+            pulse_halt; wait_halted;
+            if (d_cause !== 2'd0) begin
+                errors = errors + 1;
+                $display("ERROR (t=%0t): parada %0d con causa %0d", $time, k, d_cause);
+            end
+        end
+        rd(4'd7, v);
+        if (v != 16'o001400 && v != 16'o001402 && v != 16'o001406) fail("HALT especulativo: PC");
 
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errores", errors);

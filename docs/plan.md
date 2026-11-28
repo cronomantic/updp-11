@@ -7,7 +7,7 @@
 | 1 | Core: ALU, banco de registros, árbitro Wishbone | Testbenches contra modelos de referencia — **hecho** |
 | 2 | Core: pipeline completo, juego base sin EIS, traps | Programas aleatorios y dirigidos en lockstep con el modelo ISA — **hecho** |
 | 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 33,33 MHz** (máximo 34,80): monitor, programa de carga y "Hola, mundo" |
-| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/ejemplos/cuadrados.s`); **depuración y panel frontal hechos y probados en la placa**; faltan los diagnósticos |
+| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/ejemplos/cuadrados.s`); **depuración y panel frontal hechos y probados en la placa**; diagnósticos MAINDEC-11 Tests 1–13 pasan en el modelo, en el core y **en la placa** — **hecha** |
 | 5 | SoC: PSRAM por Pmod + caché, SD como disco | Arranca RT-11 |
 | 6 | Core: MMU KT11 | Unix V6 |
 | — | Perfil consola: vídeo, sonido, mandos, registros de mapeo | Una demo jugable |
@@ -39,6 +39,13 @@
   compartido por el core y el modelo. El testbench añade un generador de interrupciones en
   `177400 (FF00)` y memoria inexistente en `177000–177377 (FE00–FEFF)`.
 - Las pruebas del core (aleatorias y dirigidas) se ejecutan también con `updp11_core_unified`.
+- **Diagnósticos de DEC** (`sim/maindec_check.py`, prueba `maindec`): los MAINDEC-11
+  Tests 1–13 (cintas D0AA–D0MA de 1970: saltos, unarias, binarias, rotaciones,
+  comparaciones, MOV, BIS/BIC/BIT, ADD, SUB, JMP, JSR/RTS/RTI) corren en el core 40.000
+  ciclos cada uno, comparados instrucción a instrucción con el modelo, sin parar y con varias
+  vueltas completas. No están en el repositorio (copyright de DEC):
+  `python tools/maindec.py descargar` los baja de PCjs; sin ellos la prueba avisa y pasa.
+  `python tools/maindec.py modelo` y `placa` los ejecutan en el modelo y en la Xyloni.
 - **Depuración**: `core_dbg` (puerto del core: parar, registros, PC y PSW, paso, rupturas y
   continuar desde una, HALT y continuar, paso que entra en una interrupción) y `soc_dbg` (el
   protocolo por la UART en el SoC con el monitor en marcha: BREAK + firma, memoria y E/S por

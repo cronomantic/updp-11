@@ -21,6 +21,7 @@
         <efx:design_file name="../../rtl/periph/updp11_uart.v" version="default" library="default" />
         <efx:design_file name="../../rtl/periph/updp11_dl11.v" version="default" library="default" />
         <efx:design_file name="../../rtl/periph/updp11_kw11l.v" version="default" library="default" />
+        <efx:design_file name="../../rtl/periph/updp11_swr.v" version="default" library="default" />
         <efx:design_file name="../../rtl/soc/updp11_dbg.v" version="default" library="default" />
         <efx:design_file name="../../rtl/soc/updp11_soc_pdp11.v" version="default" library="default" />
         <efx:design_file name="updp11_xyloni.v" version="default" library="default" />

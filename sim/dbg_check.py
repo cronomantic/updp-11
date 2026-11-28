@@ -64,6 +64,16 @@ def steps():
     p(D.RMEM, 0o2000, check=ok(0xAB34), what="byte alto escrito")
     p(D.RMEM, 0o177564, check=ok(), what="RMEM XCSR (E/S)")
     p(D.RMEM, 0o160000, check=ok(status=D.ST_BUS), what="RMEM sin esclavo: error de bus")
+    # Tanda de 8 escrituras seguidas, sin esperar cada respuesta (wmem_block)
+    burst = [(0o3000 + 2 * k, 0o1111 * (k + 1)) for k in range(8)]
+    lines = [" ".join(f"{x:02x}" for x in D.packet(D.WMEM, a, v)) for a, v in burst]
+    s.append(("M 8\n" + "\n".join(lines), "burst", "8 WMEM seguidas"))
+    for a, v in burst:
+        p(D.RMEM, a, check=ok(v), what=f"tras la tanda: {a:o}")
+    p(D.SETSW, 0o123456, check=ok(), what="interruptores = 123456")
+    p(D.RMEM, 0o177570, check=ok(0o123456), what="177570 da los interruptores")
+    p(D.WMEM, 0o177570, 0o007070, ok(), "escribir la visualización")
+    p(D.GETDISP, check=ok(0o007070), what="GETDISP")
     p(D.WREG, 8, 0o000017, ok(), "PSW = 17")
     p(D.RREG, 8, check=ok(0o000017), what="RREG PSW")
     bad = bytearray(D.packet(D.PING))
@@ -110,6 +120,17 @@ def check(path):
         if got is None:
             print(f"ERROR {what}: la acción no llegó a ejecutarse")
             bad += 1
+            continue
+        if chk == "burst":
+            if len(got) != 40:
+                print(f"ERROR {what}: {len(got)} bytes de respuesta (esperados 40)")
+                bad += 1
+                continue
+            for k in range(8):
+                r = D.Reply(bytes(got[5 * k:5 * k + 5]))
+                if r.status != D.ST_OK:
+                    print(f"ERROR {what}: respuesta {k}: {r}")
+                    bad += 1
             continue
         if line.startswith("P"):
             try:

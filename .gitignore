@@ -17,3 +17,6 @@ abc.history
 boards/*/*.peri.xml
 boards/*/monitor_*.hex
 boards/*/import_issue.csv
+
+# Diagnósticos de DEC (copyright): se descargan con tools/maindec.py
+sw/diag/maindec/
