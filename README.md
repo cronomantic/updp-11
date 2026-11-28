@@ -59,7 +59,6 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |
 | `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
 | `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |
-| `maindec` | Diagnósticos de DEC MAINDEC-11 Tests 1–13 en el core, en lockstep (hay que bajarlos antes: `python tools/maindec.py descargar`) |
 
 Las variantes `_fast` usan memoria sin esperas; las demás, esperas y latencias aleatorias.
 Los programas de prueba se ensamblan con `tools/asm11.py`, un ensamblador mínimo estilo

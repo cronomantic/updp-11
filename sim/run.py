@@ -118,13 +118,6 @@ def post_soc_dbg():
     return dbg_check.check(os.path.join(BUILD, "dbg_output.txt"))
 
 
-def prep_maindec():
-    import maindec_check
-    d = os.path.join(BUILD, "maindec")
-    n = maindec_check.gen(d)
-    return ["+dir=" + d.replace("\\", "/"), f"+n={n}"]
-
-
 def prep_diag():
     import diag_check
     return diag_check.gen(os.path.join(BUILD, "diag"))
@@ -143,11 +136,6 @@ def prep_intr():
 def post_intr():
     import intr_check
     return intr_check.check(BUILD)
-
-
-def post_maindec():
-    import maindec_check
-    return maindec_check.check(os.path.join(BUILD, "maindec"))
 
 
 def post_cargar():
@@ -218,10 +206,6 @@ TESTS = {
     "diag": ("tb_updp11_core", CORE_U_SRC, prep_diag,
              ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=3000000"], post_diag),
     "diag_irq": ("tb_soc_pdp11", SOC_SRC, prep_intr, [], post_intr),
-    # Diagnósticos de DEC (si están descargados: tools/maindec.py descargar)
-    "maindec": ("tb_updp11_core", CORE_U_SRC, prep_maindec,
-                ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=40000",
-                 "-Ptb_updp11_core.START_PC=128"], post_maindec),
     "soc_dbg": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg, [], post_soc_dbg),
     # SoC con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché
     "soc_sram": ("tb_soc_pdp11", SOC_SRC, prep_soc, ["-Ptb_soc_pdp11.HAS_SRAM=1"], post_soc),
@@ -237,6 +221,17 @@ TESTS = {
     "unified_directed_fast": ("tb_updp11_core", CORE_U_SRC, prep_directed,
                               ["-DUNIFIED", "-Ptb_updp11_core.FAST=1"], post_directed),
 }
+
+# Pruebas locales no publicadas: privado/pruebas.py (ignorado por git) puede
+# definir tests(entorno) -> {nombre: (top, fuentes, preparación, argumentos, comprobación)},
+# con este módulo como entorno (BUILD, CORE_U_SRC...).
+_LOCAL = os.path.join(ROOT, "privado", "pruebas.py")
+if os.path.isfile(_LOCAL):
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location("pruebas_locales", _LOCAL)
+    _mod = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_mod)
+    TESTS.update(_mod.tests(sys.modules[__name__]))
 
 
 def run(name):

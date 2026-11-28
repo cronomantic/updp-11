@@ -209,7 +209,7 @@ y §4.12.
 Con la SRAM serie y la caché (§6, `HAS_SRAM = 1`, el valor actual): 6.574 LEs (89 %), 19
 bloques de RAM (16 de datos y 1 de etiquetas de la caché, 2 de la ROM), máximo entre 31,40 y
 32,92 MHz según la colocación de cada compilación (cumple a 31,25 MHz; el camino crítico sigue
-en el árbitro, no en la caché). **Probado en la placa**: `memtest` y MAINDEC con la RAM en la
+en el árbitro, no en la caché). **Probado en la placa**: `memtest` y los diagnósticos ([diag.md](diag.md)) con la RAM en la
 SRAM.
 **Probado en la placa** (con la RAM de bloques): monitor, programa de carga, "Hola, mundo" y EIS
 (`sw/ejemplos/cuadrados.s`, con MUL y DIV). Para 50 MHz
