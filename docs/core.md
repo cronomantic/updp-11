@@ -460,7 +460,7 @@ escrituras de `DIV` y `LO` son siempre incondicionales y el adelanto normal sigu
 |---|---|
 | MUL con el multiplicador de la FPGA (`EIS_MUL_HW = 1`; la Trion T8 tiene 8 de 18×18) | 3 |
 | MUL iterativo, 1 bit/ciclo | 20 |
-| DIV, 1 bit/ciclo / 2 bits/ciclo | 20 / 12 |
+| DIV, 1 bit/ciclo / 2 bits/ciclo | 21 / 13 |
 | ASH, ASHC, 1 bit/ciclo (hasta 32 posiciones) / en un ciclo | 36 / 4 |
 
 La semántica sigue a SIMH (`pdp11_cpu.c`; ver §4.8) y está en `eis_calc` de

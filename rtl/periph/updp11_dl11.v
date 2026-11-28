@@ -51,12 +51,16 @@ module updp11_dl11 (
     reg        rdone, rie, tie, overrun;
     reg  [7:0] rbuf;
     reg        rferr;
-    wire       tx_go = wr && adr_i == 2'd3 && !tx_busy;
+    // El carácter escrito en XBUF se guarda y la UART empieza el ciclo
+    // siguiente: así la escritura del bus no llega combinacionalmente a la UART
+    reg        tx_pend;
+    reg  [7:0] tx_buf;
+    wire       tx_go = wr && adr_i == 2'd3 && !tx_busy && !tx_pend;
 
-    assign tx_start = tx_go;
-    assign tx_data  = dat_i[7:0];
+    assign tx_start = tx_pend & ~tx_busy;
+    assign tx_data  = tx_buf;
 
-    wire tready = !tx_busy;
+    wire tready = !tx_busy && !tx_pend;
 
     // Peticiones de interrupción: flanco de subida de la condición
     reg  rx_cond_q, tx_cond_q, rx_req, tx_req;
@@ -68,10 +72,17 @@ module updp11_dl11 (
     always @(posedge clk) begin
         if (rst) begin
             rdone <= 1'b0; rie <= 1'b0; tie <= 1'b0; overrun <= 1'b0;
-            rbuf <= 8'h00; rferr <= 1'b0; ack_o <= 1'b0;
+            rbuf <= 8'h00; rferr <= 1'b0; ack_o <= 1'b0; tx_pend <= 1'b0;
             rx_cond_q <= 1'b0; tx_cond_q <= 1'b0; rx_req <= 1'b0; tx_req <= 1'b0;
         end else begin
             ack_o <= acc;
+
+            // Transmisión: el carácter espera un ciclo en tx_buf
+            if (tx_go) begin
+                tx_pend <= 1'b1;
+                tx_buf  <= dat_i[7:0];
+            end else if (tx_start)
+                tx_pend <= 1'b0;
 
             // Lectura (con efecto: RBUF borra DONE)
             case (adr_i)

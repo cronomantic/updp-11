@@ -198,8 +198,8 @@ completo. Pines:
 | `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie |
 
 Resultado actual, con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
-1 bit/ciclo) y la interfaz de depuración (§7): 5.536 de 7.384 LEs (75 %), 18 bloques de RAM,
-1 multiplicador, **31,25 MHz** (PLL M=30, DIV=32). La depuración añade un árbitro delante del
+1 bit/ciclo) y la interfaz de depuración (§7): 5.692 de 7.384 LEs (77 %), 18 bloques de RAM,
+1 multiplicador, **31,25 MHz** (PLL M=30, DIV=32; máximo 31,91 MHz). La depuración añade un árbitro delante del
 decodificador y el SoC no llegaba ya a 33,33 MHz (máximo 31,85); se eligió bajar el reloj
 antes que hacer esperar a la CPU entre accesos a datos (de 0 a +19 % de ciclos). Sin
 depuración: 33,33 MHz (máximo 33,56 con EIS, 34,80 sin EIS); ver [core.md](core.md) §4.11

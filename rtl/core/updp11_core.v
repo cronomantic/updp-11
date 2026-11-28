@@ -272,6 +272,7 @@ module updp11_core #(
     reg  [4:0]  x_alu_op;               // operación de la ALU (ADD si no es UK_ALU)
     reg         x_alu_byte;
     reg         x_cc_alu;               // ALU que pone flags (y no escribe el PSW)
+    reg         x_eis_op;               // MUL, DIV, ASH o ASHC: espera a la unidad EIS
     reg  [15:0] x_smc_k;                // imm - next_pc (detección de código automodificable)
     reg         x_smc;                  // store automodificador en esta instrucción
 
@@ -530,7 +531,7 @@ module updp11_core #(
                                    (w_valid && (w_psw_we || w_ld_psw)));
     // EIS: la micro-op de MUL, DIV, ASH o ASHC arranca la unidad en cuanto sus
     // operandos son buenos y espera en EX hasta que termina
-    wire x_eis_run  = x_valid && (x_kind == `UK_EIS) && (x_op[4:2] == 3'd0) && (HAS_EIS != 0);
+    wire x_eis_run  = x_valid && x_eis_op;          // (decodificado en RR)
     reg  eis_go;                        // la unidad trabaja para la micro-op de EX
     wire eis_start  = x_eis_run && !eis_go && !ld_haz && !psw_haz;
     wire eis_wait   = x_eis_run && !(eis_go && eis_done);
@@ -704,6 +705,7 @@ module updp11_core #(
                 x_psw_op <= (~u_a_imm & (u_rs1 == PSWI)) | (u_b_val & (u_rs2 == PSWI));
                 x_alu_op   <= (u_kind == `UK_ALU) ? u_op : `ALU_ADD;
                 x_alu_byte <= (u_kind == `UK_ALU) ? u_byte : 1'b0;
+                x_eis_op   <= (u_kind == `UK_EIS) && (u_op[4:2] == 3'd0) && (HAS_EIS != 0);
                 x_cc_alu   <= (u_kind == `UK_ALU) && (u_rd != PSWI) && u_setcc;
                 x_smc_k    <= u_imm - u_next_pc;
                 x_kind <= u_kind; x_op <= u_op; x_byte <= u_byte; x_rd <= u_rd;

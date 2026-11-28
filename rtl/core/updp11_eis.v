@@ -41,7 +41,8 @@ module updp11_eis #(
 );
 
     localparam OP_MUL = 2'd0, OP_DIV = 2'd1, OP_ASH = 2'd2, OP_ASHC = 2'd3;
-    localparam S_IDLE = 3'd0, S_PREP = 3'd1, S_RUN = 3'd2, S_FIX = 3'd3, S_FIN = 3'd4;
+    localparam S_IDLE = 3'd0, S_PREP = 3'd1, S_RUN = 3'd2, S_FIX = 3'd3, S_FIN = 3'd4,
+               S_DCHK = 3'd5;            // DIV: comprobar el desbordamiento
 
     reg  [2:0]  st;
     reg  [1:0]  cop;
@@ -146,22 +147,20 @@ module updp11_eis #(
                     end
                 end
                 OP_DIV: begin
-                    mag  <= ra[15] ? (16'd0 - ra) : ra;
-                    mag3 <= {2'b00, a_mag} + {1'b0, a_mag, 1'b0};
+                    // Valores absolutos aquí; la comparación, en S_DCHK (dos
+                    // sumas largas seguidas no caben en un ciclo)
+                    mag  <= a_mag;
                     neg  <= ph[15] ^ ra[15];
                     dneg <= ph[15];
                     acc  <= d_mag;
                     cnt  <= (DIV_BITS == 2) ? 6'd8 : 6'd16;
+                    fh   <= ph;
+                    fl   <= pl;
                     if (ra == 16'h0000) begin                       // entre cero
                         fcc <= 4'b0111;
-                        fh <= ph; fl <= pl;
-                        st <= S_FIN;
-                    end else if (d_mag[31:16] >= a_mag) begin       // cociente >= 2^16
-                        fcc <= {ph[15] ^ ra[15], 3'b010};
-                        fh <= ph; fl <= pl;
-                        st <= S_FIN;
+                        st  <= S_FIN;
                     end else
-                        st <= S_RUN;
+                        st <= S_DCHK;
                 end
                 default: begin                                      // ASH, ASHC
                     acc  <= sh_in;
@@ -177,6 +176,15 @@ module updp11_eis #(
                     end
                 end
                 endcase
+            end
+
+            S_DCHK: begin
+                mag3 <= {2'b00, mag} + {1'b0, mag, 1'b0};
+                if (acc[31:16] >= mag) begin                        // cociente >= 2^16
+                    fcc <= {neg, 3'b010};
+                    st  <= S_FIN;                                   // fh, fl = el par
+                end else
+                    st <= S_RUN;
             end
 
             S_RUN: begin
