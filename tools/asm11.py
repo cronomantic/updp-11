@@ -15,6 +15,8 @@ Sintaxis
   .blkw n                     n palabras a cero
   .blkb n                     n bytes a cero
   .even                       alinear a palabra
+  .end [expresión]            fin del programa; la expresión es la dirección de
+                              entrada (como en MACRO-11). Lo que sigue se ignora.
 
 Números: octal por defecto (como en DEC), decimal con punto final (10.),
 hexadecimal con prefijo 0x (0xFF00), carácter con apóstrofo ('A). Expresiones
@@ -25,6 +27,7 @@ Operandos: R0..R7, SP, PC, (R), (R)+, @(R)+, -(R), @-(R), X(R), @X(R),
 #e, @#e, e (relativo al PC), @e (diferido relativo al PC).
 
 Uso como módulo:  words, symbols = assemble(texto)   # words: {dirección: palabra}
+                  a = Assembler(); words, symbols = a.run(texto); a.entry  # entrada o None
 Línea de órdenes: python tools/asm11.py fuente.s   (lista dirección: palabra)
 """
 import re
@@ -90,6 +93,7 @@ class Assembler:
     def __init__(self):
         self.sym = {}
         self.bytes = {}
+        self.entry = None           # dirección de .end, si la hay
         self.pc = 0
         self.final = False
 
@@ -232,12 +236,16 @@ class Assembler:
         for self.final in (False, True):
             self.pc = 0
             self.bytes = {}
+            self.entry = None
+            self.ended = False
             for n, raw in enumerate(text.splitlines(), 1):
                 line = strip_comment(raw).strip()
                 try:
                     self.line(line)
                 except (AsmError, KeyError, IndexError) as e:
                     raise AsmError(f"línea {n}: {e}: {raw.strip()}") from None
+                if self.ended:
+                    break
         return self.words, self.sym
 
     def line(self, line):
@@ -267,6 +275,11 @@ class Assembler:
                 self.emitb(0)
             return
         args = [a for a in re.split(r",(?![^(]*\))", parts[1])] if len(parts) > 1 else []
+        if op == ".END":
+            self.ended = True
+            if args and args[0].strip():
+                self.entry = self.expr(args[0])
+            return
         if op == ".BYTE":
             for a in args:
                 self.emitb(self.expr(a))

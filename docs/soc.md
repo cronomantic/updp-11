@@ -164,6 +164,11 @@ bases: `001000: 012700 15C0`.
 Entradas: `172000` (arranque, con mensaje) y `172002` (vuelta al monitor: un programa puede
 acabar con `JMP @#172002`).
 
+`tools/cargar.py` carga programas a través del monitor: ensambla, deposita con `D` (líneas de
+hasta 60 caracteres), verifica con `E`, ejecuta con `G` en la dirección de `.end` y hace de
+terminal. A 115200 baudios el monitor sigue el ritmo de una línea entera sin perder
+caracteres; la herramienta espera el prompt entre líneas.
+
 ### 5.2 Placa Xyloni
 
 [boards/xyloni/](../boards/xyloni/): top `updp11_xyloni.v`, interfaz `updp11_xyloni.isf` (PLL

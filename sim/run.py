@@ -79,6 +79,11 @@ SOC_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp1
            "rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v", "rtl/periph/updp11_kw11l.v",
            "rtl/soc/updp11_soc_pdp11.v", "sim/tb/tb_soc_pdp11.v"]
 
+def post_cargar():
+    import cargar_check
+    return cargar_check.check()
+
+
 CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
             "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
             "sim/tb/tb_updp11_core.v"]
@@ -110,6 +115,8 @@ TESTS = {
     "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
                       post_directed),
     "soc": ("tb_soc_pdp11", SOC_SRC, prep_soc, [], post_soc),
+    # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
+    "cargar": (None, [], None, [], post_cargar),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
     "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
     "unified_core_fast": ("tb_updp11_core", CORE_U_SRC, prep_core,
@@ -124,6 +131,8 @@ def run(name):
     top, srcs, prep, extra = TESTS[name][:4]
     post = TESTS[name][4] if len(TESTS[name]) > 4 else None
     os.makedirs(BUILD, exist_ok=True)
+    if top is None:                     # prueba solo en Python
+        return post()
     out = os.path.join(BUILD, name + ".vvp")
     cmd = ["iverilog", "-g2005", "-Wall", "-Wno-timescale", "-DSIMULATION",
            "-I", CORE, "-s", top, "-o", out] + extra

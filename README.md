@@ -45,6 +45,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado |
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
+| `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |
 
 Las variantes `_fast` usan memoria sin esperas; las demás, esperas y latencias aleatorias.
 Los programas de prueba se ensamblan con `tools/asm11.py`, un ensamblador mínimo estilo
@@ -68,3 +69,15 @@ python tools/efx_build.py           # bitstream de la Xyloni (boards/xyloni/outf
    `efx_run.bat updp11_xyloni.xml --flow program --pgm_opts mode=jtag`.
 3. Abrir el tercer puerto COM de la Xyloni (interfaz 2 del FT4232H) a 115200 8N1 y pulsar BTN1.
    Aparece el monitor: `E 172000 4`, `D 1000 ...`, `G 1000`.
+
+### Cargar programas
+
+```
+python tools/cargar.py sw/ejemplos/hola.s
+```
+
+Ensambla el programa, lo deposita con órdenes `D` del monitor, lo relee con `E` para
+verificarlo, lo ejecuta en la dirección de `.end inicio` y se queda como terminal
+(Ctrl+] para salir). Busca sola la UART de la Xyloni; si no, `-p COMn`. Opciones:
+`--no-verificar`, `--no-ejecutar`, `--sin-terminal`, `--entrada DIR`. El programa no
+debe usar la ROM ni la zona `017400`–`017777` (pila y búfer del monitor).

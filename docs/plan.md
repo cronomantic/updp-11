@@ -38,6 +38,9 @@
   `177400 (FF00)` y memoria inexistente en `177000–177377 (FE00–FEFF)`.
 - Las pruebas del core (aleatorias y dirigidas) se ejecutan también con `updp11_core_unified`.
 - Más adelante: comparación contra SIMH y diagnósticos de DEC (XXDP).
+- **Programa de carga** (`sim/cargar_check.py`, prueba `cargar`): el binario del monitor corre
+  en el modelo ISA con una DL11 emulada; `tools/cargar.py` carga, verifica y ejecuta
+  `sw/ejemplos/hola.s`, carga un programa de varios tramos y detecta un error de transmisión.
 - **SoC** (`sim/soc_check.py`, `tb_soc_pdp11.v`): un terminal serie simulado teclea órdenes
   al monitor de la ROM, carga dos programas con `D` y los ejecuta: uno escribe por sondeo y otro
   usa las interrupciones del reloj de línea (con WAIT) y de transmisión de la consola. Se
