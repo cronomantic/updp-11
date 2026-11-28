@@ -44,6 +44,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `core`, `core_fast` | Core completo con programas aleatorios, en lockstep con el modelo ISA |
 | `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado |
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
+| `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
 
 Las variantes `_fast` usan memoria sin esperas; las demás, esperas y latencias aleatorias.
 Los programas de prueba se ensamblan con `tools/asm11.py`, un ensamblador mínimo estilo
@@ -56,4 +57,14 @@ Requiere Efinity (se busca en `EFINITY_HOME` o en `C:\Efinity\<versión>`):
 ```
 python tools/efx_synth.py           # todos los bloques y el core
 python tools/efx_synth.py core      # solo el core
+python tools/efx_build.py           # bitstream de la Xyloni (boards/xyloni/outflow/)
 ```
+
+## En la placa
+
+1. Construir: `python tools/efx_build.py`.
+2. Programar la FPGA por JTAG (se pierde al apagar) o la flash de configuración, con el
+   Programmer de Efinity, o desde `boards/xyloni` tras ejecutar el `setup.bat` de Efinity:
+   `efx_run.bat updp11_xyloni.xml --flow program --pgm_opts mode=jtag`.
+3. Abrir el tercer puerto COM de la Xyloni (interfaz 2 del FT4232H) a 115200 8N1 y pulsar BTN1.
+   Aparece el monitor: `E 172000 4`, `D 1000 ...`, `G 1000`.

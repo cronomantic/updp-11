@@ -6,7 +6,7 @@
 |---|---|---|
 | 1 | Core: ALU, banco de registros, árbitro Wishbone | Testbenches contra modelos de referencia — **hecho** |
 | 2 | Core: pipeline completo, juego base sin EIS, traps | Programas aleatorios y dirigidos en lockstep con el modelo ISA — **hecho** |
-| 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz |
+| 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 22,92 MHz** (el monitor responde por la consola); falta subir la frecuencia |
 | 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan |
 | 5 | SoC: PSRAM por Pmod + caché, SD como disco | Arranca RT-11 |
 | 6 | Core: MMU KT11 | Unix V6 |
@@ -38,4 +38,14 @@
   `177400 (FF00)` y memoria inexistente en `177000–177377 (FE00–FEFF)`.
 - Las pruebas del core (aleatorias y dirigidas) se ejecutan también con `updp11_core_unified`.
 - Más adelante: comparación contra SIMH y diagnósticos de DEC (XXDP).
-- **Recursos**: `python tools/efx_synth.py` (Efinity, solo mapeo).
+- **SoC** (`sim/soc_check.py`, `tb_soc_pdp11.v`): un terminal serie simulado teclea órdenes
+  al monitor de la ROM, carga dos programas con `D` y los ejecuta: uno escribe por sondeo y otro
+  usa las interrupciones del reloj de línea (con WAIT) y de transmisión de la consola. Se
+  comprueba la transcripción.
+- **Netlists de Efinity** (lentas; a mano por ahora): las mismas pruebas sobre la salida de la
+  síntesis (`outflow/*.map.v`) con los modelos de primitivas de Efinity
+  (`C:\Efinity\<versión>\sim_models\verilog`): decodificador (verificación semántica), ALU
+  (vectores), fetch (su testbench) y la placa completa (`sim/tb/tb_xyloni_gate.v`: consola
+  serie a 115200 con el monitor). Encontraron un fallo de síntesis de Efinity (core.md §4.10).
+- **Recursos**: `python tools/efx_synth.py` (Efinity, solo mapeo); bitstream y tiempos de la
+  placa: `python tools/efx_build.py`.

@@ -253,8 +253,11 @@ module updp11_decode (
     wire        br_pred = c_ir[7];                  // hacia atrás: tomado
 
     // Traps de instrucción
-    wire fetch_bad = q_pc[0] | q_err[0] |
-                     (q_err[1] & (len >= 2'd2)) | (q_err[2] & (len == 2'd3));
+    // Solo cuentan los errores de palabras válidas de la cola (las demás
+    // posiciones pueden conservar bits de peticiones anteriores)
+    wire fetch_bad = q_pc[0] | (q_err[0] & q_valid[0]) |
+                     (q_err[1] & q_valid[1] & (len >= 2'd2)) |
+                     (q_err[2] & q_valid[2] & (len == 2'd3));
     wire illegal   = jj & d_reg0;
     wire reserved  = ~is_known | ((a_en & a_resv) | (d_en & d_resv));
 

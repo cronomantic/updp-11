@@ -130,13 +130,61 @@ registros de vídeo, sonido y mandos donde convenga; el PSW mapeado puede desact
 
 ---
 
-## 5. Periféricos previstos
+## 5. Perfil "PDP-11 clásico" (implementado)
 
-Todos con interfaz esclavo Wishbone y registros por desplazamiento:
+[rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v): `updp11_core_unified`, decodificador
+`updp11_wb_dec` y estos esclavos. Todo el mapa está en ese fichero, en parámetros.
 
-- UART (con disposición de registros compatible DL11 como opción), temporizador, reloj de
-  línea, GPIO (LEDs/botones), controlador de interrupciones (N fuentes con prioridad y vector
-  configurables, entrega al core una petición ya arbitrada).
+| Rango, octal (hex) | Esclavo | Detalle |
+|---|---|---|
+| `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`) | 16 bloques; `017400`–`017777` los usa el monitor |
+| `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `172000` |
+| `177546` (`FF66`) | Reloj de línea KW11-L (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
+| `177560`–`177567` (`FF70`–`FF77`) | Consola DL11 (`updp11_dl11`) | 115200 8N1; vectores `060`/`064` (`30`/`34`), BR4 |
+| `177776` (`FFFE`) | PSW | dentro del core |
+| resto | — | `err` → trap a `004` |
+
+- **Controlador de interrupciones** (`updp11_intc`): N fuentes con prioridad y vector por
+  parámetros; entrega al core la de mayor prioridad y le devuelve el ack. Los periféricos
+  piden interrupción como en DEC: al pasar a verdadera la condición (indicador e IE).
+- **Instrucción RESET**: `bus_init_o` del core reinicia los periféricos (no la CPU).
+
+### 5.1 Monitor de la ROM
+
+[sw/monitor/monitor.s](../sw/monitor/monitor.s), ensamblado con `tools/asm11.py`. Consola por
+sondeo. Números en octal; con prefijo `0x`, hexadecimal. Cada palabra se muestra en las dos
+bases: `001000: 012700 15C0`.
+
+| Orden | Efecto |
+|---|---|
+| `E dir [n]` | Examina n palabras (1 por defecto) |
+| `D dir v1 v2 ...` | Deposita palabras consecutivas |
+| `G dir` | Ejecuta en `dir` con SP = `017400` |
+
+Entradas: `172000` (arranque, con mensaje) y `172002` (vuelta al monitor: un programa puede
+acabar con `JMP @#172002`).
+
+### 5.2 Placa Xyloni
+
+[boards/xyloni/](../boards/xyloni/): top `updp11_xyloni.v`, interfaz `updp11_xyloni.isf` (PLL
+y pines), restricciones `updp11_xyloni.sdc` y proyecto Efinity `updp11_xyloni.xml`.
+`python tools/efx_build.py` ensambla el monitor, genera el `peri.xml` y ejecuta el flujo
+completo. Pines:
+
+| Señal | Pin | Uso |
+|---|---|---|
+| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 22,92 MHz |
+| `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
+| `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
+| `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie |
+
+Resultado actual: 3.882 de 7.384 LEs (53 %), 18 bloques de RAM, **22,92 MHz** con tiempos
+cumplidos (máximo 23,10 MHz). **Probado en la placa**: el monitor responde por la consola. El camino crítico está en el decodificador (cadena de sumadores
+para el PC y los destinos relativos); llegar a 33 o 50 MHz pide reestructurarlo.
+
+## 6. Periféricos previstos
+
+- GPIO (LEDs/botones), temporizador genérico.
 - SPI/SD (como disco RK05/RL02 sobre imágenes en la tarjeta).
 - Perfil consola: vídeo de tiles/sprites (LCD SPI o VGA por Pmod), sonido PWM, mandos.
 - Puente a Wishbone classic para IP de terceros.

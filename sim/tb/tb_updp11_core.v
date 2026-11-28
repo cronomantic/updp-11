@@ -197,6 +197,10 @@ module tb_updp11_core;
                     $display("  X pc=%h kind=%0d op=%0d rd=%0d rs1=%0d rs2=%0d aimm=%b bimm=%b fa=%h fb=%h hold=%b ldhaz=%b",
                              `CORE.x_pc, `CORE.x_kind, `CORE.x_op, `CORE.x_rd, `CORE.x_rs1, `CORE.x_rs2, `CORE.x_a_imm,
                              `CORE.x_b_imm, `CORE.fa, `CORE.fb, `CORE.x_hold, `CORE.ld_haz);
+                if (`CORE.dec.start && `CORE.dec.fetch_bad)
+                    $display("  ID trap de fetch: q_pc=%h q_err=%b q_valid=%b", `CORE.q_pc, `CORE.q_err, `CORE.q_valid);
+                if (`CORE.fl_q)
+                    $display("  FL redir=%b trap=%b pc=%h tpc=%h tipc=%h", `CORE.fl_redir, `CORE.fl_trap, `CORE.fl_pc, `CORE.fl_tpc, `CORE.fl_tipc);
                 if (`CORE.w_fire)
                     $display("  W pc=%h rd=%0d gpr=%b val=%h pswwr=%b psw=%h last=%b",
                              `CORE.w_pc, `CORE.w_rd, `CORE.w_gpr_we, `CORE.w_val, `CORE.w_psw_wr, `CORE.w_psw_v,

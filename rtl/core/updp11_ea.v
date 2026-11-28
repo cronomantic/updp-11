@@ -41,7 +41,11 @@ module updp11_ea (
     wire [3:0]  rr    = {1'b0, r};
     // Incremento: 1 en bytes salvo SP y PC
     wire [15:0] inc   = (bytesz && r < 3'd6) ? 16'd1 : 16'd2;
-    wire [15:0] pcx   = pcb + 16'd2 + x;    // destino relativo al PC
+    // Destino relativo al PC: pcb + 2 + x. Se escribe sumando solo los bits
+    // altos (pcb es siempre par) porque Efinity 2026.1 sintetiza mal la forma
+    // directa "pcb + 16'd2 + x" (y también separada en dos sumas): el bit 0 del
+    // resultado sale invertido en ~3 % de los casos. Ver docs/core.md §4.9.
+    wire [15:0] pcx   = {pcb[15:1] + x[15:1] + 15'd1, x[0]};
 
     assign has_ext = (mode == 3'd6) || (mode == 3'd7) ||
                      (is_pc && (mode == 3'd2 || mode == 3'd3));

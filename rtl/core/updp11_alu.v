@@ -52,10 +52,12 @@ module updp11_alu (
         endcase
     end
 
-    wire [8:0] sum_lo = {1'b0, add_x[7:0]}  + {1'b0, add_z[7:0]}  + {8'd0, add_c};
-    wire [8:0] sum_hi = {1'b0, add_x[15:8]} + {1'b0, add_z[15:8]} + {8'd0, sum_lo[8]};
-    wire [15:0] sum   = {sum_hi[7:0], sum_lo[7:0]};
-    wire        carry = bm ? sum_lo[8] : sum_hi[8];
+    // Un solo sumador de 17 bits (una cadena de acarreo continua); el acarreo
+    // del byte bajo se deduce del bit 8: s[8] = x[8] ^ z[8] ^ c8
+    wire [16:0] s17   = {1'b0, add_x} + {1'b0, add_z} + {16'd0, add_c};
+    wire [15:0] sum   = s17[15:0];
+    wire        c8    = sum[8] ^ add_x[8] ^ add_z[8];
+    wire        carry = bm ? c8 : s17[16];
 
     // Bits de signo de los operandos del sumador (para el desbordamiento)
     wire sx = bm ? add_x[7] : add_x[15];

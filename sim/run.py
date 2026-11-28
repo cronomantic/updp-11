@@ -61,6 +61,24 @@ def post_directed():
     return directed_check.check(os.path.join(BUILD, "directed"))
 
 
+def prep_soc():
+    import soc_check
+    soc_check.gen(BUILD)                # ROM y órdenes, en el directorio de vvp
+    return []
+
+
+def post_soc():
+    import soc_check
+    return soc_check.check(BUILD)
+
+
+SOC_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
+           "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
+           "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v",
+           "rtl/soc/updp11_wb_dec.v", "rtl/soc/updp11_wb_ram.v", "rtl/soc/updp11_intc.v",
+           "rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v", "rtl/periph/updp11_kw11l.v",
+           "rtl/soc/updp11_soc_pdp11.v", "sim/tb/tb_soc_pdp11.v"]
+
 CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
             "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
             "sim/tb/tb_updp11_core.v"]
@@ -91,6 +109,7 @@ TESTS = {
     "directed": ("tb_updp11_core", CORE_SRC, prep_directed, [], post_directed),
     "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
                       post_directed),
+    "soc": ("tb_soc_pdp11", SOC_SRC, prep_soc, [], post_soc),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
     "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
     "unified_core_fast": ("tb_updp11_core", CORE_U_SRC, prep_core,

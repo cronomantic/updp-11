@@ -9,17 +9,23 @@ Sintaxis
   nombre = expresión          símbolo
   .= expresión                origen (también ". = expresión")
   .word e1, e2, ...           palabras
+  .byte e1, e2, ...           bytes
+  .ascii /texto/              texto (delimitador cualquiera, como en MACRO-11)
+  .asciz /texto/              texto terminado en 0
   .blkw n                     n palabras a cero
+  .blkb n                     n bytes a cero
   .even                       alinear a palabra
 
 Números: octal por defecto (como en DEC), decimal con punto final (10.),
-hexadecimal con prefijo 0x (0xFF00). Expresiones con + y - entre términos
-(números, símbolos y "." = dirección actual).
+hexadecimal con prefijo 0x (0xFF00), carácter con apóstrofo ('A). Expresiones
+con + y - entre términos (números, caracteres, símbolos y "." = dirección
+actual).
 
 Operandos: R0..R7, SP, PC, (R), (R)+, @(R)+, -(R), @-(R), X(R), @X(R),
 #e, @#e, e (relativo al PC), @e (diferido relativo al PC).
 
 Uso como módulo:  words, symbols = assemble(texto)   # words: {dirección: palabra}
+Línea de órdenes: python tools/asm11.py fuente.s   (lista dirección: palabra)
 """
 import re
 import sys
@@ -48,6 +54,28 @@ class AsmError(Exception):
     pass
 
 
+def strip_comment(raw):
+    """Quita el comentario (;...) respetando el texto de .ascii/.asciz; cambia 'c por su código."""
+    out = []
+    i = 0
+    m = re.search(r"\.ASCI[IZ]\s+(\S)", raw, re.I)
+    if m:                                   # texto: hasta el delimitador de cierre
+        end = raw.find(m.group(1), m.end())
+        if end >= 0:
+            return raw[:end + 1]
+    while i < len(raw):
+        ch = raw[i]
+        if ch == "'" and i + 1 < len(raw):      # 'c -> su código, en decimal
+            out.append(f"{ord(raw[i + 1])}.")
+            i += 2
+            continue
+        if ch == ";":
+            break
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def parse_number(tok):
     if re.fullmatch(r"0[xX][0-9a-fA-F]+", tok):
         return int(tok, 16)
@@ -61,7 +89,7 @@ def parse_number(tok):
 class Assembler:
     def __init__(self):
         self.sym = {}
-        self.words = {}
+        self.bytes = {}
         self.pc = 0
         self.final = False
 
@@ -70,8 +98,11 @@ class Assembler:
         s = s.strip()
         if not s:
             raise AsmError("expresión vacía")
-        toks = re.findall(r"0[xX][0-9a-fA-F]+|[0-9]+\.?|[A-Za-z_$.][A-Za-z0-9_$.]*|[+-]", s)
-        if "".join(toks) != s.replace(" ", ""):
+        toks = re.findall(r"'.|0[xX][0-9a-fA-F]+|[0-9]+\.?|[A-Za-z_$.][A-Za-z0-9_$.]*|[+-]|\s+", s)
+        if "".join(toks) != s:
+            raise AsmError(f"expresión no válida: {s}")
+        toks = [t for t in toks if not t.isspace() or t.startswith("'")]
+        if not toks:
             raise AsmError(f"expresión no válida: {s}")
         total, sign, expect_term = 0, 1, True
         for t in toks:
@@ -82,7 +113,9 @@ class Assembler:
                     sign = 1 if t == "+" else -1
                     expect_term = True
                 continue
-            if t == ".":
+            if t.startswith("'"):
+                v = ord(t[1])
+            elif t == ".":
                 v = self.pc
             elif re.match(r"[0-9]", t):
                 v = parse_number(t)
@@ -129,8 +162,21 @@ class Assembler:
     def emit(self, w):
         if self.pc & 1:
             raise AsmError(f"palabra en dirección impar {self.pc:06o}")
-        self.words[self.pc] = w & 0xFFFF
+        self.bytes[self.pc] = w & 0xFF
+        self.bytes[self.pc + 1] = (w >> 8) & 0xFF
         self.pc = (self.pc + 2) & 0xFFFF
+
+    def emitb(self, b):
+        self.bytes[self.pc] = b & 0xFF
+        self.pc = (self.pc + 1) & 0xFFFF
+
+    @property
+    def words(self):
+        w = {}
+        for a in sorted(self.bytes):
+            e = a & 0xFFFE
+            w[e] = self.bytes.get(e, 0) | (self.bytes.get(e + 1, 0) << 8)
+        return w
 
     def instr(self, op, args):
         pc0 = self.pc
@@ -185,9 +231,9 @@ class Assembler:
     def run(self, text):
         for self.final in (False, True):
             self.pc = 0
-            self.words = {}
+            self.bytes = {}
             for n, raw in enumerate(text.splitlines(), 1):
-                line = raw.split(";", 1)[0].strip()
+                line = strip_comment(raw).strip()
                 try:
                     self.line(line)
                 except (AsmError, KeyError, IndexError) as e:
@@ -211,7 +257,24 @@ class Assembler:
             self.sym[m.group(1).upper()] = self.expr(m.group(2)); return
         parts = line.split(None, 1)
         op = parts[0].upper()
+        if op in (".ASCII", ".ASCIZ"):
+            t = parts[1].strip()
+            if len(t) < 2 or t[-1] != t[0]:
+                raise AsmError("texto mal delimitado")
+            for ch in t[1:-1]:
+                self.emitb(ord(ch))
+            if op == ".ASCIZ":
+                self.emitb(0)
+            return
         args = [a for a in re.split(r",(?![^(]*\))", parts[1])] if len(parts) > 1 else []
+        if op == ".BYTE":
+            for a in args:
+                self.emitb(self.expr(a))
+            return
+        if op == ".BLKB":
+            for _ in range(self.expr(args[0])):
+                self.emitb(0)
+            return
         if op == ".WORD":
             for a in args:
                 self.emit(self.expr(a))

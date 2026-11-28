@@ -12,3 +12,8 @@ boards/*/outflow/
 boards/*/work_*/
 boards/*/*.bak
 abc.history
+
+# Placas: ficheros generados por tools/efx_build.py
+boards/*/*.peri.xml
+boards/*/monitor_*.hex
+boards/*/import_issue.csv

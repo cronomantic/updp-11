@@ -94,12 +94,14 @@ module updp11_core #(
     reg  [15:0] psw_q;                  // PSW arquitectónico (escrito en WB)
     reg         booted;
 
-    wire        ex_redirect;
-    wire [15:0] ex_redirect_pc;
-    wire        fault_w, fault_x;
-    wire [15:0] fault_pc;
-    wire [15:0] fault_ipc;              // instrucción que falló (para las trazas)
-    wire        id_flush = ex_redirect | fault_w | fault_x;
+    // Redirecciones y fallos se deciden en EX (o en WB, el error de bus) y se
+    // aplican el ciclo siguiente desde registros (fl_*): así ni la ALU ni el
+    // bus llegan combinacionalmente hasta el fetch y el decodificador.
+    wire        fault_w;                // error de bus en WB (este ciclo)
+    reg         fl_q;                   // vaciado que se aplica este ciclo
+    reg         fl_redir, fl_trap, fl_smc;
+    reg  [15:0] fl_pc, fl_tpc, fl_tipc;
+    wire        id_flush = fl_q;
 
     // =======================================================================
     // IF
@@ -110,13 +112,13 @@ module updp11_core #(
     wire [15:0] q_w0, q_w1, q_w2, q_pc;
     wire [1:0]  q_consume;
 
-    wire        f_redirect    = !booted | ex_redirect | (id_redirect & ~id_flush);
-    wire [15:0] f_redirect_pc = !booted ? RESET_PC : ex_redirect ? ex_redirect_pc : id_redirect_pc;
+    wire        f_redirect    = !booted | (fl_q & fl_redir) | (id_redirect & ~id_flush);
+    wire [15:0] f_redirect_pc = !booted ? RESET_PC : (fl_q & fl_redir) ? fl_pc : id_redirect_pc;
 
     // Tras vaciar por código automodificable, el fetch espera a que el store
     // llegue a memoria (M y W vacías) antes de volver a leer.
     reg         smc_hold;
-    wire        smc_flush;              // vaciado por código automodificable (este ciclo)
+    wire        smc_flush = fl_q & fl_smc;  // vaciado por código automodificable
 
     updp11_fetch fetch (
         .clk(clk), .rst(rst),
@@ -129,32 +131,74 @@ module updp11_core #(
     );
 
     // =======================================================================
-    // ID (su registro de salida es la etapa RR)
+    // ID y búfer de una entrada (skid) hacia RR
     // =======================================================================
-    wire        u_valid, u_ready;
-    wire [2:0]  u_kind;
-    wire [4:0]  u_op;
-    wire        u_byte, u_a_imm, u_b_imm, u_setcc, u_last;
-    wire [3:0]  u_rd, u_rs1, u_rs2;
-    wire [15:0] u_imm, u_next_pc, u_pc;
+    // El decodificador ve un "ready" registrado (búfer vacío): así la espera de
+    // EX no llega combinacionalmente al decodificador ni al fetch. Si EX no
+    // acepta la micro-op, esta queda en el búfer. RR toma la del búfer o la del
+    // decodificador (u_*).
+    wire        d_valid;
+    wire [2:0]  d_kind;
+    wire [4:0]  d_op;
+    wire        d_byte, d_a_imm, d_b_imm, d_setcc, d_last;
+    wire [3:0]  d_rd, d_rs1, d_rs2;
+    wire [15:0] d_imm, d_next_pc, d_pc;
     wire        id_halted, id_idle;
     wire        pipe_empty;
+
+    reg         sk_valid;
+    reg  [2:0]  sk_kind;
+    reg  [4:0]  sk_op;
+    reg         sk_byte, sk_a_imm, sk_b_imm, sk_setcc, sk_last;
+    reg  [3:0]  sk_rd, sk_rs1, sk_rs2;
+    reg  [15:0] sk_imm, sk_next_pc, sk_pc;
 
     updp11_decode dec (
         .clk(clk), .rst(rst | !booted), .flush(id_flush),
         .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2), .q_err(q_err),
         .q_pc(q_pc), .q_consume(q_consume),
         .id_redirect(id_redirect), .id_redirect_pc(id_redirect_pc),
-        .trap_req(fault_w | fault_x), .trap_vec(16'o000004), .trap_pc(fault_pc),
-        .trap_ipc(fault_ipc),
+        .trap_req(fl_q & fl_trap), .trap_vec(16'o000004), .trap_pc(fl_tpc),
+        .trap_ipc(fl_tipc),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
         .psw_prio(psw_q[7:5]), .pipe_empty(pipe_empty),
         .halted(id_halted), .waiting(waiting), .idle(id_idle),
-        .u_valid(u_valid), .u_ready(u_ready), .u_kind(u_kind), .u_op(u_op),
-        .u_byte(u_byte), .u_rd(u_rd), .u_rs1(u_rs1), .u_rs2(u_rs2),
-        .u_a_imm(u_a_imm), .u_b_imm(u_b_imm), .u_imm(u_imm), .u_setcc(u_setcc),
-        .u_last(u_last), .u_next_pc(u_next_pc), .u_pc(u_pc)
+        .u_valid(d_valid), .u_ready(~sk_valid), .u_kind(d_kind), .u_op(d_op),
+        .u_byte(d_byte), .u_rd(d_rd), .u_rs1(d_rs1), .u_rs2(d_rs2),
+        .u_a_imm(d_a_imm), .u_b_imm(d_b_imm), .u_imm(d_imm), .u_setcc(d_setcc),
+        .u_last(d_last), .u_next_pc(d_next_pc), .u_pc(d_pc)
     );
+
+    // Micro-op que ve RR
+    wire        u_valid   = sk_valid | d_valid;
+    wire        u_ready;
+    wire [2:0]  u_kind    = sk_valid ? sk_kind    : d_kind;
+    wire [4:0]  u_op      = sk_valid ? sk_op      : d_op;
+    wire        u_byte    = sk_valid ? sk_byte    : d_byte;
+    wire        u_a_imm   = sk_valid ? sk_a_imm   : d_a_imm;
+    wire        u_b_imm   = sk_valid ? sk_b_imm   : d_b_imm;
+    wire        u_setcc   = sk_valid ? sk_setcc   : d_setcc;
+    wire        u_last    = sk_valid ? sk_last    : d_last;
+    wire [3:0]  u_rd      = sk_valid ? sk_rd      : d_rd;
+    wire [3:0]  u_rs1     = sk_valid ? sk_rs1     : d_rs1;
+    wire [3:0]  u_rs2     = sk_valid ? sk_rs2     : d_rs2;
+    wire [15:0] u_imm     = sk_valid ? sk_imm     : d_imm;
+    wire [15:0] u_next_pc = sk_valid ? sk_next_pc : d_next_pc;
+    wire [15:0] u_pc      = sk_valid ? sk_pc      : d_pc;
+
+    always @(posedge clk) begin
+        if (rst || id_flush)
+            sk_valid <= 1'b0;
+        else if (sk_valid) begin
+            if (u_ready) sk_valid <= 1'b0;
+        end else if (d_valid && !u_ready) begin
+            sk_valid <= 1'b1;
+            sk_kind <= d_kind; sk_op <= d_op; sk_byte <= d_byte; sk_a_imm <= d_a_imm;
+            sk_b_imm <= d_b_imm; sk_setcc <= d_setcc; sk_last <= d_last; sk_rd <= d_rd;
+            sk_rs1 <= d_rs1; sk_rs2 <= d_rs2; sk_imm <= d_imm; sk_next_pc <= d_next_pc;
+            sk_pc <= d_pc;
+        end
+    end
 
     assign halted = id_halted & id_idle & pipe_empty;
 
@@ -188,7 +232,7 @@ module updp11_core #(
 
     wire        m_fire;                 // M avanza este ciclo (definida en MEM)
 
-    assign pipe_empty = !x_valid && !m_valid && !w_valid;
+    assign pipe_empty = !sk_valid && !x_valid && !m_valid && !w_valid;
 
     // =======================================================================
     // WB
@@ -236,23 +280,32 @@ module updp11_core #(
     // =======================================================================
     // EX
     // =======================================================================
-    // Adelanto desde M y W. Una carga en M aún no tiene el dato (riesgo
-    // load-use, ver ld_haz); W solo vale cuando llega su respuesta.
-    wire m_fwd_ok = m_valid & ~m_ld;
-    wire w_fwd_ok = w_valid & ~w_wait;
+    // Adelanto desde M y W, solo de valores ya registrados: el dato de una
+    // carga (en M, o llegando del bus en W) no se adelanta a la ALU; EX espera
+    // (ld_haz) y lo recoge en sus registros de operandos cuando WB lo escribe.
+    wire m_fwd = m_valid & ~m_ld;
+    wire w_fwd = w_valid & ~w_ld;
 
-    reg  [15:0] fwd_a, fwd_b;           // registros adelantados (el PSW va aparte)
+    reg  [15:0] fwd_a, fwd_b;           // operandos para la ALU (el PSW va aparte)
+    reg  [15:0] ref_a, ref_b;           // refresco de los operandos mientras EX espera
     always @* begin
-        if (m_fwd_ok && m_gpr_we && m_rd == x_rs1)        fwd_a = m_res;
-        else if (w_fwd_ok && w_gpr_we && w_rd == x_rs1)   fwd_a = w_val;
-        else                                              fwd_a = x_a;
-        if (m_fwd_ok && m_gpr_we && m_rd == x_rs2)        fwd_b = m_res;
-        else if (w_fwd_ok && w_gpr_we && w_rd == x_rs2)   fwd_b = w_val;
-        else                                              fwd_b = x_b;
+        if (m_fwd && m_gpr_we && m_rd == x_rs1)        fwd_a = m_res;
+        else if (w_fwd && w_gpr_we && w_rd == x_rs1)   fwd_a = w_res;
+        else                                           fwd_a = x_a;
+        if (m_fwd && m_gpr_we && m_rd == x_rs2)        fwd_b = m_res;
+        else if (w_fwd && w_gpr_we && w_rd == x_rs2)   fwd_b = w_res;
+        else                                           fwd_b = x_b;
+        if (m_fwd && m_gpr_we && m_rd == x_rs1)        ref_a = m_res;
+        else if (wb_gpr && w_rd == x_rs1)              ref_a = w_val;
+        else                                           ref_a = x_a;
+        if (m_fwd && m_gpr_we && m_rd == x_rs2)        ref_b = m_res;
+        else if (wb_gpr && w_rd == x_rs2)              ref_b = w_val;
+        else                                           ref_b = x_b;
     end
 
-    wire [15:0] psw_x = (m_valid && m_psw_we && !m_ld_psw) ? m_psw :
-                        (w_fwd_ok && w_psw_wr)             ? w_psw_v : x_psw;
+    wire m_psw_fwd = m_valid && m_psw_we && !m_ld_psw;
+    wire [15:0] psw_x   = m_psw_fwd ? m_psw : (w_valid && w_psw_we && !w_ld_psw) ? w_psw : x_psw;
+    wire [15:0] psw_ref = m_psw_fwd ? m_psw : wb_psw ? w_psw_v : x_psw;
 
     wire [15:0] fa = (x_rs1 == PSWI) ? psw_x : fwd_a;
     wire [15:0] fb = (x_rs2 == PSWI) ? psw_x : fwd_b;
@@ -271,7 +324,9 @@ module updp11_core #(
         .y(alu_y), .cc_out(alu_cc), .cc_we(alu_we)
     );
 
-    wire [15:0] addr    = alu_y;
+    // Dirección de LD/ST con su propio sumador (base + desplazamiento), sin
+    // pasar por los multiplexores de la ALU
+    wire [15:0] addr    = fa + x_imm;
     wire        mmio    = (HAS_PSW_MMIO != 0) && x_mem && (addr[15:1] == PSW_ADDR[15:1]);
     wire        odd     = x_mem && !x_byte && addr[0];
     // Store en la zona de instrucciones que siguen (posiblemente ya leídas)
@@ -317,7 +372,7 @@ module updp11_core #(
     reg  [15:0] e_res, e_psw;
     always @* begin
         e_ld = 1'b0; e_st = 1'b0; e_gpr_we = 1'b0; e_psw_we = 1'b0; e_ld_psw = 1'b0;
-        e_reset = 1'b0; e_res = alu_y; e_psw = psw_x;
+        e_reset = 1'b0; e_res = x_mem ? addr : alu_y; e_psw = psw_x;
         case (x_kind)
             `UK_ALU: begin
                 e_gpr_we = is_gpr(x_rd);
@@ -354,15 +409,21 @@ module updp11_core #(
     end
 
     // Riesgo load-use: la micro-op de EX necesita el resultado (o los flags)
-    // de una carga que está en M. Espera un ciclo, hasta que la carga llega a W.
+    // de una carga que está en M o en W. Espera hasta que WB la escribe.
     wire x_use1    = !x_a_imm && (x_rs1 != `REG_ZERO);
     wire x_use2    = (!x_b_imm || x_kind == `UK_ST) && (x_rs2 != `REG_ZERO);
-    wire x_use_psw = x_setcc || x_kind == `UK_BR || x_kind == `UK_SYS || mmio ||
-                     x_rs1 == PSWI || x_rs2 == PSWI;
-    wire ld_haz    = m_valid && m_ld &&
-                     ((x_use1 && m_gpr_we && m_rd == x_rs1) ||
-                      (x_use2 && m_gpr_we && m_rd == x_rs2) ||
-                      (x_use_psw && m_ld_psw));
+    // (Un LD/ST puede ir al PSW mapeado: cuenta como uso del PSW sin mirar la
+    // dirección, para que la espera no dependa de la ALU.)
+    wire x_use_psw = x_setcc || x_kind == `UK_BR || x_kind == `UK_SYS ||
+                     (x_mem && HAS_PSW_MMIO != 0) || x_rs1 == PSWI || x_rs2 == PSWI;
+    wire ld_haz    = (m_valid && m_ld &&
+                      ((x_use1 && m_gpr_we && m_rd == x_rs1) ||
+                       (x_use2 && m_gpr_we && m_rd == x_rs2) ||
+                       (x_use_psw && m_ld_psw))) ||
+                     (w_valid && w_ld &&
+                      ((x_use1 && w_gpr_we && w_rd == x_rs1) ||
+                       (x_use2 && w_gpr_we && w_rd == x_rs2) ||
+                       (x_use_psw && w_ld_psw)));
 
     // Control de EX: espera si M no avanza, por load-use, o si W espera una
     // respuesta de dbus (sus valores aún no se pueden adelantar)
@@ -370,21 +431,17 @@ module updp11_core #(
     wire x_hold     = x_valid & (~m_free | ld_haz | w_wait);
     wire x_fire     = x_valid & ~x_hold & ~fault_w;
 
-    assign fault_x  = x_fire & odd;
-    wire   x_pass   = x_fire & ~odd;                    // pasa a M
+    wire fault_x    = x_fire & odd;
+    wire x_pass     = x_fire & ~odd;                    // pasa a M
 
     wire br_taken   = br_cond;
     wire br_redir   = (x_kind == `UK_BR) && (br_taken != x_op[4]);
     wire pc_write   = (x_kind == `UK_ALU) && (x_rd == PCI);
     wire smc_redir  = x_last && (x_smc || smc_now);
+    wire ex_redir   = x_pass & (pc_write | br_redir | smc_redir);
+    wire ex_req     = ex_redir | fault_x;               // EX pide vaciar (el ciclo siguiente)
 
-    assign ex_redirect    = x_pass & (pc_write | br_redir | smc_redir);
-    assign ex_redirect_pc = pc_write ? alu_y : br_redir ? (br_taken ? eb : x_next_pc) : x_next_pc;
-    assign smc_flush      = ex_redirect & smc_redir & ~pc_write & ~br_redir;
-    assign fault_pc       = fault_w ? w_next_pc : x_next_pc;
-    assign fault_ipc      = fault_w ? w_pc : x_pc;
-
-    // RR -> EX
+    // RR -> EX. Si EX pide vaciar, lo que entraría en X ya sobra.
     wire x_free  = ~x_valid | x_fire;
     assign u_ready = x_free & ~fault_w;
 
@@ -415,12 +472,26 @@ module updp11_core #(
             booted  <= 1'b0;
             psw_q   <= RESET_PSW;
             smc_hold <= 1'b0;
+            fl_q    <= 1'b0;
             x_valid <= 1'b0;
             x_smc   <= 1'b0;
             m_valid <= 1'b0;
             w_valid <= 1'b0;
         end else begin
             booted <= 1'b1;
+
+            // ---- Vaciado registrado: el error de bus (más antiguo) primero
+            fl_q <= fault_w | ex_req;
+            if (fault_w) begin
+                fl_redir <= 1'b0; fl_trap <= 1'b1; fl_smc <= 1'b0;
+                fl_tpc <= w_next_pc; fl_tipc <= w_pc;
+            end else begin
+                fl_redir <= ex_redir;
+                fl_trap  <= fault_x;
+                fl_smc   <= ex_redir & smc_redir & ~pc_write & ~br_redir;
+                fl_pc    <= pc_write ? alu_y : br_redir ? (br_taken ? eb : x_next_pc) : x_next_pc;
+                fl_tpc   <= x_next_pc; fl_tipc <= x_pc;
+            end
 
             // Espera del fetch tras un vaciado por código automodificable
             if (smc_flush)                    smc_hold <= 1'b1;
@@ -453,25 +524,28 @@ module updp11_core #(
                 end
             end
 
-            // ---- X <- RR
+            // ---- X <- RR: validez (los fallos anulan la micro-op)
             if (fault_w || fault_x) begin
                 x_valid <= 1'b0;
                 x_smc   <= 1'b0;
-            end else if (x_hold) begin
-                // Refrescar operandos: los productores siguen avanzando
-                x_a   <= fwd_a;
-                x_b   <= fwd_b;
-                x_psw <= psw_x;
-            end else begin
+            end else if (!x_hold) begin
                 if (x_fire) x_smc <= (x_smc | smc_now) & ~x_last;
-                x_valid <= u_valid & u_ready & ~id_flush;
-                if (u_valid && u_ready) begin
-                    x_kind <= u_kind; x_op <= u_op; x_byte <= u_byte; x_rd <= u_rd;
-                    x_rs1 <= u_rs1; x_rs2 <= u_rs2; x_a_imm <= u_a_imm; x_b_imm <= u_b_imm;
-                    x_imm <= u_imm; x_setcc <= u_setcc; x_last <= u_last;
-                    x_next_pc <= u_next_pc; x_pc <= u_pc;
-                    x_a <= rr_a; x_b <= rr_b; x_psw <= psw_rr;
-                end
+                x_valid <= u_valid & u_ready & ~id_flush & ~ex_req;
+            end
+            // Datos de X: su carga no depende de los fallos (que salen de la
+            // dirección calculada); si la micro-op se anula, los datos sobran
+            if (x_hold) begin
+                // Refrescar operandos: los productores siguen avanzando (y el
+                // dato de una carga que WB escribe ahora entra aquí)
+                x_a   <= ref_a;
+                x_b   <= ref_b;
+                x_psw <= psw_ref;
+            end else if (u_valid && u_ready) begin
+                x_kind <= u_kind; x_op <= u_op; x_byte <= u_byte; x_rd <= u_rd;
+                x_rs1 <= u_rs1; x_rs2 <= u_rs2; x_a_imm <= u_a_imm; x_b_imm <= u_b_imm;
+                x_imm <= u_imm; x_setcc <= u_setcc; x_last <= u_last;
+                x_next_pc <= u_next_pc; x_pc <= u_pc;
+                x_a <= rr_a; x_b <= rr_b; x_psw <= psw_rr;
             end
         end
     end

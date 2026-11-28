@@ -182,7 +182,7 @@ module updp11_fetch #(
             end
 
             for (k = 0; k < 4; k = k + 1) qd[k] <= qd_n[k];
-            qe <= qe_n;
+            qe <= redirect ? 4'b0000 : qe_n;    // sin errores viejos tras redirigir
 
             // Dirección de la cabeza
             if (redirect) q_pc <= redirect_pc;

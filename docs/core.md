@@ -161,7 +161,7 @@ pipeline clásico con *forwarding*.
 | **IF** | `updp11_fetch` | Pide palabras por `ibus` en secuencia (hasta 2 en vuelo); cola de prefetch de 4 palabras. ID ve las 3 primeras a la vez y retira de 0 a 3 por ciclo. Recibe redirecciones de ID (saltos con destino conocido o predichos) y de EX (fallos de predicción, escrituras en PC). Cada petición en vuelo lleva un bit "viva" que la redirección borra. |
 | **ID** | `updp11_decode`, `updp11_ea` | Toma la instrucción completa de la cola (opcode y extensiones), la retira y la guarda. Genera **1 micro-op por ciclo**, la primera en el mismo ciclo en que empieza. Resuelve los modos con PC (`#n`, `@#a`, `X(PC)`) convirtiéndolos en inmediatos: **las micro-ops nunca leen R7**. Inyecta las secuencias de trap/interrupción. Su registro de salida es la etapa RR. |
 | **RR** | `updp11_core` | Lee el banco de registros (2 puertos) y el PSW, con adelanto del valor que WB escribe en ese mismo ciclo. |
-| **EX** | `updp11_core`, `updp11_alu` | ALU (resultado y NZVC) o sumador de direcciones, condiciones de salto, escrituras en R7 → redirección, PSW mapeado (§4.5), dirección impar (trap a `004`), código automodificable (§4.4). |
+| **EX** | `updp11_core`, `updp11_alu` | ALU (resultado y NZVC); sumador propio para las direcciones de LD/ST; condiciones de salto, escrituras en R7 → redirección, PSW mapeado (§4.5), dirección impar (trap a `004`), código automodificable (§4.4). |
 | **MEM** | `updp11_core` | Petición en `dbus` (byte enables, dato replicado en bytes). Solo se emite si WB no espera una respuesta, o si esta llega en ese mismo ciclo sin error. |
 | **WB** | `updp11_core` | Respuesta de `dbus` (selección de byte, extensión de signo); escribe registros y PSW, incluidos los flags de las cargas (`MOV (R1),R2` pone N y Z). Un `err` del bus vacía lo que va detrás y genera el trap a `004`. |
 
@@ -245,16 +245,25 @@ y `MOV` de registro a memoria pone los flags en el propio `ST`.
 Toda escritura en R7 es la **última** micro-op de su instrucción (JMP, RTS, `MOV x,PC`…),
 así la redirección nunca descarta micro-ops de la propia instrucción.
 
-### 4.4 Riesgos y adelantos (forwarding)
+### 4.4 Riesgos, adelantos y vaciados
 
-- **EX** toma cada operando de la etapa M (resultado de la micro-op anterior) o de W
-  (incluido el dato de una carga que llega ese ciclo); **RR** toma el valor que WB escribe en
-  ese mismo ciclo. El PSW se adelanta igual que un registro, así que MTPS, RTI o las
-  escrituras en el PSW mapeado no necesitan vaciar el pipeline.
-- **Load-use**: si la micro-op de EX necesita el resultado o los flags de una carga que está en
-  M, espera un ciclo (la carga pasa a W y se adelanta desde allí).
+- **Adelantos a EX**: cada operando puede venir de la etapa M o de W, pero solo de valores ya
+  registrados (resultados de la ALU). El dato de una carga no se adelanta a la ALU: EX espera
+  y lo recoge en sus registros de operandos el ciclo en que WB lo escribe. **RR** toma el
+  valor que WB escribe en ese mismo ciclo. El PSW se adelanta igual que un registro, así que
+  MTPS, RTI o las escrituras en el PSW mapeado no necesitan vaciar el pipeline.
+- **Load-use**: si la micro-op de EX necesita el resultado o los flags de una carga (en M o en
+  W), espera: 2 ciclos de burbuja con memoria sin esperas. Un LD/ST cuenta siempre como uso
+  del PSW (podría ir al PSW mapeado), para que la espera no dependa de la dirección calculada.
 - Si WB espera la respuesta de `dbus`, EX tampoco avanza. Mientras EX espera, sus operandos
-  se refrescan con los adelantos, para no perder valores de productores que se retiran.
+  se refrescan, para no perder valores de productores que se retiran.
+- **Vaciados registrados**: las redirecciones (escritura en PC, fallo de predicción, código
+  automodificable) y los fallos (dirección impar en EX, error de bus en WB) se deciden en un
+  ciclo y se aplican el siguiente desde registros: se vacía ID, se redirige el fetch o se pide
+  el trap. Lo que entraría en EX en el ciclo de la decisión se descarta. Así ni la ALU ni el
+  bus llegan combinacionalmente al fetch y al decodificador.
+- **Búfer de una entrada (skid) entre ID y RR**: el decodificador ve un "ready" registrado;
+  si EX no acepta una micro-op, esta espera en el búfer.
 - **Código automodificable**: si un `ST` escribe en las 16 palabras siguientes a su
   instrucción, cuando esa instrucción termina en EX se vacía lo que va detrás y se vuelve a
   leer desde `next_pc`; el fetch no pide nada hasta que el store ha llegado a memoria
@@ -334,8 +343,8 @@ casos dudosos, decididos así:
 
 | Bloque | LUT4 | ADD | FF | RAM 5K |
 |---|---|---|---|---|
-| `updp11_core` completo | 2889 | 173 | 812 | 0 |
-| `updp11_core_unified` (core + árbitro) | 2919 | 173 | 820 | 0 |
+| `updp11_core` completo | 2870 | 189 | 1000 | 0 |
+| `updp11_core_unified` (core + árbitro) | 2989 | 189 | 940 | 0 |
 | de ello: decodificador | 955 | 107 | 153 | 0 |
 | de ello: fetch | 396 | 29 | 143 | 0 |
 | de ello: ALU | 441 | 20 | 0 | 0 |
@@ -344,10 +353,26 @@ casos dudosos, decididos así:
 
 Unos 3.000 LEs de 7.384 (41 %). El desglose por bloques es de una síntesis anterior; desde
 entonces el PC de cada micro-op viaja hasta WB (para informar de los fallos y, más adelante,
-para la depuración), unos 65 FF más. El banco de registros va en **biestables**
+para la depuración) y se añadieron el vaciado registrado y el búfer entre ID y RR (§4.4),
+unos 250 FF más. Dentro del SoC de la Xyloni el core cierra tiempos a 22,92 MHz. El banco de registros va en **biestables**
 (`syn_ramstyle = "registers"`): sus multiplexores de lectura quedan en la lógica del core.
 Si Efinity lo infiere en RAM de bloque ocupa 2 bloques y ahorra unas 346 LUT4 y 191 FF; se
 eligió dejar todos los bloques de RAM para la memoria del SoC.
+
+### 4.10 Un fallo de síntesis de Efinity (2026.1)
+
+Efinity sintetiza mal la suma `pcb + 16'd2 + x` (el destino relativo al PC en
+`updp11_ea.v`): en la netlist el bit 0 del resultado sale invertido en ~3 % de las entradas
+(3.177 de 100.000; igual si la suma se separa en dos señales). En la placa, `JSR PC,puts` del
+monitor saltaba a una dirección impar, el trap a `004` llevaba a la RAM vacía y la CPU acababa
+en `HALT`. La simulación del RTL no lo podía ver.
+
+Se evita escribiendo la suma solo sobre los bits altos (`pcb` es par):
+`{pcb[15:1] + x[15:1] + 15'd1, x[0]}`, que da 0 diferencias.
+
+Por eso las netlists de Efinity también se verifican (ver [plan.md](plan.md)): la del
+decodificador con la verificación semántica, la de la ALU con sus vectores, la del fetch con
+su testbench y la de la placa completa con una consola serie simulada.
 
 ---
 

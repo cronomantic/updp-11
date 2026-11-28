@@ -29,6 +29,7 @@ BLOCKS = {
     "regfile": ("updp11_regfile", ["rtl/core/updp11_regfile.v"]),
     "wb_arb2": ("updp11_wb_arb2", ["rtl/core/updp11_wb_arb2.v"]),
     "fetch":   ("updp11_fetch",   ["rtl/core/updp11_fetch.v"]),
+    "ea":      ("updp11_ea",      ["rtl/core/updp11_ea.v"]),
     "decode":  ("updp11_decode",  ["rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v"]),
     "core":    ("updp11_core",    ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v",
                                    "rtl/core/updp11_fetch.v", "rtl/core/updp11_ea.v",
@@ -62,9 +63,13 @@ def env_for(home):
         "EFXIPM_HOME": home + "/ipm",
         "PYTHONHOME": home + "/python311",
         "QT_PLUGIN_PATH": home + "/python311",
+        "EFXSVF_HOME": home + "/debugger/svf_player",
+        "EFXSERDESDBG_HOME": home + "/debugger/serdes_debug_tool",
+        "EFINITY_USER_DIR_INI": (os.environ.get("LOCALAPPDATA", "") + "/efinity/user_dir.ini").replace("\\", "/"),
+        "QT_QPA_PLATFORM_PLUGIN_PATH": home + "/python311/platforms",
     })
-    env["PATH"] = os.pathsep.join([home + "/python311/bin", home + "/bin", home + "/scripts",
-                                   env.get("PATH", "")])
+    env["PATH"] = os.pathsep.join([home + "/python311/bin", home + "/bin", home + "/pgm/bin",
+                                   home + "/scripts", env.get("PATH", "")])
     return env
 
 
