@@ -24,8 +24,16 @@ def prep_alu():
     return ["+vectors=" + path.replace("\\", "/")]
 
 
-def prep_decode():
+def prep_eis():
+    import eis_check
+    path = os.path.join(BUILD, "eis_vectors.txt")
+    eis_check.gen(path)
+    return [f"+vectors={path}"]
+
+
+def prep_decode(eis=True):
     import decode_check
+    decode_check.EIS = eis
     cases = os.path.join(BUILD, "decode_cases.hex")
     decode_check.gen(cases)
     dump = os.path.join(BUILD, "decode_dump.txt")
@@ -35,6 +43,10 @@ def prep_decode():
 def post_decode():
     import decode_check
     return decode_check.check(os.path.join(BUILD, "decode_dump.txt"))
+
+
+def prep_decode_noeis():
+    return prep_decode(eis=False)
 
 
 def prep_core():
@@ -73,7 +85,7 @@ def post_soc():
 
 
 SOC_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
-           "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
+           "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_eis.v", "rtl/core/updp11_core.v",
            "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v",
            "rtl/soc/updp11_wb_dec.v", "rtl/soc/updp11_wb_ram.v", "rtl/soc/updp11_intc.v",
            "rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v", "rtl/periph/updp11_kw11l.v",
@@ -85,7 +97,7 @@ def post_cargar():
 
 
 CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
-            "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
+            "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_eis.v", "rtl/core/updp11_core.v",
             "sim/tb/tb_updp11_core.v"]
 
 CORE_U_SRC = CORE_SRC[:-1] + ["rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v",
@@ -98,6 +110,8 @@ FETCH = ["rtl/core/updp11_fetch.v", "sim/tb/tb_updp11_fetch.v"]
 FETCH_TOP = "tb_updp11_fetch"
 DEC = ["rtl/soc/updp11_wb_dec.v", "sim/tb/tb_updp11_wb_dec.v"]
 DEC_TOP = "tb_updp11_wb_dec"
+EIS = ["rtl/core/updp11_eis.v", "sim/tb/tb_updp11_eis.v"]
+EIS_TOP = "tb_updp11_eis"
 
 # nombre -> (top, fuentes, preparación opcional, argumentos extra de iverilog)
 TESTS = {
@@ -109,11 +123,19 @@ TESTS = {
     "fetch_2_4": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=2", f"-P{FETCH_TOP}.QDEPTH=4"]),
     "fetch_1_4": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=1", f"-P{FETCH_TOP}.QDEPTH=4"]),
     "fetch_2_3": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=2", f"-P{FETCH_TOP}.QDEPTH=3"]),
+    "eis_hw_r2_iter": (EIS_TOP, EIS, prep_eis, [f"-P{EIS_TOP}.MUL_HW=1", f"-P{EIS_TOP}.DIV_BITS=1",
+                                                f"-P{EIS_TOP}.SHIFT_BARREL=0"]),
+    "eis_it_r4_barrel": (EIS_TOP, EIS, prep_eis, [f"-P{EIS_TOP}.MUL_HW=0", f"-P{EIS_TOP}.DIV_BITS=2",
+                                                  f"-P{EIS_TOP}.SHIFT_BARREL=1"]),
+    "eis_hw_r4_barrel": (EIS_TOP, EIS, prep_eis, [f"-P{EIS_TOP}.MUL_HW=1", f"-P{EIS_TOP}.DIV_BITS=2",
+                                                  f"-P{EIS_TOP}.SHIFT_BARREL=1"]),
     "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),
     "wb_dec_fixed": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=0"]),
     "wb_dec_allvar": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1", f"-P{DEC_TOP}.VAR_ALL=1"]),
     # Con comprobación posterior en Python
     "decode": ("tb_updp11_decode", DECODE, prep_decode, [], post_decode),
+    "decode_noeis": ("tb_updp11_decode", DECODE, prep_decode_noeis, ["-Ptb_updp11_decode.HAS_EIS=0"],
+                     post_decode),
     "core": ("tb_updp11_core", CORE_SRC, prep_core, [], post_core),
     "core_fast": ("tb_updp11_core", CORE_SRC, prep_core, ["-Ptb_updp11_core.FAST=1"], post_core),
     "directed": ("tb_updp11_core", CORE_SRC, prep_directed, [], post_directed),

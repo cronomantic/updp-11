@@ -11,14 +11,16 @@ Documentación:
 - [docs/core.md](docs/core.md) — el core `updp11`: interfaces, pipeline, ALU.
 - [docs/soc.md](docs/soc.md) — el SoC: bus Wishbone, configuraciones Harvard/unificada, mapa de memoria, periféricos.
 - [docs/plan.md](docs/plan.md) — fases y verificación.
+- [docs/isa.md](docs/isa.md) — arquitectura y juego de instrucciones (visión del programador).
+- [docs/programar.md](docs/programar.md) — programar el sistema: mapa de memoria, periféricos, monitor, ensamblador, carga y ejemplos.
 
 ## Estructura
 
 | Directorio | Contenido |
 |---|---|
 | `rtl/core/` | El core `updp11` (sin periféricos), con su árbitro de bus opcional |
-| `rtl/soc/` | Interconexión Wishbone (decodificador, mapeador), memorias |
-| `rtl/periph/` | UART, timer, controlador de interrupciones, GPIO… |
+| `rtl/soc/` | Interconexión Wishbone (decodificador), memorias, controlador de interrupciones, perfil PDP-11 |
+| `rtl/periph/` | UART, consola DL11, reloj de línea KW11-L |
 | `boards/xyloni/` | Proyecto Efinity, restricciones y top de la placa |
 | `model/` | Modelos de referencia en Python (golden model) |
 | `sim/` | Testbenches y ejecutor de pruebas |
@@ -42,8 +44,10 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `wb_dec_*` | Decodificador de direcciones con esclavos de latencia fija y variable (`stall`, latencia aleatoria) |
 | `fetch_*` | Etapa de fetch con redirecciones, pausas y rendimiento |
 | `decode` | Decodificador: las micro-ops emitidas hacen lo mismo que el modelo ISA |
+| `decode_noeis` | Lo mismo con `HAS_EIS = 0` (MUL, DIV, ASH, ASHC reservadas) |
+| `eis_*` | Unidad EIS (MUL, DIV, ASH, ASHC) con vectores del modelo, en tres configuraciones |
 | `core`, `core_fast` | Core completo con programas aleatorios, en lockstep con el modelo ISA |
-| `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado |
+| `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado, EIS |
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
 | `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |

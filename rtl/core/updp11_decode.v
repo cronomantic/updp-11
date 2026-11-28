@@ -28,12 +28,18 @@
 // - Las interrupciones solo se aceptan entre instrucciones y con el pipeline
 //   vacío (pipe_empty), así q_pc es el PC arquitectónico y el PSW es estable.
 //
-// Pendiente: EIS (MUL, DIV, ASH, ASHC; ahora trap 010), bit T (traza),
-// MFPI/MTPI (MMU), HALT/continuar desde la interfaz de depuración.
+// - EIS (HAS_EIS): MUL, DIV, ASH y ASHC. El operando se trata como fuente
+//   (fases P_SPRE..P_SPOST) y después: [LDP] (en la fase P_DLD), la micro-op
+//   de la instrucción (P_OP) y [LO] (en P_ST). Sin HAS_EIS son reservadas.
+//
+// Pendiente: bit T (traza), MFPI/MTPI (MMU), HALT/continuar desde la
+// interfaz de depuración.
 
 `include "updp11_defs.vh"
 
-module updp11_decode (
+module updp11_decode #(
+    parameter HAS_EIS = 1               // MUL, DIV, ASH, ASHC (si no, trap a 010)
+) (
     input  wire        clk,
     input  wire        rst,
     input  wire        flush,           // EX/MEM: descartar todo lo de ID
@@ -142,18 +148,33 @@ module updp11_decode (
     wire is_mfps  =  b15 && g0 && (op6 == 6'o67);
     wire is_xor   = !b15 && (op3 == 3'd7) && (sm == 3'd4);
     wire is_sob   = !b15 && (op3 == 3'd7) && (sm == 3'd7) && (sr != 3'd7);
+    // EIS: el formato (para la longitud) y la instrucción, si la hay
+    wire is_eisf  = !b15 && (op3 == 3'd7) && (sm < 3'd4);
+    wire is_eis   = is_eisf && (HAS_EIS != 0);
+    wire eis_pair = is_eis && sm[0];            // DIV, ASHC: usan R:R|1
+    wire eis_lo   = is_eis && (sm != 3'd2);     // MUL, DIV, ASHC: escriben R|1
+    // Con R6 o R7, R|1 es el PC (como en SIMH: se lee y se escribe, es decir,
+    // salta). Las micro-ops no leen R7 ni escriben el PC salvo en la última:
+    // el PC se lee de T1 (T1 <- next_pc antes, en la fase P_DPRE) y lo que va
+    // a R7 se escribe en T1 y se copia al PC al final (fase P_DPOST).
+    wire eis_pcin  = is_eis && ((sr == 3'd7) || (sr == 3'd6 && eis_pair));
+    wire eis_pcout = is_eis && ((sr == 3'd7) || (sr == 3'd6 && eis_lo));
+    wire [3:0] eis_rhi = (sr == 3'd7) ? T1 : {1'b0, sr};                   // R
+    wire [3:0] eis_rlo = ((sr | 3'd1) == 3'd7) ? T1 : {1'b0, sr | 3'd1};   // R|1
+    // Destino de la micro-op principal: con R7 y segunda mitad, esta manda
+    wire [3:0] eis_rd  = (sr == 3'd7) ? (eis_lo ? ZR : T1) : {1'b0, sr};
 
     wire is_known = is_halt | is_wait | is_rti | is_bpt | is_iot | is_reset |
                     is_jmp | is_rts | is_spl | is_ccop | is_bxx | is_jsr |
                     is_emt | is_trapi | is_sgl | is_mark | is_mtps | is_mfps |
-                    is_xor | is_sob | is_dop;
-    // Todo lo demás (EIS, FIS, FPU, MFPI/MTPI, MFPT, huecos) es reservado.
+                    is_xor | is_sob | is_dop | is_eis;
+    // Todo lo demás (FIS, FPU, MFPI/MTPI, MFPT, huecos) es reservado.
 
     // Operandos
-    wire a_en = is_dop | is_mtps | is_xor;
+    wire a_en = is_dop | is_mtps | is_xor | is_eisf;
     wire d_en = is_dop | is_sgl | is_xor | is_mfps | is_jmp | is_jsr;
-    wire [2:0] a_mode = is_mtps ? dm : is_xor ? 3'd0 : sm;
-    wire [2:0] a_reg  = is_mtps ? dr : sr;
+    wire [2:0] a_mode = (is_mtps | is_eisf) ? dm : is_xor ? 3'd0 : sm;
+    wire [2:0] a_reg  = (is_mtps | is_eisf) ? dr : sr;
     wire       opbyte = (is_dop && b15 && op3 != 3'd6) || (is_sgl && b15) || is_mtps || is_mfps;
 
     wire [15:0] p1 = c_pc + 16'd2;
@@ -211,7 +232,8 @@ module updp11_decode (
     reg [4:0] aluop;
     always @* begin
         aluop = `ALU_MOV;
-        if (is_dop) begin
+        if (is_eisf) aluop = {3'b000, sm[1:0]};        // `EIS_MUL..`EIS_ASHC
+        else if (is_dop) begin
             case (op3)
                 3'd1: aluop = `ALU_MOV;
                 3'd2: aluop = `ALU_CMP;
@@ -322,11 +344,11 @@ module updp11_decode (
             pres[P_SPRE]  = a_mem & a_pre;
             pres[P_SACC]  = a_mem | a_mat;
             pres[P_SPOST] = a_mem & a_post;
-            pres[P_DPRE]  = d_mem & d_pre;
-            pres[P_DLD]   = d_mem & d_rd;
+            pres[P_DPRE]  = (d_mem & d_pre) | eis_pcin;    // EIS: T1 <- PC
+            pres[P_DLD]   = (d_mem & d_rd) | eis_pair;     // EIS: LDP
             pres[P_OP]    = ~mov_ld & ~mov_st;
-            pres[P_ST]    = d_mem & d_wr;
-            pres[P_DPOST] = d_mem & d_post;
+            pres[P_ST]    = (d_mem & d_wr) | eis_lo;       // EIS: LO
+            pres[P_DPOST] = (d_mem & d_post) | eis_pcout;  // EIS: PC <- T1
         end
     end
 
@@ -356,8 +378,10 @@ module updp11_decode (
     // MOV no lee el destino: con fuente inmediata y destino PC, B no debe
     // quitarle u_imm a la fuente
     wire       op_bimm  = d_en & ~d_mem & d_pc0 & ~is_mov;
-    wire [3:0] op_rs2   = (!d_en || (d_pc0 && !d_mem)) ? ZR : d_mem ? T1 : {1'b0, dr};
-    wire [3:0] op_rd    = !d_wr ? ZR : d_mem ? T1 : {1'b0, dr};
+    // EIS: B = R en MUL y ASH; destino R
+    wire [3:0] op_rs2   = is_eis ? ((sm[0] == 1'b0) ? eis_rhi : ZR) :
+                          (!d_en || (d_pc0 && !d_mem)) ? ZR : d_mem ? T1 : {1'b0, dr};
+    wire [3:0] op_rd    = is_eis ? eis_rd : !d_wr ? ZR : d_mem ? T1 : {1'b0, dr};
 
     // Redirección al empezar
     wire rd_en = (is_bxx && (is_br || br_pred)) || is_sob || (jj && j_known);
@@ -394,7 +418,8 @@ module updp11_decode (
     reg  [1:0]  s_apv, s_dpv;
     reg         s_apre, s_dpre, s_amat, s_movld, s_movst, s_byte, s_jea, s_jsrpc;
     reg  [4:0]  s_aluop;
-    reg         s_mtps;
+    reg         s_mtps, s_eis;
+    reg  [3:0]  s_erhi, s_erlo;             // EIS: dónde leer R y R|1 (y escribir R|1)
     reg  [3:0]  s_op_rs1, s_op_rs2, s_op_rd;
     reg         s_op_aimm, s_op_bimm;
 
@@ -533,11 +558,20 @@ module updp11_decode (
                 end
             end
             P_SPOST: alu({1'b0, s_areg}, {1'b0, s_areg}, a_pvv);
-            P_DPRE:  ld(T2, s_drb, s_dk, 1'b0);
-            P_DLD:   ld(T1, d_mb, d_mo, s_byte);
+            P_DPRE:  begin
+                if (s_eis) alu(T1, ZR, s_npc);           // EIS: T1 <- PC
+                else       ld(T2, s_drb, s_dk, 1'b0);
+            end
+            P_DLD:   begin
+                if (s_eis) begin                         // EIS: LDP (R, R|1)
+                    g_kind = `UK_EIS; g_op = `EIS_LDP;
+                    g_rs1 = s_erhi; g_rs2 = s_erlo;
+                end else
+                    ld(T1, d_mb, d_mo, s_byte);
+            end
             P_EA:    alu(T0, d_mb, d_mo);
             P_OP: begin
-                g_kind  = s_mtps ? `UK_SYS : `UK_ALU;
+                g_kind  = s_mtps ? `UK_SYS : s_eis ? `UK_EIS : `UK_ALU;
                 g_op    = s_aluop;
                 g_byte  = s_byte;
                 g_setcc = ~s_mtps;
@@ -549,10 +583,17 @@ module updp11_decode (
                 g_imm   = s_op_bimm ? s_dk : s_op_aimm ? s_ak : 16'h0000;
             end
             P_ST: begin
-                st(d_mb, d_mo, s_movst ? s_aloc : T1, s_byte);
-                g_setcc = s_movst;
+                if (s_eis) begin                         // EIS: LO -> R|1
+                    g_kind = `UK_EIS; g_op = `EIS_LO; g_rd = s_erlo;
+                end else begin
+                    st(d_mb, d_mo, s_movst ? s_aloc : T1, s_byte);
+                    g_setcc = s_movst;
+                end
             end
-            P_DPOST: alu({1'b0, s_dr}, {1'b0, s_dr}, d_pvv);
+            P_DPOST: begin
+                if (s_eis) alu(PC, T1, 16'h0000);        // EIS: PC <- T1
+                else       alu({1'b0, s_dr}, {1'b0, s_dr}, d_pvv);
+            end
             P_JRET:  alu(T1, ZR, s_npc);
             P_JPUSH: st(SP, 16'hFFFE, s_jsrpc ? T1 : {1'b0, s_sr}, 1'b0);
             P_JSPD:  alu(SP, SP, 16'hFFFE);
@@ -673,6 +714,9 @@ module updp11_decode (
                 s_jsrpc   <= jsr_pc;
                 s_aluop   <= aluop;
                 s_mtps    <= is_mtps;
+                s_eis     <= is_eis;
+                s_erhi    <= eis_rhi;
+                s_erlo    <= eis_rlo;
                 s_op_rs1  <= op_rs1;
                 s_op_rs2  <= op_rs2;
                 s_op_rd   <= op_rd;

@@ -9,6 +9,10 @@ module updp11_core_unified #(
     parameter [15:0] RESET_PSW    = 16'o000340,
     parameter        HAS_PSW_MMIO = 1,
     parameter [15:0] PSW_ADDR     = 16'o177776,
+    parameter        HAS_EIS      = 1,
+    parameter        EIS_MUL_HW   = 1,
+    parameter        EIS_DIV_BITS = 1,
+    parameter        EIS_SHIFT_BARREL = 0,
     parameter        MAX_OUT      = 2           // transacciones en vuelo en el bus (1..4)
 ) (
     input  wire        clk,
@@ -48,7 +52,9 @@ module updp11_core_unified #(
 
     updp11_core #(
         .RESET_PC(RESET_PC), .RESET_PSW(RESET_PSW),
-        .HAS_PSW_MMIO(HAS_PSW_MMIO), .PSW_ADDR(PSW_ADDR)
+        .HAS_PSW_MMIO(HAS_PSW_MMIO), .PSW_ADDR(PSW_ADDR),
+        .HAS_EIS(HAS_EIS), .EIS_MUL_HW(EIS_MUL_HW), .EIS_DIV_BITS(EIS_DIV_BITS),
+        .EIS_SHIFT_BARREL(EIS_SHIFT_BARREL)
     ) core (
         .clk(clk), .rst(rst),
         .ibus_cyc_o(i_cyc), .ibus_stb_o(i_stb), .ibus_adr_o(i_adr), .ibus_dat_i(i_dat),

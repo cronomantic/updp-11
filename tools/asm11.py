@@ -44,6 +44,8 @@ SINGLE = {"CLR": 0o0050, "COM": 0o0051, "INC": 0o0052, "DEC": 0o0053, "NEG": 0o0
           "MTPS": 0o1064, "MFPS": 0o1067, "JMP": 0o0001}
 for _n in ("CLR", "COM", "INC", "DEC", "NEG", "ADC", "SBC", "TST", "ROR", "ROL", "ASR", "ASL"):
     SINGLE[_n + "B"] = SINGLE[_n] | 0o1000
+EIS = {"MUL": 0, "DIV": 1, "ASH": 2, "ASHC": 3}
+
 BRANCH = {"BR": 0o000400, "BNE": 0o001000, "BEQ": 0o001400, "BGE": 0o002000, "BLT": 0o002400,
           "BGT": 0o003000, "BLE": 0o003400, "BPL": 0o100000, "BMI": 0o100400, "BHI": 0o101000,
           "BLOS": 0o101400, "BVC": 0o102000, "BVS": 0o102400, "BCC": 0o103000, "BHIS": 0o103000,
@@ -218,6 +220,15 @@ class Assembler:
             d, de = self.operand(args[1], pc0 + 2)
             self.emit((0o004000 if op == "JSR" else 0o074000) | (r << 6) | d)
             for w in de:
+                self.emit(w)
+            return
+        if op in EIS:                   # MUL src,R  (registro el segundo)
+            if len(args) != 2:
+                raise AsmError(f"{op} necesita 2 operandos")
+            s, se = self.operand(args[0], pc0 + 2)
+            r = REGS[args[1].strip().upper()]
+            self.emit(0o070000 | (EIS[op] << 9) | (r << 6) | s)
+            for w in se:
                 self.emit(w)
             return
         if op == "RTS":

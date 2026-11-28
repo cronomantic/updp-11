@@ -12,7 +12,8 @@ desviaciones documentadas de esta implementación:
     ocurre antes de cualquier efecto lateral y apila la dirección siguiente
     al opcode.
   - Dirección de instrucción impar: trap a 004 apilando el PC impar.
-  - EIS, FIS, FPU, MFPI/MTPI, MFPT: reservados (trap a 010) por ahora.
+  - EIS (MUL, DIV, ASH, ASHC) como SIMH (pdp11_cpu.c, J11/11-70); con
+    eis=False son reservadas. FIS, FPU, MFPI/MTPI, MFPT: reservados (trap a 010).
   - PSW mapeado en 177776 (psw_mmio=True): las escrituras no cambian el bit T.
   - Con odd_trap=True, un acceso de palabra impar a un dato, o un acceso a la
     zona inexistente nxm=(desde, hasta), provoca un trap a 004 que apila la
@@ -51,7 +52,7 @@ def n_ext(ir):
     if op3 in (1, 2, 3, 4, 5, 6):
         return ext((ir >> 6) & 0o77) + ext(ir & 0o77)
     one = False
-    if op3 == 7 and not b15 and ((ir >> 9) & 7) == 4:          # XOR
+    if op3 == 7 and not b15 and ((ir >> 9) & 7) in (0, 1, 2, 3, 4):   # EIS, XOR
         one = True
     elif op3 == 0:
         if 0o50 <= op6 <= 0o63 or op6 == 0o67 or (b15 and op6 == 0o64):
@@ -73,10 +74,92 @@ def sext8(v):
     return v | 0xFF00 if v & 0x80 else v
 
 
+def eis_calc(op, hi, lo, src2):
+    """MUL (0), DIV (1), ASH (2), ASHC (3) como SIMH (pdp11_cpu.c).
+
+    hi = R, lo = R|1 (con R impar, el mismo valor), src2 = operando.
+    Devuelve (nuevo R, nuevo R|1, NZVC). Si DIV falla, R y R|1 vuelven tal
+    cual. ASH no usa lo y devuelve lo sin cambios.
+    """
+    def s16(v):
+        return v - 0x10000 if v & 0x8000 else v
+
+    def s32(v):
+        v &= 0xFFFFFFFF
+        return v - 0x100000000 if v & 0x80000000 else v
+
+    n = z = v = c = 0
+    if op == 0:                                     # MUL
+        d = s16(hi) * s16(src2)
+        hi, lo = (d >> 16) & M16, d & M16
+        n, z, c = d < 0, d == 0, not (-0o100000 <= d <= 0o77777)
+    elif op == 1:                                   # DIV
+        src = (hi << 16) | lo
+        if src2 == 0:
+            z = v = c = 1
+        elif src == 0x80000000 and src2 == 0xFFFF:
+            v = 1
+        else:
+            s, d2 = s32(src), s16(src2)
+            q = abs(s) // abs(d2)
+            if (s < 0) != (d2 < 0):
+                q = -q                              # división de C: hacia cero
+            n = q < 0
+            if not (-0o100000 <= q <= 0o77777):
+                v = 1
+            else:
+                hi, lo = q & M16, (s - d2 * q) & M16
+                z = q == 0
+    elif op == 2:                                   # ASH
+        k = src2 & 0o77
+        sign = hi >> 15
+        src = s16(hi)
+        if k == 0:
+            d = src
+        elif k <= 15:
+            d = src << k
+            i = (src >> (16 - k)) & M16
+            v = i != (0xFFFF if d & 0x8000 else 0)
+            c = i & 1
+        elif k <= 31:
+            d = 0
+            v = src != 0
+            c = (src << (k - 16)) & 1
+        elif k == 32:
+            d = -sign
+            c = sign
+        else:
+            d = (src >> (64 - k)) | (-sign << (k - 32))
+            c = (src >> (63 - k)) & 1
+        hi = d & M16
+        n, z = hi >> 15, hi == 0
+    else:                                           # ASHC
+        k = src2 & 0o77
+        sign = hi >> 15
+        src = s32((hi << 16) | lo)
+        if k == 0:
+            d = src
+        elif k <= 31:
+            d = (src << k) & 0xFFFFFFFF
+            i = (src >> (32 - k)) | (-sign << k)
+            v = i != (-1 if d & 0x80000000 else 0)
+            c = i & 1
+        elif k == 32:
+            d = -sign
+            c = sign
+        else:
+            d = (src >> (64 - k)) | (-sign << (k - 32))
+            c = (src >> (63 - k)) & 1
+        hi, lo = (d >> 16) & M16, d & M16
+        n, z = hi >> 15, (hi | lo) == 0
+    cc = (int(bool(n)) << 3) | (int(bool(z)) << 2) | (int(bool(v)) << 1) | int(bool(c))
+    return hi, lo, cc
+
+
 class CPU:
     PSW_ADDR = 0o177776
 
-    def __init__(self, psw_mmio=True, odd_trap=False, nxm=None):
+    def __init__(self, psw_mmio=True, odd_trap=False, nxm=None, eis=True):
         self.r = [0] * 8          # R0..R7 (R7 = PC)
         self.psw = 0
         self.mem = bytearray(65536)
@@ -85,6 +168,7 @@ class CPU:
         self.psw_mmio = psw_mmio
         self.odd_trap = odd_trap
         self.nxm = nxm            # (desde, hasta): rango de bytes inexistente
+        self.eis = eis
         self.resets = 0
 
     def check_nxm(self, a):
@@ -281,6 +365,8 @@ class CPU:
             ops = [src, dst]
         elif op3 == 7 and not b15 and ((ir >> 9) & 7) == 4:      # XOR
             ops = [dst]
+        elif op3 == 7 and not b15 and ((ir >> 9) & 7) < 4 and self.eis:   # EIS
+            ops = [dst]
         elif op3 == 0 and (0o50 <= op6 <= 0o63 or op6 == 0o67            # 1 op., SXT, MFPS
                            or (not b15 and op6 in (0o01, 0o03))           # JMP, SWAB
                            or (b15 and op6 == 0o64)                       # MTPS
@@ -331,7 +417,11 @@ class CPU:
                 if r[sr] != 0:
                     r[7] = (r[7] - 2 * (ir & 0o77)) & M16
                 return
-            raise _Trap(0o10)                           # EIS, FIS, 076
+            if sm < 4 and self.eis:                     # MUL, DIV, ASH, ASHC
+                src2, _ = self.read_op(dm, dr, False)
+                self.eis_op(sm, sr, src2)
+                return
+            raise _Trap(0o10)                           # FIS, 076
 
         # ---- op3 == 0
         if (ir >> 11) & 0o17 == 0 and (b15 or (ir >> 8) & 7):   # saltos
@@ -432,6 +522,15 @@ class CPU:
             return
 
         raise _Trap(0o10)
+
+    def eis_op(self, op, rn, src2):
+        """MUL, DIV, ASH, ASHC sobre el registro rn y el operando src2."""
+        r = self.r
+        hi, lo, cc = eis_calc(op, r[rn], r[rn | 1], src2)
+        r[rn] = hi
+        if op != 2:                     # ASH solo escribe rn
+            r[rn | 1] = lo              # con rn impar, el mismo registro
+        self.set_cc(cc)
 
     def cond(self, c):
         n, z, v, cy = (self.psw >> 3) & 1, (self.psw >> 2) & 1, (self.psw >> 1) & 1, self.psw & 1

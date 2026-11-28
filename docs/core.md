@@ -36,10 +36,14 @@ El mismo core sirve para un SoC "PDP-11 clásico" o para una consola de videojue
 | `RESET_PSW` | `000340 (00E0)` | PSW tras reset (prioridad 7) |
 | `HAS_PSW_MMIO` | 1 | El PSW responde a accesos de datos en `PSW_ADDR` |
 | `PSW_ADDR` | `177776 (FFFE)` | Dirección del PSW mapeado |
+| `HAS_EIS` | 1 | MUL, DIV, ASH, ASHC (si no, son reservadas: trap a `010`) |
+| `EIS_MUL_HW` | 1 | MUL con un multiplicador de la FPGA (1) o iterativo, 1 bit/ciclo (0) |
+| `EIS_DIV_BITS` | 1 | DIV: bits de cociente por ciclo (1 o 2) |
+| `EIS_SHIFT_BARREL` | 0 | ASH/ASHC en un ciclo (1) o 1 bit/ciclo (0) |
 
 Previstos, aún no implementados: `RESET_FROM_VECTOR` / `RESET_VECTOR` (arrancar con PC y PSW
-leídos del vector `024 (14)` como la LSI-11), `HAS_EIS` (MUL, DIV, ASH, ASHC), `HAS_MMU` y un
-ancho de dirección `AW` mayor de 16 bits (KT11, 18/22 bits, I/D separados).
+leídos del vector `024 (14)` como la LSI-11), `HAS_MMU` y un ancho de dirección `AW` mayor de
+16 bits (KT11, 18/22 bits, I/D separados).
 
 ---
 
@@ -209,6 +213,9 @@ sin uso apuntan al registro cero.
   `pred = 1`), EX redirige a `imm` o a `next_pc`.
 - **SYS**: `MTPS` (PSW[7:5] y NZVC desde A; bit T y byte alto intactos), `SPL` (PSW[7:5] =
   `imm`), `RESET` (pulso `bus_init_o` al retirarse).
+- **EIS** (§4.12): `LDP` (la unidad guarda A:B como el par R:R\|1), `MUL` (A = operando, B = R),
+  `DIV`, `ASH` (A = cuenta, B = R), `ASHC` (A = cuenta, con el par guardado) escriben en `rd`
+  la parte alta o el resultado; `LO` escribe en `rd` la segunda mitad (R\|1).
 
 MOVB a registro extiende signo; el resto de operaciones de byte sobre un registro conservan
 el byte alto. La semántica exacta de cada micro-op está en `model/uop_interp.py`.
@@ -339,7 +346,7 @@ casos dudosos, decididos así:
 | `MTPS` | Cambia PSW[7:5] y NZVC; no toca el bit T ni el byte alto (no hay modos: siempre kernel) |
 | Escritura en el PSW mapeado | No cambia el bit T; los flags de MOV se aplican antes del dato |
 | `MOV` a memoria cuyo store falla (impar o error de bus) | Los flags no cambian (SIMH sí deja los del MOV); las demás operaciones ya los han puesto antes del store |
-| EIS (MUL, DIV, ASH, ASHC) | Pendiente (fase 4): ahora trap a `010` |
+| EIS (MUL, DIV, ASH, ASHC) | Como SIMH (J11, 11/70): DIV entre cero pone Z, V y C y no cambia los registros; un cociente que no cabe pone V (y N según el signo) y tampoco. Con R6 o R7, R\|1 es el PC: se lee y se escribe (salta), como en SIMH |
 | MFPI, MTPI, MFPD, MTPD, MFPT, FIS, FPU | Reservadas: trap a `010` |
 | Bit T (traza) | Pendiente: ahora se ignora |
 | Fallo dentro de una secuencia de trap (pila impar) | Pendiente: hoy repite el trap; el hardware real se detiene |
@@ -399,6 +406,40 @@ LUT en el informe), así que cada nivel de LUT cuenta. Del primer SoC a 22,92 MH
 Coste en ciclos: una micro-op más de latencia al empezar cada instrucción tras un vaciado o
 un salto resuelto en ID (en régimen normal PD y SQ se solapan), y la espera de MFPS o del
 PSW apilado si la instrucción anterior acaba de cambiar los flags.
+
+### 4.12 EIS: MUL, DIV, ASH, ASHC
+
+Con `HAS_EIS = 1`, ID trata el operando de la instrucción como una fuente (las fases del
+operando A, con sus autoincrementos antes de leer los registros, como SIMH) y añade:
+
+| Instrucción | Micro-ops |
+|---|---|
+| `MUL src,R` | `MUL R←(src, R)`; `LO R\|1` |
+| `DIV src,R` | `LDP (R, R\|1)`; `DIV R←src`; `LO R\|1` |
+| `ASH src,R` | `ASH R←(src, R)` |
+| `ASHC src,R` | `LDP (R, R\|1)`; `ASHC R←src`; `LO R\|1` |
+
+Si R es impar, R\|1 es el mismo registro y la última escritura (la parte baja) es la que
+queda, como en SIMH. Con R6 o R7, R\|1 es el PC: ID lee el PC de T1 (`T1 ← next_pc` antes) y
+lo que va a R7 lo escribe en T1 y lo copia al PC con una última micro-op ALU, así se cumple
+que las micro-ops no leen R7 y que solo la última escribe el PC.
+
+**La unidad** (`updp11_eis.v`) es multiciclo y está en EX: la micro-op `MUL`, `DIV`, `ASH` o
+`ASHC` la arranca en cuanto sus operandos son buenos (sin riesgos pendientes) y espera en EX
+hasta que termina; `LDP` y `LO` pasan en un ciclo. Sus entradas y salidas son registros, así
+que no alarga los caminos de EX. Cuando DIV falla, la unidad devuelve el par original: las
+escrituras de `DIV` y `LO` son siempre incondicionales y el adelanto normal sigue valiendo.
+
+| Implementación | Ciclos en EX (máx.) |
+|---|---|
+| MUL con el multiplicador de la FPGA (`EIS_MUL_HW = 1`; la Trion T8 tiene 8 de 18×18) | 3 |
+| MUL iterativo, 1 bit/ciclo | 20 |
+| DIV, 1 bit/ciclo / 2 bits/ciclo | 20 / 12 |
+| ASH, ASHC, 1 bit/ciclo (hasta 32 posiciones) / en un ciclo | 36 / 4 |
+
+La semántica sigue a SIMH (`pdp11_cpu.c`; ver §4.8) y está en `eis_calc` de
+`model/pdp11_isa.py`, que usan el modelo ISA, el intérprete de micro-ops y los vectores de la
+unidad.
 
 ---
 

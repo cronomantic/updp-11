@@ -17,6 +17,7 @@ import pdp11_isa  # noqa: E402
 import uop_interp  # noqa: E402
 
 N_CASES = 20000
+EIS = True          # False: core sin EIS (HAS_EIS = 0): MUL, DIV, ASH, ASHC reservadas
 SEED = 1234
 
 
@@ -69,14 +70,16 @@ def rand_instr(rnd):
         op = rnd.choice([1, 1, 2, 3, 4, 5, 6])
         return ((rnd.randrange(2) << 15) | (op << 12) | (0o27 << 6) |
                 rnd.choice([0o07, 0o07, 0o27, 0o17, 0o37]))
-    return rnd.randrange(65536)        # cualquier cosa (reservadas, EIS, FPU...)
+    if k < 0.975:     # EIS: MUL, DIV, ASH, ASHC (registro par e impar)
+        return 0o070000 | (rnd.randrange(4) << 9) | (rnd.randrange(8) << 6) | rand_operand(rnd)
+    return rnd.randrange(65536)        # cualquier cosa (reservadas, FIS, FPU...)
 
 
 def make_case(i):
     """Estado inicial e instrucción del caso i (reproducible). None si falla."""
     for attempt in range(50):
         rnd = random.Random(SEED * 1000003 + i * 101 + attempt)
-        cpu = pdp11_isa.CPU(psw_mmio=False)      # el intérprete de micro-ops no lo modela
+        cpu = pdp11_isa.CPU(psw_mmio=False, eis=EIS)      # el intérprete de micro-ops no lo modela
         cpu.mem[:] = rnd.randbytes(65536)
         for k in range(7):
             v = rnd.randrange(65536)
@@ -93,7 +96,7 @@ def make_case(i):
                 a = (ipc + 2 * k) & 0xFFFF
                 cpu.mem[a] = w & 0xFF
                 cpu.mem[(a + 1) & 0xFFFF] = w >> 8
-        ref = pdp11_isa.CPU(psw_mmio=False)
+        ref = pdp11_isa.CPU(psw_mmio=False, eis=EIS)
         ref.r = list(cpu.r)
         ref.psw = cpu.psw
         ref.mem[:] = cpu.mem

@@ -7,10 +7,14 @@ ISA (pdp11_isa.py).
 """
 
 from alu_ref import alu, OPS
+from pdp11_isa import eis_calc
 
 M16 = 0xFFFF
 UK_ALU, UK_LD, UK_ST, UK_BR, UK_EIS, UK_SYS = range(6)
 SYS_MTPS, SYS_SPL, SYS_RESET = range(3)
+# Micro-ops EIS (campo op): las cuatro instrucciones, cargar el par R:R|1 en la
+# unidad y leer la segunda mitad del resultado
+EIS_MUL, EIS_DIV, EIS_ASH, EIS_ASHC, EIS_LDP, EIS_LO = range(6)
 REG_PC, REG_PSW, REG_ZERO = 7, 12, 15
 
 
@@ -47,6 +51,8 @@ class State:
         self.t = [0, 0, 0, 0]
         self.psw = cpu.psw
         self.mem = bytearray(cpu.mem)
+        self.eis_pair = None        # (R, R|1) guardados por EIS_LDP
+        self.eis_lo = None          # segunda mitad del último resultado
 
     def read(self, idx):
         if idx < 7:
@@ -148,6 +154,31 @@ def run(state, uops, start_pc):
             if not u.last:
                 raise UopError("salto que no es la última micro-op")
             pc = u.imm if state.cond(u.op & 0xF, u.rs1) else u.next_pc
+        elif u.kind == UK_EIS:
+            if u.byte:
+                raise UopError("EIS de byte")
+            if u.op == EIS_LDP:
+                state.eis_pair = (a, b)
+            elif u.op == EIS_LO:
+                if state.eis_lo is None:
+                    raise UopError("EIS_LO sin resultado")
+                state.write(u.rd, state.eis_lo)
+                state.eis_lo = None
+            elif u.op in (EIS_MUL, EIS_ASH, EIS_DIV, EIS_ASHC):
+                if u.op in (EIS_MUL, EIS_ASH):
+                    hi, lo = b, 0               # B = R
+                else:
+                    if state.eis_pair is None:
+                        raise UopError("DIV/ASHC sin EIS_LDP")
+                    hi, lo = state.eis_pair
+                    state.eis_pair = None
+                h, l, cc = eis_calc(u.op, hi, lo, a)
+                state.write(u.rd, h)
+                state.eis_lo = l if u.op != EIS_ASH else None
+                if u.setcc:
+                    state.psw = (state.psw & ~0xF) | cc
+            else:
+                raise UopError(f"EIS desconocida {u.op}")
         elif u.kind == UK_SYS:
             if u.op == SYS_MTPS:
                 state.psw = (state.psw & ~0o357) | (a & 0o357)

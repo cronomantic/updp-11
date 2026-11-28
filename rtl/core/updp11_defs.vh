@@ -70,6 +70,18 @@
 `define SYS_RESET 5'd2    // pulso de reset de bus
 
 // ---------------------------------------------------------------------------
+// Micro-ops EIS (en el campo aluop). Las cuatro instrucciones coinciden con
+// IR[10:9]. LDP guarda en la unidad el par R:R|1 (A, B); LO escribe en rd la
+// segunda mitad del último resultado (R|1 de MUL, DIV y ASHC).
+// ---------------------------------------------------------------------------
+`define EIS_MUL   5'd0    // A = operando, B = R -> rd = alta
+`define EIS_DIV   5'd1    // A = divisor, par guardado -> rd = cociente
+`define EIS_ASH   5'd2    // A = cuenta, B = R -> rd
+`define EIS_ASHC  5'd3    // A = cuenta, par guardado -> rd = alta
+`define EIS_LDP   5'd4
+`define EIS_LO    5'd5
+
+// ---------------------------------------------------------------------------
 // Micro-ops BR: aluop = {pred, cond[3:0]}
 //   cond = {IR[15], IR[10:8]} de la instrucción de salto (1..15),
 //   cond 0 = "rs1 != 0" (SOB). pred = 1 si ID ya redirigió al destino.

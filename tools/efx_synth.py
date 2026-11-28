@@ -31,13 +31,17 @@ BLOCKS = {
     "fetch":   ("updp11_fetch",   ["rtl/core/updp11_fetch.v"]),
     "ea":      ("updp11_ea",      ["rtl/core/updp11_ea.v"]),
     "decode":  ("updp11_decode",  ["rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v"]),
+    # Unidad EIS: (MUL_HW, DIV_BITS, SHIFT_BARREL)
+    "eis":         ("updp11_eis", ["rtl/core/updp11_eis.v"]),
+    "eis_iter":    ("updp11_eis", ["rtl/core/updp11_eis.v"], (0, 1, 0)),
+    "eis_fast":    ("updp11_eis", ["rtl/core/updp11_eis.v"], (1, 2, 1)),
     "core":    ("updp11_core",    ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v",
                                    "rtl/core/updp11_fetch.v", "rtl/core/updp11_ea.v",
-                                   "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v"]),
+                                   "rtl/core/updp11_decode.v", "rtl/core/updp11_eis.v", "rtl/core/updp11_core.v"]),
     "core_unified": ("updp11_core_unified",
                      ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v",
                       "rtl/core/updp11_fetch.v", "rtl/core/updp11_ea.v",
-                      "rtl/core/updp11_decode.v", "rtl/core/updp11_core.v",
+                      "rtl/core/updp11_decode.v", "rtl/core/updp11_eis.v", "rtl/core/updp11_core.v",
                       "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v"]),
 }
 
@@ -82,11 +86,27 @@ def parse_report(path):
     return res
 
 
+EIS_WRAP = """module updp11_eis_w (
+    input clk, rst, abort, ldp, start, input [15:0] ldp_hi, ldp_lo, a, b, input [1:0] op,
+    output done, output [15:0] res_hi, res_lo, output [3:0] cc);
+    updp11_eis #(.MUL_HW(%d), .DIV_BITS(%d), .SHIFT_BARREL(%d)) u (
+        .clk(clk), .rst(rst), .abort(abort), .ldp(ldp), .ldp_hi(ldp_hi), .ldp_lo(ldp_lo),
+        .start(start), .op(op), .a(a), .b(b), .done(done), .res_hi(res_hi), .res_lo(res_lo),
+        .cc(cc));
+endmodule
+"""
+
+
 def synth(name, home):
-    top, files = BLOCKS[name]
+    top, files = BLOCKS[name][:2]
     wd = os.path.join(OUT, name)
     shutil.rmtree(wd, ignore_errors=True)
     os.makedirs(os.path.join(wd, "outflow"))
+    if len(BLOCKS[name]) > 2:               # variante de la unidad EIS
+        wrap = os.path.join(wd, "wrap.v")
+        with open(wrap, "w") as f:
+            f.write(EIS_WRAP % BLOCKS[name][2])
+        top, files = "updp11_eis_w", files + [os.path.relpath(wrap, ROOT)]
     cmd = [home + "/python311/bin/python.exe", home + "/scripts/efx_run_map.py", top,
            "--family", FAMILY, "--device", DEVICE, "--opt", "I=" + CORE.replace("\\", "/")]
     for f in files:

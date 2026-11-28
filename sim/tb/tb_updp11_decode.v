@@ -8,6 +8,7 @@
 `include "updp11_defs.vh"
 
 module tb_updp11_decode;
+    parameter HAS_EIS = 1;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
@@ -27,7 +28,7 @@ module tb_updp11_decode;
     `include "updp11_ilen.vh"
     wire [1:0]  q_len = updp11_ilen(q_w0);
 
-    updp11_decode dut (
+    updp11_decode #(.HAS_EIS(HAS_EIS)) dut (
         .clk(clk), .rst(rst), .flush(1'b0),
         .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2), .q_len(q_len),
         .q_err(3'b000),

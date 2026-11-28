@@ -1,0 +1,580 @@
+# uPDP-11 — Programar el sistema
+
+Guía para escribir, cargar y ejecutar programas en el SoC perfil "PDP-11 clásico" de la placa
+Xyloni ([rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v)): mapa de memoria,
+registros de los periféricos, interrupciones, el monitor de la ROM, el ensamblador
+`tools/asm11.py` y el cargador `tools/cargar.py`, con ejemplos completos. El juego de
+instrucciones y los modos de direccionamiento están en [isa.md](isa.md); cómo está hecho el
+SoC, en [soc.md](soc.md).
+
+**Notación:** direcciones y códigos en octal, como en DEC, con el hexadecimal entre
+paréntesis: `177560 (FF70)`.
+
+---
+
+## 1. Mapa de memoria
+
+| Rango, octal (hex) | Qué hay | Notas |
+|---|---|---|
+| `000000`–`000777` (`0000`–`01FF`) | RAM: zona de vectores | Los vectores que use el programa los tiene que escribir él (el monitor no prepara ninguno) |
+| `001000`–`017377` (`0200`–`1EFF`) | RAM libre para programas | Los ejemplos empiezan en `001000 (0200)` |
+| `017400`–`017777` (`1F00`–`1FFF`) | RAM usada por el monitor | Búfer de línea en `017400`–`017477`; su pila, de `020000` hacia abajo. `G` da a los programas SP = `017400`, así que su pila crece por debajo |
+| `020000`–`171777` (`2000`–`F3FF`) | — | Sin memoria: un acceso da trap a `004` |
+| `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | Arranque en `172000`. Las escrituras se ignoran (sin trap) |
+| `174000`–`177545` (`F800`–`FF65`) | — | Trap a `004` |
+| `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
+| `177560`–`177567` (`FF70`–`FF77`) | Consola DL11: `RCSR`, `RBUF`, `XCSR`, `XBUF` | §2.1 |
+| `177776` (`FFFE`) | PSW | Dentro de la CPU ([isa.md](isa.md) §6.4) |
+| resto de `177550`–`177777` (`FF68`–`FFFF`) | — | Trap a `004` |
+
+- RAM de 8 KB (`000000`–`017777`), en bloques de la FPGA: un acceso por ciclo, sin esperas.
+- La página de E/S (`160000`–`177777`, `E000`–`FFFF`, en DEC) solo tiene aquí los registros
+  de la tabla. El byte alto de un registro de 8 bits se lee como 0 y escribir en él no hace
+  nada; las escrituras en los registros solo tienen efecto si incluyen el byte bajo (`MOV` o
+  `MOVB` a la dirección par).
+- Todo el mapa está en parámetros de `updp11_soc_pdp11.v` ([soc.md](soc.md) §4–5).
+
+---
+
+## 2. Periféricos
+
+### 2.1 Consola DL11 (`177560`–`177567`)
+
+[rtl/periph/updp11_dl11.v](../rtl/periph/updp11_dl11.v). UART serie a 115200 baudios, 8 bits
+de datos, sin paridad, 1 bit de parada (8N1), por el tercer puerto COM de la Xyloni. Un
+carácter tarda 10 bits: unos 87 µs.
+
+| Dirección | Registro | Bits |
+|---|---|---|
+| `177560 (FF70)` | `RCSR` estado de recepción | 7 `DONE` (solo lectura): hay un carácter en `RBUF`. 6 `IE`: interrumpir cuando `DONE` = 1. El resto, 0 |
+| `177562 (FF72)` | `RBUF` dato recibido (solo lectura) | 7–0 carácter. 15 `ERROR` = `OVERRUN` o `FRAMING`. 14 `OVERRUN`: llegó un carácter con `DONE` todavía a 1 (el anterior se perdió). 13 `FRAMING`: el carácter llegó sin bit de parada. El resto, 0 |
+| `177564 (FF74)` | `XCSR` estado de transmisión | 7 `READY` (solo lectura): el transmisor está libre. 6 `IE`: interrumpir cuando `READY` = 1. El resto, 0 |
+| `177566 (FF76)` | `XBUF` dato a transmitir (solo escritura) | Escribir los bits 7–0 envía el carácter y baja `READY` hasta que termina de salir (bit de parada incluido). Se lee como 0 |
+
+- **Leer `RBUF`** (palabra o byte) borra `DONE` y `OVERRUN`. `FRAMING` describe siempre el
+  último carácter recibido.
+- **Escribir en `XBUF` con `READY` = 0 no hace nada:** el carácter se pierde. Hay que esperar a
+  `READY` antes de cada carácter. No hay cola: `READY` = 1 quiere decir que la línea está libre.
+- Como `DONE` y `READY` son el bit 7, se comprueban con `TSTB` y `BPL`/`BMI`:
+  `tstb @#177564` / `bpl espera`.
+- `MOVB @#RBUF,R0` extiende el signo del bit 7; para quedarse con el carácter de 7 bits:
+  `bic #177600,r0`.
+- Tras el reset (o la instrucción `RESET`): `DONE` = 0, los dos `IE` = 0 y `READY` = 1.
+
+**Interrupciones.** Dos peticiones: recepción (vector `060 (30)`) y transmisión (vector
+`064 (34)`), las dos con prioridad 4. Como en DEC, la petición se levanta cuando la condición
+(`DONE` y `IE`, o `READY` y `IE`) **pasa** a ser verdadera, también al poner `IE` con el
+indicador ya a 1, y se retira cuando la CPU la acepta o si la condición deja de cumplirse.
+Consecuencias:
+
+- Poner `IE` en `XCSR` con el transmisor libre pide una interrupción enseguida. Cada carácter
+  escrito en `XBUF` dentro del manejador produce otra al terminar de salir. Si el manejador no
+  escribe nada, no llegan más: para volver a empezar se vuelve a poner `IE` (quitándolo
+  antes) o se escribe un carácter.
+- El manejador de recepción tiene que leer `RBUF`: si `DONE` sigue a 1, los caracteres
+  siguientes no piden interrupción (y marcan `OVERRUN`).
+
+### 2.2 Reloj de línea KW11-L (`177546`)
+
+[rtl/periph/updp11_kw11l.v](../rtl/periph/updp11_kw11l.v). Un único registro:
+
+| Dirección | Registro | Bits |
+|---|---|---|
+| `177546 (FF66)` | `LKS` | 7 `MONITOR`: se pone a 1 en cada tic; escribir un 0 en él lo borra (escribir un 1 lo deja como está). 6 `IE`: cada tic pide una interrupción. El resto, 0 |
+
+- **50 tics por segundo**: un tic cada 666.666 ciclos del reloj de 33,33 MHz (20 ms). El
+  divisor sale de los parámetros `CLK_HZ` y `LINE_HZ` del SoC.
+- Interrupción: vector `100 (40)`, prioridad 6. Con `IE`, cada tic levanta la petición; se
+  retira cuando la CPU la acepta o al escribir `IE` = 0. Es un solo indicador: si la CPU no la
+  acepta antes del tic siguiente (por ejemplo, porque trabaja con prioridad 6 o 7), los dos
+  tics cuentan como una interrupción.
+- No hace falta tocar `LKS` en el manejador para retirar la petición.
+- Sin interrupciones, por sondeo: esperar `MONITOR` con `tstb @#177546` / `bpl …` y borrarlo
+  con `bicb #200,@#177546` (conserva `IE`). `clr @#177546` lo borra todo.
+- `mov #100,@#177546` pone `IE` y borra `MONITOR`.
+- Tras el reset: `IE` = 0, `MONITOR` = 0.
+
+### 2.3 Controlador de interrupciones
+
+[rtl/soc/updp11_intc.v](../rtl/soc/updp11_intc.v). Recibe las peticiones de los periféricos,
+presenta a la CPU la de **mayor prioridad** (a igualdad, la de la tabla que va antes) con su
+vector, y devuelve el reconocimiento a esa fuente cuando la CPU la acepta.
+
+| Fuente | Vector, octal (hex) | Prioridad |
+|---|---|---|
+| Consola, recepción | `060 (30)` | 4 |
+| Consola, transmisión | `064 (34)` | 4 |
+| Reloj de línea | `100 (40)` | 6 |
+
+Cómo se usa una interrupción:
+
+1. Escribir el vector: la dirección del manejador en `vector` y su PSW en `vector + 2`
+   (normalmente `340`, prioridad 7, para que no lo interrumpa nada). Con el ensamblador:
+   `. = 100` / `.word tic, 340`.
+2. Poner `IE` en el registro del periférico.
+3. Bajar la prioridad de la CPU por debajo de la de la fuente: `mtps #0` o `spl 0`. **Tras el
+   reset la prioridad es 7 y el monitor no la cambia**, así que un programa lanzado con `G`
+   empieza con las interrupciones cerradas.
+4. El manejador acaba con `RTI`, que recupera el PC y el PSW. Si usa registros, los guarda
+   y los recupera (`mov r0,-(sp)` … `mov (sp)+,r0`).
+
+La CPU acepta la interrupción entre instrucciones si su prioridad es mayor que la del PSW
+([isa.md](isa.md) §6.3). `WAIT` duerme hasta entonces.
+
+### 2.4 La instrucción RESET
+
+`RESET` (`000005`) da un pulso de la señal INIT, que reinicia los periféricos como el reset de
+la placa: la DL11 (los dos `IE`, `DONE`, `OVERRUN` y la UART: **un carácter que se esté
+enviando o recibiendo se corta**) y el KW11-L (`IE`, `MONITOR` y su contador). No reinicia
+la CPU (registros, PSW) ni la memoria. Antes de un `RESET`, espere a `READY` si acaba de
+escribir en la consola.
+
+---
+
+## 3. El monitor de la ROM
+
+[sw/monitor/monitor.s](../sw/monitor/monitor.s), en `172000`–`173777`. Arranca con el reset
+(BTN1) y habla por la consola a 115200 8N1, por sondeo (no usa interrupciones). Una sesión,
+con `sw/ejemplos/hola.s` ya cargado:
+
+```
+uPDP-11 monitor
+E dir [n] | D dir v... | G dir  (octal; 0x = hex)
+@ E 1000 3
+001000: 012701 15C1
+001002: 001030 0218
+001004: 112100 9440
+@
+```
+
+| Orden | Efecto |
+|---|---|
+| `E dir [n]` | Examina n palabras desde dir (1 si no se da n; nada si n = 0). Cada línea: dirección, valor en octal y en hexadecimal |
+| `D dir v1 v2 ...` | Deposita las palabras v1, v2… en dir, dir+2… |
+| `G dir` | Ejecuta en dir con SP = `017400 (1F00)` |
+
+- Una orden por línea, en mayúsculas o minúsculas. El monitor hace eco; retroceso (`010`) y
+  DEL (`177`) borran; una línea admite 62 caracteres (los demás se ignoran) y acaba con CR.
+- Números en octal; con prefijo `0x`, en hexadecimal (`E 0x200` = `E 1000`). Separados por
+  espacios.
+- `E` y `D` redondean dir a par. `G` no: `G` a una dirección impar provoca un trap a `004`.
+- Una orden desconocida, un número mal escrito o algo de más al final: responde ` ?` y vuelve
+  al prompt `@ `.
+- `G` salta con `JMP` y no cambia el PSW (prioridad 7 tras el reset). R0–R5 quedan con lo que
+  dejó el monitor.
+
+**Entradas** (las únicas direcciones fijas de la ROM):
+
+| Dirección | Uso |
+|---|---|
+| `172000 (F400)` | Arranque en frío, con el mensaje de bienvenida |
+| `172002 (F402)` | Vuelta al monitor sin mensaje: un programa puede acabar con `JMP @#172002` |
+
+Al volver, el monitor pone su propia pila (SP = `020000`) y no toca el PSW, los vectores ni
+los periféricos. Si el programa dejó interrupciones abiertas, sus manejadores siguen
+funcionando con el monitor: antes de volver, quite los `IE` y suba la prioridad
+(`mtps #340`).
+
+**Memoria que usa:** `017400`–`017777` (`1F00`–`1FFF`): el búfer de línea (64 bytes desde
+`017400`) y su pila, que baja desde `020000`. Un programa no debe poner nada ahí si piensa
+volver al monitor o cargarse con `cargar.py`.
+
+---
+
+## 4. El ensamblador `tools/asm11.py`
+
+Ensamblador mínimo, subconjunto de MACRO-11, en dos pasadas. Lo usan `cargar.py`,
+`mkrom.py` (la ROM del monitor) y las pruebas.
+
+```
+python tools/asm11.py programa.s        # lista dirección: palabra, en octal y hex
+```
+
+### 4.1 Líneas
+
+```
+; comentario
+etiqueta:   instrucción  operandos      ; comentario
+nombre = expresión                      ; símbolo
+. = expresión                           ; origen (también .=expresión)
+```
+
+- Mayúsculas y minúsculas son iguales (en instrucciones, registros y símbolos).
+- Etiquetas y símbolos: letra, `_` o `$` al principio, y después letras, cifras, `_`, `$` o
+  `.`. Puede haber varias etiquetas en una línea. **No hay etiquetas locales** (`1$:`).
+- Un símbolo se puede usar antes de definirlo (dos pasadas). Un símbolo que no se define da
+  error. Los que fijan el origen o el tamaño de un `.blkw`/`.blkb` conviene definirlos antes
+  de usarlos: si cambian de una pasada a otra, el ensamblador no lo detecta.
+- El origen empieza en 0: todo programa empieza con `. = dirección`.
+
+### 4.2 Números y expresiones
+
+| Forma | Valor |
+|---|---|
+| `177560` | Octal (por defecto, como en DEC). `8` o `9` sin punto es un error |
+| `10.` | Decimal (con punto final) |
+| `0xFF70` | Hexadecimal |
+| `'A` | Código del carácter (`'A` = 101). `' ` es el espacio; funciona también `';` |
+| `.` | Dirección actual |
+
+Expresiones: términos unidos por `+` y `-` (con `-` delante para negar): `buf+40.`,
+`fin-inicio`, `-2`, `'a-'A`. **No hay** `*`, `/`, `&`, `!` ni paréntesis `<>`. El resultado se
+toma en 16 bits.
+
+### 4.3 Directivas
+
+| Directiva | Efecto |
+|---|---|
+| `.word e1, e2, ...` | Palabras (en dirección par; si no, error) |
+| `.byte e1, e2, ...` | Bytes |
+| `.ascii /texto/` | Los caracteres del texto; el delimitador es el primer carácter tras la directiva (`/…/`, `"…"`…). Dentro, `;` y `'` son texto |
+| `.asciz /texto/` | Igual, con un 0 al final |
+| `.blkb n` | n bytes a cero |
+| `.blkw n` | n palabras a cero |
+| `.even` | Avanza a la siguiente dirección par (tras `.byte` o `.ascii`, antes de código o `.word`) |
+| `. = e` | Pone el origen en e (huecos sin contenido: no se cargan) |
+| `.end [e]` | Fin del programa; lo que sigue se ignora. e es la dirección de entrada, que usa `cargar.py` |
+
+### 4.4 Instrucciones y operandos
+
+Todas las de [isa.md](isa.md) con su nombre de DEC: dos operandos (`MOV`… `SUB`, con las de
+byte), un operando (`CLR`… `ASL` y sus `…B`, `SWAB`, `SXT`, `MTPS`, `MFPS`, `JMP`), saltos
+(con los alias `BHIS` = `BCC` y `BLO` = `BCS`), `SOB R,dir`, `JSR R,dst`, `RTS R`, `MARK n`,
+`SPL n`, `XOR R,dst`, `EMT [n]`, `TRAP [n]` (n = 0 si se omite), `HALT`, `WAIT`, `RTI`,
+`RTT`, `BPT`, `IOT`, `RESET`, `NOP` y los códigos de condición `CLC CLV CLZ CLN CCC SEC SEV
+SEZ SEN SCC`.
+
+**EIS con la fuente primero:** `MUL src,R`, `DIV src,R`, `ASH src,R`, `ASHC src,R`
+(`mul #3,r1`, `ash #-2,r0`).
+
+| Operando | Modo |
+|---|---|
+| `R0`…`R7`, `SP`, `PC` | 0 |
+| `(R)`, `(R)+`, `@(R)+`, `-(R)`, `@-(R)` | 1, 2, 3, 4, 5 |
+| `X(R)`, `@X(R)` | 6, 7 (X es una expresión); `@(R)` = `@0(R)` |
+| `#e` | Inmediato (27) |
+| `@#e` | Absoluto (37) |
+| `e` | Relativo al PC (67): el ensamblador calcula el desplazamiento |
+| `@e` | Relativo diferido (77) |
+
+- Los saltos y `SOB` dan error si el destino no llega (§5 de [isa.md](isa.md)).
+- No comprueba los operandos que la CPU rechaza: `mov -(pc),r0` se ensambla y en ejecución
+  da trap a `010`. Tampoco hay macros, `.globl`, secciones ni listado con el código fuente.
+
+---
+
+## 5. Cargar y ejecutar: `tools/cargar.py`
+
+```
+python tools/cargar.py programa.s [opciones]
+```
+
+Requiere `pyserial`. Con la placa programada y el monitor en marcha:
+
+1. Ensambla el programa con `asm11.py`.
+2. Sincroniza con el monitor (busca el prompt `@ `).
+3. Deposita cada tramo de palabras consecutivas con órdenes `D` de hasta 60 caracteres.
+4. Lo relee con `E` y lo compara (detecta errores de transmisión).
+5. Lo ejecuta con `G` en la dirección de `.end inicio` (sin `.end` con dirección, en la
+   primera dirección del programa).
+6. Se queda como terminal: muestra lo que escribe la placa y le envía el teclado (Intro se
+   envía como CR). Ctrl+] o Ctrl+C para salir.
+
+| Opción | Efecto |
+|---|---|
+| `-p COMn`, `--puerto COMn` | Puerto serie; por defecto busca solo la UART de la Xyloni (canal C del FT4232H) |
+| `-b N`, `--baudios N` | 115200 por defecto |
+| `--entrada DIR` | Dirección de entrada en lugar de la de `.end` (octal; `0x` hex) |
+| `--no-verificar` | No relee con `E` |
+| `--no-ejecutar` | Solo carga (y verifica) |
+| `--sin-terminal` | Ejecuta y sale |
+
+- Se niega a cargar un programa que escriba en la ROM, y avisa si usa `017400`–`017777` (la
+  zona del monitor).
+- Todo lo que el programa ensambla se carga, vectores incluidos: los `.word` en `000100` de
+  un programa con interrupciones van en la misma carga.
+- Para volver al monitor sin pulsar BTN1, el programa acaba con `jmp @#172002`; después se
+  pueden usar `E`, `D`, `G` desde el terminal.
+
+Sin la herramienta, cualquier terminal a 115200 8N1 sirve: se teclean las órdenes `D` a mano
+(la salida de `python tools/asm11.py programa.s` da las palabras) y después `G`.
+
+---
+
+## 6. Ejemplos
+
+Los tres ensamblan con `tools/asm11.py` y se han ejecutado con el monitor real, en el modelo
+ISA con una DL11 y un KW11-L emulados y en la simulación RTL del SoC
+(`sim/tb/tb_soc_pdp11.v`), cargados con órdenes `D` y lanzados con `G 1000`. Se cargan con
+`python tools/cargar.py fichero.s`. Están en [sw/ejemplos/](../sw/ejemplos/):
+`cuadrados.s`, `nombre.s` y `reloj.s`.
+
+### 6.1 Escribir por la consola por sondeo, con subrutinas, MUL y DIV
+
+Escribe una tabla de cuadrados del 1 al 12 en decimal. `putdec` es recursiva: divide entre
+10, guarda la cifra en la pila, escribe primero las de más peso y luego la suya.
+
+```
+; cuadrados.s - Tabla de cuadrados por la consola, por sondeo
+;
+;   python tools/cargar.py cuadrados.s
+;
+; Muestra subrutinas con JSR PC / RTS PC, la pila, MUL y DIV.
+
+XCSR = 177564                   ; consola: estado de transmisión (bit 7 READY)
+XBUF = 177566                   ; consola: dato a transmitir
+
+        . = 1000
+inicio: mov #crlf, r0
+        jsr pc, puts            ; empieza en una línea nueva
+        mov #1, r4              ; r4 = n
+lazo:   mov r4, r1
+        jsr pc, putdec          ; n
+        mov #por, r0
+        jsr pc, puts            ; " * "
+        mov r4, r1
+        jsr pc, putdec          ; n
+        mov #igual, r0
+        jsr pc, puts            ; " = "
+        mov r4, r1
+        mul r4, r1              ; r1 = r1 * r4 (R impar: solo la parte baja)
+        jsr pc, putdec          ; n*n
+        mov #crlf, r0
+        jsr pc, puts
+        inc r4
+        cmp r4, #12.
+        blos lazo               ; hasta n = 12
+        jmp @#172002            ; vuelta al monitor
+
+; putdec: escribe r1 (0..32767) en decimal. Cambia r0 y r1.
+putdec: clr r0                  ; dividendo de 32 bits r0:r1 = r1
+        div #10., r0            ; r0 = cociente, r1 = resto
+        mov r1, -(sp)           ; guarda la cifra
+        mov r0, r1              ; ¿quedan cifras de más peso?
+        beq pd_1
+        jsr pc, putdec          ; primero esas (recursión)
+pd_1:   mov (sp)+, r0
+        add #'0, r0
+        jsr pc, putc
+        rts pc
+
+; puts: escribe la cadena terminada en 0 que apunta r0. Cambia r0 y r2.
+puts:   mov r0, r2
+ps_1:   movb (r2)+, r0
+        beq ps_2
+        jsr pc, putc
+        br  ps_1
+ps_2:   rts pc
+
+; putc: escribe el carácter de r0, esperando a que el transmisor esté libre.
+putc:   tstb @#XCSR             ; N = bit 7 = READY
+        bpl putc
+        movb r0, @#XBUF
+        rts pc
+
+por:    .asciz / * /
+igual:  .asciz / = /
+crlf:   .byte 15, 12, 0
+        .even
+
+        .end inicio
+```
+
+Salida:
+
+```
+@ G 1000
+1 * 1 = 1
+2 * 2 = 4
+3 * 3 = 9
+4 * 4 = 16
+5 * 5 = 25
+6 * 6 = 36
+7 * 7 = 49
+8 * 8 = 64
+9 * 9 = 81
+10 * 10 = 100
+11 * 11 = 121
+12 * 12 = 144
+
+@
+```
+
+### 6.2 Leer del teclado
+
+Pregunta un nombre, lo lee con eco y con retroceso, y saluda. Una línea vacía vuelve al
+monitor.
+
+```
+; nombre.s - Lee una línea del teclado con eco y contesta
+;
+;   python tools/cargar.py nombre.s
+;
+; Retroceso (010) y DEL (177) borran. Una línea vacía vuelve al monitor.
+
+RCSR = 177560                   ; consola: estado de recepción (bit 7 DONE)
+RBUF = 177562                   ; consola: carácter recibido
+XCSR = 177564
+XBUF = 177566
+LMAX = 40.                      ; caracteres como mucho
+
+        . = 1000
+inicio: mov #preg, r0
+        jsr pc, puts
+        mov #buf, r3            ; r3 = siguiente posición libre
+leer:   jsr pc, getc
+        cmpb r0, #15            ; CR: fin de línea
+        beq fin
+        cmpb r0, #10            ; retroceso
+        beq borra
+        cmpb r0, #177           ; DEL
+        beq borra
+        cmp r3, #buf+LMAX       ; búfer lleno: se ignora
+        bhis leer
+        movb r0, (r3)+
+        jsr pc, putc            ; eco
+        br  leer
+borra:  cmp r3, #buf            ; nada que borrar
+        blos leer
+        dec r3
+        mov #bs, r0             ; retroceso, espacio, retroceso
+        jsr pc, puts
+        br  leer
+fin:    cmp r3, #buf            ; línea vacía: salir
+        beq salir
+        clrb (r3)               ; termina la cadena
+        mov #hola, r0
+        jsr pc, puts
+        mov #buf, r0
+        jsr pc, puts
+        mov #cierre, r0
+        jsr pc, puts
+        br  inicio
+salir:  jmp @#172002
+
+; getc: espera un carácter y lo deja en r0 (7 bits).
+getc:   tstb @#RCSR             ; N = bit 7 = DONE
+        bpl getc
+        movb @#RBUF, r0         ; leer RBUF borra DONE
+        bic #177600, r0         ; quita la extensión de signo y el bit 7
+        rts pc
+
+; puts y putc como en cuadrados.s
+puts:   mov r0, r2
+ps_1:   movb (r2)+, r0
+        beq ps_2
+        jsr pc, putc
+        br  ps_1
+ps_2:   rts pc
+
+putc:   tstb @#XCSR
+        bpl putc
+        movb r0, @#XBUF
+        rts pc
+
+preg:   .byte 15, 12
+        .asciz /Como te llamas? /
+hola:   .byte 15, 12
+        .asciz /Hola, /
+cierre: .asciz /!/
+bs:     .byte 10, 40, 10, 0
+buf:    .blkb LMAX+1
+        .even
+
+        .end inicio
+```
+
+Una sesión:
+
+```
+@ G 1000
+Como te llamas? Ana
+Hola, Ana!
+Como te llamas? PDP-11
+Hola, PDP-11!
+Como te llamas? 
+@
+```
+
+### 6.3 Interrupción del reloj de línea con WAIT
+
+Cuenta cinco segundos. El manejador solo cuenta tics; el programa principal duerme con
+`WAIT` y, cada 50 tics, escribe un número. Antes de volver al monitor cierra las
+interrupciones.
+
+```
+; reloj.s - Cuenta 5 segundos con la interrupción del reloj de línea y WAIT
+;
+;   python tools/cargar.py reloj.s
+;
+; El KW11-L da 50 tics por segundo. Cada tic interrumpe por el vector 100;
+; el programa principal duerme con WAIT entre tic y tic.
+
+LKS  = 177546                   ; KW11-L: bit 7 MONITOR, bit 6 IE
+XCSR = 177564
+XBUF = 177566
+HZ   = 50.                      ; tics por segundo
+
+        . = 100                 ; vector del reloj de línea
+        .word tic, 340          ; PC y PSW del manejador (prioridad 7)
+
+        . = 1000
+inicio: mov #15, r0
+        jsr pc, putc
+        mov #12, r0
+        jsr pc, putc            ; CR LF
+        clr r4                  ; r4 = segundos
+        clr @#tics
+        mov #100, @#LKS         ; IE: una interrupción por tic
+        mtps #0                 ; prioridad 0: el reloj (BR6) ya puede entrar
+espera: wait                    ; duerme hasta la siguiente interrupción
+        cmp @#tics, #HZ
+        blo espera
+        sub #HZ, @#tics         ; una sola instrucción: no la corta un tic
+        inc r4
+        mov r4, r0
+        add #'0, r0
+        jsr pc, putc            ; "1", "2"...
+        mov #' , r0
+        jsr pc, putc
+        cmp r4, #5
+        blo espera
+        mtps #340               ; prioridad 7 otra vez
+        clr @#LKS               ; sin IE: el reloj deja de interrumpir
+        jmp @#172002            ; vuelta al monitor
+
+; Manejador: corre con el PSW del vector (prioridad 7, sin anidar).
+tic:    inc @#tics
+        rti                     ; recupera PC y PSW de la pila
+
+putc:   tstb @#XCSR
+        bpl putc
+        movb r0, @#XBUF
+        rts pc
+
+tics:   .word 0
+
+        .end inicio
+```
+
+Salida (una cifra por segundo): `1 2 3 4 5`.
+
+Detalles que muestra:
+
+- El vector se carga con el programa (`. = 100`). Su PSW, `340`, hace que el manejador corra
+  con prioridad 7.
+- `mtps #0` abre las interrupciones: sin eso no entra ninguna (la prioridad tras el reset es 7).
+- `WAIT` despierta con cualquier interrupción aceptada; por eso el programa vuelve a mirar
+  la cuenta.
+- `sub #HZ,@#tics` lee, resta y escribe en una sola instrucción: el tic no puede llegar en
+  medio. Con dos instrucciones (`mov @#tics,r0` … `mov r0,@#tics`) se podría perder uno.
+
+### 6.4 Más ejemplos en el repositorio
+
+- [sw/ejemplos/hola.s](../sw/ejemplos/hola.s): "Hola" por sondeo, lo mínimo.
+- [sim/soc_check.py](../sim/soc_check.py) (programa `IRQ`): salida por la consola con la
+  interrupción de transmisión, además del reloj de línea.
+- [sim/tests/](../sim/tests/): programas de prueba del core (interrupciones, traps, fallos,
+  PSW mapeado, EIS).
+- [sw/monitor/monitor.s](../sw/monitor/monitor.s): lectura de líneas, números en octal y
+  hexadecimal, salida formateada.

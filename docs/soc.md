@@ -196,9 +196,12 @@ completo. Pines:
 | `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
 | `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie |
 
-Resultado actual: 3.804 de 7.384 LEs (52 %), 18 bloques de RAM, **33,33 MHz** con tiempos
-cumplidos (máximo 34,80 MHz); ver [core.md](core.md) §4.11. **Probado en la placa**: monitor,
-programa de carga y "Hola, mundo". Para 50 MHz habría que partir también EX.
+Resultado actual, con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
+1 bit/ciclo): 4.595 de 7.384 LEs (62 %), 18 bloques de RAM, 1 multiplicador, **33,33 MHz** con
+tiempos cumplidos (máximo 33,56 MHz; sin EIS, 34,80); ver [core.md](core.md) §4.11 y §4.12.
+**Probado en la placa**: monitor, programa de carga, "Hola, mundo" y EIS
+(`sw/ejemplos/cuadrados.s`, con MUL y DIV). Para 50 MHz
+habría que partir también EX.
 
 ## 6. Periféricos previstos
 

@@ -18,8 +18,11 @@
 // Una carga (o una carga que pone flags) seguida de su consumidor introduce
 // una burbuja: el consumidor espera en EX a que la carga pase de M a W.
 //
-// Pendiente: EIS, bit T, RESET_FROM_VECTOR, interfaz de depuración, doble
-// fallo (fallo dentro de una secuencia de trap).
+// EIS (HAS_EIS): unidad multiciclo en EX (updp11_eis); la micro-op espera en
+// EX hasta que termina.
+//
+// Pendiente: bit T, RESET_FROM_VECTOR, interfaz de depuración, doble fallo
+// (fallo dentro de una secuencia de trap).
 
 `include "updp11_defs.vh"
 
@@ -27,7 +30,12 @@ module updp11_core #(
     parameter [15:0] RESET_PC     = 16'o000000,
     parameter [15:0] RESET_PSW    = 16'o000340,
     parameter        HAS_PSW_MMIO = 1,
-    parameter [15:0] PSW_ADDR     = 16'o177776
+    parameter [15:0] PSW_ADDR     = 16'o177776,
+    // EIS (MUL, DIV, ASH, ASHC) y cómo se implementa (ver updp11_eis.v)
+    parameter        HAS_EIS      = 1,
+    parameter        EIS_MUL_HW   = 1,          // 1: multiplicador de la FPGA; 0: iterativo
+    parameter        EIS_DIV_BITS = 1,          // bits de cociente por ciclo: 1 o 2
+    parameter        EIS_SHIFT_BARREL = 0       // 1: desplazamiento en un ciclo; 0: 1 bit/ciclo
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -176,7 +184,7 @@ module updp11_core #(
     reg  [3:0]  sk_rd, sk_rs1, sk_rs2;
     reg  [15:0] sk_imm, sk_next_pc, sk_pc;
 
-    updp11_decode dec (
+    updp11_decode #(.HAS_EIS(HAS_EIS)) dec (
         .clk(clk), .rst(rst | !booted), .flush(id_flush),
         .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2), .q_len(q_len),
         .q_err(q_err), .q_pc(q_pc), .q_consume(q_consume),
@@ -264,6 +272,11 @@ module updp11_core #(
     /* verilator lint_on UNUSEDSIGNAL */
 
     wire        m_fire;                 // M avanza este ciclo (definida en MEM)
+
+    // Salidas de la unidad EIS (definida tras EX)
+    wire        eis_done;
+    wire [15:0] eis_hi, eis_lo;
+    wire [3:0]  eis_cc;
 
     assign pipe_empty = !sk_valid && !x_valid && !m_valid && !w_valid;
 
@@ -457,6 +470,11 @@ module updp11_core #(
                     default:   e_reset = 1'b1;
                 endcase
             end
+            `UK_EIS: begin
+                e_gpr_we = is_gpr(x_rd);
+                e_res    = (x_op == `EIS_LO) ? eis_lo : eis_hi;
+                if (x_setcc) begin e_psw_we = 1'b1; e_psw = {psw_x[15:4], eis_cc}; end
+            end
             default: ;          // BR: no escribe nada
         endcase
     end
@@ -483,7 +501,13 @@ module updp11_core #(
     wire m_free     = ~m_valid | m_fire;
     wire psw_haz    = x_psw_op && ((m_valid && (m_psw_we || m_ld_psw)) ||
                                    (w_valid && (w_psw_we || w_ld_psw)));
-    wire x_hold     = x_valid & (~m_free | ld_haz | psw_haz | w_wait);
+    // EIS: la micro-op de MUL, DIV, ASH o ASHC arranca la unidad en cuanto sus
+    // operandos son buenos y espera en EX hasta que termina
+    wire x_eis_run  = x_valid && (x_kind == `UK_EIS) && (x_op[4:2] == 3'd0) && (HAS_EIS != 0);
+    reg  eis_go;                        // la unidad trabaja para la micro-op de EX
+    wire eis_start  = x_eis_run && !eis_go && !ld_haz && !psw_haz;
+    wire eis_wait   = x_eis_run && !(eis_go && eis_done);
+    wire x_hold     = x_valid & (~m_free | ld_haz | psw_haz | w_wait | eis_wait);
     wire x_fire     = x_valid & ~x_hold & ~fault_w;
 
     wire fault_x    = x_fire & odd;
@@ -503,7 +527,8 @@ module updp11_core #(
     // Selección del adelanto para la micro-op que entra en X este ciclo.
     // B es un registro salvo con inmediato; el dato de un ST siempre lo es.
     wire u_b_val  = !u_b_imm || (u_kind == `UK_ST);
-    wire x_wr_gpr = x_valid && (x_kind == `UK_ALU || x_kind == `UK_LD) && is_gpr(x_rd);
+    wire x_wr_gpr = x_valid && (x_kind == `UK_ALU || x_kind == `UK_LD || x_kind == `UK_EIS) &&
+                    is_gpr(x_rd);
     wire a_fx = x_wr_gpr && (x_rd == u_rs1);                // estará en M
     wire a_fm = !a_fx && m_valid && m_gpr_we && (m_rd == u_rs1);
     wire b_fx = x_wr_gpr && (x_rd == u_rs2);
@@ -513,6 +538,27 @@ module updp11_core #(
     wire a_w  = a_fm && m_fire;
     wire b_m  = b_fx || (b_fm && !m_fire);
     wire b_w  = b_fm && m_fire;
+
+    // =======================================================================
+    // Unidad EIS
+    // =======================================================================
+    generate
+        if (HAS_EIS != 0) begin : g_eis
+            updp11_eis #(
+                .MUL_HW(EIS_MUL_HW), .DIV_BITS(EIS_DIV_BITS), .SHIFT_BARREL(EIS_SHIFT_BARREL)
+            ) eis (
+                .clk(clk), .rst(rst), .abort(fault_w),
+                .ldp(x_fire && x_kind == `UK_EIS && x_op == `EIS_LDP), .ldp_hi(ea), .ldp_lo(eb),
+                .start(eis_start), .op(x_op[1:0]), .a(ea), .b(eb),
+                .done(eis_done), .res_hi(eis_hi), .res_lo(eis_lo), .cc(eis_cc)
+            );
+        end else begin : g_no_eis
+            assign eis_done = 1'b0;
+            assign eis_hi   = 16'h0000;
+            assign eis_lo   = 16'h0000;
+            assign eis_cc   = 4'h0;
+        end
+    endgenerate
 
     // =======================================================================
     // MEM
@@ -544,6 +590,7 @@ module updp11_core #(
             fl_q    <= 1'b0;
             x_valid <= 1'b0;
             x_smc   <= 1'b0;
+            eis_go  <= 1'b0;
             m_valid <= 1'b0;
             w_valid <= 1'b0;
         end else begin
@@ -593,6 +640,10 @@ module updp11_core #(
                     m_pc <= x_pc; m_next_pc <= x_next_pc; m_reset <= e_reset;
                 end
             end
+
+            // ---- Unidad EIS: trabaja para la micro-op de EX hasta que sale
+            if (fault_w || x_fire) eis_go <= 1'b0;
+            else if (eis_start)    eis_go <= 1'b1;
 
             // ---- X <- RR: validez (los fallos anulan la micro-op)
             if (fault_w || fault_x) begin

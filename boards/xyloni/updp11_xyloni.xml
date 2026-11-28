@@ -11,6 +11,7 @@
         <efx:design_file name="../../rtl/core/updp11_fetch.v" version="default" library="default" />
         <efx:design_file name="../../rtl/core/updp11_ea.v" version="default" library="default" />
         <efx:design_file name="../../rtl/core/updp11_decode.v" version="default" library="default" />
+        <efx:design_file name="../../rtl/core/updp11_eis.v" version="default" library="default" />
         <efx:design_file name="../../rtl/core/updp11_core.v" version="default" library="default" />
         <efx:design_file name="../../rtl/core/updp11_wb_arb2.v" version="default" library="default" />
         <efx:design_file name="../../rtl/core/updp11_core_unified.v" version="default" library="default" />

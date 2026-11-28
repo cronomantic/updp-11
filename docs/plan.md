@@ -7,7 +7,7 @@
 | 1 | Core: ALU, banco de registros, árbitro Wishbone | Testbenches contra modelos de referencia — **hecho** |
 | 2 | Core: pipeline completo, juego base sin EIS, traps | Programas aleatorios y dirigidos en lockstep con el modelo ISA — **hecho** |
 | 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 33,33 MHz** (máximo 34,80): monitor, programa de carga y "Hola, mundo" |
-| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan |
+| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/ejemplos/cuadrados.s`) |
 | 5 | SoC: PSRAM por Pmod + caché, SD como disco | Arranca RT-11 |
 | 6 | Core: MMU KT11 | Unix V6 |
 | — | Perfil consola: vídeo, sonido, mandos, registros de mapeo | Una demo jugable |
@@ -39,6 +39,11 @@
   compartido por el core y el modelo. El testbench añade un generador de interrupciones en
   `177400 (FF00)` y memoria inexistente en `177000–177377 (FE00–FEFF)`.
 - Las pruebas del core (aleatorias y dirigidas) se ejecutan también con `updp11_core_unified`.
+- **Unidad EIS** (`sim/eis_check.py`, `tb_updp11_eis.v`, pruebas `eis_*`): unos 35.000
+  vectores de `eis_calc` (aleatorios y de borde: cero, -1, 100000, desbordamientos de DIV,
+  cuentas 0, 15, 16, 31, 32, 33, 63), con operaciones abortadas a medias, en tres
+  combinaciones de parámetros. EIS también entra en la verificación del decodificador, en los
+  programas aleatorios del core y en `t07_eis.s`; `decode_noeis` comprueba `HAS_EIS = 0`.
 - **Decodificador de direcciones** (`tb_updp11_wb_dec.v`, pruebas `wb_dec_*`): un maestro
   pipelined aleatorio contra dos esclavos de latencia fija, uno de latencia variable (con
   `stall` y latencia de 1 a 4 aleatorios) y una zona sin esclavo; comprueba orden, esclavo y

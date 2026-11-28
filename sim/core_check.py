@@ -102,6 +102,9 @@ def rand_instr(rnd):
         return [0o000005]                      # RESET
     if k < 0.94:
         return [rnd.randrange(65536)]          # cualquier cosa
+    if k < 0.97:          # EIS sobre R0..R3 (pares R0:R1 y R2:R3, e impares)
+        byte_cur = 0
+        return [0o070000 | (rnd.randrange(4) << 9) | (rnd.randrange(4) << 6) | rand_operand(rnd)]
     # Doble operando con modos relativos/absolutos al PC (más palabras de extensión)
     op = rnd.choice([1, 2, 5, 6])
     return [(op << 12) | (rnd.choice([0o27, 0o37, 0o67, 0o77, 0o12]) << 6) |
@@ -117,7 +120,7 @@ def ext_operands(ir):
     if op3 in (1, 2, 3, 4, 5, 6):
         return ext((ir >> 6) & 0o77) + ext(ir & 0o77)
     one = False
-    if op3 == 7 and not b15 and ((ir >> 9) & 7) == 4:          # XOR
+    if op3 == 7 and not b15 and ((ir >> 9) & 7) in (0, 1, 2, 3, 4):   # EIS, XOR
         one = True
     elif op3 == 0:
         if 0o50 <= op6 <= 0o63 or op6 == 0o67 or (b15 and op6 == 0o64):
