@@ -10,14 +10,14 @@ design.set_device_property("1C","VOLTAGE","1.1","IOBANK")
 design.set_device_property("2A","VOLTAGE","3.3","IOBANK")
 design.set_device_property("2B","VOLTAGE","3.3","IOBANK")
 
-# PLL: 33,33 MHz (GPIOL_20_PLLIN, bola C3) -> 22,92 MHz
-#   PFD = 33,33 / N = 33,33;  VCO = PFD * M = 733,3;  salida = VCO / (O * DIV) = 22,92
+# PLL: 33,33 MHz (GPIOL_20_PLLIN, bola C3) -> 33,33 MHz
+#   PFD = 33,33 / N = 33,33;  VCO = PFD * M = 1066,7;  salida = VCO / (O * DIV) = 33,33
 #   (50 MHz sería M=24, DIV=16, cuando el diseño cierre tiempos a esa frecuencia)
 design.create_pll_input_clock_gpio("clk33")
 design.create_block("pll0","PLL")
 design.set_property("pll0","REFCLK_FREQ","33.33","PLL")
 design.set_property("pll0","N","1","PLL")
-design.set_property("pll0","M","22","PLL")
+design.set_property("pll0","M","32","PLL")
 design.set_property("pll0","O","1","PLL")
 design.set_property("pll0","CLKOUT0_EN","1","PLL")
 design.set_property("pll0","CLKOUT0_DIV","32","PLL")

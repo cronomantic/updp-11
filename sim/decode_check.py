@@ -65,6 +65,10 @@ def rand_instr(rnd):
         return rnd.choice([0o106400, 0o106700]) | rand_operand(rnd)
     if k < 0.95:      # HALT, WAIT, RESET
         return rnd.choice([0, 1, 5])
+    if k < 0.96:      # fuente inmediata y destino PC (MOV #n,PC, ADD #n,PC...)
+        op = rnd.choice([1, 1, 2, 3, 4, 5, 6])
+        return ((rnd.randrange(2) << 15) | (op << 12) | (0o27 << 6) |
+                rnd.choice([0o07, 0o07, 0o27, 0o17, 0o37]))
     return rnd.randrange(65536)        # cualquier cosa (reservadas, EIS, FPU...)
 
 

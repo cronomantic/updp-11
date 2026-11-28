@@ -158,9 +158,9 @@ pipeline clásico con *forwarding*.
 
 | Etapa | Módulo | Función |
 |---|---|---|
-| **IF** | `updp11_fetch` | Pide palabras por `ibus` en secuencia (hasta 2 en vuelo); cola de prefetch de 4 palabras. ID ve las 3 primeras a la vez y retira de 0 a 3 por ciclo. Recibe redirecciones de ID (saltos con destino conocido o predichos) y de EX (fallos de predicción, escrituras en PC). Cada petición en vuelo lleva un bit "viva" que la redirección borra. |
-| **ID** | `updp11_decode`, `updp11_ea` | Toma la instrucción completa de la cola (opcode y extensiones), la retira y la guarda. Genera **1 micro-op por ciclo**, la primera en el mismo ciclo en que empieza. Resuelve los modos con PC (`#n`, `@#a`, `X(PC)`) convirtiéndolos en inmediatos: **las micro-ops nunca leen R7**. Inyecta las secuencias de trap/interrupción. Su registro de salida es la etapa RR. |
-| **RR** | `updp11_core` | Lee el banco de registros (2 puertos) y el PSW, con adelanto del valor que WB escribe en ese mismo ciclo. |
+| **IF** | `updp11_fetch` | Pide palabras por `ibus` en secuencia (hasta 2 en vuelo); cola de prefetch de 4 palabras. ID ve las 3 primeras a la vez y retira de 0 a 3 por ciclo. Cada palabra entra con la longitud de la instrucción que empezaría en ella (`updp11_ilen.vh`), que ID recibe registrada. Recibe redirecciones de ID (saltos con destino conocido o predichos) y de EX (fallos de predicción, escrituras en PC). Cada petición en vuelo lleva un bit "viva" que la redirección borra. |
+| **ID** | `updp11_decode`, `updp11_ea` | Dos subetapas. **PD** (predecodificación) analiza la instrucción completa de la cabeza de la cola (opcode y extensiones), la retira y guarda en registros su clase, sus fases y sus constantes ya calculadas. **SQ** (secuenciador) emite desde esos registros **1 micro-op por ciclo**; la primera sale el ciclo siguiente al de empezar, y PD empieza la instrucción siguiente en el mismo ciclo en que SQ emite la última micro-op de la anterior. Resuelve los modos con PC (`#n`, `@#a`, `X(PC)`) convirtiéndolos en inmediatos: **las micro-ops nunca leen R7**. Inyecta las secuencias de trap/interrupción. Su registro de salida es la etapa RR. |
+| **RR** | `updp11_core` | Lee el banco de registros (2 puertos) y el PSW, con adelanto del valor que WB escribe en ese mismo ciclo; deja los inmediatos en los registros de operandos y decide de dónde tomará EX cada operando (§4.4). |
 | **EX** | `updp11_core`, `updp11_alu` | ALU (resultado y NZVC); sumador propio para las direcciones de LD/ST; condiciones de salto, escrituras en R7 → redirección, PSW mapeado (§4.5), dirección impar (trap a `004`), código automodificable (§4.4). |
 | **MEM** | `updp11_core` | Petición en `dbus` (byte enables, dato replicado en bytes). Solo se emite si WB no espera una respuesta, o si esta llega en ese mismo ciclo sin error. |
 | **WB** | `updp11_core` | Respuesta de `dbus` (selección de byte, extensión de signo); escribe registros y PSW, incluidos los flags de las cargas (`MOV (R1),R2` pone N y Z). Un `err` del bus vacía lo que va detrás y genera el trap a `004`. |
@@ -250,8 +250,13 @@ así la redirección nunca descarta micro-ops de la propia instrucción.
 - **Adelantos a EX**: cada operando puede venir de la etapa M o de W, pero solo de valores ya
   registrados (resultados de la ALU). El dato de una carga no se adelanta a la ALU: EX espera
   y lo recoge en sus registros de operandos el ciclo en que WB lo escribe. **RR** toma el
-  valor que WB escribe en ese mismo ciclo. El PSW se adelanta igual que un registro, así que
-  MTPS, RTI o las escrituras en el PSW mapeado no necesitan vaciar el pipeline.
+  valor que WB escribe en ese mismo ciclo. De dónde saldrá cada operando lo decide RR, al
+  entrar la micro-op en EX (el productor que está en EX estará en M; el que está en M, en M
+  o en W), así EX solo tiene un multiplexor de tres entradas por operando con la selección
+  registrada. Los inmediatos llegan ya en los registros de operandos.
+- **El PSW** se adelanta como entrada implícita (flags, condiciones de salto, MTPS, SPL, RTI,
+  PSW mapeado), así que nada de eso vacía el pipeline. Como *operando* (MFPS, el PSW que
+  apila un trap) no se adelanta: EX espera a que no quede en M ni en W nada que lo escriba.
 - **Load-use**: si la micro-op de EX necesita el resultado o los flags de una carga (en M o en
   W), espera: 2 ciclos de burbuja con memoria sin esperas. Un LD/ST cuenta siempre como uso
   del PSW (podría ir al PSW mapeado), para que la espera no dependa de la dirección calculada.
@@ -282,7 +287,8 @@ El fetch no ve el PSW mapeado.
 ### 4.6 Saltos
 
 - `BR`, `SOB`, `Bxx` hacia atrás (predichos tomados) y `JMP`/`JSR` con destino absoluto o
-  relativo al PC redirigen el fetch desde ID, al empezar la instrucción.
+  relativo al PC redirigen el fetch desde ID, desde un registro, el ciclo siguiente al de
+  empezar la instrucción (mientras tanto PD no empieza nada).
 - Los condicionales se resuelven en EX; si la predicción falla, EX redirige y se vacían ID y RR.
   Más adelante: una BHT pequeña.
 
@@ -308,7 +314,8 @@ ADD PSW,T3,#0    ; ADD PC,T0,#0  (last)
 
 - **Interrupciones**: solo entre instrucciones y con el pipeline vacío, si `irq_pri > PSW.prio`.
   Mientras haya una petición de prioridad suficiente (según el PSW arquitectónico), ID no
-  empieza instrucciones nuevas, para que el pipeline se vacíe.
+  empieza instrucciones nuevas, para que el pipeline se vacíe. Se acepta como mucho 5
+  instrucciones después de que sea aceptable.
 - **Traps de instrucción**: ID los conoce al decodificar.
 - **Fallos de datos** (dirección impar en EX, `err` en WB): se vacía lo que va detrás, la
   micro-op que falla no se completa y ID inyecta el trap a `004` con `next_pc` de esa
@@ -354,7 +361,7 @@ casos dudosos, decididos así:
 Unos 3.000 LEs de 7.384 (41 %). El desglose por bloques es de una síntesis anterior; desde
 entonces el PC de cada micro-op viaja hasta WB (para informar de los fallos y, más adelante,
 para la depuración) y se añadieron el vaciado registrado y el búfer entre ID y RR (§4.4),
-unos 250 FF más. Dentro del SoC de la Xyloni el core cierra tiempos a 22,92 MHz. El banco de registros va en **biestables**
+unos 250 FF más. Dentro del SoC de la Xyloni el core cierra tiempos a 33,33 MHz (§4.11). El banco de registros va en **biestables**
 (`syn_ramstyle = "registers"`): sus multiplexores de lectura quedan en la lógica del core.
 Si Efinity lo infiere en RAM de bloque ocupa 2 bloques y ahorra unas 346 LUT4 y 191 FF; se
 eligió dejar todos los bloques de RAM para la memoria del SoC.
@@ -373,6 +380,25 @@ Se evita escribiendo la suma solo sobre los bits altos (`pcb` es par):
 Por eso las netlists de Efinity también se verifican (ver [plan.md](plan.md)): la del
 decodificador con la verificación semántica, la de la ALU con sus vectores, la del fetch con
 su testbench y la de la placa completa con una consola serie simulada.
+
+### 4.11 Frecuencia: qué se hizo para llegar a 33 MHz
+
+En la Trion T8 el rutado pesa más que la lógica (de 1,3 a 4,5 ns por red frente a 0 ns por
+LUT en el informe), así que cada nivel de LUT cuenta. Del primer SoC a 22,92 MHz (máximo
+23,8) se pasó a 33,33 MHz (máximo 34,80, probado en la placa) con estos cambios:
+
+| Camino | Antes | Ahora |
+|---|---|---|
+| Decodificador: clase → fases → fase siguiente, con el multiplexor "instrucción guardada o de la cola" | Todo en un ciclo | PD y SQ (§4, tabla); SQ solo lee registros; la redirección desde ID sale de un registro |
+| Consumir de la cola: longitud de la instrucción → habilitación de la cola | Calculada en ID | Guardada con cada palabra en el fetch (`updp11_ilen.vh`); la decisión de pedir otra palabra no espera al consumo |
+| Adelanto: comparar `rd` de M y W con `rs` en EX, más el PSW y el inmediato | 5 niveles | Selección decidida en RR (§4.4); inmediatos ya en `x_a`/`x_b`; PSW como operando con espera |
+| Flags: suma → resultado → Z → multiplexor de flags → PSW | En serie | Z de la suma sin propagar acarreos; V y C de INC/DEC/NEG/ADC/SBC del operando; los flags del sumador se eligen en el último multiplexor (`cc_add` / `cc_log`) |
+| PSW mapeado y código automodificable: dirección → comparación | Sumador y después comparación | Comparación de la suma sin propagar acarreos (`sum_hi_eq`) |
+| Bus unificado: petición de datos → árbitro → "¿mismo esclavo?" → `stall` → fetch | Comparación de dirección en el `stall` | El decodificador del SoC separa esclavos de latencia fija y variable (`VAR_LAT`, [soc.md](soc.md) §4.1): su `stall` sale de un registro |
+
+Coste en ciclos: una micro-op más de latencia al empezar cada instrucción tras un vaciado o
+un salto resuelto en ID (en régimen normal PD y SQ se solapan), y la espera de MFPS o del
+PSW apilado si la instrucción anterior acaba de cambiar los flags.
 
 ---
 

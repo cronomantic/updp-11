@@ -81,7 +81,7 @@
         <efx:param name="seed" value="1" value_type="e_integer" />
         <efx:param name="placer_effort_level" value="2" value_type="e_option" />
         <efx:param name="max_threads" value="-1" value_type="e_integer" />
-        <efx:param name="print_critical_path" value="10" value_type="e_integer" />
+        <efx:param name="print_critical_path" value="50" value_type="e_integer" />
         <efx:param name="classic_flow" value="off" value_type="e_noarg" />
         <efx:param name="suppress_info_msgs" value="off" value_type="e_bool" />
         <efx:param name="suppress_warning_msgs" value="off" value_type="e_bool" />

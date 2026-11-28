@@ -6,7 +6,7 @@
 |---|---|---|
 | 1 | Core: ALU, banco de registros, árbitro Wishbone | Testbenches contra modelos de referencia — **hecho** |
 | 2 | Core: pipeline completo, juego base sin EIS, traps | Programas aleatorios y dirigidos en lockstep con el modelo ISA — **hecho** |
-| 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 22,92 MHz** (el monitor responde por la consola); falta subir la frecuencia |
+| 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 33,33 MHz** (máximo 34,80): monitor, programa de carga y "Hola, mundo" |
 | 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan |
 | 5 | SoC: PSRAM por Pmod + caché, SD como disco | Arranca RT-11 |
 | 6 | Core: MMU KT11 | Unix V6 |
@@ -22,6 +22,8 @@
   con estado aleatorio; las micro-ops que emite el RTL se ejecutan con `model/uop_interp.py` y
   el resultado se compara con `model/pdp11_isa.py` (registros, PC, PSW, memoria, HALT/WAIT).
   No depende de cómo se trocee cada instrucción, solo de que el efecto sea el correcto.
+  Incluye casos dirigidos con fuente inmediata y destino PC (`MOV #n,PC`, `ADD #n,PC`...), que
+  el generador aleatorio casi nunca producía y que destaparon un fallo.
 - **Core completo en lockstep** (`sim/core_check.py`): 300 programas aleatorios "rectos"
   (saltos hacia delante, traps que vuelven con RTI). Lo que el modelo no puede comparar sin
   ambigüedad (dirección impar en un dato, escritura en la zona baja, PC fuera del programa)
@@ -30,13 +32,18 @@
   PC, R0–R6 y el PSW, y al final toda la memoria.
 - **Pruebas dirigidas** (`sim/directed_check.py`, programas en `sim/tests/*.s` ensamblados
   con `tools/asm11.py`): bucles hacia atrás, subrutinas, recursión, MARK; interrupciones con
-  enmascarado por prioridad, WAIT y latencia (como mucho 4 instrucciones desde que la petición
+  enmascarado por prioridad, WAIT y latencia (como mucho 5 instrucciones desde que la petición
   es aceptable); fallos de dirección impar, de memoria inexistente y de fetch; código
   automodificable; PSW mapeado; EMT/TRAP/BPT/IOT y RESET. Mismo lockstep con el modelo, más
   resultados esperados escritos en cada programa (`; EXPECT`), que protegen también de un error
   compartido por el core y el modelo. El testbench añade un generador de interrupciones en
   `177400 (FF00)` y memoria inexistente en `177000–177377 (FE00–FEFF)`.
 - Las pruebas del core (aleatorias y dirigidas) se ejecutan también con `updp11_core_unified`.
+- **Decodificador de direcciones** (`tb_updp11_wb_dec.v`, pruebas `wb_dec_*`): un maestro
+  pipelined aleatorio contra dos esclavos de latencia fija, uno de latencia variable (con
+  `stall` y latencia de 1 a 4 aleatorios) y una zona sin esclavo; comprueba orden, esclavo y
+  dato de cada respuesta. También con el esclavo lento como fijo y con todos declarados
+  variables.
 - Más adelante: comparación contra SIMH y diagnósticos de DEC (XXDP).
 - **Programa de carga** (`sim/cargar_check.py`, prueba `cargar`): el binario del monitor corre
   en el modelo ISA con una DL11 emulada; `tools/cargar.py` carga, verifica y ejecuta

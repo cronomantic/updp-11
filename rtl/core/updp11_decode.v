@@ -2,15 +2,25 @@
 //
 // Ver docs/core.md §4.
 //
-// - Toma una instrucción completa de la cola de fetch (opcode y hasta dos
-//   palabras de extensión), la consume entera y la guarda; luego emite sus
-//   micro-ops, una por ciclo, en un registro de salida con valid/ready.
-//   La primera micro-op sale en el mismo ciclo en que empieza la instrucción.
-// - Cada instrucción se describe con un vector de "fases" presentes; cada fase
-//   presente emite una micro-op. La última fase presente lleva u_last.
-// - Redirige el fetch al empezar las instrucciones con destino conocido en
-//   ID: BR, Bxx predicho tomado (salto hacia atrás), SOB, JMP/JSR con destino
-//   absoluto o relativo al PC.
+// Dos subetapas:
+//
+// - PD (predecodificación): mira la instrucción completa en la cabeza de la
+//   cola de fetch (opcode y hasta dos palabras de extensión), la clasifica,
+//   analiza sus operandos y calcula destinos y constantes. Al empezar la
+//   instrucción la consume entera de la cola y guarda todo eso en registros.
+// - SQ (secuenciador): a partir solo de esos registros emite las micro-ops,
+//   una por ciclo, en un registro de salida con valid/ready. Cada instrucción
+//   se describe con un vector de "fases" presentes; cada fase presente emite
+//   una micro-op y la última lleva u_last.
+//
+// PD puede empezar una instrucción en el mismo ciclo en que SQ emite la
+// última micro-op de la anterior, así que en régimen normal no se pierde
+// ningún ciclo; la primera micro-op sale el ciclo siguiente al de empezar.
+//
+// - Redirige el fetch (el ciclo siguiente al de empezar, desde un registro)
+//   en las instrucciones con destino conocido en ID: BR, Bxx predicho tomado
+//   (salto hacia atrás), SOB, JMP/JSR con destino absoluto o relativo al PC.
+//   Mientras la redirección está pendiente, PD no empieza nada.
 // - Inyecta la secuencia de trap para: EMT, TRAP, BPT, IOT, instrucciones
 //   reservadas (010), JMP/JSR con modo 0 (004), dirección de instrucción
 //   impar o error de bus en el fetch (004), fallos de etapas posteriores
@@ -33,13 +43,14 @@ module updp11_decode (
     input  wire [15:0] q_w0,
     input  wire [15:0] q_w1,
     input  wire [15:0] q_w2,
+    input  wire [1:0]  q_len,           // longitud de la instrucción (del fetch)
     input  wire [2:0]  q_err,
     input  wire [15:0] q_pc,
     output wire [1:0]  q_consume,
 
-    // Redirección del fetch desde ID
-    output wire        id_redirect,
-    output wire [15:0] id_redirect_pc,
+    // Redirección del fetch desde ID (registrada)
+    output reg         id_redirect,
+    output reg  [15:0] id_redirect_pc,
 
     // Fallo en una etapa posterior (llega junto con flush)
     input  wire        trap_req,
@@ -85,26 +96,20 @@ module updp11_decode (
                P_EA = 5, P_OP = 6, P_ST = 7, P_DPOST = 8, P_JRET = 9,
                P_JPUSH = 10, P_JSPD = 11, P_JSETR = 12, P_JUMP = 13;
 
-    // -----------------------------------------------------------------------
-    // Estado
-    // -----------------------------------------------------------------------
-    reg         busy;
-    reg  [3:0]  phase;
-    reg  [15:0] ir, x1, x2, ipc;
-    reg         trapmode;
-    reg  [15:0] tvec, tpc;
+    localparam C_OPER = 3'd0, C_TRAP = 3'd1, C_RTI = 3'd2, C_RTS = 3'd3,
+               C_MARK = 3'd4, C_SOB = 3'd5, C_BCC = 3'd6, C_ONE = 3'd7;
 
-    wire out_free = ~u_valid | u_ready;
+    // Subclases de C_ONE
+    localparam O_CCOP = 2'd0, O_SPL = 2'd1, O_RESET = 2'd2;
 
-    // Instrucción actual: la guardada o, al empezar, la de la cola
-    wire [15:0] c_ir = busy ? ir  : q_w0;
-    wire [15:0] c_x1 = busy ? x1  : q_w1;
-    wire [15:0] c_x2 = busy ? x2  : q_w2;
-    wire [15:0] c_pc = busy ? ipc : q_pc;
+    // =======================================================================
+    // PD: predecodificación de la cabeza de la cola
+    // =======================================================================
+    wire [15:0] c_ir = q_w0;
+    wire [15:0] c_x1 = q_w1;
+    wire [15:0] c_x2 = q_w2;
+    wire [15:0] c_pc = q_pc;
 
-    // -----------------------------------------------------------------------
-    // Decodificación
-    // -----------------------------------------------------------------------
     wire       b15  = c_ir[15];
     wire [2:0] op3  = c_ir[14:12];
     wire [5:0] op6  = c_ir[11:6];
@@ -154,7 +159,10 @@ module updp11_decode (
     wire [15:0] p1 = c_pc + 16'd2;
 
     wire        a_hx, a_isreg, a_isimm, a_resv, a_pre, a_post;
-    wire [15:0] a_immv, a_poff, a_off, a_pval;
+    wire [15:0] a_immv, a_poff, a_off;
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire [15:0] a_pval, d_pval;             // 1, 2, -1 o -2: se guardan 2 bits
+    /* verilator lint_on UNUSEDSIGNAL */
     wire [3:0]  a_pbase, a_base;
     updp11_ea ea_a (
         .mode(a_mode), .r(a_reg), .bytesz(opbyte), .is_src(1'b1), .x(c_x1), .pcb(p1),
@@ -165,11 +173,11 @@ module updp11_decode (
     wire a_ext = a_en & a_hx;
     wire [15:0] pa = p1 + (a_ext ? 16'd2 : 16'd0);
 
-    wire        d_hx, d_resv, d_pre, d_post;
+    wire        d_hx, d_isimm, d_resv, d_pre, d_post;
     /* verilator lint_off UNUSEDSIGNAL */
-    wire        d_isreg, d_isimm;           // el destino usa d_reg0 / d_pc0
+    wire        d_isreg;                    // el destino usa d_reg0 / d_pc0
     /* verilator lint_on UNUSEDSIGNAL */
-    wire [15:0] d_immv, d_poff, d_off, d_pval;
+    wire [15:0] d_immv, d_poff, d_off;
     wire [3:0]  d_pbase, d_base;
     updp11_ea ea_d (
         .mode(dm), .r(dr), .bytesz(opbyte), .is_src(1'b0), .x(a_ext ? c_x2 : c_x1), .pcb(pa),
@@ -179,7 +187,12 @@ module updp11_decode (
     );
     wire d_ext = d_en & d_hx;
 
-    wire [1:0]  len     = 2'd1 + {1'b0, a_ext} + {1'b0, d_ext};
+    // La longitud llega registrada del fetch (camino crítico: consumir de la
+    // cola); la que sale del análisis de operandos debe coincidir
+    wire [1:0]  len     = q_len;
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire [1:0]  len_dec = 2'd1 + {1'b0, a_ext} + {1'b0, d_ext};
+    /* verilator lint_on UNUSEDSIGNAL */
     wire [15:0] next_pc = c_pc + {13'd0, len, 1'b0};
 
     wire a_mem  = a_en & ~a_isreg & ~a_isimm & ~a_resv;
@@ -243,13 +256,11 @@ module updp11_decode (
     wire j_ea     = ~j_known & (is_jsr | (d_post & (d_base != T2)));
     wire jsr_pc   = (sr == 3'd7);
 
-    // -----------------------------------------------------------------------
-    // Clase y vector de fases presentes
-    // -----------------------------------------------------------------------
     // Saltos
     wire [15:0] br_off  = {{7{c_ir[7]}}, c_ir[7:0], 1'b0};
     wire [15:0] br_tgt  = p1 + br_off;
     wire [15:0] sob_tgt = p1 - {9'd0, c_ir[5:0], 1'b0};
+    wire [15:0] mark_sp = p1 + {9'd0, c_ir[5:0], 1'b0};
     wire        br_pred = c_ir[7];                  // hacia atrás: tomado
 
     // Traps de instrucción
@@ -271,16 +282,15 @@ module updp11_decode (
         else               dvec = 16'o010;
     end
     wire dec_trap = is_emt | is_trapi | is_bpt | is_iot | illegal | reserved;
+    wire p_trap   = fetch_bad | dec_trap;
 
-    localparam C_OPER = 3'd0, C_TRAP = 3'd1, C_RTI = 3'd2, C_RTS = 3'd3,
-               C_MARK = 3'd4, C_SOB = 3'd5, C_BCC = 3'd6, C_ONE = 3'd7;
-
+    // Clase y vector de fases presentes
     reg [2:0]  cls;
     reg [15:0] pres;
     always @* begin
         cls  = C_OPER;
         pres = 16'd0;
-        if (trapmode || (!busy && fetch_bad) || dec_trap) begin
+        if (p_trap) begin
             cls = C_TRAP; pres = 16'b1111_1111;
         end else if (is_rti) begin
             cls = C_RTI;  pres = 16'b1111;
@@ -320,41 +330,103 @@ module updp11_decode (
         end
     end
 
-    // Fase actual, siguiente y última
-    function [4:0] lowest;      // {encontrado, índice}
+    // Constantes que se guardan para el secuenciador. Cada operando tiene una
+    // sola constante: con puntero previo (pre) es el desplazamiento de esa
+    // carga, y el acceso final es entonces [T2 + 0]; si no, el inmediato o el
+    // desplazamiento del acceso. Lo mismo para la base.
+    wire [15:0] a_k  = a_pre ? a_poff : a_isimm ? a_immv : a_off;
+    wire [3:0]  a_rb = a_pre ? a_pbase : a_base;
+    wire [15:0] d_k  = is_bxx  ? br_tgt  :
+                       is_sob  ? sob_tgt :
+                       is_mark ? mark_sp :
+                       d_pre   ? d_poff  : d_isimm ? d_immv : d_off;
+    wire [3:0]  d_rb = d_pre ? d_pbase : d_base;
+    // Incremento posterior: 1, 2, -1 o -2
+    wire [1:0]  a_pv = {a_pval[15], ~a_pval[0]};       // {negativo, de 2}
+    wire [1:0]  d_pv = {d_pval[15], ~d_pval[0]};
+
+    // Fuente de la operación (A)
+    wire [3:0] a_loc = (a_mem | a_mat) ? T0 : {1'b0, a_reg};
+
+    // Micro-op P_OP, ya resuelta (los operandos sin uso quedan en el registro
+    // cero). Si los dos operandos son inmediatos, B se queda con u_imm.
+    wire       a_useimm = a_en & a_isimm & ~a_mat;
+    wire [3:0] op_rs1   = is_mfps ? PSW : (a_en & ~a_useimm) ? a_loc : ZR;
+    wire       op_aimm  = ~is_mfps & a_useimm;
+    // MOV no lee el destino: con fuente inmediata y destino PC, B no debe
+    // quitarle u_imm a la fuente
+    wire       op_bimm  = d_en & ~d_mem & d_pc0 & ~is_mov;
+    wire [3:0] op_rs2   = (!d_en || (d_pc0 && !d_mem)) ? ZR : d_mem ? T1 : {1'b0, dr};
+    wire [3:0] op_rd    = !d_wr ? ZR : d_mem ? T1 : {1'b0, dr};
+
+    // Redirección al empezar
+    wire rd_en = (is_bxx && (is_br || br_pred)) || is_sob || (jj && j_known);
+
+    // Vector y PC de retorno de un trap de instrucción. Se apila la dirección
+    // siguiente al opcode (como el hardware real ante una instrucción
+    // reservada); no hay efectos laterales de los operandos.
+    wire [15:0] t_vec = fetch_bad ? 16'o004 : dvec;
+    wire [15:0] t_pc  = fetch_bad ? q_pc    : p1;
+
+    // Vector de fases: ¿queda como mucho una?
+    function one_left;
+        input [15:0] v;
+        one_left = ((v & (v - 16'd1)) == 16'd0);
+    endfunction
+
+    // =======================================================================
+    // Registros entre PD y SQ
+    // =======================================================================
+    reg         busy;                   // quedan micro-ops por emitir
+    reg  [15:0] rem;                    // fases que faltan (la más baja es la actual)
+    reg         last;                   // rem tiene una sola fase
+    reg  [2:0]  s_cls;
+    reg  [1:0]  s_one;                  // subclase de C_ONE
+    reg  [2:0]  s_sr, s_dr;
+    /* verilator lint_off UNUSEDSIGNAL */
+    reg  [10:0] s_ir;                   // IR[10:0] (BCC: condición y sentido; CCOP, SPL)
+    /* verilator lint_on UNUSEDSIGNAL */
+    reg         s_b15;
+    reg  [15:0] s_pc, s_npc, s_tvec;    // PC de la instrucción, siguiente / de retorno, vector
+    reg  [15:0] s_ak, s_dk;
+    reg  [3:0]  s_arb, s_drb, s_aloc;
+    reg  [2:0]  s_areg;
+    reg  [1:0]  s_apv, s_dpv;
+    reg         s_apre, s_dpre, s_amat, s_movld, s_movst, s_byte, s_jea, s_jsrpc;
+    reg  [4:0]  s_aluop;
+    reg         s_mtps;
+    reg  [3:0]  s_op_rs1, s_op_rs2, s_op_rd;
+    reg         s_op_aimm, s_op_bimm;
+
+    // =======================================================================
+    // SQ: generación de la micro-op de la fase actual
+    // =======================================================================
+    function [3:0] lowest;
         input [15:0] v;
         integer n;
         begin
-            lowest = 5'd0;
+            lowest = 4'd0;
             for (n = 15; n >= 0; n = n - 1)
-                if (v[n]) lowest = {1'b1, n[3:0]};
+                if (v[n]) lowest = n[3:0];
         end
     endfunction
 
-    wire [4:0]  first    = lowest(pres);
-    wire [3:0]  cur      = busy ? phase : first[3:0];
-    wire [15:0] above    = pres & ~((16'd2 << cur) - 16'd1);
-    wire [4:0]  nxt      = lowest(above);
-    wire        is_last  = ~nxt[4];
+    wire [3:0]  cur   = lowest(rem);
+    wire [15:0] rem_n = rem & (rem - 16'd1);    // sin la fase actual
 
-    // Vector y PC de retorno del trap en curso
-    wire [15:0] t_vec = trapmode ? tvec : (fetch_bad ? 16'o004 : dvec);
-    // Traps de instrucción: se apila la dirección siguiente al opcode (como
-    // el hardware real ante una instrucción reservada); no hay efectos
-    // laterales de los operandos.
-    wire [15:0] t_pc  = trapmode ? tpc  : (fetch_bad ? q_pc    : p1);
+    wire [15:0] a_pvv = s_apv[1] ? {15'h7FFF, ~s_apv[0]} : {14'd0, s_apv[0], ~s_apv[0]};
+    wire [15:0] d_pvv = s_dpv[1] ? {15'h7FFF, ~s_dpv[0]} : {14'd0, s_dpv[0], ~s_dpv[0]};
+    // Acceso final de cada operando
+    wire [3:0]  a_mb  = s_apre ? T2 : s_arb;
+    wire [15:0] a_mo  = s_apre ? 16'h0000 : s_ak;
+    wire [3:0]  d_mb  = s_dpre ? T2 : s_drb;
+    wire [15:0] d_mo  = s_dpre ? 16'h0000 : s_dk;
 
-    // -----------------------------------------------------------------------
-    // Generación de la micro-op de la fase actual
-    // -----------------------------------------------------------------------
     reg [2:0]  g_kind;
     reg [4:0]  g_op;
     reg        g_byte, g_a_imm, g_b_imm, g_setcc;
     reg [3:0]  g_rd, g_rs1, g_rs2;
     reg [15:0] g_imm;
-
-    // Fuente de la operación (A)
-    wire [3:0] a_loc = (a_mem | a_mat) ? T0 : {1'b0, a_reg};
 
     task alu;   // rd <- rs1 + imm, sin flags
         input [3:0] rd, rs1;
@@ -388,12 +460,12 @@ module updp11_decode (
         g_rd = ZR; g_rs1 = ZR; g_rs2 = ZR;
         g_a_imm = 1'b0; g_b_imm = 1'b0; g_imm = 16'h0000; g_setcc = 1'b0;
 
-        case (cls)
+        case (s_cls)
         // Mismo orden que SIMH: el vector se lee antes de apilar
         C_TRAP: case (cur)
-            4'd0: alu(T1, ZR, t_pc);                        // T1 <- PC de retorno
-            4'd1: ld(T0, ZR, t_vec, 1'b0);                  // T0 <- nuevo PC
-            4'd2: ld(`REG_T3, ZR, t_vec + 16'd2, 1'b0);     // T3 <- nuevo PSW
+            4'd0: alu(T1, ZR, s_npc);                       // T1 <- PC de retorno
+            4'd1: ld(T0, ZR, s_tvec, 1'b0);                 // T0 <- nuevo PC
+            4'd2: ld(`REG_T3, ZR, s_tvec + 16'd2, 1'b0);    // T3 <- nuevo PSW
             4'd3: st(SP, 16'hFFFE, PSW, 1'b0);              // [SP-2] <- PSW
             4'd4: st(SP, 16'hFFFC, T1, 1'b0);               // [SP-4] <- PC
             4'd5: alu(SP, SP, 16'hFFFC);                    // SP <- SP-4
@@ -409,14 +481,14 @@ module updp11_decode (
         endcase
 
         C_RTS: case (cur)
-            4'd0: alu(T0, {1'b0, dr}, 16'h0000);            // T0 <- R
-            4'd1: ld((dr == 3'd7) ? T0 : {1'b0, dr}, SP, 16'h0000, 1'b0);
+            4'd0: alu(T0, {1'b0, s_dr}, 16'h0000);          // T0 <- R
+            4'd1: ld((s_dr == 3'd7) ? T0 : {1'b0, s_dr}, SP, 16'h0000, 1'b0);
             4'd2: alu(SP, SP, 16'h0002);
             default: alu(PC, T0, 16'h0000);
         endcase
 
         C_MARK: case (cur)
-            4'd0: alu(SP, ZR, p1 + {9'd0, c_ir[5:0], 1'b0}); // SP <- PC + 2N
+            4'd0: alu(SP, ZR, s_dk);                        // SP <- PC + 2N
             4'd1: alu(T0, 4'd5, 16'h0000);                  // T0 <- R5
             4'd2: ld(4'd5, SP, 16'h0000, 1'b0);             // R5 <- (SP)
             4'd3: alu(SP, SP, 16'h0002);                    // SP <- SP+2
@@ -424,105 +496,90 @@ module updp11_decode (
         endcase
 
         C_SOB: case (cur)
-            4'd0: alu({1'b0, sr}, {1'b0, sr}, 16'hFFFF);    // R <- R-1, sin flags
+            4'd0: alu({1'b0, s_sr}, {1'b0, s_sr}, 16'hFFFF); // R <- R-1, sin flags
             default: begin
-                g_kind = `UK_BR; g_op = {1'b1, `BR_REGNZ}; g_rs1 = {1'b0, sr};
-                g_b_imm = 1'b1; g_imm = sob_tgt;
+                g_kind = `UK_BR; g_op = {1'b1, `BR_REGNZ}; g_rs1 = {1'b0, s_sr};
+                g_b_imm = 1'b1; g_imm = s_dk;
             end
         endcase
 
         C_BCC: begin
-            g_kind = `UK_BR; g_op = {br_pred, b15, c_ir[10:8]};
-            g_b_imm = 1'b1; g_imm = br_tgt;
+            g_kind = `UK_BR; g_op = {s_ir[7], s_b15, s_ir[10:8]};
+            g_b_imm = 1'b1; g_imm = s_dk;
         end
 
         C_ONE: begin
-            if (is_ccop) begin
-                g_kind = `UK_ALU; g_op = `ALU_CCOP; g_a_imm = 1'b1;
-                g_imm = {11'd0, c_ir[4:0]}; g_setcc = 1'b1;
-            end else if (is_spl) begin
-                g_kind = `UK_SYS; g_op = `SYS_SPL; g_imm = {13'd0, c_ir[2:0]};
-            end else begin
-                g_kind = `UK_SYS; g_op = `SYS_RESET;
-            end
+            case (s_one)
+                O_CCOP: begin
+                    g_kind = `UK_ALU; g_op = `ALU_CCOP; g_a_imm = 1'b1;
+                    g_imm = {11'd0, s_ir[4:0]}; g_setcc = 1'b1;
+                end
+                O_SPL: begin
+                    g_kind = `UK_SYS; g_op = `SYS_SPL; g_imm = {13'd0, s_ir[2:0]};
+                end
+                default: begin
+                    g_kind = `UK_SYS; g_op = `SYS_RESET;
+                end
+            endcase
         end
 
         default: case (cur)     // C_OPER
-            P_SPRE:  ld(T2, a_pbase, a_poff, 1'b0);
+            P_SPRE:  ld(T2, s_arb, s_ak, 1'b0);
             P_SACC:  begin
-                if (a_mat) alu(T0, ZR, a_immv);
+                if (s_amat) alu(T0, ZR, s_ak);
                 else begin
-                    ld(mov_ld ? {1'b0, dr} : T0, a_base, a_off, opbyte);
-                    g_setcc = mov_ld;
+                    ld(s_movld ? {1'b0, s_dr} : T0, a_mb, a_mo, s_byte);
+                    g_setcc = s_movld;
                 end
             end
-            P_SPOST: alu({1'b0, a_reg}, {1'b0, a_reg}, a_pval);
-            P_DPRE:  ld(T2, d_pbase, d_poff, 1'b0);
-            P_DLD:   ld(T1, d_base, d_off, opbyte);
-            P_EA:    alu(T0, d_base, d_off);
+            P_SPOST: alu({1'b0, s_areg}, {1'b0, s_areg}, a_pvv);
+            P_DPRE:  ld(T2, s_drb, s_dk, 1'b0);
+            P_DLD:   ld(T1, d_mb, d_mo, s_byte);
+            P_EA:    alu(T0, d_mb, d_mo);
             P_OP: begin
-                g_kind  = is_mtps ? `UK_SYS : `UK_ALU;
-                g_op    = aluop;
-                g_byte  = opbyte;
-                g_setcc = ~is_mtps;
-                // A (los operandos sin uso quedan en el registro cero)
-                if (is_mfps) g_rs1 = PSW;
-                else if (a_en && a_isimm && !a_mat) begin g_a_imm = 1'b1; g_imm = a_immv; end
-                else if (a_en) g_rs1 = a_loc;
-                // B
-                if (!d_en)       g_rs2 = ZR;
-                else if (d_mem)  g_rs2 = T1;
-                else if (d_pc0)  begin g_b_imm = 1'b1; g_imm = d_immv; end
-                else             g_rs2 = {1'b0, dr};
-                // Destino
-                if (!d_wr)       g_rd = ZR;
-                else if (d_mem)  g_rd = T1;
-                else             g_rd = {1'b0, dr};
+                g_kind  = s_mtps ? `UK_SYS : `UK_ALU;
+                g_op    = s_aluop;
+                g_byte  = s_byte;
+                g_setcc = ~s_mtps;
+                g_rs1   = s_op_rs1;
+                g_rs2   = s_op_rs2;
+                g_rd    = s_op_rd;
+                g_a_imm = s_op_aimm;
+                g_b_imm = s_op_bimm;
+                g_imm   = s_op_bimm ? s_dk : s_op_aimm ? s_ak : 16'h0000;
             end
             P_ST: begin
-                st(d_base, d_off, mov_st ? a_loc : T1, opbyte);
-                g_setcc = mov_st;
+                st(d_mb, d_mo, s_movst ? s_aloc : T1, s_byte);
+                g_setcc = s_movst;
             end
-            P_DPOST: alu({1'b0, dr}, {1'b0, dr}, d_pval);
-            P_JRET:  alu(T1, ZR, next_pc);
-            P_JPUSH: st(SP, 16'hFFFE, jsr_pc ? T1 : {1'b0, sr}, 1'b0);
+            P_DPOST: alu({1'b0, s_dr}, {1'b0, s_dr}, d_pvv);
+            P_JRET:  alu(T1, ZR, s_npc);
+            P_JPUSH: st(SP, 16'hFFFE, s_jsrpc ? T1 : {1'b0, s_sr}, 1'b0);
             P_JSPD:  alu(SP, SP, 16'hFFFE);
-            P_JSETR: alu({1'b0, sr}, ZR, next_pc);
+            P_JSETR: alu({1'b0, s_sr}, ZR, s_npc);
             default: begin       // P_JUMP
-                if (j_ea) alu(PC, T0, 16'h0000);
-                else      alu(PC, d_base, d_off);
+                if (s_jea) alu(PC, T0, 16'h0000);
+                else       alu(PC, d_mb, d_mo);
             end
         endcase
         endcase
     end
 
-    // -----------------------------------------------------------------------
+    // =======================================================================
     // Control
-    // -----------------------------------------------------------------------
+    // =======================================================================
+    wire out_free = ~u_valid | u_ready;
+    wire emit     = !flush && !trap_req && busy && out_free;
+    wire sq_free  = !busy || (emit && last);    // SQ acepta otra instrucción
+
     // Con una interrupción pendiente de prioridad suficiente, ID deja de
     // empezar instrucciones para que el pipeline se vacíe; entonces decide con
     // el PSW ya exacto (si la prioridad cambió entretanto, sigue sin más).
     wire irq_want = irq_req && !halted && (irq_pri > psw_prio);
-    wire irq_take = irq_want && !busy && !u_valid && pipe_empty;
-    wire can_go   = !busy && !halted && !waiting && !irq_want && out_free &&
+    wire irq_take = irq_want && !busy && !u_valid && !id_redirect && pipe_empty;
+    wire can_go   = sq_free && !halted && !waiting && !irq_want && !id_redirect &&
                     q_valid[0] && (fetch_bad || q_valid[len - 2'd1]);
     wire start    = !flush && !trap_req && can_go;
-    wire emit     = !flush && !trap_req && out_free &&
-                    (busy || (start && first[4]));
-
-    // Redirección al empezar
-    wire start_ok  = start && !fetch_bad && !dec_trap;
-    reg         rd_en;
-    reg  [15:0] rd_pc;
-    always @* begin
-        rd_en = 1'b0;
-        rd_pc = br_tgt;
-        if (is_bxx && (is_br || br_pred)) rd_en = 1'b1;
-        else if (is_sob) begin rd_en = 1'b1; rd_pc = sob_tgt; end
-        else if (jj && j_known) begin rd_en = 1'b1; rd_pc = d_off; end
-    end
-    assign id_redirect    = start_ok && rd_en;
-    assign id_redirect_pc = rd_pc;
 
     assign q_consume = (start && !fetch_bad) ? len : 2'd0;
     assign irq_ack   = !flush && !trap_req && irq_take;
@@ -530,48 +587,31 @@ module updp11_decode (
 
     always @(posedge clk) begin
         if (rst) begin
-            busy     <= 1'b0;
-            phase    <= 4'd0;
-            trapmode <= 1'b0;
-            halted   <= 1'b0;
-            waiting  <= 1'b0;
-            u_valid  <= 1'b0;
+            busy        <= 1'b0;
+            rem         <= 16'd0;
+            last        <= 1'b1;
+            halted      <= 1'b0;
+            waiting     <= 1'b0;
+            u_valid     <= 1'b0;
+            id_redirect <= 1'b0;
         end else if (flush || trap_req) begin
-            u_valid  <= 1'b0;
-            busy     <= trap_req;
-            trapmode <= trap_req;
-            phase    <= 4'd0;
-            tvec     <= trap_vec;
-            tpc      <= trap_pc;
-            ipc      <= trap_ipc;
+            u_valid     <= 1'b0;
+            id_redirect <= 1'b0;
+            busy        <= trap_req;
+            rem         <= 16'h00FF;
+            last        <= 1'b0;
+            s_cls       <= C_TRAP;
+            s_tvec      <= trap_vec;
+            s_npc       <= trap_pc;
+            s_pc        <= trap_ipc;
             // HALT/WAIT vistos en un camino especulativo no cuentan
-            halted   <= 1'b0;
-            waiting  <= 1'b0;
+            halted      <= 1'b0;
+            waiting     <= 1'b0;
         end else begin
             if (u_ready) u_valid <= 1'b0;
+            id_redirect <= 1'b0;
 
-            if (irq_take) begin
-                busy     <= 1'b1;
-                trapmode <= 1'b1;
-                phase    <= 4'd0;
-                tvec     <= {7'd0, irq_vec, 2'b00};
-                tpc      <= q_pc;
-                ipc      <= q_pc;
-                waiting  <= 1'b0;
-            end else if (start) begin
-                ir  <= q_w0;
-                x1  <= q_w1;
-                x2  <= q_w2;
-                ipc <= q_pc;
-                if (fetch_bad || dec_trap) begin
-                    trapmode <= 1'b1;
-                    tvec     <= t_vec;
-                    tpc      <= t_pc;
-                end
-                if (!fetch_bad && !dec_trap && is_halt) halted  <= 1'b1;
-                if (!fetch_bad && !dec_trap && is_wait) waiting <= 1'b1;
-            end
-
+            // ---- SQ: emitir la micro-op de la fase actual
             if (emit) begin
                 u_valid   <= 1'b1;
                 u_kind    <= g_kind;
@@ -584,18 +624,75 @@ module updp11_decode (
                 u_b_imm   <= g_b_imm;
                 u_imm     <= g_imm;
                 u_setcc   <= g_setcc;
-                u_last    <= is_last;
-                u_next_pc <= (cls == C_TRAP) ? t_pc : next_pc;
-                u_pc      <= c_pc;
-                if (is_last) begin
-                    busy     <= 1'b0;
-                    trapmode <= 1'b0;
-                end else begin
-                    busy  <= 1'b1;
-                    phase <= nxt[3:0];
+                u_last    <= last;
+                u_next_pc <= s_npc;
+                u_pc      <= s_pc;
+                rem       <= rem_n;
+                last      <= one_left(rem_n);
+                if (last) busy <= 1'b0;
+            end
+
+            // ---- PD -> SQ: empezar una instrucción (o una interrupción)
+            if (irq_take) begin
+                busy     <= 1'b1;
+                rem      <= 16'h00FF;
+                last     <= 1'b0;
+                s_cls    <= C_TRAP;
+                s_tvec   <= {7'd0, irq_vec, 2'b00};
+                s_npc    <= q_pc;
+                s_pc     <= q_pc;
+                waiting  <= 1'b0;
+            end else if (start) begin
+                busy      <= (pres != 16'd0);
+                rem       <= pres;
+                last      <= one_left(pres);
+                s_cls     <= cls;
+                s_one     <= is_ccop ? O_CCOP : is_spl ? O_SPL : O_RESET;
+                s_sr      <= sr;
+                s_dr      <= dr;
+                s_ir      <= c_ir[10:0];
+                s_b15     <= b15;
+                s_pc      <= q_pc;
+                s_npc     <= p_trap ? t_pc : next_pc;
+                s_tvec    <= t_vec;
+                s_ak      <= a_k;
+                s_dk      <= d_k;
+                s_arb     <= a_rb;
+                s_drb     <= d_rb;
+                s_aloc    <= a_loc;
+                s_areg    <= a_reg;
+                s_apv     <= a_pv;
+                s_dpv     <= d_pv;
+                s_apre    <= a_pre;
+                s_dpre    <= d_pre;
+                s_amat    <= a_mat;
+                s_movld   <= mov_ld;
+                s_movst   <= mov_st;
+                s_byte    <= opbyte;
+                s_jea     <= j_ea;
+                s_jsrpc   <= jsr_pc;
+                s_aluop   <= aluop;
+                s_mtps    <= is_mtps;
+                s_op_rs1  <= op_rs1;
+                s_op_rs2  <= op_rs2;
+                s_op_rd   <= op_rd;
+                s_op_aimm <= op_aimm;
+                s_op_bimm <= op_bimm;
+                if (!p_trap) begin
+                    id_redirect    <= rd_en;
+                    id_redirect_pc <= d_k;
+                    if (is_halt) halted  <= 1'b1;
+                    if (is_wait) waiting <= 1'b1;
                 end
             end
         end
     end
+
+`ifdef SIMULATION
+    always @(posedge clk)
+        if (!rst && q_valid[0] && len_dec != q_len)
+            $display("FAIL: updp11_decode: q_len=%0d y el análisis de operandos da %0d (instrucción %o, t=%0t)",
+                     q_len, len_dec, q_w0, $time);
+`endif
 
 endmodule

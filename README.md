@@ -39,6 +39,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `alu` | ALU contra el modelo de referencia (semántica de SIMH) |
 | `regfile` | Banco de registros |
 | `wb_arb2_*` | Árbitro Wishbone con esperas, abortos y rendimiento |
+| `wb_dec_*` | Decodificador de direcciones con esclavos de latencia fija y variable (`stall`, latencia aleatoria) |
 | `fetch_*` | Etapa de fetch con redirecciones, pausas y rendimiento |
 | `decode` | Decodificador: las micro-ops emitidas hacen lo mismo que el modelo ISA |
 | `core`, `core_fast` | Core completo con programas aleatorios, en lockstep con el modelo ISA |

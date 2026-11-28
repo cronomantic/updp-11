@@ -1,6 +1,6 @@
 // updp11_xyloni.v - Top de la placa Efinix Xyloni (Trion T8F81C2)
 //
-// SoC perfil PDP-11 a 22,92 MHz. El reloj sale del PLL (definido en
+// SoC perfil PDP-11 a 33,33 MHz. El reloj sale del PLL (definido en
 // updp11_xyloni.isf a partir del oscilador de 33,33 MHz en GPIOL_20).
 //
 //   BTN1 (GPIOR_02, activo a nivel bajo)  reset
@@ -11,7 +11,7 @@
 //   LED4  actividad en la consola serie
 
 module updp11_xyloni (
-    input  wire       clk,              // salida del PLL, 22,92 MHz
+    input  wire       clk,              // salida del PLL, 33,33 MHz
     input  wire       pll_locked,
     input  wire       btn1_n,
     input  wire       uart_rx,
@@ -19,7 +19,7 @@ module updp11_xyloni (
     output wire [3:0] led
 );
 
-    localparam CLK_HZ = 22916667;       // 33,33 MHz * 22 / 32
+    localparam CLK_HZ = 33333333;       // 33,33 MHz * 32 / 32
 
     // Reset: hasta que el PLL engancha, con BTN1 pulsado, y después durante
     // 1024 ciclos (> tUSER = 12 us que pide Efinix tras la configuración)

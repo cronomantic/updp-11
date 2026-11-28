@@ -1,19 +1,19 @@
 // tb_xyloni_gate.v - Simulación de la netlist de Efinity del top de la Xyloni
 //
 // Usa boards/xyloni/outflow/updp11_xyloni.map.v (salida de la síntesis) con
-// los modelos de primitivas de Efinity. Reloj de 22,92 MHz como el PLL,
+// los modelos de primitivas de Efinity. Reloj de 33,33 MHz como el PLL,
 // pll_locked a 1 tras un rato, BTN1 sin pulsar. Decodifica la salida serie a
 // 115200 baudios e informa de los cambios de los LEDs.
 `timescale 1ns/1ps
 
 module tb_xyloni_gate;
     parameter MAX_CYC = 400000;
-    localparam DIV = 199;                   // 22916667 / 115200
+    localparam DIV = 289;                   // 33333333 / 115200
 
     reg clk = 0, locked = 0, btn = 1, rx = 1;
     wire tx;
     wire [3:0] led;
-    always #21.818 clk = ~clk;              // 22,92 MHz
+    always #15.0 clk = ~clk;                // 33,33 MHz
 
     updp11_xyloni dut (
         .clk(clk), .pll_locked(locked), .btn1_n(btn),
@@ -28,8 +28,8 @@ module tb_xyloni_gate;
     // Sondas en la netlist (nombres de Efinity)
     always @(posedge clk)
         if (cyc >= `PROBE && cyc < `PROBE + 60)
-            $display("%0d q_pc=%h ir=%o ipc=%h busy=%b x=%b xpc=%h w=%b wpc=%h fl=%b halt=%b",
-                     cyc, dut.\soc/cpu/core/q_pc , dut.\soc/cpu/core/dec/ir , dut.\soc/cpu/core/dec/ipc ,
+            $display("%0d q_pc=%h spc=%h busy=%b x=%b xpc=%h w=%b wpc=%h fl=%b halt=%b",
+                     cyc, dut.\soc/cpu/core/q_pc , dut.\soc/cpu/core/dec/s_pc ,
                      dut.\soc/cpu/core/dec/busy , dut.\soc/cpu/core/x_valid , dut.\soc/cpu/core/x_pc ,
                      dut.\soc/cpu/core/w_valid , dut.\soc/cpu/core/w_pc , dut.\soc/cpu/core/fl_q ,
                      dut.\soc/cpu/core/id_halted );

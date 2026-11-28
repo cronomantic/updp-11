@@ -16,6 +16,8 @@
 // - Un error de bus marca la palabra (q_err); ID genera el trap al usarla.
 // - El bit 0 de la dirección no llega al bus: q_pc[0] = 1 (salto a dirección
 //   impar) lo detecta ID.
+// - Cada palabra entra en la cola con la longitud de la instrucción que
+//   empezaría en ella (updp11_ilen.vh); ID la recibe registrada en q_len.
 
 module updp11_fetch #(
     parameter QDEPTH       = 4,     // 3..4
@@ -34,6 +36,7 @@ module updp11_fetch #(
     output wire [15:0]   q_w0,
     output wire [15:0]   q_w1,
     output wire [15:0]   q_w2,
+    output wire [1:0]    q_len,     // longitud de la instrucción que empieza en q_w0
     output wire [2:0]    q_err,
     output reg  [15:0]   q_pc,      // dirección de q_w0
     input  wire [1:0]    q_consume, // palabras que ID retira este ciclo (≤ válidas)
@@ -47,6 +50,8 @@ module updp11_fetch #(
     input  wire          ibus_err_i,
     input  wire          ibus_stall_i
 );
+
+    `include "updp11_ilen.vh"
 
     // -----------------------------------------------------------------------
     // Estado
@@ -65,6 +70,7 @@ module updp11_fetch #(
 
     // Cola
     reg  [15:0] qd [0:3];
+    reg  [1:0]  ql [0:3];               // longitud si la palabra es un opcode
     reg  [3:0]  qe;
     reg  [2:0]  q_count;
 
@@ -86,6 +92,7 @@ module updp11_fetch #(
     assign q_w0    = qd[0];
     assign q_w1    = qd[1];
     assign q_w2    = qd[2];
+    assign q_len   = ql[0];
     assign q_err   = qe[2:0];
 
     // -----------------------------------------------------------------------
@@ -102,28 +109,37 @@ module updp11_fetch #(
     wire       running_n      = running | redirect;
     wire [15:0] fetch_pc_n    = redirect ? redirect_pc : fetch_pc;
 
-    // Hueco para una petición nueva el ciclo siguiente
+    // Hueco para una petición nueva el ciclo siguiente. La ocupación de la
+    // cola se estima sin restar lo que ID consume este ciclo (q_count_c >=
+    // q_count_n): así la decisión no espera al decodificador. Con QDEPTH = 4
+    // y latencia 1 se sigue alcanzando 1 palabra por ciclo.
+    wire [2:0] q_count_c = redirect ? 3'd0 : q_count + {2'b00, resp_cur};
     wire slot_free = ~(req_valid & ibus_stall_i);
     wire issue     = slot_free & running_n & ~hold
-                   & ({1'b0, q_count_n} + {1'b0, inflight_cur_n} < QDEPTH)
+                   & ({1'b0, q_count_c} + {1'b0, inflight_cur_n} < QDEPTH)
                    & (fl_count_n < MAX_INFLIGHT);
 
     // Siguiente contenido de la cola: desplazar lo consumido y añadir la respuesta
     wire [2:0] wpos = q_count - pop_n;     // posición donde entra la respuesta
     reg  [15:0] qd_n [0:3];
+    reg  [1:0]  ql_n [0:3];
     reg  [3:0]  qe_n;
+    wire [1:0]  in_len = updp11_ilen(ibus_dat_i);
     integer j, src;
     always @* begin
         for (j = 0; j < 4; j = j + 1) begin
             src = j + {29'd0, pop_n};
             if (resp_cur && ({29'd0, wpos} == j)) begin
                 qd_n[j] = ibus_dat_i;
+                ql_n[j] = in_len;
                 qe_n[j] = ibus_err_i;
             end else if (src < 4) begin
                 qd_n[j] = qd[src];
+                ql_n[j] = ql[src];
                 qe_n[j] = qe[src];
             end else begin
                 qd_n[j] = qd[j];
+                ql_n[j] = ql[j];
                 qe_n[j] = qe[j];
             end
         end
@@ -181,7 +197,10 @@ module updp11_fetch #(
                 if (redirect) req_live <= 1'b0;
             end
 
-            for (k = 0; k < 4; k = k + 1) qd[k] <= qd_n[k];
+            for (k = 0; k < 4; k = k + 1) begin
+                qd[k] <= qd_n[k];
+                ql[k] <= ql_n[k];
+            end
             qe <= redirect ? 4'b0000 : qe_n;    // sin errores viejos tras redirigir
 
             // Dirección de la cabeza

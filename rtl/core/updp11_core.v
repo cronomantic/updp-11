@@ -88,6 +88,29 @@ module updp11_core #(
     endfunction
     /* verilator lint_on UNUSEDSIGNAL */
 
+    // ¿(a + b)[15:lo] == c[15:lo]? sin propagar acarreos: cada bit comprueba
+    // que el acarreo que necesita para dar c es el que daría el bit anterior
+    // si también diera c; cin es el acarreo real hacia el bit lo.
+    function sum_hi_eq;
+        input [15:0] a, b, c;
+        input [3:0]  lo;
+        input        cin;
+        integer i, l;
+        reg ok, need, prod;
+        begin
+            ok = 1'b1;
+            l  = {28'd0, lo};
+            for (i = 1; i < 16; i = i + 1)
+                if (i >= l) begin
+                    need = a[i] ^ b[i] ^ c[i];
+                    prod = (i == l) ? cin
+                         : (a[i-1] & b[i-1]) | ((a[i-1] ^ b[i-1]) & ~c[i-1]);
+                    ok = ok & (need == prod);
+                end
+            sum_hi_eq = ok;
+        end
+    endfunction
+
     // =======================================================================
     // Señales que cruzan etapas
     // =======================================================================
@@ -110,7 +133,7 @@ module updp11_core #(
     wire [15:0] id_redirect_pc;
     wire [2:0]  q_valid, q_err;
     wire [15:0] q_w0, q_w1, q_w2, q_pc;
-    wire [1:0]  q_consume;
+    wire [1:0]  q_consume, q_len;
 
     wire        f_redirect    = !booted | (fl_q & fl_redir) | (id_redirect & ~id_flush);
     wire [15:0] f_redirect_pc = !booted ? RESET_PC : (fl_q & fl_redir) ? fl_pc : id_redirect_pc;
@@ -123,7 +146,7 @@ module updp11_core #(
     updp11_fetch fetch (
         .clk(clk), .rst(rst),
         .redirect(f_redirect), .redirect_pc(f_redirect_pc), .hold(smc_hold | smc_flush),
-        .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2),
+        .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2), .q_len(q_len),
         .q_err(q_err), .q_pc(q_pc), .q_consume(q_consume),
         .ibus_cyc_o(ibus_cyc_o), .ibus_stb_o(ibus_stb_o), .ibus_adr_o(ibus_adr_o),
         .ibus_dat_i(ibus_dat_i), .ibus_ack_i(ibus_ack_i), .ibus_err_i(ibus_err_i),
@@ -155,8 +178,8 @@ module updp11_core #(
 
     updp11_decode dec (
         .clk(clk), .rst(rst | !booted), .flush(id_flush),
-        .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2), .q_err(q_err),
-        .q_pc(q_pc), .q_consume(q_consume),
+        .q_valid(q_valid), .q_w0(q_w0), .q_w1(q_w1), .q_w2(q_w2), .q_len(q_len),
+        .q_err(q_err), .q_pc(q_pc), .q_consume(q_consume),
         .id_redirect(id_redirect), .id_redirect_pc(id_redirect_pc),
         .trap_req(fl_q & fl_trap), .trap_vec(16'o000004), .trap_pc(fl_tpc),
         .trap_ipc(fl_tipc),
@@ -213,6 +236,16 @@ module updp11_core #(
     reg  [3:0]  x_rd, x_rs1, x_rs2;
     reg  [15:0] x_imm, x_next_pc, x_pc;
     reg  [15:0] x_a, x_b, x_psw;        // valores leídos en RR
+    // Selección del adelanto, decidida en RR (ver EX): cada operando sale de
+    // M (m_res), de W (w_res) o del valor leído en RR (x_a / x_b, que ya trae
+    // el inmediato o el PSW)
+    reg         sa_m, sa_w, sa_x;
+    reg         sb_m, sb_w, sb_x;
+    reg         x_psw_op;               // algún operando es el PSW
+    reg  [4:0]  x_alu_op;               // operación de la ALU (ADD si no es UK_ALU)
+    reg         x_alu_byte;
+    reg         x_cc_alu;               // ALU que pone flags (y no escribe el PSW)
+    reg  [15:0] x_smc_k;                // imm - next_pc (detección de código automodificable)
     reg         x_smc;                  // store automodificador en esta instrucción
 
     // M
@@ -283,55 +316,75 @@ module updp11_core #(
     // Adelanto desde M y W, solo de valores ya registrados: el dato de una
     // carga (en M, o llegando del bus en W) no se adelanta a la ALU; EX espera
     // (ld_haz) y lo recoge en sus registros de operandos cuando WB lo escribe.
+    //
+    // RR deja en x_a / x_b el inmediato de la micro-op (salvo el desplazamiento
+    // de un ST, que va aparte en x_imm) o el PSW leído. De dónde sale cada
+    // operando se decide en RR, al entrar la micro-op en X (sa_*, sb_*): el
+    // productor que estaba en X estará en M, y el que estaba en M estará en M
+    // o en W según haya avanzado. Lo que estaba en W ya lo adelanta RR. Si EX
+    // espera, los operandos se refrescan (ref_*) con todo lo que haya entonces
+    // en M y W, y desde el ciclo siguiente se usan x_a y x_b. Si el productor
+    // es una carga, la selección no importa: EX espera.
+    //
+    // El PSW como operando (MFPS, la secuencia de trap) no se adelanta: EX
+    // espera a que no quede en M ni en W nada que lo escriba (psw_haz).
     wire m_fwd = m_valid & ~m_ld;
-    wire w_fwd = w_valid & ~w_ld;
-
-    reg  [15:0] fwd_a, fwd_b;           // operandos para la ALU (el PSW va aparte)
-    reg  [15:0] ref_a, ref_b;           // refresco de los operandos mientras EX espera
-    always @* begin
-        if (m_fwd && m_gpr_we && m_rd == x_rs1)        fwd_a = m_res;
-        else if (w_fwd && w_gpr_we && w_rd == x_rs1)   fwd_a = w_res;
-        else                                           fwd_a = x_a;
-        if (m_fwd && m_gpr_we && m_rd == x_rs2)        fwd_b = m_res;
-        else if (w_fwd && w_gpr_we && w_rd == x_rs2)   fwd_b = w_res;
-        else                                           fwd_b = x_b;
-        if (m_fwd && m_gpr_we && m_rd == x_rs1)        ref_a = m_res;
-        else if (wb_gpr && w_rd == x_rs1)              ref_a = w_val;
-        else                                           ref_a = x_a;
-        if (m_fwd && m_gpr_we && m_rd == x_rs2)        ref_b = m_res;
-        else if (wb_gpr && w_rd == x_rs2)              ref_b = w_val;
-        else                                           ref_b = x_b;
-    end
 
     wire m_psw_fwd = m_valid && m_psw_we && !m_ld_psw;
     wire [15:0] psw_x   = m_psw_fwd ? m_psw : (w_valid && w_psw_we && !w_ld_psw) ? w_psw : x_psw;
     wire [15:0] psw_ref = m_psw_fwd ? m_psw : wb_psw ? w_psw_v : x_psw;
 
-    wire [15:0] fa = (x_rs1 == PSWI) ? psw_x : fwd_a;
-    wire [15:0] fb = (x_rs2 == PSWI) ? psw_x : fwd_b;
-    wire [15:0] ea = x_a_imm ? x_imm : fa;
-    wire [15:0] eb = x_b_imm ? x_imm : fb;
+    reg  [15:0] ref_a, ref_b;           // refresco de los operandos mientras EX espera
+    always @* begin
+        if (x_rs1 == PSWI)                             ref_a = psw_ref;
+        else if (m_fwd && m_gpr_we && m_rd == x_rs1)   ref_a = m_res;
+        else if (wb_gpr && w_rd == x_rs1)              ref_a = w_val;
+        else                                           ref_a = x_a;
+        if (x_rs2 == PSWI)                             ref_b = psw_ref;
+        else if (m_fwd && m_gpr_we && m_rd == x_rs2)   ref_b = m_res;
+        else if (wb_gpr && w_rd == x_rs2)              ref_b = w_val;
+        else                                           ref_b = x_b;
+    end
+
+    // Selecciones excluyentes: un AND-OR por bit
+    wire [15:0] ea = ({16{sa_m}} & m_res) | ({16{sa_w}} & w_res) | ({16{sa_x}} & x_a);
+    wire [15:0] eb = ({16{sb_m}} & m_res) | ({16{sb_w}} & w_res) | ({16{sb_x}} & x_b);
+    // LD, ST y BR no llevan inmediato en A: su base (o el registro de SOB) es
+    // ea. El dato de un ST es eb (x_b no lleva su desplazamiento).
+    wire [15:0] fa = ea;
+    wire [15:0] fb = eb;
 
     wire        x_mem = (x_kind == `UK_LD) || (x_kind == `UK_ST);
     wire [15:0] alu_y;
-    wire [3:0]  alu_cc;
+    wire [3:0]  alu_cc_add, alu_cc_log;
+    wire        alu_is_add;
     /* verilator lint_off UNUSEDSIGNAL */
-    wire [3:0]  alu_we;                 // los flags ya vienen mezclados en alu_cc
+    wire [3:0]  alu_cc, alu_we;         // los flags salen ya mezclados por ramas
     /* verilator lint_on UNUSEDSIGNAL */
     updp11_alu alu (
-        .op(x_kind == `UK_ALU ? x_op : `ALU_ADD), .byte_op(x_kind == `UK_ALU ? x_byte : 1'b0),
+        .op(x_alu_op), .byte_op(x_alu_byte),
         .a(ea), .b(eb), .cc_in(psw_x[3:0]),
-        .y(alu_y), .cc_out(alu_cc), .cc_we(alu_we)
+        .y(alu_y), .cc_out(alu_cc), .cc_we(alu_we),
+        .is_add(alu_is_add), .cc_add(alu_cc_add), .cc_log(alu_cc_log)
     );
+    // Flags de una operación del sumador: se eligen en el último multiplexor
+    // antes de m_psw (son lo último en llegar)
+    wire alu_late = x_cc_alu & alu_is_add;
 
     // Dirección de LD/ST con su propio sumador (base + desplazamiento), sin
     // pasar por los multiplexores de la ALU
     wire [15:0] addr    = fa + x_imm;
-    wire        mmio    = (HAS_PSW_MMIO != 0) && x_mem && (addr[15:1] == PSW_ADDR[15:1]);
-    wire        odd     = x_mem && !x_byte && addr[0];
-    // Store en la zona de instrucciones que siguen (posiblemente ya leídas)
-    wire [15:0] smc_d   = addr - x_next_pc;
-    wire        smc_now = (x_kind == `UK_ST) && !mmio && (smc_d < 16'd32);
+    // Las comparaciones sobre la dirección no esperan al sumador (sum_hi_eq)
+    wire        mmio    = (HAS_PSW_MMIO != 0) && x_mem &&
+                          sum_hi_eq(fa, x_imm, PSW_ADDR, 4'd1, fa[0] & x_imm[0]);
+    wire        odd     = x_mem && !x_byte && (fa[0] ^ x_imm[0]);
+    // Store en la zona de instrucciones que siguen (posiblemente ya leídas):
+    // addr - x_next_pc = fa + x_smc_k < 32
+    /* verilator lint_off UNUSEDSIGNAL */
+    wire [5:0]  smc_lo  = {1'b0, fa[4:0]} + {1'b0, x_smc_k[4:0]};   // solo el acarreo
+    /* verilator lint_on UNUSEDSIGNAL */
+    wire        smc_now = (x_kind == `UK_ST) && !mmio &&
+                          sum_hi_eq(fa, x_smc_k, 16'h0000, 4'd5, smc_lo[5]);
 
     // Condición de salto
     wire pn = psw_x[3], pz = psw_x[2], pv = psw_x[1], pc_ = psw_x[0];
@@ -377,7 +430,7 @@ module updp11_core #(
             `UK_ALU: begin
                 e_gpr_we = is_gpr(x_rd);
                 if (x_rd == PSWI)  begin e_psw_we = 1'b1; e_psw = alu_y; end
-                else if (x_setcc)  begin e_psw_we = 1'b1; e_psw = {psw_x[15:4], alu_cc}; end
+                else if (x_setcc)  begin e_psw_we = 1'b1; e_psw = {psw_x[15:4], alu_cc_log}; end
             end
             `UK_LD: begin
                 e_gpr_we = is_gpr(x_rd);
@@ -428,7 +481,9 @@ module updp11_core #(
     // Control de EX: espera si M no avanza, por load-use, o si W espera una
     // respuesta de dbus (sus valores aún no se pueden adelantar)
     wire m_free     = ~m_valid | m_fire;
-    wire x_hold     = x_valid & (~m_free | ld_haz | w_wait);
+    wire psw_haz    = x_psw_op && ((m_valid && (m_psw_we || m_ld_psw)) ||
+                                   (w_valid && (w_psw_we || w_ld_psw)));
+    wire x_hold     = x_valid & (~m_free | ld_haz | psw_haz | w_wait);
     wire x_fire     = x_valid & ~x_hold & ~fault_w;
 
     wire fault_x    = x_fire & odd;
@@ -444,6 +499,20 @@ module updp11_core #(
     // RR -> EX. Si EX pide vaciar, lo que entraría en X ya sobra.
     wire x_free  = ~x_valid | x_fire;
     assign u_ready = x_free & ~fault_w;
+
+    // Selección del adelanto para la micro-op que entra en X este ciclo.
+    // B es un registro salvo con inmediato; el dato de un ST siempre lo es.
+    wire u_b_val  = !u_b_imm || (u_kind == `UK_ST);
+    wire x_wr_gpr = x_valid && (x_kind == `UK_ALU || x_kind == `UK_LD) && is_gpr(x_rd);
+    wire a_fx = x_wr_gpr && (x_rd == u_rs1);                // estará en M
+    wire a_fm = !a_fx && m_valid && m_gpr_we && (m_rd == u_rs1);
+    wire b_fx = x_wr_gpr && (x_rd == u_rs2);
+    wire b_fm = !b_fx && m_valid && m_gpr_we && (m_rd == u_rs2);
+    // El productor que está en M pasa a W si M avanza este ciclo
+    wire a_m  = a_fx || (a_fm && !m_fire);
+    wire a_w  = a_fm && m_fire;
+    wire b_m  = b_fx || (b_fm && !m_fire);
+    wire b_w  = b_fm && m_fire;
 
     // =======================================================================
     // MEM
@@ -519,7 +588,8 @@ module updp11_core #(
                 if (x_pass) begin
                     m_ld <= e_ld; m_st <= e_st; m_byte <= x_byte; m_rd <= x_rd;
                     m_gpr_we <= e_gpr_we; m_psw_we <= e_psw_we; m_ld_psw <= e_ld_psw;
-                    m_res <= e_res; m_sd <= fb; m_psw <= e_psw; m_last <= x_last;
+                    m_res <= e_res; m_sd <= fb; m_last <= x_last;
+                    m_psw <= alu_late ? {psw_x[15:4], alu_cc_add} : e_psw;
                     m_pc <= x_pc; m_next_pc <= x_next_pc; m_reset <= e_reset;
                 end
             end
@@ -540,12 +610,30 @@ module updp11_core #(
                 x_a   <= ref_a;
                 x_b   <= ref_b;
                 x_psw <= psw_ref;
+                // Desde ahora, los valores refrescados
+                sa_m <= 1'b0; sa_w <= 1'b0; sa_x <= 1'b1;
+                sb_m <= 1'b0; sb_w <= 1'b0; sb_x <= 1'b1;
             end else if (u_valid && u_ready) begin
+                // (un inmediato o el PSW llevan rs = ZR o PSW: nunca coinciden
+                // con un productor de M y quedan en x_a / x_b)
+                sa_m   <= a_m;
+                sa_w   <= a_w;
+                sa_x   <= ~a_m & ~a_w;
+                sb_m   <= u_b_val & b_m;
+                sb_w   <= u_b_val & b_w;
+                sb_x   <= ~(u_b_val & (b_m | b_w));
+                x_psw_op <= (~u_a_imm & (u_rs1 == PSWI)) | (u_b_val & (u_rs2 == PSWI));
+                x_alu_op   <= (u_kind == `UK_ALU) ? u_op : `ALU_ADD;
+                x_alu_byte <= (u_kind == `UK_ALU) ? u_byte : 1'b0;
+                x_cc_alu   <= (u_kind == `UK_ALU) && (u_rd != PSWI) && u_setcc;
+                x_smc_k    <= u_imm - u_next_pc;
                 x_kind <= u_kind; x_op <= u_op; x_byte <= u_byte; x_rd <= u_rd;
                 x_rs1 <= u_rs1; x_rs2 <= u_rs2; x_a_imm <= u_a_imm; x_b_imm <= u_b_imm;
                 x_imm <= u_imm; x_setcc <= u_setcc; x_last <= u_last;
                 x_next_pc <= u_next_pc; x_pc <= u_pc;
-                x_a <= rr_a; x_b <= rr_b; x_psw <= psw_rr;
+                x_a <= u_a_imm ? u_imm : rr_a;
+                x_b <= u_b_val ? rr_b : u_imm;
+                x_psw <= psw_rr;
             end
         end
     end

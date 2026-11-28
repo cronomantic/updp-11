@@ -85,9 +85,21 @@ asunto del perfil (el vídeo suele necesitar la más alta).
   desplazamiento dentro de su ventana; dónde está esa ventana lo decide el SoC.
 - **El decodificador recibe una tabla de parámetros**: para cada esclavo, `BASE` y `MASK`
   sobre la dirección física. Cada perfil tiene **un único fichero** con su mapa.
-- Como cada esclavo tiene su latencia, el decodificador solo deja transacciones en vuelo
-  hacia un mismo esclavo; si la siguiente va a otro, hace `stall` hasta vaciar las pendientes.
-  Así las respuestas siempre llegan en orden.
+- Las respuestas tienen que llegar en orden aunque cada esclavo tenga su latencia. El
+  decodificador distingue dos clases de esclavo con el parámetro `VAR_LAT` (un bit por
+  esclavo):
+  - **Latencia fija** (bit a 0): responde siempre al ciclo siguiente y nunca hace `stall`
+    (RAM y ROM de bloque, registros de periféricos internos). Admite una petición por ciclo.
+  - **Latencia variable** (bit a 1): cualquier latencia y puede hacer `stall` (memoria
+    externa, SD, puentes a otros buses). Se le manda una petición cada vez: mientras está
+    pendiente, el decodificador hace `stall` a todo.
+  Así el `stall` hacia el maestro sale de un registro ("hay una transacción variable
+  pendiente") y no de comparar la dirección nueva con lo pendiente, que en el bus unificado
+  es camino crítico. Lo único que pasa por la decodificación de la dirección es el `stall`
+  propio de un esclavo variable; como nunca recibe una segunda petición con otra pendiente,
+  lo recomendable es que no lo use (que guarde la petición y responda cuando pueda). Por
+  defecto todos los esclavos son variables (lo seguro); el perfil declara cuáles son fijos, y
+  en simulación se comprueba que de verdad responden al ciclo siguiente sin `stall`.
 - Una dirección que no cae en ningún esclavo termina con `err` (trap a `004 (04)` en el core).
 
 ### 4.2 Registros de mapeo (previsto, no implementado aún)
@@ -133,7 +145,8 @@ registros de vídeo, sonido y mandos donde convenga; el PSW mapeado puede desact
 ## 5. Perfil "PDP-11 clásico" (implementado)
 
 [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v): `updp11_core_unified`, decodificador
-`updp11_wb_dec` y estos esclavos. Todo el mapa está en ese fichero, en parámetros.
+`updp11_wb_dec` (`VAR_LAT = 0`: hoy todos los esclavos son de latencia fija) y estos esclavos.
+Todo el mapa está en ese fichero, en parámetros.
 
 | Rango, octal (hex) | Esclavo | Detalle |
 |---|---|---|
@@ -178,14 +191,14 @@ completo. Pines:
 
 | Señal | Pin | Uso |
 |---|---|---|
-| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 22,92 MHz |
+| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 33,33 MHz |
 | `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
 | `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
 | `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie |
 
-Resultado actual: 3.882 de 7.384 LEs (53 %), 18 bloques de RAM, **22,92 MHz** con tiempos
-cumplidos (máximo 23,10 MHz). **Probado en la placa**: el monitor responde por la consola. El camino crítico está en el decodificador (cadena de sumadores
-para el PC y los destinos relativos); llegar a 33 o 50 MHz pide reestructurarlo.
+Resultado actual: 3.804 de 7.384 LEs (52 %), 18 bloques de RAM, **33,33 MHz** con tiempos
+cumplidos (máximo 34,80 MHz); ver [core.md](core.md) §4.11. **Probado en la placa**: monitor,
+programa de carga y "Hola, mundo". Para 50 MHz habría que partir también EX.
 
 ## 6. Periféricos previstos
 

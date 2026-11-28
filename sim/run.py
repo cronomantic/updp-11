@@ -96,6 +96,8 @@ ARB = ["rtl/core/updp11_wb_arb2.v", "sim/tb/tb_updp11_wb_arb2.v"]
 ARB_TOP = "tb_updp11_wb_arb2"
 FETCH = ["rtl/core/updp11_fetch.v", "sim/tb/tb_updp11_fetch.v"]
 FETCH_TOP = "tb_updp11_fetch"
+DEC = ["rtl/soc/updp11_wb_dec.v", "sim/tb/tb_updp11_wb_dec.v"]
+DEC_TOP = "tb_updp11_wb_dec"
 
 # nombre -> (top, fuentes, preparación opcional, argumentos extra de iverilog)
 TESTS = {
@@ -107,6 +109,9 @@ TESTS = {
     "fetch_2_4": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=2", f"-P{FETCH_TOP}.QDEPTH=4"]),
     "fetch_1_4": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=1", f"-P{FETCH_TOP}.QDEPTH=4"]),
     "fetch_2_3": (FETCH_TOP, FETCH, None, [f"-P{FETCH_TOP}.MAX_INFLIGHT=2", f"-P{FETCH_TOP}.QDEPTH=3"]),
+    "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),
+    "wb_dec_fixed": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=0"]),
+    "wb_dec_allvar": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1", f"-P{DEC_TOP}.VAR_ALL=1"]),
     # Con comprobación posterior en Python
     "decode": ("tb_updp11_decode", DECODE, prep_decode, [], post_decode),
     "core": ("tb_updp11_core", CORE_SRC, prep_core, [], post_core),

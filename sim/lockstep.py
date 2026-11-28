@@ -18,7 +18,7 @@ Valores en hexadecimal en los mensajes.
 """
 
 HEX = set("0123456789abcdefABCDEF")
-IRQ_LATENCY = 4
+IRQ_LATENCY = 5
 
 
 def zero_uop(ir):

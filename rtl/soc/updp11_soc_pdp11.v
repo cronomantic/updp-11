@@ -65,7 +65,8 @@ module updp11_soc_pdp11 #(
     updp11_wb_dec #(
         .N(NS), .PAW(16),
         .BASES({CLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
-        .MASKS({CLK_MASK, CON_MASK, ROM_MASK, RAM_MASK})
+        .MASKS({CLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
+        .VAR_LAT(4'b0000)           // todos de latencia fija: ack al ciclo siguiente, sin stall
     ) dec (
         .clk(clk), .rst(rst),
         .m_cyc_i(cyc), .m_stb_i(stb), .m_we_i(we), .m_adr_i(adr), .m_sel_i(sel),
