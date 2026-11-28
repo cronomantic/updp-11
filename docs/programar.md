@@ -19,7 +19,8 @@ paréntesis: `177560 (FF70)`.
 | `000000`–`000777` (`0000`–`01FF`) | RAM: zona de vectores | Los vectores que use el programa los tiene que escribir él (el monitor no prepara ninguno) |
 | `001000`–`017377` (`0200`–`1EFF`) | RAM libre para programas | Los ejemplos empiezan en `001000 (0200)` |
 | `017400`–`017777` (`1F00`–`1FFF`) | RAM usada por el monitor | Búfer de línea en `017400`–`017477`; su pila, de `020000` hacia abajo. `G` da a los programas SP = `017400`, así que su pila crece por debajo |
-| `020000`–`171777` (`2000`–`F3FF`) | — | Sin memoria: un acceso da trap a `004` |
+| `020000`–`157777` (`2000`–`DFFF`) | RAM libre, solo con la SRAM serie (`HAS_SRAM = 1`, la placa Xyloni) | Sin ella, sin memoria: un acceso da trap a `004` |
+| `160000`–`171777` (`E000`–`F3FF`) | — | Trap a `004` |
 | `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | Arranque en `172000`. Las escrituras se ignoran (sin trap) |
 | `174000`–`177545` (`F800`–`FF65`) | — | Trap a `004` |
 | `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
@@ -28,7 +29,13 @@ paréntesis: `177560 (FF70)`.
 | `177776` (`FFFE`) | PSW | Dentro de la CPU ([isa.md](isa.md) §6.4) |
 | resto de `177550`–`177777` (`FF68`–`FFFF`) | — | Trap a `004` |
 
-- RAM de 8 KB (`000000`–`017777`), en bloques de la FPGA: un acceso por ciclo, sin esperas.
+- RAM: con la SRAM serie ([soc.md](soc.md) §6), 56 KB (`000000`–`157777`) con una caché de
+  8 KB delante. Un acierto es casi como la RAM de bloques: un acceso por ciclo, con un ciclo
+  más de latencia. Un fallo cuesta unos 100 ciclos (unos 190 si hay que escribir la línea
+  que sale). Hay fallos al recorrer más de 8 KB (uno por línea de 16 bytes) y al alternar
+  entre dos direcciones separadas por un múltiplo de 8 KB (`020000`). Sin la SRAM: 8 KB (`000000`–`017777`) en bloques de la FPGA,
+  sin esperas.
+- El contenido de la RAM al encender es indefinido.
 - La página de E/S (`160000`–`177777`, `E000`–`FFFF`, en DEC) solo tiene aquí los registros
   de la tabla. El byte alto de un registro de 8 bits se lee como 0 y escribir en él no hace
   nada; las escrituras en los registros solo tienen efecto si incluyen el byte bajo (`MOV` o
@@ -626,6 +633,10 @@ Detalles que muestra:
 ### 6.4 Más ejemplos en el repositorio
 
 - [sw/ejemplos/hola.s](../sw/ejemplos/hola.s): "Hola" por sondeo, lo mínimo.
+- [sw/ejemplos/memtest.s](../sw/ejemplos/memtest.s): prueba de los 56 KB de RAM con la SRAM
+  serie ([soc.md](soc.md) §6): cinco pasadas (cuatro de palabra y una por bytes) que escriben y
+  comprueban `003000`–`016777` y `020000`–`157777`; ante un error dice la dirección, lo
+  leído y lo esperado. Sin la SRAM da trap a `004` al pasar de `017777`.
 - [sim/soc_check.py](../sim/soc_check.py) (programa `IRQ`): salida por la consola con la
   interrupción de transmisión, además del reloj de línea.
 - [sim/tests/](../sim/tests/): programas de prueba del core (interrupciones, traps, fallos,

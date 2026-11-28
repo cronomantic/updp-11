@@ -150,7 +150,8 @@ Todo el mapa está en ese fichero, en parámetros.
 
 | Rango, octal (hex) | Esclavo | Detalle |
 |---|---|---|
-| `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`) | 16 bloques; `017400`–`017777` los usa el monitor |
+| `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`), con `HAS_SRAM = 0` | 16 bloques; `017400`–`017777` los usa el monitor |
+| `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB en la SRAM serie, con `HAS_SRAM = 1` | Caché de 8 KB delante (§6) |
 | `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `172000` |
 | `177546` (`FF66`) | Reloj de línea KW11-L (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
 | `177570` (`FF78`) | Interruptores / visualización (`updp11_swr`) | Unidos al panel virtual (§7) |
@@ -196,17 +197,168 @@ completo. Pines:
 | `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
 | `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
 | `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie |
+| `sram_*` | Pmod J3 | SRAM serie 23AA02M (§6.3) |
 
-Resultado actual, con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
+Con la RAM de bloques (`HAS_SRAM = 0`), con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
 1 bit/ciclo) y la interfaz de depuración (§7): 5.692 de 7.384 LEs (77 %), 18 bloques de RAM,
 1 multiplicador, **31,25 MHz** (PLL M=30, DIV=32; máximo 31,91 MHz). La depuración añade un árbitro delante del
 decodificador y el SoC no llegaba ya a 33,33 MHz (máximo 31,85); se eligió bajar el reloj
 antes que hacer esperar a la CPU entre accesos a datos (de 0 a +19 % de ciclos). Sin
 depuración: 33,33 MHz (máximo 33,56 con EIS, 34,80 sin EIS); ver [core.md](core.md) §4.11
 y §4.12.
-**Probado en la placa**: monitor, programa de carga, "Hola, mundo" y EIS
+Con la SRAM serie y la caché (§6, `HAS_SRAM = 1`, el valor actual): 6.574 LEs (89 %), 19
+bloques de RAM (16 de datos y 1 de etiquetas de la caché, 2 de la ROM), máximo entre 31,40 y
+32,92 MHz según la colocación de cada compilación (cumple a 31,25 MHz; el camino crítico sigue
+en el árbitro, no en la caché). **Probado en la placa**: `memtest` y MAINDEC con la RAM en la
+SRAM.
+**Probado en la placa** (con la RAM de bloques): monitor, programa de carga, "Hola, mundo" y EIS
 (`sw/ejemplos/cuadrados.s`, con MUL y DIV). Para 50 MHz
 habría que partir también EX.
+
+## 6. RAM en una SRAM serie, con caché
+
+Con `HAS_SRAM = 1` (el valor de la placa Xyloni) toda la RAM, `000000`–`157777`
+(`0000`–`DFFF`, 56 KB), está en una SRAM serie Microchip **23AA02M** (256 KB, SPI y SQI,
+1,7–3,6 V) en un Pmod, y una caché de 8 KB en bloques de RAM la hace casi tan rápida como la
+RAM interna. Con `HAS_SRAM = 0` vuelve a ser la RAM de bloques de 8 KB y los pines quedan
+sin usar.
+
+```
+CPU ──┐
+      ├─ árbitro ─ caché ──┬─ decodificador ─ ROM, E/S      (desde 160000)
+dbg ──┘            │       │
+                   │       └─ (nada: la RAM no llega al decodificador)
+                   └─ updp11_sqi ─ pines ─ 23AA02M         (hasta 157777)
+```
+
+### 6.1 Caché (`updp11_cache`)
+
+[rtl/soc/updp11_cache.v](../rtl/soc/updp11_cache.v). Está **delante del decodificador**:
+así un acierto no paga además el paso por el decodificador. Las direcciones desde `TOP`
+(`160000`) pasan sin caché al decodificador, de una en una y en orden.
+
+- 8 KB, **correspondencia directa**, líneas de 16 bytes (512 líneas), **write-back**.
+  Dirección: etiqueta = bits 15–13, índice = bits 12–4, palabra = bits 3–1. Cada línea
+  guarda en un bloque aparte {válida, sucia, etiqueta}.
+- **Acierto**: la petición se acepta (etapa A: se leen etiqueta y dato) y al ciclo siguiente
+  se compara (etapa B) y se responde. Se acepta una petición por ciclo, como la RAM de
+  bloques; la respuesta llega un ciclo más tarde que con ella. Una lectura justo detrás de
+  una escritura a la misma palabra ve el dato nuevo (adelanto de las dos últimas
+  escrituras).
+- **Fallo**: si la petición siguiente ya se ha aceptado, queda guardada; el bus se para
+  (stall, siempre desde un registro). Si la víctima está sucia se escribe en la SRAM, se trae
+  la línea nueva (una escritura que falló se mezcla al traerla), se responde y se repite la
+  petición guardada. Con SCK a 15,6 MHz un fallo cuesta unos 100 ciclos (unos 190 si
+  la víctima está sucia).
+- **Sin caché** (ROM, E/S): unos 4 ciclos por acceso. El monitor de la ROM va más
+  lento, pero es solo la consola.
+- **Arranque**: recorre las 512 líneas marcándolas no válidas (512 ciclos). El contenido
+  de la SRAM al encender es indefinido, como el de cualquier RAM. La instrucción RESET no
+  vacía la caché.
+- No hay coherencia con otros maestros que escriban la SRAM directamente: no los hay. La
+  depuración pasa por la caché como la CPU.
+
+### 6.2 Controlador SQI (`updp11_sqi`)
+
+[rtl/periph/updp11_sqi.v](../rtl/periph/updp11_sqi.v). Ráfagas de una línea (8 palabras) en
+modo secuencial:
+
+| Operación | Secuencia | Periodos de SCK | Ciclos (`HALF = 1`) |
+|---|---|---|---|
+| Lectura | `03h`, dirección de 24 bits, 1 byte de espera, 16 bytes | 2 + 6 + 2 + 32 | 86 |
+| Escritura | `02h`, dirección de 24 bits, 16 bytes | 2 + 6 + 32 | 83 |
+
+- Modo 0: SCK en reposo a 0; la FPGA cambia sus salidas al bajar SCK y la SRAM muestrea al
+  subir; la SRAM saca sus datos tras la bajada (tV ≤ 8 ns) y la FPGA los captura al subir,
+  medio periodo después (32 ns con `HALF = 1`).
+- `HALF`: ciclos por medio periodo; SCK = reloj / (2 `HALF`). Con 31,25 MHz, `HALF = 1` da
+  15,6 MHz (la lectura `03h` admite hasta 40 MHz). `SQI_HALF` en el SoC.
+- **Arranque**: espera `SQI_INIT` ciclos (200 µs), manda **RSTIO** (`FFh` con las cuatro
+  líneas a 1: devuelve la SRAM a SPI desde cualquier modo, por si solo se reconfiguró la FPGA),
+  **EQIO** (`38h` en SPI, con HOLD a 1) para pasar a SQI y **WRSR** (`01h` en SQI) con el
+  parámetro `STATUS`, `4002h`: modo secuencial y salidas de la SRAM con la pendiente más lenta
+  (SR = `00`, 1,44 V/ns) y fuerza del 35 % (DRV = `010`). Con los cables de la placa de
+  prototipos, la pendiente más rápida (SR = `11`, 6 V/ns) daba lecturas erróneas (§6.5).
+  Hasta entonces los fallos de la caché esperan.
+- Las palabras son little-endian: la palabra de `A` son los bytes `A` (bajo) y `A+1` (alto);
+  la SRAM manda cada byte por nibbles, el alto primero.
+
+### 6.3 Conexión en la Xyloni
+
+J3 es un conector de 2×7 (banco 1A/1B, 3,3 V). La guía de la Xyloni lo numera por columnas:
+impares en una fila y pares en la otra; la columna de VBUS y `GPIOL_7` está sin soldar.
+Visto de frente, con VCC a la izquierda (la fila de arriba es la de VBUS, 5 V):
+
+```
+          VCC   GND   IO6   IO4   IO2   IO0   (VBUS)
+  arriba: (13)  (11)  (9)   (7)   (5)   (3)   (1)
+  abajo:  (14)  (12)  (10)  (8)   (6)   (4)   (2)
+          VCC   GND   IO7   IO5   IO3   IO1   (GPIOL_7)
+```
+
+La SRAM en DIP-8, en una placa de prototipos:
+
+| J3 | Pin de la FPGA | Señal | 23AA02M |
+|---|---|---|---|
+| 13, VCC (arriba) | — | VCC | 8 |
+| 12, GND (abajo) | — | VSS | 4 |
+| 9, IO6 (arriba) | `GPIOL_19` (D3) | SIO3 / HOLD | 7 |
+| 7, IO4 (arriba) | `GPIOL_16` (C2) | SCK, con 47 Ω en serie en la placa de prototipos | 6 |
+| 5, IO2 (arriba) | `GPIOL_14` (E2) | SIO0 / SI | 5 |
+| 10, IO7 (abajo) | `GPIOL_18` (E3) | CS, con 10 kΩ a VCC | 1 |
+| 8, IO5 (abajo) | `GPIOL_17` (D2) | SIO1 / SO | 2 |
+| 6, IO3 (abajo) | `GPIOL_15` (E1) | SIO2 | 3 |
+
+**Ojo:** los números `PMOD_A_IOn` de Efinix no son los de un dibujo de Pmod estándar
+(una fila IO0–IO3 y la otra IO4–IO7). Una primera asignación hecha con ese dibujo dejaba
+SCK en un pin sin usar (con *pull-up*: se medía 3,3 V en reposo) y la SRAM no contestaba.
+
+- 100 nF entre los pines 8 y 4, junto a la SRAM. Cables lo más cortos posible.
+- La resistencia de SCK amortigua los rebotes del flanco en el cable; las líneas de datos
+  van directas. Los cuatro SIO tienen *pull-up* débil en la FPGA (HOLD a 1 mientras la FPGA
+  no está configurada); CS, la de 10 kΩ.
+- Sin usar: IO0 (3) e IO1 (4), y VBUS (5 V) y `GPIOL_7`: **no** conectar la SRAM a VBUS.
+
+### 6.4 Pruebas
+
+- `sqi_h1`, `sqi_h2`: el controlador contra un modelo de la 23AA02M
+  ([sim/tb/sram_23aa02m.v](../sim/tb/sram_23aa02m.v): SPI/SQI, RSTIO, EQIO, READ, WRITE,
+  tV, periodo mínimo de SCK, conflictos en el bus).
+- `cache_h1`, `cache_h2`: caché + controlador + modelo con un maestro aleatorio (escrituras
+  de byte y de palabra, peticiones seguidas, conflictos en pocos índices con víctimas
+  sucias, accesos sin caché a un esclavo con stall y latencia aleatorios) contra un espejo.
+- `soc_sram`, `soc_dbg_sram`: las pruebas de consola y de depuración del SoC con la SRAM.
+- En la placa: `python tools/cargar.py sw/ejemplos/memtest.s` escribe y comprueba los
+  56 KB (menos el programa y la zona del monitor) en cinco pasadas; al ocupar 48 KB más que la
+  caché, cada línea sale sucia a la SRAM y vuelve a leerse de ella. **Pasa en la placa**
+  (0,9 s por ejecución).
+
+### 6.5 Prueba aislada de la SRAM (`boards/xyloni_sramtest`)
+
+Un bitstream sin CPU para poner en marcha la SRAM o revisar el cableado:
+`python tools/efx_build.py xyloni_sramtest` (2.209 LEs). Usa los mismos pines y escribe por la
+UART de la consola (115200 8N1), una vuelta por segundo:
+
+```
+V0014 PINES reposo=F L0=E L1=D L2=B L3=7
+  RDSR SPI=4013 (4014)  SQI=5014 (5014)
+  DRV=4 SR=2 errores=0000/0100 BIEN
+```
+
+- **PINES**: las líneas SIO en reposo (`F`, con los *pull-up*) y con cada una a 0 por
+  separado (CS a 1): otro valor indica líneas cruzadas o en corto.
+- **RDSR en SPI** (registro de estado por SO, sin pasar a SQI): si contesta, CS, SCK, SI, SO
+  y la alimentación están bien. Muestra el valor que dejó la vuelta anterior (al encender,
+  `4014h`).
+- **WRSR y RDSR en SQI**: cada vuelta prueba una fuerza (DRV, 0–7) y una pendiente (SR, 0–3)
+  de las salidas de la SRAM; PROT (bits 12–11) a `10` confirma el paso a SQI.
+- **256 escrituras y lecturas** de 8 bytes en SQI con SCK ≈ 1 MHz (`clk`/32), contando los
+  errores y mostrando el primero.
+- LEDs: LED1 latido, LED2 RDSR en SPI bien, LED3 paso a SQI bien, LED4 sin errores.
+
+Simulación: `sim/tb/tb_sramtest.v` con el modelo de la SRAM. En la placa, con el cableado de
+§6.3, todas las combinaciones dan 0 errores salvo SR = `11` (entre 15 y 51 de 256, en el
+último byte): de ahí el `STATUS` del controlador.
 
 ## 7. Interfaz de depuración y panel frontal
 

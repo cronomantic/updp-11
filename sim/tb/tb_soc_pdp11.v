@@ -12,18 +12,56 @@ module tb_soc_pdp11;
     parameter BAUD    = 100;
     parameter LINE_HZ = 1;              // un tic cada 1600 ciclos
     parameter MAX_CYC = 3000000;
+    parameter HAS_SRAM = 0;             // 1: RAM en el modelo de la 23AA02M, con caché
     localparam DIV = CLK_HZ / BAUD;
+    localparam HP  = HAS_SRAM ? 16 : 5; // medio periodo (con SRAM, 31,25 MHz: SCK a 15,6 MHz)
 
     reg clk = 0, rst = 1;
-    always #5 clk = ~clk;
+    always #(HP) clk = ~clk;
 
     reg  rxd = 1;                       // hacia el SoC
+    wire       cs_n, sck;               // SRAM serie
+    wire [3:0] sio_o, sio_oe, sio;
     wire txd, halted, waiting, bus_init;
 
-    updp11_soc_pdp11 #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .LINE_HZ(LINE_HZ)) soc (
+    updp11_soc_pdp11 #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .LINE_HZ(LINE_HZ),
+                   .HAS_SRAM(HAS_SRAM), .SQI_INIT(50)) soc (
         .clk(clk), .rst(rst), .uart_rxd(rxd), .uart_txd(txd),
-        .halted(halted), .waiting(waiting), .bus_init(bus_init)
+        .halted(halted), .waiting(waiting), .bus_init(bus_init),
+        .sram_cs_n(cs_n), .sram_sck(sck), .sram_sio_o(sio_o), .sram_sio_oe(sio_oe),
+        .sram_sio_i(sio)
     );
+
+    // SRAM serie (con HAS_SRAM)
+    assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
+    assign #1 sio[1] = sio_oe[1] ? sio_o[1] : 1'bz;
+    assign #1 sio[2] = sio_oe[2] ? sio_o[2] : 1'bz;
+    assign #1 sio[3] = sio_oe[3] ? sio_o[3] : 1'bz;
+    wire #1 sck_d = sck;
+    wire #1 cs_d = cs_n;
+    wire [31:0] sram_err;
+    generate if (HAS_SRAM) begin : g_sram
+        sram_23aa02m sram (.cs_n(cs_d), .sck(sck_d), .sio(sio));
+        assign sram_err = sram.errors;
+    end else begin : g_nosram
+        assign sram_err = 0;
+    end endgenerate
+
+    // Uso de la SRAM y errores del modelo
+    integer n_rd = 0, n_wr = 0;
+    task sram_report;
+        begin
+            $display("SRAM: %0d lecturas y %0d escrituras de línea", n_rd, n_wr);
+            if (sram_err != 0) $display("FAIL: %0d errores en el modelo de la SRAM", sram_err);
+            if (n_rd == 0) $display("FAIL: no se ha leído la SRAM");
+        end
+    endtask
+    generate if (HAS_SRAM) begin : g_cnt
+        always @(posedge clk)
+            if (soc.g_sram.q_start) begin
+                if (soc.g_sram.q_we) n_wr = n_wr + 1; else n_rd = n_rd + 1;
+            end
+    end endgenerate
 
     integer fo, fi, cyc = 0, r;
     always @(posedge clk) cyc = cyc + 1;
@@ -115,11 +153,12 @@ module tb_soc_pdp11;
         repeat (20 * DIV) @(posedge clk);
         $fclose(fo);
         $display("SOC: %0d ciclos, halted=%0d", cyc, halted);
+        if (HAS_SRAM) sram_report;
         $finish;
     end
 
     initial begin
-        #(MAX_CYC * 10);
+        #(MAX_CYC * 2 * HP);
         $display("FAIL: tiempo agotado");
         $fclose(fo);
         $finish;

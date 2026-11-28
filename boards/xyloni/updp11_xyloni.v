@@ -9,6 +9,20 @@
 //   LED2  CPU parada (HALT, depurador, ruptura)
 //   LED3  CPU en WAIT
 //   LED4  actividad en la consola serie
+//
+// RAM: SRAM serie 23AA02M en el Pmod J3 (HAS_SRAM = 1, docs/soc.md §6), con
+// una caché de 8 KB; con HAS_SRAM = 0, 8 KB de RAM de bloques y el Pmod libre.
+//
+//   J3 visto de frente (2x7; la guía numera por columnas: impares arriba,
+//   pares abajo; la columna de VBUS/GPIOL_7, a la derecha, sin soldar):
+//     arriba: VCC(13) GND(11) IO6(9)  IO4(7)  IO2(5)  IO0(3)  VBUS(1)
+//     abajo:  VCC(14) GND(12) IO7(10) IO5(8)  IO3(6)  IO1(4)  GPIOL_7(2)
+//   VCC (arriba)            -> VCC  (8)    GND (abajo)             -> VSS  (4)
+//   IO6 GPIOL_19 D3, pin 9  -> SIO3 (7)    IO7 GPIOL_18 E3, pin 10 -> CS   (1), 10K a VCC
+//   IO4 GPIOL_16 C2, pin 7  -> SCK  (6),   IO5 GPIOL_17 D2, pin 8  -> SIO1 (2)
+//                              47 R en serie
+//   IO2 GPIOL_14 E2, pin 5  -> SIO0 (5)    IO3 GPIOL_15 E1, pin 6  -> SIO2 (3)
+//   100 nF entre VCC y VSS, junto a la SRAM
 
 module updp11_xyloni (
     input  wire       clk,              // salida del PLL, 31,25 MHz
@@ -16,10 +30,19 @@ module updp11_xyloni (
     input  wire       btn1_n,
     input  wire       uart_rx,
     output wire       uart_tx,
-    output wire [3:0] led
+    output wire [3:0] led,
+
+    // SRAM serie (bidireccionales en updp11_xyloni.isf)
+    output wire       sram_cs_n,
+    output wire       sram_sck,
+    output wire [3:0] sram_sio_o,
+    output wire [3:0] sram_sio_oe,
+    input  wire [3:0] sram_sio_i
 );
 
-    localparam CLK_HZ = 31250000;       // 33,33 MHz * 30 / 32
+    localparam CLK_HZ   = 31250000;     // 33,33 MHz * 30 / 32
+    localparam HAS_SRAM = 1;            // RAM en la SRAM serie del Pmod J3
+    localparam SQI_HALF = 1;            // SCK = 15,6 MHz
 
     // Reset: hasta que el PLL engancha, con BTN1 pulsado, y después durante
     // 1024 ciclos (> tUSER = 12 us que pide Efinix tras la configuración)
@@ -42,11 +65,14 @@ module updp11_xyloni (
 
     updp11_soc_pdp11 #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
-        .ROM_LO("monitor_lo.hex"), .ROM_HI("monitor_hi.hex")
+        .ROM_LO("monitor_lo.hex"), .ROM_HI("monitor_hi.hex"),
+        .HAS_SRAM(HAS_SRAM), .SQI_HALF(SQI_HALF)
     ) soc (
         .clk(clk), .rst(rst),
         .uart_rxd(uart_rx), .uart_txd(uart_tx),
-        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active)
+        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
+        .sram_cs_n(sram_cs_n), .sram_sck(sram_sck), .sram_sio_o(sram_sio_o),
+        .sram_sio_oe(sram_sio_oe), .sram_sio_i(sram_sio_i)
     );
 
     // Latido: ~1,4 Hz

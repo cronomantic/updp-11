@@ -34,6 +34,15 @@ design.set_property("uart_rx","PULL_OPTION","WEAK_PULLUP")
 design.create_output_gpio("uart_tx")
 design.create_output_gpio("led",3,0)
 
+# SRAM serie 23AA02M en el Pmod J3 (ver updp11_xyloni.v)
+design.create_output_gpio("sram_cs_n")
+design.create_output_gpio("sram_sck")
+design.create_inout_gpio("sram_sio",3,0)
+design.set_property("sram_sio","IN_PIN","sram_sio_i")
+design.set_property("sram_sio","OUT_PIN","sram_sio_o")
+design.set_property("sram_sio","OE_PIN","sram_sio_oe")
+design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) a 1 sin configurar
+
 # Asignación de pines
 design.assign_pkg_pin("clk33","C3")             # GPIOL_20_PLLIN
 design.assign_resource("pll0","PLL_0","PLL")
@@ -44,3 +53,9 @@ design.assign_pkg_pin("led[0]","B3")            # GPIOL_21 (LED1)
 design.assign_pkg_pin("led[1]","J6")            # GPIOR_37 (LED2)
 design.assign_pkg_pin("led[2]","D7")            # GPIOR_16 (LED3)
 design.assign_pkg_pin("led[3]","D8")            # GPIOR_17 (LED4)
+design.assign_pkg_pin("sram_cs_n","E3")         # GPIOL_18, J3 pin 10 (IO7) -> CS (1)
+design.assign_pkg_pin("sram_sck","C2")          # GPIOL_16, J3 pin 7 (IO4)  -> SCK (6), 47 R en serie
+design.assign_pkg_pin("sram_sio[0]","E2")       # GPIOL_14, J3 pin 5 (IO2)  -> SIO0 (5)
+design.assign_pkg_pin("sram_sio[1]","D2")       # GPIOL_17, J3 pin 8 (IO5)  -> SIO1 (2)
+design.assign_pkg_pin("sram_sio[2]","E1")       # GPIOL_15, J3 pin 6 (IO3)  -> SIO2 (3)
+design.assign_pkg_pin("sram_sio[3]","D3")       # GPIOL_19, J3 pin 9 (IO6)  -> SIO3 (7)

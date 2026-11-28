@@ -3,7 +3,8 @@
 // Usa boards/xyloni/outflow/updp11_xyloni.map.v (salida de la síntesis) con
 // los modelos de primitivas de Efinity. Reloj de 31,25 MHz como el PLL,
 // pll_locked a 1 tras un rato, BTN1 sin pulsar. Decodifica la salida serie a
-// 115200 baudios e informa de los cambios de los LEDs.
+// 115200 baudios e informa de los cambios de los LEDs. La RAM está en el modelo de
+// la SRAM serie (sim/tb/sram_23aa02m.v), como en la placa.
 `timescale 1ns/1ps
 
 module tb_xyloni_gate;
@@ -15,9 +16,22 @@ module tb_xyloni_gate;
     wire [3:0] led;
     always #16.0 clk = ~clk;                // 31,25 MHz
 
+    // SRAM serie del Pmod J3 (modelo de la 23AA02M, con algo de retardo de cable)
+    wire       cs_n, sck;
+    wire [3:0] sio_o, sio_oe, sio;
+    assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
+    assign #1 sio[1] = sio_oe[1] ? sio_o[1] : 1'bz;
+    assign #1 sio[2] = sio_oe[2] ? sio_o[2] : 1'bz;
+    assign #1 sio[3] = sio_oe[3] ? sio_o[3] : 1'bz;
+    wire #1 sck_d = sck;
+    wire #1 cs_d = cs_n;
+    sram_23aa02m sram (.cs_n(cs_d), .sck(sck_d), .sio(sio));
+
     updp11_xyloni dut (
         .clk(clk), .pll_locked(locked), .btn1_n(btn),
-        .uart_rx(rx), .uart_tx(tx), .led(led)
+        .uart_rx(rx), .uart_tx(tx), .led(led),
+        .sram_cs_n(cs_n), .sram_sck(sck), .sram_sio_o(sio_o), .sram_sio_oe(sio_oe),
+        .sram_sio_i(sio)
     );
 
     integer cyc = 0, k, nch = 0;
@@ -85,6 +99,7 @@ module tb_xyloni_gate;
         locked = 1;
         repeat (MAX_CYC) @(posedge clk);
         $display("\nFIN: %0d ciclos, %0d caracteres recibidos", cyc, nch);
+        if (sram.errors != 0) $display("FAIL: %0d errores en el modelo de la SRAM", sram.errors);
         $finish;
     end
 endmodule

@@ -2,7 +2,9 @@
 //
 // Ver docs/soc.md. Todo el mapa de este perfil está aquí, en parámetros:
 //
-//   000000-017777 (0000-1FFF)  RAM, 8 KB
+//   000000-017777 (0000-1FFF)  RAM, 8 KB de bloques (HAS_SRAM = 0)
+//   000000-157777 (0000-DFFF)  RAM, 56 KB en la SRAM serie 23AA02M con una
+//                              caché de 8 KB (HAS_SRAM = 1; docs/soc.md §6)
 //   172000-173777 (F400-F7FF)  ROM del monitor, 1 KB (arranque en 172000)
 //   177546        (FF66)       reloj de línea KW11-L    vector 100 (40), BR6
 //   177570        (FF78)       interruptores / visualización de la consola
@@ -14,13 +16,20 @@
 //
 // Depuración (updp11_dbg): comparte la UART de la consola (BREAK + firma) y es
 // un segundo maestro del bus, delante de la CPU en un árbitro updp11_wb_arb2.
+//
+// Con HAS_SRAM la caché (updp11_cache) va entre el árbitro y el decodificador:
+// atiende ella la RAM y pasa el resto (ROM, E/S) al decodificador. Los pines de
+// la SRAM están siempre en la interfaz; con HAS_SRAM = 0 quedan inactivos.
 
 module updp11_soc_pdp11 #(
     parameter CLK_HZ   = 33333333,
     parameter BAUD     = 115200,
     parameter LINE_HZ  = 50,
     parameter ROM_LO   = "monitor_lo.hex",
-    parameter ROM_HI   = "monitor_hi.hex"
+    parameter ROM_HI   = "monitor_hi.hex",
+    parameter HAS_SRAM = 0,                 // 1: RAM en la SRAM serie, con caché
+    parameter SQI_HALF = 1,                 // SCK = clk / (2 SQI_HALF)
+    parameter SQI_INIT = CLK_HZ / 5000      // espera inicial de la SRAM (200 us)
 ) (
     input  wire       clk,
     input  wire       rst,
@@ -29,10 +38,18 @@ module updp11_soc_pdp11 #(
     output wire       halted,
     output wire       waiting,
     output wire       bus_init,
-    output wire       dbg_active        // la UART está en modo depuración
+    output wire       dbg_active,       // la UART está en modo depuración
+
+    // SRAM serie 23AA02M (SQI)
+    output wire       sram_cs_n,
+    output wire       sram_sck,
+    output wire [3:0] sram_sio_o,
+    output wire [3:0] sram_sio_oe,
+    input  wire [3:0] sram_sio_i
 );
 
-    localparam [15:0] RAM_BASE = 16'o000000, RAM_MASK = 16'o160000;   // 8 KB
+    localparam [15:0] RAM_BASE = 16'o000000, RAM_MASK = 16'o160000;   // 8 KB (sin SRAM)
+    localparam [15:0] RAM_TOP  = 16'o160000;                          // fin de la RAM con SRAM
     localparam [15:0] ROM_BASE = 16'o172000, ROM_MASK = 16'o176000;   // 1 KB
     localparam [15:0] CON_BASE = 16'o177560, CON_MASK = 16'o177770;   // 8 bytes
     localparam [15:0] CLK_BASE = 16'o177546, CLK_MASK = 16'o177776;   // 2 bytes
@@ -43,10 +60,14 @@ module updp11_soc_pdp11 #(
 
     // ------------------------------------------------------------------ CPU
     wire        cyc, stb, we, ack, err, stall;          // CPU
-    wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // hacia el decodificador
+    wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // salida del árbitro
     wire [15:1] b_adr;
     wire [1:0]  b_sel;
     wire [15:0] b_wdat, b_rdat;
+    wire        c_cyc, c_stb, c_we, c_ack, c_err, c_stall;  // hacia el decodificador
+    wire [15:1] c_adr;
+    wire [1:0]  c_sel;
+    wire [15:0] c_wdat, c_rdat;
     // Depuración
     wire        d_halt, d_run, d_step, d_we;
     wire [1:0]  d_cause, d_bpen;
@@ -90,6 +111,45 @@ module updp11_soc_pdp11 #(
         .s_ack_i(b_ack), .s_err_i(b_err), .s_stall_i(b_stall)
     );
 
+    // ------------------------------------------------ Caché de la SRAM serie
+    generate if (HAS_SRAM) begin : g_sram
+        wire        q_ready, q_busy, q_start, q_we, q_wnext, q_rvalid;
+        wire [17:0] q_addr;
+        wire [15:0] q_wdata, q_rdata;
+        wire        cm_cyc, cm_stb, cm_we;
+        wire [15:1] cm_adr;
+        wire [1:0]  cm_sel;
+        wire [15:0] cm_dat;
+
+        updp11_cache #(.TOP(RAM_TOP)) cache (
+            .clk(clk), .rst(rst),
+            .s_cyc_i(b_cyc), .s_stb_i(b_stb), .s_we_i(b_we), .s_adr_i(b_adr), .s_sel_i(b_sel),
+            .s_dat_i(b_wdat), .s_dat_o(b_rdat), .s_ack_o(b_ack), .s_err_o(b_err),
+            .s_stall_o(b_stall),
+            .m_cyc_o(cm_cyc), .m_stb_o(cm_stb), .m_we_o(cm_we), .m_adr_o(cm_adr),
+            .m_sel_o(cm_sel), .m_dat_o(cm_dat), .m_dat_i(c_rdat), .m_ack_i(c_ack),
+            .m_err_i(c_err), .m_stall_i(c_stall),
+            .q_ready(q_ready), .q_busy(q_busy), .q_start(q_start), .q_we(q_we),
+            .q_addr(q_addr), .q_wdata(q_wdata), .q_wnext(q_wnext), .q_rdata(q_rdata),
+            .q_rvalid(q_rvalid)
+        );
+        assign c_cyc = cm_cyc, c_stb = cm_stb, c_we = cm_we, c_adr = cm_adr,
+               c_sel = cm_sel, c_wdat = cm_dat;
+
+        updp11_sqi #(.HALF(SQI_HALF), .INIT_CYC(SQI_INIT), .WORDS(8)) sqi (
+            .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
+            .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
+            .rdata(q_rdata), .rvalid(q_rvalid),
+            .cs_n(sram_cs_n), .sck(sram_sck), .sio_o(sram_sio_o), .sio_oe(sram_sio_oe),
+            .sio_i(sram_sio_i)
+        );
+    end else begin : g_nosram
+        assign c_cyc = b_cyc, c_stb = b_stb, c_we = b_we, c_adr = b_adr,
+               c_sel = b_sel, c_wdat = b_wdat;
+        assign b_rdat = c_rdat, b_ack = c_ack, b_err = c_err, b_stall = c_stall;
+        assign sram_cs_n = 1'b1, sram_sck = 1'b0, sram_sio_o = 4'b1111, sram_sio_oe = 4'b0000;
+    end endgenerate
+
     // ------------------------------------------------------- Decodificador
     localparam NS = 5;
     wire          s_cyc, s_we;
@@ -103,23 +163,29 @@ module updp11_soc_pdp11 #(
         .N(NS), .PAW(16),
         .BASES({SWR_BASE, CLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
         .MASKS({SWR_MASK, CLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
-        .VAR_LAT(5'b00000)          // todos de latencia fija: ack al ciclo siguiente, sin stall
+        .VAR_LAT(5'b00000)         // todos de latencia fija: ack al ciclo siguiente, sin stall
     ) dec (
         .clk(clk), .rst(rst),
-        .m_cyc_i(b_cyc), .m_stb_i(b_stb), .m_we_i(b_we), .m_adr_i(b_adr), .m_sel_i(b_sel),
-        .m_dat_i(b_wdat), .m_dat_o(b_rdat), .m_ack_o(b_ack), .m_err_o(b_err), .m_stall_o(b_stall),
+        .m_cyc_i(c_cyc), .m_stb_i(c_stb), .m_we_i(c_we), .m_adr_i(c_adr), .m_sel_i(c_sel),
+        .m_dat_i(c_wdat), .m_dat_o(c_rdat), .m_ack_o(c_ack), .m_err_o(c_err), .m_stall_o(c_stall),
         .s_cyc_o(s_cyc), .s_stb_o(s_stb), .s_we_o(s_we), .s_adr_o(s_adr), .s_sel_o(s_sel),
         .s_dat_o(s_wdat), .s_dat_i(s_rdat), .s_ack_i(s_ack), .s_err_i(s_err),
         .s_stall_i(s_stall)
     );
 
     // ------------------------------------------------------------- Memorias
-    updp11_wb_ram #(.WORDS(4096), .AW(12)) ram (
-        .clk(clk), .rst(rst),
-        .cyc_i(s_cyc), .stb_i(s_stb[0]), .we_i(s_we), .adr_i(s_adr[12:1]), .sel_i(s_sel),
-        .dat_i(s_wdat), .dat_o(s_rdat[0*16 +: 16]), .ack_o(s_ack[0]), .err_o(s_err[0]),
-        .stall_o(s_stall[0])
-    );
+    // Con HAS_SRAM la caché no pasa nunca direcciones de RAM: el hueco 0 queda vacío
+    generate if (!HAS_SRAM) begin : g_ram
+        updp11_wb_ram #(.WORDS(4096), .AW(12)) ram (
+            .clk(clk), .rst(rst),
+            .cyc_i(s_cyc), .stb_i(s_stb[0]), .we_i(s_we), .adr_i(s_adr[12:1]), .sel_i(s_sel),
+            .dat_i(s_wdat), .dat_o(s_rdat[0*16 +: 16]), .ack_o(s_ack[0]), .err_o(s_err[0]),
+            .stall_o(s_stall[0])
+        );
+    end else begin : g_noram
+        assign s_rdat[0*16 +: 16] = 16'd0;
+        assign s_ack[0] = 1'b0, s_err[0] = 1'b0, s_stall[0] = 1'b0;
+    end endgenerate
 
     updp11_wb_ram #(.WORDS(512), .AW(9), .ROM(1), .INIT_LO(ROM_LO), .INIT_HI(ROM_HI)) rom (
         .clk(clk), .rst(rst),

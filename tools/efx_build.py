@@ -25,6 +25,8 @@ from efx_synth import efinity_home, env_for  # noqa: E402
 BOARDS = {
     "xyloni": {"project": "updp11_xyloni", "device": "T8F81",
                "rom": ("sw/monitor/monitor.s", 0o172000, 512, "monitor")},
+    # Prueba aislada de la SRAM serie (sin CPU): docs/soc.md §6.5
+    "xyloni_sramtest": {"project": "sramtest", "device": "T8F81", "rom": None},
 }
 
 PERI_SCRIPT = r'''
@@ -95,9 +97,10 @@ def main():
     py = home + "/python311/bin/python.exe"
 
     # 1. ROM
-    src, base, words, prefix = cfg["rom"]
-    used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix))
-    print(f"ROM: {src}: {used} de {words} palabras")
+    if cfg["rom"]:
+        src, base, words, prefix = cfg["rom"]
+        used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix))
+        print(f"ROM: {src}: {used} de {words} palabras")
 
     # 2. peri.xml
     script = os.path.join(bdir, "outflow_peri.py")

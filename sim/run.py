@@ -102,7 +102,8 @@ SOC_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp1
            "rtl/soc/updp11_wb_dec.v", "rtl/soc/updp11_wb_ram.v", "rtl/soc/updp11_intc.v",
            "rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v", "rtl/periph/updp11_kw11l.v",
            "rtl/periph/updp11_swr.v",
-           "rtl/soc/updp11_dbg.v", "rtl/soc/updp11_soc_pdp11.v", "sim/tb/tb_soc_pdp11.v"]
+           "rtl/soc/updp11_dbg.v", "rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v",
+           "sim/tb/sram_23aa02m.v", "rtl/soc/updp11_soc_pdp11.v", "sim/tb/tb_soc_pdp11.v"]
 
 def prep_soc_dbg():
     import dbg_check
@@ -148,6 +149,9 @@ FETCH = ["rtl/core/updp11_fetch.v", "sim/tb/tb_updp11_fetch.v"]
 FETCH_TOP = "tb_updp11_fetch"
 DEC = ["rtl/soc/updp11_wb_dec.v", "sim/tb/tb_updp11_wb_dec.v"]
 DEC_TOP = "tb_updp11_wb_dec"
+SQI = ["rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v", "sim/tb/tb_updp11_sqi.v"]
+CACHE = ["rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v",
+         "sim/tb/tb_updp11_cache.v"]
 EIS = ["rtl/core/updp11_eis.v", "sim/tb/tb_updp11_eis.v"]
 EIS_TOP = "tb_updp11_eis"
 
@@ -169,6 +173,10 @@ TESTS = {
                                                   f"-P{EIS_TOP}.SHIFT_BARREL=1"]),
     "core_dbg": ("tb_updp11_core_dbg", CORE_U_SRC[:-1] + ["sim/tb/tb_updp11_core_dbg.v"],
                  prep_core_dbg, []),
+    "sqi_h1": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=1"]),
+    "sqi_h2": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=2"]),
+    "cache_h1": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=1"]),
+    "cache_h2": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=2"]),
     "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),
     "wb_dec_fixed": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=0"]),
     "wb_dec_allvar": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1", f"-P{DEC_TOP}.VAR_ALL=1"]),
@@ -187,6 +195,10 @@ TESTS = {
                 ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=40000",
                  "-Ptb_updp11_core.START_PC=128"], post_maindec),
     "soc_dbg": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg, [], post_soc_dbg),
+    # SoC con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché
+    "soc_sram": ("tb_soc_pdp11", SOC_SRC, prep_soc, ["-Ptb_soc_pdp11.HAS_SRAM=1"], post_soc),
+    "soc_dbg_sram": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg,
+                     ["-Ptb_soc_dbg.HAS_SRAM=1"], post_soc_dbg),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)

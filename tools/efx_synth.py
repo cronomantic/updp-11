@@ -43,6 +43,8 @@ BLOCKS = {
                       "rtl/core/updp11_fetch.v", "rtl/core/updp11_ea.v",
                       "rtl/core/updp11_decode.v", "rtl/core/updp11_eis.v", "rtl/core/updp11_core.v",
                       "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v"]),
+    # SoC: caché de la SRAM serie
+    "cache":   ("updp11_cache",   ["rtl/soc/updp11_cache.v"]),
 }
 
 

@@ -8,7 +8,7 @@
 | 2 | Core: pipeline completo, juego base sin EIS, traps | Programas aleatorios y dirigidos en lockstep con el modelo ISA — **hecho** |
 | 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 33,33 MHz** (máximo 34,80): monitor, programa de carga y "Hola, mundo" |
 | 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/ejemplos/cuadrados.s`); **depuración y panel frontal hechos y probados en la placa**; diagnósticos MAINDEC-11 Tests 1–13 pasan en el modelo, en el core y **en la placa** — **hecha** |
-| 5 | SoC: PSRAM por Pmod + caché, SD como disco | Arranca RT-11 |
+| 5 | SoC: SRAM serie por Pmod (23AA02M, SQI) + caché write-back de 8 KB, SD como disco | Arranca RT-11 — **SRAM y caché hechas y probadas en la placa** (56 KB de RAM, `memtest`; [soc.md](soc.md) §6); falta la SD |
 | 6 | Core: MMU KT11 | Unix V6 |
 | — | Perfil consola: vídeo, sonido, mandos, registros de mapeo | Una demo jugable |
 
@@ -73,6 +73,14 @@
   síntesis (`outflow/*.map.v`) con los modelos de primitivas de Efinity
   (`C:\Efinity\<versión>\sim_models\verilog`): decodificador (verificación semántica), ALU
   (vectores), fetch (su testbench) y la placa completa (`sim/tb/tb_xyloni_gate.v`: consola
-  serie a 115200 con el monitor). Encontraron un fallo de síntesis de Efinity (core.md §4.10).
+  serie a 115200 con el monitor; ahora con el modelo de la SRAM serie), y la caché
+  (`tools/efx_synth.py cache` y `sim/tb/tb_updp11_cache.v` con `-DNETLIST`). Encontraron un
+  fallo de síntesis de Efinity (core.md §4.10).
+- El modelo `EFX_LUT4` de Efinity solo calcula la salida cuando cambia una entrada: una LUT
+  con todas sus entradas a 0 desde el principio da 0 aunque su tabla diga 1 (en la caché, el
+  barrido inicial no terminaba nunca). `python sim/efx_models.py` copia los modelos a
+  `sim/build/efx_models` con la LUT evaluada también al empezar; usar esa copia (`-y`).
+  Además, soltar el reset lejos del flanco activo (en la bajada del reloj): soltarlo en la
+  subida es una carrera que en la netlist deja biestables cargados a medias.
 - **Recursos**: `python tools/efx_synth.py` (Efinity, solo mapeo); bitstream y tiempos de la
   placa: `python tools/efx_build.py`.
