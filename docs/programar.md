@@ -82,7 +82,7 @@ Consecuencias:
 |---|---|---|
 | `177546 (FF66)` | `LKS` | 7 `MONITOR`: se pone a 1 en cada tic; escribir un 0 en él lo borra (escribir un 1 lo deja como está). 6 `IE`: cada tic pide una interrupción. El resto, 0 |
 
-- **50 tics por segundo**: un tic cada 666.666 ciclos del reloj de 33,33 MHz (20 ms). El
+- **50 tics por segundo**: un tic cada 625.000 ciclos del reloj de 31,25 MHz (20 ms). El
   divisor sale de los parámetros `CLK_HZ` y `LINE_HZ` del SoC.
 - Interrupción: vector `100 (40)`, prioridad 6. Con `IE`, cada tic levanta la petición; se
   retira cuando la CPU la acepta o al escribir `IE` = 0. Es un solo indicador: si la CPU no la
@@ -298,6 +298,42 @@ Requiere `pyserial`. Con la placa programada y el monitor en marcha:
 
 Sin la herramienta, cualquier terminal a 115200 8N1 sirve: se teclean las órdenes `D` a mano
 (la salida de `python tools/asm11.py programa.s` da las palabras) y después `G`.
+
+### 5.1 Depurador y panel frontal
+
+La misma línea serie lleva una interfaz de depuración ([soc.md](soc.md) §7): parar,
+continuar, paso a paso, dos puntos de ruptura de PC, registros y memoria (también con la CPU
+en marcha). No usa el monitor, así que funciona aunque el programa lo haya machacado. Se
+entra con un BREAK y una firma que ningún terminal manda por accidente; al terminar, la línea
+vuelve a ser la consola. Mientras dura, si el programa escribe en la consola espera, y lo que
+se teclea no le llega.
+
+Desde la línea de órdenes (números en octal; `0x` para hexadecimal):
+
+```
+python tools/updp11dbg.py halt              parar; muestra el PC
+python tools/updp11dbg.py regs              registros y PSW (para la CPU si hace falta)
+python tools/updp11dbg.py step 5            cinco instrucciones, una a una
+python tools/updp11dbg.py mem 1000 8        examinar 8 palabras
+python tools/updp11dbg.py dep 2000 1 2 3    depositar palabras
+python tools/updp11dbg.py set pc 1000       cambiar un registro (r0..r7, sp, pc, psw)
+python tools/updp11dbg.py bp 0 1020         punto de ruptura 0 en 1020 (bp 0 off: quitarlo)
+python tools/updp11dbg.py run               continuar
+python tools/updp11dbg.py load prog.s --run cargar (mucho más rápido que cargar.py) y ejecutar
+```
+
+El **panel frontal** (`python tools/panel.py`) abre el puerto y hace también de terminal:
+
+- **ADDRESS** y **DATA**: luces de dirección y de dato, en grupos de 3 bits (octal), con su
+  valor en octal y hexadecimal al lado. Con la CPU parada, ADDRESS es el PC.
+- **SWITCHES**: el registro de interruptores; se cambia cada uno pulsándolo.
+- **LOAD ADRS** (dirección ← interruptores), **EXAM** (lee la memoria; pulsado otra vez,
+  avanza a la palabra siguiente), **DEP** (escribe los interruptores; otra vez, avanza),
+  **START** (PC ← dirección y continuar), **CONT**, **HALT**, **STEP**, **BP0**/**BP1**
+  (punto de ruptura en la dirección de los interruptores; otra vez, quitarlo) y **Cargar...**
+  (ensambla un `.s`, lo deposita y deja el PC en su entrada: CONT lo ejecuta).
+- Con la CPU parada se ven los registros y el PSW; en marcha, el panel mira cada segundo si
+  se ha parado sola (HALT, ruptura), salvo mientras se teclea en su consola.
 
 ---
 

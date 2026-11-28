@@ -1,17 +1,17 @@
 // updp11_xyloni.v - Top de la placa Efinix Xyloni (Trion T8F81C2)
 //
-// SoC perfil PDP-11 a 33,33 MHz. El reloj sale del PLL (definido en
+// SoC perfil PDP-11 a 31,25 MHz. El reloj sale del PLL (definido en
 // updp11_xyloni.isf a partir del oscilador de 33,33 MHz en GPIOL_20).
 //
 //   BTN1 (GPIOR_02, activo a nivel bajo)  reset
 //   UART del FT4232H (su interfaz 2, el tercer puerto COM): 115200 8N1
-//   LED1  latido (el reloj funciona)
-//   LED2  CPU parada (HALT)
+//   LED1  latido (el reloj funciona; más rápido en modo depuración)
+//   LED2  CPU parada (HALT, depurador, ruptura)
 //   LED3  CPU en WAIT
 //   LED4  actividad en la consola serie
 
 module updp11_xyloni (
-    input  wire       clk,              // salida del PLL, 33,33 MHz
+    input  wire       clk,              // salida del PLL, 31,25 MHz
     input  wire       pll_locked,
     input  wire       btn1_n,
     input  wire       uart_rx,
@@ -19,7 +19,7 @@ module updp11_xyloni (
     output wire [3:0] led
 );
 
-    localparam CLK_HZ = 33333333;       // 33,33 MHz * 32 / 32
+    localparam CLK_HZ = 31250000;       // 33,33 MHz * 30 / 32
 
     // Reset: hasta que el PLL engancha, con BTN1 pulsado, y después durante
     // 1024 ciclos (> tUSER = 12 us que pide Efinix tras la configuración)
@@ -38,7 +38,7 @@ module updp11_xyloni (
             rst  <= 1'b0;
     end
 
-    wire halted, waiting, bus_init;
+    wire halted, waiting, bus_init, dbg_active;
 
     updp11_soc_pdp11 #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
@@ -46,7 +46,7 @@ module updp11_xyloni (
     ) soc (
         .clk(clk), .rst(rst),
         .uart_rxd(uart_rx), .uart_txd(uart_tx),
-        .halted(halted), .waiting(waiting), .bus_init(bus_init)
+        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active)
     );
 
     // Latido: ~1,4 Hz
@@ -59,6 +59,7 @@ module updp11_xyloni (
         if (!uart_rx || !uart_tx) act <= 20'hFFFFF;
         else if (act != 0)        act <= act - 20'd1;
 
-    assign led = {act != 0, waiting, halted, beat[23]};
+    // LED1: latido (~1,4 Hz; 4 veces más rápido en modo depuración)
+    assign led = {act != 0, waiting, halted, dbg_active ? beat[21] : beat[23]};
 
 endmodule

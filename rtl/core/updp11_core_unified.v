@@ -37,9 +37,22 @@ module updp11_core_unified #(
     output wire        irq_ack,
 
     // Estado
-    output wire        halted,
+    output wire        halted,          // parado (modo consola): pipeline vacío
     output wire        waiting,
-    output wire        bus_init_o
+    output wire        bus_init_o,      // pulso de un ciclo: instrucción RESET
+
+    // Puerto de depuración (ver docs/core.md §3.5). Sin depurador: todo a 0.
+    input  wire        dbg_halt_i,      // pulso: parar
+    input  wire        dbg_run_i,       // pulso: continuar
+    input  wire        dbg_step_i,      // pulso: ejecutar una instrucción y parar
+    output wire [1:0]  dbg_cause_o,     // por qué paró: 0 depurador, 1 HALT, 2 ruptura, 3 paso
+    input  wire [1:0]  dbg_bp_en_i,     // puntos de ruptura de PC
+    input  wire [15:0] dbg_bp0_i,
+    input  wire [15:0] dbg_bp1_i,
+    input  wire [3:0]  dbg_reg_i,       // 0-7 R0-R7 (7 = PC), 8 = PSW
+    output wire [15:0] dbg_rdat_o,      // valor del registro (válido con halted)
+    input  wire        dbg_we_i,        // escribir dbg_wdat_i en el registro (solo parado)
+    input  wire [15:0] dbg_wdat_i
 );
 
     wire        i_cyc, i_stb, i_ack, i_err, i_stall;
@@ -63,7 +76,11 @@ module updp11_core_unified #(
         .dbus_sel_o(d_sel), .dbus_dat_o(d_wdat), .dbus_dat_i(d_rdat),
         .dbus_ack_i(d_ack), .dbus_err_i(d_err), .dbus_stall_i(d_stall),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
-        .halted(halted), .waiting(waiting), .bus_init_o(bus_init_o)
+        .halted(halted), .waiting(waiting), .bus_init_o(bus_init_o),
+        .dbg_halt_i(dbg_halt_i), .dbg_run_i(dbg_run_i), .dbg_step_i(dbg_step_i),
+        .dbg_cause_o(dbg_cause_o), .dbg_bp_en_i(dbg_bp_en_i), .dbg_bp0_i(dbg_bp0_i),
+        .dbg_bp1_i(dbg_bp1_i), .dbg_reg_i(dbg_reg_i), .dbg_rdat_o(dbg_rdat_o),
+        .dbg_we_i(dbg_we_i), .dbg_wdat_i(dbg_wdat_i)
     );
 
     updp11_wb_arb2 #(.AW(16), .MAX_OUT(MAX_OUT)) arb (

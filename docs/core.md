@@ -136,10 +136,36 @@ la petición (un controlador de interrupciones, un único periférico…) es cos
 | `waiting` | core→ | Se ejecutó WAIT: el core espera una interrupción |
 | `bus_init_o` | core→ | Pulso de un ciclo al retirarse una instrucción `RESET` (como la señal INIT del Unibus) |
 
-### 3.5 Depuración / panel frontal
+### 3.5 Puerto de depuración
 
-`dbg_halt`, `dbg_step`, lectura/escritura de registros. Permite construir un "panel frontal"
-(examinar/depositar, ejecutar, paso a paso). Se definirá en detalle en la fase 4.
+Genérico: el core no sabe de UART ni de protocolos (eso es del SoC, ver
+[soc.md](soc.md) §7). Sin depurador, todas las entradas a 0 y el core se comporta como
+antes, salvo que HALT ya no es definitivo si alguien pide continuar.
+
+| Señal | Dir. | Significado |
+|---|---|---|
+| `dbg_halt_i` | ent. | Pulso: parar. ID deja de empezar instrucciones y el pipeline se vacía |
+| `dbg_run_i` | ent. | Pulso: continuar (también tras HALT o una ruptura) |
+| `dbg_step_i` | ent. | Pulso: ejecutar una instrucción (o la entrada de una interrupción) y parar |
+| `halted` | sal. | Parado con el pipeline vacío: el estado arquitectónico es exacto |
+| `dbg_cause_o[1:0]` | sal. | Por qué paró: 0 depurador, 1 HALT, 2 punto de ruptura, 3 paso |
+| `dbg_bp_en_i[1:0]`, `dbg_bp0_i`, `dbg_bp1_i` | ent. | Dos puntos de ruptura de PC |
+| `dbg_reg_i[3:0]` | ent. | Registro: 0–7 R0–R7 (7 = PC), 8 = PSW |
+| `dbg_rdat_o` | sal. | Su valor (válido con `halted`) |
+| `dbg_we_i`, `dbg_wdat_i` | ent. | Escribirlo (solo con `halted`); escribir el PC redirige el fetch |
+
+- **Parada**: como con HALT, ID deja de empezar instrucciones; parado, no se aceptan
+  interrupciones. El PC es la dirección de la siguiente instrucción (tras HALT, la
+  siguiente al HALT, como en un PDP-11 real).
+- **Puntos de ruptura**: la comparación con el PC se hace al empezar la instrucción, en
+  paralelo y registrada (fuera del camino crítico de ID); el ciclo siguiente la instrucción
+  se anula antes de emitir ninguna micro-op y el fetch vuelve a su dirección. Al continuar
+  desde una ruptura no se vuelve a parar en ella. Como HALT, una ruptura en un camino
+  especulativo se olvida si ese camino se vacía.
+- **Paso**: deja empezar una sola instrucción; si hay una interrupción pendiente, el paso es
+  su entrada y la CPU para en la primera instrucción del manejador.
+- Leer registros usa un tercer puerto de lectura del banco; escribir usa el de WB, libre
+  con la CPU parada.
 
 ---
 
@@ -368,7 +394,7 @@ casos dudosos, decididos así:
 Unos 3.000 LEs de 7.384 (41 %). El desglose por bloques es de una síntesis anterior; desde
 entonces el PC de cada micro-op viaja hasta WB (para informar de los fallos y, más adelante,
 para la depuración) y se añadieron el vaciado registrado y el búfer entre ID y RR (§4.4),
-unos 250 FF más. Dentro del SoC de la Xyloni el core cierra tiempos a 33,33 MHz (§4.11). El banco de registros va en **biestables**
+unos 250 FF más. Dentro del SoC de la Xyloni el core cerraba tiempos a 33,33 MHz (§4.11); con EIS y la interfaz de depuración el SoC va a 31,25 MHz ([soc.md](soc.md) §5.2). El banco de registros va en **biestables**
 (`syn_ramstyle = "registers"`): sus multiplexores de lectura quedan en la lógica del core.
 Si Efinity lo infiere en RAM de bloque ocupa 2 bloques y ahorra unas 346 LUT4 y 191 FF; se
 eligió dejar todos los bloques de RAM para la memoria del SoC.

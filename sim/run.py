@@ -31,6 +31,18 @@ def prep_eis():
     return [f"+vectors={path}"]
 
 
+def prep_core_dbg():
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import asm11
+    a = asm11.Assembler()
+    a.run(open(os.path.join(ROOT, "sim", "tests_dbg", "core_dbg.s"), encoding="utf-8").read())
+    path = os.path.join(BUILD, "core_dbg.hex")
+    with open(path, "w") as f:
+        for addr, w in sorted(a.words.items()):
+            f.write(f"@{addr >> 1:x} {w:04x}\n")
+    return ["+prog=" + path.replace("\\", "/")]
+
+
 def prep_decode(eis=True):
     import decode_check
     decode_check.EIS = eis
@@ -89,7 +101,20 @@ SOC_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp1
            "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v",
            "rtl/soc/updp11_wb_dec.v", "rtl/soc/updp11_wb_ram.v", "rtl/soc/updp11_intc.v",
            "rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v", "rtl/periph/updp11_kw11l.v",
-           "rtl/soc/updp11_soc_pdp11.v", "sim/tb/tb_soc_pdp11.v"]
+           "rtl/soc/updp11_dbg.v", "rtl/soc/updp11_soc_pdp11.v", "sim/tb/tb_soc_pdp11.v"]
+
+def prep_soc_dbg():
+    import dbg_check
+    import soc_check
+    soc_check.gen(BUILD)                # ROM del monitor
+    dbg_check.gen(os.path.join(BUILD, "dbg_input.txt"))
+    return []
+
+
+def post_soc_dbg():
+    import dbg_check
+    return dbg_check.check(os.path.join(BUILD, "dbg_output.txt"))
+
 
 def post_cargar():
     import cargar_check
@@ -129,6 +154,8 @@ TESTS = {
                                                   f"-P{EIS_TOP}.SHIFT_BARREL=1"]),
     "eis_hw_r4_barrel": (EIS_TOP, EIS, prep_eis, [f"-P{EIS_TOP}.MUL_HW=1", f"-P{EIS_TOP}.DIV_BITS=2",
                                                   f"-P{EIS_TOP}.SHIFT_BARREL=1"]),
+    "core_dbg": ("tb_updp11_core_dbg", CORE_U_SRC[:-1] + ["sim/tb/tb_updp11_core_dbg.v"],
+                 prep_core_dbg, []),
     "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),
     "wb_dec_fixed": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=0"]),
     "wb_dec_allvar": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1", f"-P{DEC_TOP}.VAR_ALL=1"]),
@@ -142,6 +169,7 @@ TESTS = {
     "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
                       post_directed),
     "soc": ("tb_soc_pdp11", SOC_SRC, prep_soc, [], post_soc),
+    "soc_dbg": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg, [], post_soc_dbg),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)

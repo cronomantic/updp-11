@@ -1,19 +1,19 @@
 // tb_xyloni_gate.v - Simulación de la netlist de Efinity del top de la Xyloni
 //
 // Usa boards/xyloni/outflow/updp11_xyloni.map.v (salida de la síntesis) con
-// los modelos de primitivas de Efinity. Reloj de 33,33 MHz como el PLL,
+// los modelos de primitivas de Efinity. Reloj de 31,25 MHz como el PLL,
 // pll_locked a 1 tras un rato, BTN1 sin pulsar. Decodifica la salida serie a
 // 115200 baudios e informa de los cambios de los LEDs.
 `timescale 1ns/1ps
 
 module tb_xyloni_gate;
     parameter MAX_CYC = 400000;
-    localparam DIV = 289;                   // 33333333 / 115200
+    localparam DIV = 271;                   // 31250000 / 115200
 
     reg clk = 0, locked = 0, btn = 1, rx = 1;
     wire tx;
     wire [3:0] led;
-    always #15.0 clk = ~clk;                // 33,33 MHz
+    always #16.0 clk = ~clk;                // 31,25 MHz
 
     updp11_xyloni dut (
         .clk(clk), .pll_locked(locked), .btn1_n(btn),

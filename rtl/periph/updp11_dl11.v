@@ -11,10 +11,11 @@
 // (DONE&IE o READY&IE) pasa a verdadera, también al poner IE con el indicador
 // ya activo, y se retira al aceptarla el procesador (ack) o si la condición
 // deja de cumplirse. Dos peticiones: recepción y transmisión.
+//
+// No incluye la UART: recibe y envía bytes (rx_*, tx_*). El SoC pone entre
+// medias la UART y, si lo hay, el módulo de depuración que comparte la línea.
 
-module updp11_dl11 #(
-    parameter DIV = 289
-) (
+module updp11_dl11 (
     input  wire        clk,
     input  wire        rst,             // también la señal INIT (instrucción RESET)
 
@@ -34,27 +35,26 @@ module updp11_dl11 #(
     output wire        tx_irq,
     input  wire        tx_irq_ack,
 
-    input  wire        rxd,
-    output wire        txd
+    // Bytes de la línea serie
+    input  wire        rx_valid,        // pulso: llega rx_data
+    input  wire [7:0]  rx_data,
+    input  wire        rx_ferr,         // error de trama de ese byte
+    output wire        tx_start,        // pulso: enviar tx_data
+    output wire [7:0]  tx_data,
+    input  wire        tx_busy          // ocupada: READY = 0
 );
 
     wire       acc = cyc_i & stb_i;
     wire       wr  = acc & we_i & sel_i[0];
     wire       rd  = acc & ~we_i;
 
-    wire       rx_valid, rx_ferr, tx_busy;
-    wire [7:0] rx_data;
-
     reg        rdone, rie, tie, overrun;
     reg  [7:0] rbuf;
     reg        rferr;
     wire       tx_go = wr && adr_i == 2'd3 && !tx_busy;
 
-    updp11_uart #(.DIV(DIV)) uart (
-        .clk(clk), .rst(rst),
-        .tx_start(tx_go), .tx_data(dat_i[7:0]), .tx_busy(tx_busy), .txd(txd),
-        .rxd(rxd), .rx_valid(rx_valid), .rx_data(rx_data), .rx_ferr(rx_ferr)
-    );
+    assign tx_start = tx_go;
+    assign tx_data  = dat_i[7:0];
 
     wire tready = !tx_busy;
 

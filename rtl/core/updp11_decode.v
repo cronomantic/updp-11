@@ -32,8 +32,16 @@
 //   (fases P_SPRE..P_SPOST) y después: [LDP] (en la fase P_DLD), la micro-op
 //   de la instrucción (P_OP) y [LO] (en P_ST). Sin HAS_EIS son reservadas.
 //
-// Pendiente: bit T (traza), MFPI/MTPI (MMU), HALT/continuar desde la
-// interfaz de depuración.
+// - Parada (modo consola), para la interfaz de depuración: dbg_halt pide
+//   parar, dbg_run continúa, dbg_step deja empezar una sola instrucción (o la
+//   entrada de una interrupción). HALT y los puntos de ruptura también paran.
+//   Parado, ID no empieza nada y el pipeline se vacía; entonces q_pc es el PC.
+//   Una ruptura se comprueba al empezar la instrucción (registrada, fuera del
+//   camino crítico) y el ciclo siguiente la anula antes de emitir nada y
+//   redirige el fetch a su dirección. HALT y ruptura pueden estar en un camino
+//   especulativo: un vaciado las borra, como antes a HALT.
+//
+// Pendiente: bit T (traza), MFPI/MTPI (MMU).
 
 `include "updp11_defs.vh"
 
@@ -72,8 +80,17 @@ module updp11_decode #(
     input  wire [2:0]  psw_prio,
     input  wire        pipe_empty,      // no hay micro-ops en RR..WB
 
-    output reg         halted,
+    output wire        stop,            // parada pedida (HALT, ruptura, depurador)
     output reg         waiting,
+
+    // Depuración (pulsos y comparadores de PC)
+    input  wire        dbg_halt,
+    input  wire        dbg_run,
+    input  wire        dbg_step,
+    input  wire [1:0]  dbg_bp_en,
+    input  wire [15:0] dbg_bp0,
+    input  wire [15:0] dbg_bp1,
+    output reg  [1:0]  stop_cause,      // 0 depurador, 1 HALT, 2 ruptura, 3 paso
     output wire        idle,            // ID sin instrucción en curso ni micro-op pendiente
 
     // Micro-op hacia RR
@@ -609,16 +626,26 @@ module updp11_decode #(
     // =======================================================================
     // Control
     // =======================================================================
+    // Parada: halted (HALT o ruptura, especulativa) y dstop (depurador)
+    reg  halted, dstop;
+    reg  credit;                        // paso a paso: puede empezar una
+    reg  skip;                          // no comprobar la ruptura en la siguiente
+    reg  s_bpk;                         // la instrucción que acaba de empezar es una ruptura
+    assign stop = halted | dstop;
+    wire hold_go  = stop && !credit;    // parado: no empezar nada
+    wire bpkill   = s_bpk;
+    wire bp_match = (dbg_bp_en[0] && q_pc == dbg_bp0) || (dbg_bp_en[1] && q_pc == dbg_bp1);
+
     wire out_free = ~u_valid | u_ready;
-    wire emit     = !flush && !trap_req && busy && out_free;
+    wire emit     = !flush && !trap_req && busy && out_free && !bpkill;
     wire sq_free  = !busy || (emit && last);    // SQ acepta otra instrucción
 
     // Con una interrupción pendiente de prioridad suficiente, ID deja de
     // empezar instrucciones para que el pipeline se vacíe; entonces decide con
     // el PSW ya exacto (si la prioridad cambió entretanto, sigue sin más).
-    wire irq_want = irq_req && !halted && (irq_pri > psw_prio);
-    wire irq_take = irq_want && !busy && !u_valid && !id_redirect && pipe_empty;
-    wire can_go   = sq_free && !halted && !waiting && !irq_want && !id_redirect &&
+    wire irq_want = irq_req && !hold_go && (irq_pri > psw_prio);
+    wire irq_take = irq_want && !busy && !u_valid && !id_redirect && pipe_empty && !bpkill;
+    wire can_go   = sq_free && !hold_go && !waiting && !irq_want && !id_redirect && !bpkill &&
                     q_valid[0] && (fetch_bad || q_valid[len - 2'd1]);
     wire start    = !flush && !trap_req && can_go;
 
@@ -632,10 +659,16 @@ module updp11_decode #(
             rem         <= 16'd0;
             last        <= 1'b1;
             halted      <= 1'b0;
+            dstop       <= 1'b0;
+            credit      <= 1'b0;
+            skip        <= 1'b0;
+            s_bpk       <= 1'b0;
+            stop_cause  <= 2'd0;
             waiting     <= 1'b0;
             u_valid     <= 1'b0;
             id_redirect <= 1'b0;
         end else if (flush || trap_req) begin
+            s_bpk       <= 1'b0;
             u_valid     <= 1'b0;
             id_redirect <= 1'b0;
             busy        <= trap_req;
@@ -651,6 +684,18 @@ module updp11_decode #(
         end else begin
             if (u_ready) u_valid <= 1'b0;
             id_redirect <= 1'b0;
+            s_bpk       <= 1'b0;
+
+            // ---- Ruptura: anular la instrucción que acaba de empezar y volver
+            // a pedir su dirección (sustituye a la redirección que ella pidió)
+            if (bpkill) begin
+                busy           <= 1'b0;
+                halted         <= 1'b1;
+                waiting        <= 1'b0;
+                stop_cause     <= 2'd2;
+                id_redirect    <= 1'b1;
+                id_redirect_pc <= s_pc;
+            end
 
             // ---- SQ: emitir la micro-op de la fase actual
             if (emit) begin
@@ -675,6 +720,8 @@ module updp11_decode #(
 
             // ---- PD -> SQ: empezar una instrucción (o una interrupción)
             if (irq_take) begin
+                credit   <= 1'b0;
+                skip     <= 1'b0;
                 busy     <= 1'b1;
                 rem      <= 16'h00FF;
                 last     <= 1'b0;
@@ -684,6 +731,9 @@ module updp11_decode #(
                 s_pc     <= q_pc;
                 waiting  <= 1'b0;
             end else if (start) begin
+                credit    <= 1'b0;
+                skip      <= 1'b0;
+                s_bpk     <= bp_match && !skip;
                 busy      <= (pres != 16'd0);
                 rem       <= pres;
                 last      <= one_left(pres);
@@ -725,9 +775,29 @@ module updp11_decode #(
                 if (!p_trap) begin
                     id_redirect    <= rd_en;
                     id_redirect_pc <= d_k;
-                    if (is_halt) halted  <= 1'b1;
+                    if (is_halt) begin halted <= 1'b1; stop_cause <= 2'd1; end
                     if (is_wait) waiting <= 1'b1;
                 end
+            end
+        end
+
+        // ---- Órdenes del depurador (también durante un vaciado)
+        if (!rst) begin
+            if (dbg_halt && !stop) begin
+                dstop      <= 1'b1;
+                stop_cause <= 2'd0;
+            end
+            if (dbg_run) begin
+                dstop  <= 1'b0;
+                halted <= 1'b0;
+                credit <= 1'b0;
+                skip   <= 1'b1;
+            end else if (dbg_step) begin
+                dstop      <= 1'b1;
+                halted     <= 1'b0;
+                credit     <= 1'b1;
+                skip       <= 1'b1;
+                stop_cause <= 2'd3;
             end
         end
     end

@@ -10,6 +10,9 @@
 //
 // CPU: updp11_core_unified (un solo bus). El segundo puerto de los bloques de
 // RAM queda libre (vídeo, DMA...).
+//
+// Depuración (updp11_dbg): comparte la UART de la consola (BREAK + firma) y es
+// un segundo maestro del bus, delante de la CPU en un árbitro updp11_wb_arb2.
 
 module updp11_soc_pdp11 #(
     parameter CLK_HZ   = 33333333,
@@ -24,7 +27,8 @@ module updp11_soc_pdp11 #(
     output wire       uart_txd,
     output wire       halted,
     output wire       waiting,
-    output wire       bus_init
+    output wire       bus_init,
+    output wire       dbg_active        // la UART está en modo depuración
 );
 
     localparam [15:0] RAM_BASE = 16'o000000, RAM_MASK = 16'o160000;   // 8 KB
@@ -36,7 +40,20 @@ module updp11_soc_pdp11 #(
     wire init = rst | bus_init;
 
     // ------------------------------------------------------------------ CPU
-    wire        cyc, stb, we, ack, err, stall;
+    wire        cyc, stb, we, ack, err, stall;          // CPU
+    wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // hacia el decodificador
+    wire [15:1] b_adr;
+    wire [1:0]  b_sel;
+    wire [15:0] b_wdat, b_rdat;
+    // Depuración
+    wire        d_halt, d_run, d_step, d_we;
+    wire [1:0]  d_cause, d_bpen;
+    wire [15:0] d_bp0, d_bp1, d_rdat, d_wdat;
+    wire [3:0]  d_reg;
+    wire        dm_cyc, dm_stb, dm_we, dm_ack, dm_err, dm_stall;
+    wire [15:1] dm_adr;
+    wire [1:0]  dm_sel;
+    wire [15:0] dm_wdat, dm_rdat;
     wire [15:1] adr;
     wire [1:0]  sel;
     wire [15:0] wdat, rdat;
@@ -50,7 +67,24 @@ module updp11_soc_pdp11 #(
         .bus_sel_o(sel), .bus_dat_o(wdat), .bus_dat_i(rdat),
         .bus_ack_i(ack), .bus_err_i(err), .bus_stall_i(stall),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
-        .halted(halted), .waiting(waiting), .bus_init_o(bus_init)
+        .halted(halted), .waiting(waiting), .bus_init_o(bus_init),
+        .dbg_halt_i(d_halt), .dbg_run_i(d_run), .dbg_step_i(d_step), .dbg_cause_o(d_cause),
+        .dbg_bp_en_i(d_bpen), .dbg_bp0_i(d_bp0), .dbg_bp1_i(d_bp1),
+        .dbg_reg_i(d_reg), .dbg_rdat_o(d_rdat), .dbg_we_i(d_we), .dbg_wdat_i(d_wdat)
+    );
+
+    // ------------------------------------- Árbitro: depuración (m0) y CPU (m1)
+    updp11_wb_arb2 #(.AW(16), .MAX_OUT(2)) arb (
+        .clk(clk), .rst(rst),
+        .m0_cyc_i(dm_cyc), .m0_stb_i(dm_stb), .m0_we_i(dm_we), .m0_adr_i(dm_adr),
+        .m0_sel_i(dm_sel), .m0_dat_i(dm_wdat), .m0_dat_o(dm_rdat),
+        .m0_ack_o(dm_ack), .m0_err_o(dm_err), .m0_stall_o(dm_stall),
+        .m1_cyc_i(cyc), .m1_stb_i(stb), .m1_we_i(we), .m1_adr_i(adr),
+        .m1_sel_i(sel), .m1_dat_i(wdat), .m1_dat_o(rdat),
+        .m1_ack_o(ack), .m1_err_o(err), .m1_stall_o(stall),
+        .s_cyc_o(b_cyc), .s_stb_o(b_stb), .s_we_o(b_we), .s_adr_o(b_adr),
+        .s_sel_o(b_sel), .s_dat_o(b_wdat), .s_dat_i(b_rdat),
+        .s_ack_i(b_ack), .s_err_i(b_err), .s_stall_i(b_stall)
     );
 
     // ------------------------------------------------------- Decodificador
@@ -69,8 +103,8 @@ module updp11_soc_pdp11 #(
         .VAR_LAT(4'b0000)           // todos de latencia fija: ack al ciclo siguiente, sin stall
     ) dec (
         .clk(clk), .rst(rst),
-        .m_cyc_i(cyc), .m_stb_i(stb), .m_we_i(we), .m_adr_i(adr), .m_sel_i(sel),
-        .m_dat_i(wdat), .m_dat_o(rdat), .m_ack_o(ack), .m_err_o(err), .m_stall_o(stall),
+        .m_cyc_i(b_cyc), .m_stb_i(b_stb), .m_we_i(b_we), .m_adr_i(b_adr), .m_sel_i(b_sel),
+        .m_dat_i(b_wdat), .m_dat_o(b_rdat), .m_ack_o(b_ack), .m_err_o(b_err), .m_stall_o(b_stall),
         .s_cyc_o(s_cyc), .s_stb_o(s_stb), .s_we_o(s_we), .s_adr_o(s_adr), .s_sel_o(s_sel),
         .s_dat_o(s_wdat), .s_dat_i(s_rdat), .s_ack_i(s_ack), .s_err_i(s_err),
         .s_stall_i(s_stall)
@@ -95,14 +129,40 @@ module updp11_soc_pdp11 #(
     wire con_rx_irq, con_tx_irq, clk_irq;
     wire [2:0] irq_acks;
 
-    updp11_dl11 #(.DIV((CLK_HZ + BAUD / 2) / BAUD)) con (
+    // UART de la consola, compartida con la depuración
+    localparam DIV = (CLK_HZ + BAUD / 2) / BAUD;
+    wire       u_rxv, u_ferr, u_txs, u_txb, c_rxv, c_ferr, c_txs, c_txb;
+    wire [7:0] u_rxd, u_txd, c_rxd, c_txd;
+
+    updp11_uart #(.DIV(DIV)) uart (
+        .clk(clk), .rst(rst),
+        .tx_start(u_txs), .tx_data(u_txd), .tx_busy(u_txb), .txd(uart_txd),
+        .rxd(uart_rxd), .rx_valid(u_rxv), .rx_data(u_rxd), .rx_ferr(u_ferr)
+    );
+
+    updp11_dbg #(.DIV(DIV)) dbg (
+        .clk(clk), .rst(rst), .active(dbg_active),
+        .rxd(uart_rxd), .u_rx_valid(u_rxv), .u_rx_data(u_rxd), .u_rx_ferr(u_ferr),
+        .u_tx_start(u_txs), .u_tx_data(u_txd), .u_tx_busy(u_txb),
+        .c_rx_valid(c_rxv), .c_rx_data(c_rxd), .c_rx_ferr(c_ferr),
+        .c_tx_start(c_txs), .c_tx_data(c_txd), .c_tx_busy(c_txb),
+        .dbg_halt(d_halt), .dbg_run(d_run), .dbg_step(d_step),
+        .cpu_halted(halted), .cpu_cause(d_cause),
+        .dbg_bp_en(d_bpen), .dbg_bp0(d_bp0), .dbg_bp1(d_bp1),
+        .dbg_reg(d_reg), .dbg_rdat(d_rdat), .dbg_we(d_we), .dbg_wdat(d_wdat),
+        .m_cyc(dm_cyc), .m_stb(dm_stb), .m_we(dm_we), .m_adr(dm_adr), .m_sel(dm_sel),
+        .m_dat_o(dm_wdat), .m_dat_i(dm_rdat), .m_ack(dm_ack), .m_err(dm_err), .m_stall(dm_stall)
+    );
+
+    updp11_dl11 con (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[2]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[2*16 +: 16]), .ack_o(s_ack[2]), .err_o(s_err[2]),
         .stall_o(s_stall[2]),
         .rx_irq(con_rx_irq), .rx_irq_ack(irq_acks[0]),
         .tx_irq(con_tx_irq), .tx_irq_ack(irq_acks[1]),
-        .rxd(uart_rxd), .txd(uart_txd)
+        .rx_valid(c_rxv), .rx_data(c_rxd), .rx_ferr(c_ferr),
+        .tx_start(c_txs), .tx_data(c_txd), .tx_busy(c_txb)
     );
 
     updp11_kw11l #(.CLK_HZ(CLK_HZ), .LINE_HZ(LINE_HZ)) lclk (

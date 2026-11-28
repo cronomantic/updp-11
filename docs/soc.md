@@ -16,7 +16,7 @@ entre paréntesis.
 |---|---|---|
 | Lógica | ~7.384 LEs (LUT4 + FF) | El core debe quedar por debajo de ~4.500 LEs para dejar sitio al SoC |
 | RAM interna | 24 bloques de 5 Kbit (~120 Kbit) | ~12 KB útiles a 16 bits; bloques de doble puerto real |
-| Reloj | Oscilador 33,33 MHz + PLL | Objetivo: ≥ 40 MHz |
+| Reloj | Oscilador 33,33 MHz + PLL | Hoy 31,25 MHz |
 | Almacenamiento | Flash SPI 128 Mbit, microSD | ROM de arranque, cartuchos, imágenes de disco |
 | E/S | FT4232H (UART + JTAG), Pmod, LEDs, botones | Consola serie, ampliaciones por Pmod |
 | RAM externa | **No hay** | Más adelante: PSRAM QSPI por Pmod |
@@ -191,19 +191,67 @@ completo. Pines:
 
 | Señal | Pin | Uso |
 |---|---|---|
-| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 33,33 MHz |
+| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 31,25 MHz |
 | `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
 | `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
 | `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie |
 
 Resultado actual, con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
-1 bit/ciclo): 4.595 de 7.384 LEs (62 %), 18 bloques de RAM, 1 multiplicador, **33,33 MHz** con
-tiempos cumplidos (máximo 33,56 MHz; sin EIS, 34,80); ver [core.md](core.md) §4.11 y §4.12.
+1 bit/ciclo) y la interfaz de depuración (§7): 5.536 de 7.384 LEs (75 %), 18 bloques de RAM,
+1 multiplicador, **31,25 MHz** (PLL M=30, DIV=32). La depuración añade un árbitro delante del
+decodificador y el SoC no llegaba ya a 33,33 MHz (máximo 31,85); se eligió bajar el reloj
+antes que hacer esperar a la CPU entre accesos a datos (de 0 a +19 % de ciclos). Sin
+depuración: 33,33 MHz (máximo 33,56 con EIS, 34,80 sin EIS); ver [core.md](core.md) §4.11
+y §4.12.
 **Probado en la placa**: monitor, programa de carga, "Hola, mundo" y EIS
 (`sw/ejemplos/cuadrados.s`, con MUL y DIV). Para 50 MHz
 habría que partir también EX.
 
-## 6. Periféricos previstos
+## 7. Interfaz de depuración y panel frontal
+
+[rtl/soc/updp11_dbg.v](../rtl/soc/updp11_dbg.v) comparte la UART de la consola (la Xyloni
+solo tiene un canal UART) y usa el puerto de depuración del core ([core.md](core.md) §3.5).
+Es también un segundo maestro del bus (árbitro `updp11_wb_arb2`, con prioridad), así que
+lee y escribe memoria y E/S con la CPU en marcha.
+
+```
+ UART --+-- updp11_dbg --+-- DL11 (consola)
+        |                +-- puerto de depuración del core
+        |                +-- maestro Wishbone (memoria y E/S)
+```
+
+- **Modo consola** (normal): los bytes pasan tal cual.
+- **Entrar en modo depuración**: un BREAK (la línea a 0 al menos 12 bits) seguido, tras
+  12 bits con la línea a 1 y antes de unos 50 ms, de la firma `A5 5A C3 3C`. Un BREAK
+  accidental o un byte suelto no hacen nada.
+- **En modo depuración** la CPU sigue funcionando salvo que se le ordene parar. Si escribe
+  en la consola, espera (XCSR no listo, no se pierde nada); lo que llega por la línea no le
+  llega. Se vuelve a la consola con la orden `EXIT` o tras unos 3 s sin órdenes válidas.
+- **Órdenes** de 6 bytes: `cmd`, `a` (16 bits, byte bajo primero), `b`, CRC-8 (polinomio
+  07, inicial 0). **Respuesta** de 5: estado, valor (16 bits), info (bit 0 CPU parada,
+  bits 2–1 causa), CRC-8. Una orden a medias se descarta si pasan unos 4 ms sin bytes.
+
+| `cmd` | Orden | Efecto |
+|---|---|---|
+| `01` | PING | valor `5501` (identificación y versión del protocolo) |
+| `02` | STATUS | valor = PC si la CPU está parada |
+| `03` / `04` / `05` | HALT / RUN / STEP | parar, continuar, una instrucción |
+| `06` | RREG a | registro a (0–7 R0–R7, 8 PSW); CPU parada |
+| `07` | WREG a, b | registro a = b; CPU parada |
+| `08` | RMEM a | palabra en a (por el bus) |
+| `09` / `0A` | WMEM a, b / WMEMB a, b | escribir palabra / byte |
+| `0B` | SETBP a, b | punto de ruptura `b[0]` en a, activo si `b[8]` |
+| `0C` | EXIT | vuelta a la consola |
+
+Estados: 0 bien, 1 CRC mal (no se ejecuta), 2 orden desconocida, 3 error de bus, 4 la CPU no
+está parada.
+
+**En el PC**: [tools/updp11dbg.py](../tools/updp11dbg.py) es la biblioteca y una línea de
+órdenes (`regs`, `halt`, `run`, `step`, `mem`, `dep`, `set`, `bp`, `load`), y
+[tools/panel.py](../tools/panel.py) el panel frontal (Tkinter) con consola integrada; ver
+[programar.md](programar.md). En la placa, el LED1 parpadea más rápido en modo depuración.
+
+## 8. Periféricos previstos
 
 - GPIO (LEDs/botones), temporizador genérico.
 - SPI/SD (como disco RK05/RL02 sobre imágenes en la tarjeta).

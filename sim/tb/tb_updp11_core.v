@@ -57,7 +57,10 @@ module tb_updp11_core;
         .bus_sel_o(d_sel), .bus_dat_o(d_wdat), .bus_dat_i(d_dat),
         .bus_ack_i(d_ack), .bus_err_i(d_err), .bus_stall_i(d_stall),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
-        .halted(halted), .waiting(waiting), .bus_init_o(bus_init)
+        .halted(halted), .waiting(waiting), .bus_init_o(bus_init),
+        .dbg_halt_i(1'b0), .dbg_run_i(1'b0), .dbg_step_i(1'b0), .dbg_cause_o(),
+        .dbg_bp_en_i(2'b00), .dbg_bp0_i(16'h0000), .dbg_bp1_i(16'h0000),
+        .dbg_reg_i(4'd0), .dbg_rdat_o(), .dbg_we_i(1'b0), .dbg_wdat_i(16'h0000)
     );
 `else
     `define CORE dut
@@ -69,7 +72,10 @@ module tb_updp11_core;
         .dbus_sel_o(d_sel), .dbus_dat_o(d_wdat), .dbus_dat_i(d_dat),
         .dbus_ack_i(d_ack), .dbus_err_i(d_err), .dbus_stall_i(d_stall),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
-        .halted(halted), .waiting(waiting), .bus_init_o(bus_init)
+        .halted(halted), .waiting(waiting), .bus_init_o(bus_init),
+        .dbg_halt_i(1'b0), .dbg_run_i(1'b0), .dbg_step_i(1'b0), .dbg_cause_o(),
+        .dbg_bp_en_i(2'b00), .dbg_bp0_i(16'h0000), .dbg_bp1_i(16'h0000),
+        .dbg_reg_i(4'd0), .dbg_rdat_o(), .dbg_we_i(1'b0), .dbg_wdat_i(16'h0000)
     );
 `endif
 

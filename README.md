@@ -51,6 +51,8 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
 | `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |
+| `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
+| `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |
 
 Las variantes `_fast` usan memoria sin esperas; las demás, esperas y latencias aleatorias.
 Los programas de prueba se ensamblan con `tools/asm11.py`, un ensamblador mínimo estilo

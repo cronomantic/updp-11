@@ -68,9 +68,22 @@ module updp11_core #(
     output wire        irq_ack,
 
     // Estado
-    output wire        halted,
+    output wire        halted,          // parado (modo consola): pipeline vacío
     output wire        waiting,
-    output wire        bus_init_o       // pulso de un ciclo: instrucción RESET
+    output wire        bus_init_o,      // pulso de un ciclo: instrucción RESET
+
+    // Puerto de depuración (ver docs/core.md §3.5). Sin depurador: todo a 0.
+    input  wire        dbg_halt_i,      // pulso: parar
+    input  wire        dbg_run_i,       // pulso: continuar
+    input  wire        dbg_step_i,      // pulso: ejecutar una instrucción y parar
+    output wire [1:0]  dbg_cause_o,     // por qué paró: 0 depurador, 1 HALT, 2 ruptura, 3 paso
+    input  wire [1:0]  dbg_bp_en_i,     // puntos de ruptura de PC
+    input  wire [15:0] dbg_bp0_i,
+    input  wire [15:0] dbg_bp1_i,
+    input  wire [3:0]  dbg_reg_i,       // 0-7 R0-R7 (7 = PC), 8 = PSW
+    output reg  [15:0] dbg_rdat_o,      // valor del registro (válido con halted)
+    input  wire        dbg_we_i,        // escribir dbg_wdat_i en el registro (solo parado)
+    input  wire [15:0] dbg_wdat_i
 );
 
     localparam [3:0] PSWI = `REG_PSW, PCI = `REG_PC;
@@ -143,8 +156,11 @@ module updp11_core #(
     wire [15:0] q_w0, q_w1, q_w2, q_pc;
     wire [1:0]  q_consume, q_len;
 
-    wire        f_redirect    = !booted | (fl_q & fl_redir) | (id_redirect & ~id_flush);
-    wire [15:0] f_redirect_pc = !booted ? RESET_PC : (fl_q & fl_redir) ? fl_pc : id_redirect_pc;
+    // Escritura del PC desde el depurador (solo parado): redirige el fetch
+    wire        dbg_pc_we     = dbg_we_i & halted & (dbg_reg_i == 4'd7);
+    wire        f_redirect    = !booted | (fl_q & fl_redir) | (id_redirect & ~id_flush) | dbg_pc_we;
+    wire [15:0] f_redirect_pc = !booted ? RESET_PC : (fl_q & fl_redir) ? fl_pc :
+                                dbg_pc_we ? dbg_wdat_i : id_redirect_pc;
 
     // Tras vaciar por código automodificable, el fetch espera a que el store
     // llegue a memoria (M y W vacías) antes de volver a leer.
@@ -174,7 +190,7 @@ module updp11_core #(
     wire        d_byte, d_a_imm, d_b_imm, d_setcc, d_last;
     wire [3:0]  d_rd, d_rs1, d_rs2;
     wire [15:0] d_imm, d_next_pc, d_pc;
-    wire        id_halted, id_idle;
+    wire        id_stop, id_idle;
     wire        pipe_empty;
 
     reg         sk_valid;
@@ -193,7 +209,10 @@ module updp11_core #(
         .trap_ipc(fl_tipc),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack),
         .psw_prio(psw_q[7:5]), .pipe_empty(pipe_empty),
-        .halted(id_halted), .waiting(waiting), .idle(id_idle),
+        .stop(id_stop), .waiting(waiting), .idle(id_idle),
+        .dbg_halt(dbg_halt_i), .dbg_run(dbg_run_i), .dbg_step(dbg_step_i),
+        .dbg_bp_en(dbg_bp_en_i), .dbg_bp0(dbg_bp0_i), .dbg_bp1(dbg_bp1_i),
+        .stop_cause(dbg_cause_o),
         .u_valid(d_valid), .u_ready(~sk_valid), .u_kind(d_kind), .u_op(d_op),
         .u_byte(d_byte), .u_rd(d_rd), .u_rs1(d_rs1), .u_rs2(d_rs2),
         .u_a_imm(d_a_imm), .u_b_imm(d_b_imm), .u_imm(d_imm), .u_setcc(d_setcc),
@@ -231,7 +250,7 @@ module updp11_core #(
         end
     end
 
-    assign halted = id_halted & id_idle & pipe_empty;
+    assign halted = id_stop & id_idle & pipe_empty & ~id_redirect;
 
     // =======================================================================
     // Registros de etapa X (entrada de EX), M (MEM) y W (WB)
@@ -301,11 +320,19 @@ module updp11_core #(
     // =======================================================================
     // RR
     // =======================================================================
-    wire [15:0] rf_rd1, rf_rd2;
+    wire [15:0] rf_rd1, rf_rd2, dbg_rf;
+    wire        dbg_gpr_we = dbg_we_i & halted & (dbg_reg_i < 4'd7);
+    always @* begin
+        if (dbg_reg_i < 4'd7)        dbg_rdat_o = dbg_rf;
+        else if (dbg_reg_i == 4'd7)  dbg_rdat_o = q_pc;
+        else                         dbg_rdat_o = psw_q;
+    end
     updp11_regfile rf (
         .clk(clk),
         .ra1(u_rs1), .rd1(rf_rd1), .ra2(u_rs2), .rd2(rf_rd2),
-        .we(wb_gpr), .wa(w_rd), .wd(w_val)
+        .ra3(dbg_reg_i), .rd3(dbg_rf),
+        // Parado no hay escrituras de WB: el puerto de escritura queda para el depurador
+        .we(wb_gpr | dbg_gpr_we), .wa(wb_gpr ? w_rd : dbg_reg_i), .wd(wb_gpr ? w_val : dbg_wdat_i)
     );
 
     wire [15:0] psw_rr = wb_psw ? w_psw_v : psw_q;
@@ -615,6 +642,7 @@ module updp11_core #(
 
             // ---- WB
             if (wb_psw) psw_q <= w_psw_v;
+            else if (dbg_we_i && halted && dbg_reg_i == 4'd8) psw_q <= dbg_wdat_i;
 
             // ---- W <- M
             if (fault_w)       w_valid <= 1'b0;
