@@ -25,7 +25,10 @@
         <efx:design_file name="../../rtl/periph/updp11_sqi.v" version="default" library="default" />
         <efx:design_file name="../../rtl/soc/updp11_cache.v" version="default" library="default" />
         <efx:design_file name="../../rtl/soc/updp11_dbg.v" version="default" library="default" />
-        <efx:design_file name="../../rtl/soc/updp11_soc_pdp11.v" version="default" library="default" />
+        <efx:design_file name="../../rtl/periph/updp11_gpio.v" version="default" library="default" />
+        <efx:design_file name="../../rtl/periph/updp11_timer.v" version="default" library="default" />
+        <efx:design_file name="../../rtl/periph/updp11_spi.v" version="default" library="default" />
+        <efx:design_file name="../../rtl/soc/updp11_soc_xyloni.v" version="default" library="default" />
         <efx:design_file name="updp11_xyloni.v" version="default" library="default" />
         <efx:top_vhdl_arch name="" />
     </efx:design_info>

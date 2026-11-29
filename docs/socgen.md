@@ -28,8 +28,10 @@ Lo generado se guarda en el repositorio, para que la simulación y Efinity no de
 ejecutar el generador; la prueba `socgen` comprueba que está al día. No se edita a mano:
 se cambia la descripción y se vuelve a generar.
 
-El perfil clásico ([socs/pdp11_clasico.toml](../socs/pdp11_clasico.toml)) es el SoC de la
-Xyloni. Genera [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v), las cabeceras de
+El SoC de la Xyloni es [socs/xyloni.toml](../socs/xyloni.toml): el perfil clásico con GPIO,
+temporizador y SPI ([soc.md](soc.md) §5.2). El perfil clásico
+([socs/pdp11_clasico.toml](../socs/pdp11_clasico.toml)), el que usan las simulaciones del SoC,
+genera [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v), las cabeceras de
 [sw/c/include](../sw/c/include/) y [sw/include/updp11_soc.mac](../sw/include/updp11_soc.mac),
 y [docs/socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 

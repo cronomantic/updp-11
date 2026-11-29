@@ -1,0 +1,57 @@
+# xyloni.toml - SoC de ejemplo de la Xyloni: el perfil clásico con periféricos
+# de la biblioteca (docs/socgen.md)
+#
+#   python tools/socgen.py socs/xyloni.toml
+#
+# Lo instancia boards/xyloni/updp11_xyloni.v, que conecta los puertos:
+#   gpio0[3:0]  LED1..LED4, compartidos con el estado (ver el top de la placa)
+#   gpio0[4]    BTN2 (1 = pulsado)
+#   tim0_out    J3 IO0 (GPIOL_12, bola G1): onda del temporizador
+#   spi0        zócalo microSD SD1 (CS G5, DI G4, SCLK J2, DO J3)
+
+[soc]
+modulo      = "updp11_soc_xyloni"
+descripcion = "SoC de ejemplo de la Xyloni: perfil clásico con GPIO, temporizador y SPI"
+reloj_hz    = 31250000          # PLL de la placa
+
+[cpu]
+eis      = true
+reset_pc = 0o172000
+
+[memoria]
+sram     = true                 # SRAM 23AA02M en el Pmod J3
+cache_kb = 8
+
+[rom]
+base    = 0o172000
+kb      = 1
+fichero = "monitor"
+
+[consola]
+baudios   = 115200
+depurador = true
+
+[[dispositivo]]
+tipo = "kw11l"
+hz   = 50
+
+[[dispositivo]]
+tipo = "swr"
+
+[[dispositivo]]
+tipo   = "gpio"                 # 176000, vector 300
+bits   = 5
+
+[[dispositivo]]
+tipo = "timer"                  # 176010, vector 304, BR6
+
+[[dispositivo]]
+tipo = "spi"                    # 176020, vector 310
+cs   = 1
+
+[salida]
+verilog = "rtl/soc/updp11_soc_xyloni.v"
+c       = "sw/socs/xyloni/updp11_soc.h"
+gnu     = "sw/socs/xyloni/updp11_soc.inc"
+asm11   = "sw/socs/xyloni/updp11_soc.mac"
+doc     = "docs/socs/updp11_soc_xyloni.md"

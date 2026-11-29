@@ -29,6 +29,7 @@ design.set_property("pll0","RSTN_PIN","","PLL")
 
 # GPIO
 design.create_input_gpio("btn1_n")              # BTN1: pull-up externo de 10K
+design.create_input_gpio("btn2_n")              # BTN2: pull-up de 10K (CBUS0)
 design.create_input_gpio("uart_rx")
 design.set_property("uart_rx","PULL_OPTION","WEAK_PULLUP")
 design.create_output_gpio("uart_tx")
@@ -43,10 +44,26 @@ design.set_property("sram_sio","OUT_PIN","sram_sio_o")
 design.set_property("sram_sio","OE_PIN","sram_sio_oe")
 design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) a 1 sin configurar
 
+# Onda del temporizador en el Pmod J3 (IO0, libre: la SRAM usa IO2-IO7)
+design.create_output_gpio("tim_out")
+
+# microSD (SD1), en modo SPI
+design.create_output_gpio("sd_cs_n")
+design.create_output_gpio("sd_sck")
+design.create_output_gpio("sd_mosi")
+design.create_input_gpio("sd_miso")
+design.set_property("sd_miso","PULL_OPTION","WEAK_PULLUP")
+
 # Asignación de pines
 design.assign_pkg_pin("clk33","C3")             # GPIOL_20_PLLIN
 design.assign_resource("pll0","PLL_0","PLL")
 design.assign_pkg_pin("btn1_n","C5")            # GPIOR_02 (BTN1)
+design.assign_pkg_pin("btn2_n","C9")            # GPIOR_15_CBUS0 (BTN2)
+design.assign_pkg_pin("tim_out","G1")           # GPIOL_12, J3 pin 3 (IO0)
+design.assign_pkg_pin("sd_cs_n","G5")           # GPIOL_00 (SD1 CS)
+design.assign_pkg_pin("sd_mosi","G4")           # GPIOL_03 (SD1 DI)
+design.assign_pkg_pin("sd_sck","J2")            # GPIOL_09 (SD1 SCLK)
+design.assign_pkg_pin("sd_miso","J3")           # GPIOL_05 (SD1 DO)
 design.assign_pkg_pin("uart_rx","H2")           # GPIOL_10 <- FT4232H canal C
 design.assign_pkg_pin("uart_tx","F3")           # GPIOL_11 -> FT4232H canal C
 design.assign_pkg_pin("led[0]","B3")            # GPIOL_21 (LED1)

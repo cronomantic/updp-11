@@ -1,14 +1,20 @@
 // updp11_xyloni.v - Top de la placa Efinix Xyloni (Trion T8F81C2)
 //
-// SoC perfil PDP-11 a 31,25 MHz. El reloj sale del PLL (definido en
-// updp11_xyloni.isf a partir del oscilador de 33,33 MHz en GPIOL_20).
+// SoC de ejemplo (socs/xyloni.toml, generado en rtl/soc/updp11_soc_xyloni.v): el
+// perfil PDP-11 con GPIO, temporizador y SPI, a 31,25 MHz. El reloj sale del PLL
+// (definido en updp11_xyloni.isf a partir del oscilador de 33,33 MHz en GPIOL_20).
 //
 //   BTN1 (GPIOR_02, activo a nivel bajo)  reset
+//   BTN2 (GPIOR_15, C9, activo a nivel bajo)  gpio0[4]: 1 = pulsado
 //   UART del FT4232H (su interfaz 2, el tercer puerto COM): 115200 8N1
-//   LED1  latido (el reloj funciona; más rápido en modo depuración)
-//   LED2  CPU parada (HALT, depurador, ruptura)
-//   LED3  CPU en WAIT
-//   LED4  actividad en la consola serie
+//   LEDs: cada uno muestra el estado, salvo que el programa lo ponga como salida
+//   del GPIO (gpio0 DIR, bits 3-0); gpio0 IN lee lo que muestran.
+//     LED1  latido (el reloj funciona; más rápido en modo depuración)
+//     LED2  CPU parada (HALT, depurador, ruptura)
+//     LED3  CPU en WAIT
+//     LED4  actividad en la consola serie
+//   J3 IO0 (GPIOL_12, G1, pin 3)  onda del temporizador (tim0_out)
+//   microSD SD1: CS GPIOL_00 (G5), DI GPIOL_03 (G4), SCLK GPIOL_09 (J2), DO GPIOL_05 (J3)
 //
 // RAM: SRAM serie 23AA02M en el Pmod J3 (HAS_SRAM = 1, docs/soc.md §6), con
 // una caché de CACHE_KB (8 KB); con HAS_SRAM = 0, 8 KB de RAM de bloques y el Pmod libre.
@@ -28,6 +34,7 @@ module updp11_xyloni (
     input  wire       clk,              // salida del PLL, 31,25 MHz
     input  wire       pll_locked,
     input  wire       btn1_n,
+    input  wire       btn2_n,
     input  wire       uart_rx,
     output wire       uart_tx,
     output wire [3:0] led,
@@ -37,7 +44,14 @@ module updp11_xyloni (
     output wire       sram_sck,
     output wire [3:0] sram_sio_o,
     output wire [3:0] sram_sio_oe,
-    input  wire [3:0] sram_sio_i
+    input  wire [3:0] sram_sio_i,
+
+    // Temporizador y microSD
+    output wire       tim_out,
+    output wire       sd_cs_n,
+    output wire       sd_sck,
+    output wire       sd_mosi,
+    input  wire       sd_miso
 );
 
     localparam CLK_HZ   = 31250000;     // 33,33 MHz * 30 / 32
@@ -63,8 +77,10 @@ module updp11_xyloni (
     end
 
     wire halted, waiting, bus_init, dbg_active;
+    wire [4:0] g_o, g_oe;
+    wire [3:0] status;
 
-    updp11_soc_pdp11 #(
+    updp11_soc_xyloni #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
         .ROM_LO("monitor_lo.hex"), .ROM_HI("monitor_hi.hex"),
         .HAS_SRAM(HAS_SRAM), .CACHE_KB(CACHE_KB), .SQI_HALF(SQI_HALF)
@@ -73,7 +89,10 @@ module updp11_xyloni (
         .uart_rxd(uart_rx), .uart_txd(uart_tx),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
         .sram_cs_n(sram_cs_n), .sram_sck(sram_sck), .sram_sio_o(sram_sio_o),
-        .sram_sio_oe(sram_sio_oe), .sram_sio_i(sram_sio_i)
+        .sram_sio_oe(sram_sio_oe), .sram_sio_i(sram_sio_i),
+        .gpio0_i({~btn2_n, led}), .gpio0_o(g_o), .gpio0_oe(g_oe),
+        .tim0_out(tim_out),
+        .spi0_sck(sd_sck), .spi0_mosi(sd_mosi), .spi0_miso(sd_miso), .spi0_cs_n(sd_cs_n)
     );
 
     // Latido: ~1,4 Hz
@@ -86,7 +105,9 @@ module updp11_xyloni (
         if (!uart_rx || !uart_tx) act <= 20'hFFFFF;
         else if (act != 0)        act <= act - 20'd1;
 
-    // LED1: latido (~1,4 Hz; 4 veces más rápido en modo depuración)
-    assign led = {act != 0, waiting, halted, dbg_active ? beat[21] : beat[23]};
+    // Estado: LED1 latido (~1,4 Hz; 4 veces más rápido en modo depuración)
+    assign status = {act != 0, waiting, halted, dbg_active ? beat[21] : beat[23]};
+    // Cada LED, del GPIO si el programa lo ha puesto como salida
+    assign led = (g_oe[3:0] & g_o[3:0]) | (~g_oe[3:0] & status);
 
 endmodule

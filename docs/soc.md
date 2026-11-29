@@ -191,15 +191,31 @@ caracteres; la herramienta espera el prompt entre líneas.
 [boards/xyloni/](../boards/xyloni/): top `updp11_xyloni.v`, interfaz `updp11_xyloni.isf` (PLL
 y pines), restricciones `updp11_xyloni.sdc` y proyecto Efinity `updp11_xyloni.xml`.
 `python tools/efx_build.py` ensambla el monitor, genera el `peri.xml` y ejecuta el flujo
-completo. Pines:
+completo.
+
+La placa lleva el **SoC de ejemplo** [socs/xyloni.toml](../socs/xyloni.toml) (generado en
+`rtl/soc/updp11_soc_xyloni.v`; mapa en [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
+este perfil clásico más un GPIO de 5 bits en `176000 (FC00)`, el temporizador en
+`176010 (FC08)` y el SPI en `176020 (FC10)` (§8). Las cabeceras para programarlo están en
+[sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pines:
 
 | Señal | Pin | Uso |
 |---|---|---|
 | `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 31,25 MHz |
 | `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
 | `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
-| `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie |
+| `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie; o GPIO bits 3–0 si el programa los pone como salida (DIR) |
+| `btn2_n` | `GPIOR_15` (C9) | BTN2: GPIO bit 4 (1 = pulsado) |
 | `sram_*` | Pmod J3 | SRAM serie 23AA02M (§6.3) |
+| `tim_out` | `GPIOL_12` (G1), J3 pin 3 (IO0) | onda del temporizador |
+| `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI |
+
+Con los periféricos de ejemplo: 6.596 de 7.384 LEs (89 %), 19 bloques de RAM, máximo
+31,93 MHz (cumple). **Probado en la placa**:
+[sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (barrido de los LEDs con interrupciones del
+temporizador, BTN2 con interrupción por cambio, y una microSD SDHC: inicialización, bloque 0
+y escritura, lectura y restauración de un bloque), los diagnósticos y `reloj.c`. Las cifras
+de abajo son de antes de los periféricos de ejemplo.
 
 Con la RAM de bloques (`HAS_SRAM = 0`), con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
 1 bit/ciclo) y la interfaz de depuración (§7): 5.692 de 7.384 LEs (77 %), 18 bloques de RAM,

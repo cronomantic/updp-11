@@ -1,0 +1,67 @@
+/ updp11_soc.inc - Registros y vectores del SoC updp11_soc_xyloni (GNU as)
+/
+/ GENERADO por tools/socgen.py desde socs/xyloni.toml: no editar a mano.
+/ Uso: .include "updp11_soc.inc". Con 0 delante, en octal.
+
+/ consola DL11 «con» en 177560 (FF70)
+RCSR = 0177560                  / 7 DONE, 6 IE
+RBUF = 0177562                  / 7-0 carácter; leerlo borra DONE
+XCSR = 0177564                  / 7 READY, 6 IE
+XBUF = 0177566                  / escribir envía el carácter
+VEC_RX = 060                    / vector, BR4
+VEC_TX = 064                    / vector, BR4
+
+/ reloj de línea KW11-L «lclk» en 177546 (FF66)
+LKS = 0177546                   / 7 MONITOR (escribir 0 lo borra), 6 IE
+VEC_CLOCK = 0100                / vector, BR6
+
+/ interruptores / visualización de la consola «swr» en 177570 (FF78)
+SWR = 0177570                   / interruptores (al leer)
+DISP = 0177570                  / visualización (al escribir)
+
+/ GPIO «gpio0» en 176000 (FC00)
+GPIO0_CSR = 0176000             / 7 CHG, 6 IE
+GPIO0_DIR = 0176002             / 1 = salida
+GPIO0_OUT = 0176004             / salidas
+GPIO0_IN = 0176006              / pines (solo lectura)
+VEC_GPIO0 = 0300                / vector, BR4
+
+/ temporizador «tim0» en 176010 (FC08)
+TIM0_CSR = 0176010              / 0 RUN, 1 REP, 3-2 prescaler, 5 OUT, 6 IE, 7 DONE, 15 OVF
+TIM0_CSB = 0176012              / recarga
+TIM0_CTR = 0176014              / cuenta (solo lectura)
+VEC_TIM0 = 0304                 / vector, BR6
+
+/ SPI «spi0» en 176020 (FC10)
+SPI0_CSR = 0176020              / 0 CPHA, 1 CPOL, 2 LSB, 6 IE, 7 DONE, 11-8 CS
+SPI0_DATA = 0176022             / escribir envía; leer da lo recibido
+SPI0_DIV = 0176024              / SCK = reloj / (2 (DIV + 1))
+VEC_SPI0 = 0310                 / vector, BR4
+
+/ Bits del GPIO
+GPIO_CHG = 0200                 / alguna entrada ha cambiado (escribir 0 lo borra)
+GPIO_IE = 0100                  / interrupción por cambio
+
+/ Bits del temporizador
+TIM_RUN = 01                    / contando
+TIM_REP = 02                    / repetir
+TIM_PS1 = 00                    / prescaler 1
+TIM_PS8 = 04                    / prescaler 8
+TIM_PS64 = 010                  / prescaler 64
+TIM_PS1024 = 014                / prescaler 1024
+TIM_OUT = 040                   / nivel de la salida de onda
+TIM_IE = 0100                   / interrupción
+TIM_DONE = 0200                 / fin de cuenta (escribir 0 lo borra)
+TIM_OVF = 0100000               / fin de cuenta con DONE a 1
+
+/ Bits del SPI
+SPI_CPHA = 01                   / muestrear en el segundo flanco
+SPI_CPOL = 02                   / SCK a 1 en reposo
+SPI_LSB = 04                    / primero el bit bajo
+SPI_IE = 0100                   / interrupción
+SPI_DONE = 0200                 / listo
+SPI_CS0 = 0400                  / CS0 activa
+SPI_CS1 = 01000                 / CS1 activa
+SPI_CS2 = 02000                 / CS2 activa
+SPI_CS3 = 04000                 / CS3 activa
+
