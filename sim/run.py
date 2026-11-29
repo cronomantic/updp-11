@@ -416,17 +416,72 @@ def cc_available():
     return _cc_ok
 
 
+# Pruebas largas primero, para repartir mejor el trabajo en paralelo
+SLOW = ["diag", "gcc", "firmware", "maindec", "unified_core", "core", "unified_directed",
+        "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
+        "socgen", "mapping", "diag_irq", "basic"]
+
+
+def run_parallel(names, jobs):
+    """Cada prueba en su propio proceso y directorio (sim/build/j/<prueba>)."""
+    import subprocess
+    import time
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    def child(n):
+        t0 = time.time()
+        d = os.path.join(BUILD, "j", n)
+        p = subprocess.run([sys.executable, os.path.abspath(__file__), "--build", d, n],
+                           capture_output=True, text=True, cwd=ROOT)
+        out = p.stdout + p.stderr
+        ok = None if f"OMITE {n}" in out else p.returncode == 0
+        return n, ok, out, time.time() - t0
+
+    order = [n for n in SLOW if n in names] + [n for n in names if n not in SLOW]
+    results, times = {}, {}
+    print(f"{len(order)} pruebas, {jobs} a la vez")
+    with ThreadPoolExecutor(max_workers=jobs) as ex:
+        futs = [ex.submit(child, n) for n in order]
+        for f in as_completed(futs):
+            n, ok, out, dt = f.result()
+            results[n], times[n] = ok, dt
+            body = out.split("\n\n" + ("OMITE" if ok is None else "OK  " if ok else "FALLA"))[0]
+            print(body.rstrip())
+            print(f"-- {n}: {'OMITE' if ok is None else 'OK' if ok else 'FALLA'} ({dt:.0f} s)",
+                  flush=True)
+    print()
+    for n in names:
+        ok = results[n]
+        print(f"{'OMITE' if ok is None else 'OK  ' if ok else 'FALLA'} {n} ({times[n]:.0f} s)")
+    return 0 if all(ok is not False for ok in results.values()) else 1
+
+
 def main():
+    """run.py [-j N] [prueba...]: sin -j, una prueba por núcleo a la vez (-j 1, en serie)."""
+    global BUILD
+    args = sys.argv[1:]
+    jobs = os.cpu_count() or 1
+    if args[:1] == ["--build"]:             # proceso hijo de run_parallel
+        BUILD = os.path.abspath(args[1])
+        args = args[2:]
+        jobs = 1
+    if args and args[0].startswith("-j"):
+        if args[0] == "-j":
+            jobs, args = int(args[1]), args[2:]
+        else:
+            jobs, args = int(args[0][2:]), args[1:]
     names = []
-    for arg in sys.argv[1:] or list(TESTS):
+    for arg in args or list(TESTS):
         match = [t for t in TESTS if t == arg or t.startswith(arg)]
         if not match:
             print(f"Prueba desconocida: {arg} (hay: {', '.join(TESTS)})")
             return 2
         names += [m for m in match if m not in names]
+    if jobs > 1 and len(names) > 1:
+        return run_parallel(names, jobs)
     results = {}
     for n in names:
-        print(f"== {n}")
+        print(f"== {n}", flush=True)
         if n in NEEDS_CC and not cc_available():
             print("sin la toolchain de C (opcional; docs/c.md §2): se omite")
             results[n] = None

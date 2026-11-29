@@ -1156,8 +1156,10 @@ def main(argv=None):
                 bad += 1
         else:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8", newline="\n") as f:
+            tmp = f"{path}.{os.getpid()}.tmp"      # atómico: otra prueba puede estar leyéndolo
+            with open(tmp, "w", encoding="utf-8", newline="\n") as f:
                 f.write(txt)
+            os.replace(tmp, path)
             print(f"escrito: {rel}")
     if o.check:
         print("al día" if not bad else f"{bad} ficheros desfasados: python tools/socgen.py "
