@@ -1,13 +1,13 @@
-"""Prueba del SoC perfil PDP-11 a través del monitor y la consola.
+"""Test of the PDP-11 profile SoC through the monitor and the console.
 
-gen(dir): ensambla el monitor (ROM) y dos programas de prueba, y escribe las
-órdenes que teclea el terminal del testbench (soc_input.txt):
-  - examinar la ROM, depositar los programas con D, examinarlos (octal y 0x),
-  - G 1000: "Hola, mundo" por sondeo,
-  - G 2000: interrupciones del reloj de línea (con WAIT) y salida por la
-    consola mediante la interrupción de transmisión,
-  - una orden errónea.
-check(dir): comprueba la transcripción (soc_output.txt).
+gen(dir): assembles the monitor (ROM) and two test programs, and writes the
+commands typed by the testbench terminal (soc_input.txt):
+  - examine the ROM, deposit the programs with D, examine them (octal and 0x),
+  - G 1000: "Hello, world" by polling,
+  - G 2000: line clock interrupts (with WAIT) and console output through the
+    transmit interrupt,
+  - a bad command.
+check(dir): checks the transcript (soc_output.txt).
 """
 import os
 import sys
@@ -20,25 +20,25 @@ import mkrom  # noqa: E402
 
 MONITOR = os.path.join(ROOT, "sw", "monitor", "monitor.s")
 
-HOLA = """
+HELLO = """
         . = 1000
         mov #msg, r1
 lp:     movb (r1)+, r0
-        beq fin
+        beq done
 w:      tstb @#177564
         bpl w
         movb r0, @#177566
         br lp
-fin:    jmp @#174002
-msg:    .asciz /Hola, mundo/
+done:   jmp @#174002
+msg:    .asciz /Hello, world/
         .even
 """
 
 IRQ = """
         . = 64
-        .word txint, 200        ; consola, transmisión: prioridad 4
+        .word txint, 200        ; console, transmit: priority 4
         . = 100
-        .word tick, 340         ; reloj de línea
+        .word tick, 340         ; line clock
         . = 2000
 start:  mtps #0
         clr @#cnt
@@ -48,7 +48,7 @@ w2:     wait
         blo w2
         clr @#177546
         mov #msg2, @#ptr
-        mov #100, @#177564      ; XCSR: IE -> interrumpe ya (READY)
+        mov #100, @#177564      ; XCSR: IE -> interrupts at once (READY)
 w3:     tst @#ptr
         bne w3
         jmp @#174002
@@ -67,7 +67,7 @@ tret:   mov (sp)+, r0
         rti
 cnt:    .word 0
 ptr:    .word 0
-msg2:   .asciz /Reloj e interrupciones OK/
+msg2:   .asciz /Clock and interrupts OK/
         .even
 """
 
@@ -94,7 +94,7 @@ def fmt(addr, value):
 
 def plan():
     mon, _ = assemble(open(MONITOR, encoding="utf-8").read(), MONITOR)
-    d1, w1 = deposits(HOLA)
+    d1, w1 = deposits(HELLO)
     d2, _ = deposits(IRQ)
     cmds, expect = [], []
     cmds.append("E 174000 2")
@@ -105,9 +105,9 @@ def plan():
     cmds.append("e 0x200")
     expect += [fmt(0o1000, w1[0o1000])]
     cmds.append("G 1000")
-    expect += ["Hola, mundo"]
+    expect += ["Hello, world"]
     cmds.append("G 2000")
-    expect += ["Reloj e interrupciones OK"]
+    expect += ["Clock and interrupts OK"]
     cmds.append("Z")
     expect += ["Z ?"]
     return cmds, expect
@@ -120,13 +120,13 @@ def gen(d):
     with open(os.path.join(d, "soc_input.txt"), "w", newline="\n") as f:
         for c in cmds:
             f.write(c + "\n")
-    print(f"monitor: {used} de 512 palabras; {len(cmds)} órdenes -> {d}")
+    print(f"monitor: {used} of 512 words; {len(cmds)} commands -> {d}")
 
 
 def check(d):
     path = os.path.join(d, "soc_output.txt")
     if not os.path.isfile(path):
-        print("FAIL: no hay transcripción")
+        print("FAIL: no transcript")
         return False
     out = open(path, encoding="latin-1").read()
     _, expect = plan()
@@ -134,12 +134,12 @@ def check(d):
     for e in expect:
         k = out.find(e, pos)
         if k < 0:
-            print(f"FAIL: falta {e!r} (desde la posición {pos})")
-            print("---- transcripción ----")
+            print(f"FAIL: missing {e!r} (from position {pos})")
+            print("---- transcript ----")
             print(out[-1500:])
             return False
         pos = k + len(e)
-    print(f"PASS: {len(expect)} comprobaciones en la consola ({len(out)} caracteres)")
+    print(f"PASS: {len(expect)} checks on the console ({len(out)} characters)")
     return True
 
 

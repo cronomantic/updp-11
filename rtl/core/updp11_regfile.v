@@ -1,12 +1,12 @@
-// updp11_regfile.v - Banco de registros de las micro-ops
+// updp11_regfile.v - Micro-op register file
 //
-// Índices 0-11: R0..R7 y T0..T3 (ver docs/core.md §4.1).
-// Índices 12-15 leen 0 aquí: el PSW (12) se multiplexa fuera, en la etapa RR,
-// y el 15 es el registro cero. Las escrituras a 12-15 se ignoran.
+// Indices 0-11: R0..R7 and T0..T3 (see docs/core.md, section 4.1).
+// Indices 12-15 read 0 here: the PSW (12) is multiplexed outside, in the RR
+// stage, and 15 is the zero register. Writes to 12-15 are ignored.
 //
-// Lectura asíncrona (biestables), 2 puertos de lectura y 1 de escritura, más
-// un tercer puerto de lectura para la interfaz de depuración.
-// No hay escritura transparente: el forwarding lo resuelve el pipeline.
+// Asynchronous read (flip-flops), 2 read ports and 1 write port, plus a third
+// read port for the debug interface.
+// No write-through: forwarding is handled by the pipeline.
 
 module updp11_regfile (
     input  wire        clk,
@@ -15,7 +15,7 @@ module updp11_regfile (
     output wire [15:0] rd1,
     input  wire [3:0]  ra2,
     output wire [15:0] rd2,
-    input  wire [3:0]  ra3,             // depuración
+    input  wire [3:0]  ra3,             // debug
     output wire [15:0] rd3,
 
     input  wire        we,
@@ -23,10 +23,10 @@ module updp11_regfile (
     input  wire [15:0] wd
 );
 
-    // Sin reset: como en el PDP-11 real, los registros quedan indefinidos
-    // al arrancar (y así no se gasta un multiplexor por bit).
-    // En biestables, no en RAM de bloque: deja los bloques de RAM para la
-    // memoria del SoC (decisión de diseño, ver docs/core.md §4.9).
+    // No reset: as on the real PDP-11, the registers are undefined at power-up
+    // (and this saves a multiplexer per bit).
+    // In flip-flops, not block RAM: block RAM is left for the SoC memory
+    // (design decision, see docs/core.md, section 4.9).
     (* syn_ramstyle = "registers" *)
     reg [15:0] regs [0:11];
 

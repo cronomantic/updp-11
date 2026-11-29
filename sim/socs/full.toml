@@ -1,8 +1,8 @@
-# completo.toml - SoC de prueba con todos los periféricos (prueba "socgen")
+# full.toml - Test SoC with all the peripherals (test "socgen")
 
 [soc]
-module      = "updp11_soc_completo"
-description = "SoC de prueba con todos los periféricos de la biblioteca"
+module      = "updp11_soc_full"
+description = "Test SoC with all the library peripherals"
 
 [memory]
 sram = false
@@ -19,7 +19,7 @@ bits = 8
 
 [[device]]
 type = "gpio"
-name   = "botones"
+name   = "buttons"
 bits = 2
 priority  = 5
 
@@ -43,8 +43,8 @@ type = "ps2"
 type = "sound"
 
 [output]
-verilog = "sim/build/socgen/completo/updp11_soc_completo.v"
-c       = "sim/build/socgen/completo/updp11_soc.h"
-gnu     = "sim/build/socgen/completo/updp11_soc.inc"
-asm11   = "sim/build/socgen/completo/updp11_soc.mac"
-doc     = "sim/build/socgen/completo/updp11_soc_completo.md"
+verilog = "sim/build/socgen/full/updp11_soc_full.v"
+c       = "sim/build/socgen/full/updp11_soc.h"
+gnu     = "sim/build/socgen/full/updp11_soc.inc"
+asm11   = "sim/build/socgen/full/updp11_soc.mac"
+doc     = "sim/build/socgen/full/updp11_soc_full.md"

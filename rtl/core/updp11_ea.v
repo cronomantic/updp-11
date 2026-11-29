@@ -1,29 +1,29 @@
-// updp11_ea.v - Análisis combinacional de un operando PDP-11 (modo + registro)
+// updp11_ea.v - Combinational analysis of a PDP-11 operand (mode + register)
 //
-// Traduce un modo de direccionamiento a la forma que usan las micro-ops
-// (ver docs/core.md §4.3):
-//   - is_reg : el operando es el registro r (modo 0, r != PC)
-//   - is_imm : el operando es una constante (#n como fuente, o PC en modo 0)
-//   - resv   : modo reservado en esta implementación (-(PC), @-(PC))
-//   - memoria en otro caso: dirección = base + off, opcionalmente precedida
-//     de una carga de puntero  T2 <- [pre_base + pre_off]  (modos diferidos)
-//     y seguida de  r <- r + post_val  (autoincremento/decremento)
+// Translates an addressing mode into the form used by the micro-ops
+// (see docs/core.md, section 4.3):
+//   - is_reg : the operand is register r (mode 0, r != PC)
+//   - is_imm : the operand is a constant (#n as source, or PC in mode 0)
+//   - resv   : mode reserved in this implementation (-(PC), @-(PC))
+//   - memory otherwise: address = base + off, optionally preceded by a
+//     pointer load  T2 <- [pre_base + pre_off]  (deferred modes)
+//     and followed by  r <- r + post_val  (autoincrement/autodecrement)
 //
-// pcb es el valor del PC al evaluar este operando: la dirección siguiente a
-// las palabras ya leídas de la instrucción. Si el operando lleva palabra de
-// extensión, esta está en pcb y el PC sigue en pcb+2.
+// pcb is the PC value when this operand is evaluated: the address following
+// the instruction words already read. If the operand has an extension word,
+// it is at pcb and the PC continues at pcb+2.
 
 `include "updp11_defs.vh"
 
 module updp11_ea (
     input  wire [2:0]  mode,
     input  wire [2:0]  r,
-    input  wire        bytesz,      // acceso de byte (afecta al incremento)
-    input  wire        is_src,      // operando fuente: (PC)+ es inmediato
-    input  wire [15:0] x,           // palabra de extensión (si la hay)
+    input  wire        bytesz,      // byte access (affects the increment)
+    input  wire        is_src,      // source operand: (PC)+ is immediate
+    input  wire [15:0] x,           // extension word (if any)
     input  wire [15:0] pcb,
 
-    output wire        has_ext,     // usa una palabra de extensión
+    output wire        has_ext,     // uses an extension word
     output reg         is_reg,
     output reg         is_imm,
     output reg  [15:0] imm_val,
@@ -39,12 +39,12 @@ module updp11_ea (
 
     wire        is_pc = (r == 3'd7);
     wire [3:0]  rr    = {1'b0, r};
-    // Incremento: 1 en bytes salvo SP y PC
+    // Increment: 1 for bytes except SP and PC
     wire [15:0] inc   = (bytesz && r < 3'd6) ? 16'd1 : 16'd2;
-    // Destino relativo al PC: pcb + 2 + x. Se escribe sumando solo los bits
-    // altos (pcb es siempre par) porque Efinity 2026.1 sintetiza mal la forma
-    // directa "pcb + 16'd2 + x" (y también separada en dos sumas): el bit 0 del
-    // resultado sale invertido en ~3 % de los casos. Ver docs/core.md §4.9.
+    // PC-relative target: pcb + 2 + x. Written by adding only the high bits
+    // (pcb is always even) because Efinity 2026.1 mis-synthesizes the direct
+    // form "pcb + 16'd2 + x" (also when split into two additions): bit 0 of
+    // the result comes out inverted in ~3 % of cases. See docs/core.md, section 4.9.
     wire [15:0] pcx   = {pcb[15:1] + x[15:1] + 15'd1, x[0]};
 
     assign has_ext = (mode == 3'd6) || (mode == 3'd7) ||

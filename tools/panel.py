@@ -1,25 +1,25 @@
-"""Panel frontal virtual de uPDP-11 (Tkinter), con consola integrada.
+"""uPDP-11 virtual front panel (Tkinter), with a built-in console.
 
   python tools/panel.py [-p COMn]
 
-Usa la interfaz de depuración por la UART de la consola (tools/updp11dbg.py).
-El panel abre el puerto y hace también de terminal: lo que escribe la CPU sale
-en la ventana de consola y lo que se teclea en ella le llega. Para cada
-operación del panel la placa entra en modo depuración; si la CPU sigue en
-marcha al acabar, la línea vuelve a la consola. Con la CPU parada se queda en
-modo depuración (la consola no funciona hasta continuar).
+It uses the debug interface over the console UART (tools/updp11dbg.py).
+The panel opens the port and also acts as a terminal: what the CPU writes
+shows in the console window and what is typed there reaches it. For each panel
+operation the board enters debug mode; if the CPU is still running afterwards,
+the line returns to the console. With the CPU halted it stays in debug mode
+(the console does not work until continuing).
 
-Luces y botones, al estilo de los paneles de DEC:
-  ADDRESS  dirección del panel (o el PC con la CPU parada)
-  DATA     el último dato examinado o depositado; con la CPU en marcha, el
-           registro de visualización (lo que el programa escribe en 177570)
-  SWITCHES registro de interruptores (pulsar cada uno para cambiarlo); el
-           programa lo lee en 177570
-  LOAD ADRS dirección <- interruptores      EXAM  dato <- memoria; avanza +2
-  DEP       memoria <- interruptores; avanza  START PC <- dirección y continuar
-  CONT      continuar   HALT  parar   STEP  una instrucción
-  BP0/BP1   punto de ruptura en la dirección de los interruptores (otra vez: quitarlo)
-  "Cargar..." ensambla un .s, lo deposita y deja el PC en su entrada.
+Lights and buttons, in the style of the DEC panels:
+  ADDRESS  panel address (or the PC with the CPU halted)
+  DATA     the last data examined or deposited; with the CPU running, the
+           display register (what the program writes to 177570)
+  SWITCHES switch register (click each one to toggle it); the program reads
+           it at 177570
+  LOAD ADRS address <- switches              EXAM  data <- memory; advances +2
+  DEP       memory <- switches; advances      START PC <- address and continue
+  CONT      continue   HALT  halt   STEP  one instruction
+  BP0/BP1   breakpoint at the switches address (again: remove it)
+  "Load..." assembles a .s, deposits it and sets the PC to its entry.
 """
 import argparse
 import os
@@ -38,12 +38,12 @@ BG = "#2b2b2b"
 PANEL = "#5a1e1e"
 LIGHT_ON = "#ff5a3c"
 LIGHT_OFF = "#3a1a14"
-SW_COLORS = ["#c94f3d", "#e8d9b0"]          # grupos de 3 bits alternos
+SW_COLORS = ["#c94f3d", "#e8d9b0"]          # alternating 3-bit groups
 TEXT = "#f0e6d0"
 
 
 class Link:
-    """Puerto serie compartido entre la consola (hilo lector) y la depuración."""
+    """Serial port shared between the console (reader thread) and debugging."""
 
     def __init__(self, port):
         import serial
@@ -70,12 +70,12 @@ class Link:
                 self.ser.write(data)
 
     def debug(self, fn):
-        """Ejecuta fn(dbg) en modo depuración (entra si hace falta; si la placa
-        había vuelto sola a la consola, vuelve a entrar y repite)."""
+        """Run fn(dbg) in debug mode (enter it if needed; if the board had gone
+        back to the console on its own, enter again and retry)."""
         with self.lock:
             for attempt in range(2):
                 if not self.dbg.active:
-                    data = self.ser.read(self.ser.in_waiting)   # lo pendiente de la consola
+                    data = self.ser.read(self.ser.in_waiting)   # pending console data
                     if data:
                         self.rx.put(data)
                     self.dbg.enter()
@@ -87,7 +87,7 @@ class Link:
                         raise
 
     def release(self):
-        """Vuelve a la consola si estaba en modo depuración."""
+        """Return to the console if in debug mode."""
         with self.lock:
             if self.dbg.active:
                 self.dbg.exit()
@@ -102,7 +102,7 @@ class Link:
 
 class Lights(tk.Canvas):
     def __init__(self, master, n=16, r=7, gap=26):
-        # (6 px más tras el bit 15 y entre cada grupo de 3 bits: hasta 36)
+        # (6 px more after bit 15 and between each 3-bit group: up to 36)
         super().__init__(master, width=n * gap + 30 + 40, height=2 * r + 10, bg=PANEL,
                          highlightthickness=0)
         self.items = []
@@ -160,10 +160,10 @@ class Panel:
         self.data = 0
         self.halted = False
         self.cause = 0
-        self.last = None                        # 'E' o 'D': EXAM/DEP seguidos avanzan
+        self.last = None                        # 'E' or 'D': consecutive EXAM/DEP advance
         self.bp = [None, None]
         self.last_key = 0.0
-        root.title("uPDP-11 - panel frontal")
+        root.title("uPDP-11 - front panel")
         root.configure(bg=BG)
 
         top = tk.Frame(root, bg=PANEL, padx=10, pady=8)
@@ -194,7 +194,7 @@ class Panel:
         self.sw = Switches(top, self.switches_changed)
         self.sw.grid(row=3, column=1, columnspan=4, sticky="w")
         self.t_sw.grid(row=3, column=5, sticky="w")
-        self.sw_ready = False                   # el primer set(0) no va a la placa
+        self.sw_ready = False                   # the first set(0) is not sent to the board
         self.sw.set(0)
         self.sw_ready = True
 
@@ -204,7 +204,7 @@ class Panel:
                 ("LOAD ADRS", self.load_adrs), ("EXAM", self.exam), ("DEP", self.dep),
                 ("START", self.start), ("CONT", self.cont), ("HALT", self.halt),
                 ("STEP", self.step), ("BP0", lambda: self.toggle_bp(0)),
-                ("BP1", lambda: self.toggle_bp(1)), ("Cargar...", self.load_file)]):
+                ("BP1", lambda: self.toggle_bp(1)), ("Load...", self.load_file)]):
             tk.Button(btns, text=txt, command=fn, width=9).grid(row=0, column=i, padx=2)
 
         mid = tk.Frame(root, bg=BG, padx=10, pady=6)
@@ -214,7 +214,7 @@ class Panel:
 
         con = tk.Frame(root, bg=BG, padx=10, pady=6)
         con.pack(fill="both", expand=True)
-        tk.Label(con, text="Consola (teclear aquí)", fg=TEXT, bg=BG).pack(anchor="w")
+        tk.Label(con, text="Console (type here)", fg=TEXT, bg=BG).pack(anchor="w")
         self.console = tk.Text(con, height=16, width=90, bg="black", fg="#9eff9e",
                                insertbackground="#9eff9e", font=("Courier", 10))
         self.console.pack(fill="both", expand=True)
@@ -230,7 +230,7 @@ class Panel:
         if self.sw_ready:
             self.dbg(lambda d: d.setsw(v))
 
-    # ------------------------------------------------------------ consola
+    # ------------------------------------------------------------ console
     def key(self, e):
         if e.char:
             ch = e.char.encode("latin-1", "replace")
@@ -251,9 +251,9 @@ class Panel:
             pass
         self.root.after(50, self.poll_console)
 
-    # ------------------------------------------------------------ depuración
+    # ------------------------------------------------------------ debugging
     def dbg(self, fn, release_if_running=True):
-        """Operación del panel: fn(dbg), y después el estado de la CPU."""
+        """Panel operation: fn(dbg), then the CPU status."""
         try:
             r = self.link.debug(fn)
             st = self.link.debug(lambda d: d.status())
@@ -275,7 +275,7 @@ class Panel:
         p = v[8]
         flags = "".join(c if p & m else "-" for c, m in zip("NZVC", (8, 4, 2, 1)))
         self.t_regs.config(text="   ".join(f"{names[i]} {v[i]:06o}" for i in range(8)) +
-                           f"\nPSW {p:06o} ({p:04X})  prioridad {(p >> 5) & 7}  {flags}")
+                           f"\nPSW {p:06o} ({p:04X})  priority {(p >> 5) & 7}  {flags}")
 
     def refresh_lights(self):
         self.l_addr.show(self.addr)
@@ -285,15 +285,15 @@ class Panel:
         self.st_run.config(fg=LIGHT_OFF if self.halted else LIGHT_ON)
         self.st_halt.config(fg=LIGHT_ON if self.halted else LIGHT_OFF)
         bps = ", ".join(f"BP{i}={a:06o}" for i, a in enumerate(self.bp) if a is not None)
-        self.st_dbg.config(text=(f"parada: {D.CAUSES[self.cause]}" if self.halted else "en marcha") +
+        self.st_dbg.config(text=(f"halted: {D.CAUSES[self.cause]}" if self.halted else "running") +
                            (f"   {bps}" if bps else ""))
         if not self.halted:
-            self.t_regs.config(text="(registros: con la CPU parada)")
+            self.t_regs.config(text="(registers: with the CPU halted)")
 
     def poll_status(self):
-        # En marcha: mira si la CPU se ha parado sola (HALT, ruptura), sin
-        # molestar mientras se teclea. Parada: mantiene vivo el modo depuración
-        # (la placa vuelve sola a la consola tras 3 s sin órdenes).
+        # Running: check whether the CPU halted on its own (HALT, breakpoint),
+        # without disturbing typing. Halted: keep debug mode alive (the board
+        # returns to the console on its own after 3 s without commands).
         if self.halted:
             try:
                 self.link.debug(lambda d: d.command(D.PING))
@@ -302,7 +302,7 @@ class Panel:
         elif time.time() - self.last_key > 2.0:
             v = self.dbg(lambda d: d.getdisp())
             if v is not None and not self.halted:
-                self.data = v                   # en marcha: visualización (177570)
+                self.data = v                   # running: display register (177570)
                 self.refresh_lights()
         self.root.after(1000, self.poll_status)
 
@@ -350,7 +350,7 @@ class Panel:
         self.refresh_lights()
 
     def load_file(self):
-        path = filedialog.askopenfilename(title="Programa", filetypes=[("Ensamblador", "*.s")])
+        path = filedialog.askopenfilename(title="Program", filetypes=[("Assembler", "*.s")])
         if not path:
             return
         import asm11
@@ -358,7 +358,7 @@ class Panel:
         try:
             asm.run(open(path, encoding="utf-8").read(), path)
         except Exception as e:                  # noqa: BLE001
-            messagebox.showerror("Ensamblador", str(e))
+            messagebox.showerror("Assembler", str(e))
             return
         entry = asm.entry if asm.entry is not None else min(asm.words)
 
@@ -367,7 +367,7 @@ class Panel:
             d.load(asm.words)
             d.wreg(7, entry)
         self.dbg(do, release_if_running=False)
-        self.st_dbg.config(text=f"{len(asm.words)} palabras cargadas; PC = {entry:06o}: CONT para ejecutar")
+        self.st_dbg.config(text=f"{len(asm.words)} words loaded; PC = {entry:06o}: CONT to run")
 
     def close(self):
         try:
@@ -377,8 +377,8 @@ class Panel:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Panel frontal virtual de uPDP-11")
-    ap.add_argument("-p", "--port", help="puerto serie (si no, se busca la Xyloni)")
+    ap = argparse.ArgumentParser(description="uPDP-11 virtual front panel")
+    ap.add_argument("-p", "--port", help="serial port (otherwise the Xyloni is looked for)")
     o = ap.parse_args()
     port = o.port
     if not port:

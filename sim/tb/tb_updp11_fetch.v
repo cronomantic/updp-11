@@ -1,14 +1,14 @@
-// tb_updp11_fetch.v - Prueba aleatoria de la etapa de fetch
+// tb_updp11_fetch.v - Random test of the fetch stage
 //
-// - Esclavo Wishbone con stall y latencia aleatorios (en orden). El contenido
-//   de cada palabra identifica su dirección; una zona da error de bus.
-// - Consumidor que retira 0..3 palabras por ciclo y comprueba que la cola
-//   entrega exactamente la secuencia de direcciones esperada (sin huecos, sin
-//   palabras de antes de una redirección) y que q_pc sigue a la cabeza.
-// - Redirecciones aleatorias, a veces en ciclos consecutivos.
-// - Protocolo: stb estable durante stall, stb solo con cyc, cyc alto mientras
-//   haya respuestas pendientes, nunca más de MAX_INFLIGHT en vuelo.
-// - Fase de rendimiento: sin stall, latencia 1, consumo de 1 palabra/ciclo.
+// - Wishbone slave with random stall and latency (in order). The contents of
+//   each word identify its address; one area gives a bus error.
+// - Consumer that retires 0..3 words per cycle and checks that the queue
+//   delivers exactly the expected address sequence (no gaps, no words from
+//   before a redirect) and that q_pc follows the head.
+// - Random redirects, sometimes on consecutive cycles.
+// - Protocol: stb stable during stall, stb only with cyc, cyc high while
+//   responses are pending, never more than MAX_INFLIGHT in flight.
+// - Performance phase: no stall, latency 1, consumption of 1 word/cycle.
 `timescale 1ns/1ps
 
 module tb_updp11_fetch;
@@ -46,13 +46,13 @@ module tb_updp11_fetch;
         is_err = (a[15:12] == 4'hE);
     endfunction
 
-    // Cola del esclavo
+    // Slave queue
     reg [15:0] s_a [0:QN-1];
     integer    s_rdy [0:QN-1];
     integer    s_h = 0, s_t = 0;
 
     integer cyc_n = 0, errors = 0, consumed = 0, redirects = 0, doubles = 0, i, n, nv;
-    integer phase = 0;      // 0 = arranque sin redirección, 1 = aleatorio, 2 = drenar, 3 = rendimiento
+    integer phase = 0;      // 0 = start-up without redirect, 1 = random, 2 = drain, 3 = performance
     integer perf = 0;
     reg [15:0] exp_pc = 0;
     reg        started = 0, p_pend = 0, last_redir = 0;
@@ -62,31 +62,31 @@ module tb_updp11_fetch;
     task fail(input [8*64-1:0] msg);
         begin
             errors = errors + 1;
-            if (errors <= 20) $display("ERROR ciclo %0d: %0s (exp_pc=%06o q_pc=%06o)", cyc_n, msg, exp_pc, q_pc);
+            if (errors <= 20) $display("ERROR cycle %0d: %0s (exp_pc=%06o q_pc=%06o)", cyc_n, msg, exp_pc, q_pc);
         end
     endtask
 
     always @(posedge clk) if (!rst) begin
         cyc_n = cyc_n + 1;
 
-        // --- Protocolo ---
-        if (stb && !cyc) fail("stb sin cyc");
-        if (s_h != s_t && !cyc) fail("cyc bajo con respuestas pendientes");
-        if (p_pend && (!stb || adr !== p_adr)) fail("peticion inestable durante stall");
+        // --- Protocol ---
+        if (stb && !cyc) fail("stb without cyc");
+        if (s_h != s_t && !cyc) fail("cyc low with responses pending");
+        if (p_pend && (!stb || adr !== p_adr)) fail("request unstable during stall");
         p_pend = stb && stall;
         p_adr  = adr;
-        if (!started && stb) fail("busca antes de la primera redireccion");
+        if (!started && stb) fail("fetches before the first redirect");
 
-        // --- Esclavo: aceptación ---
+        // --- Slave: acceptance ---
         if (stb && !stall) begin
             s_a[s_t % QN] = {adr, 1'b0};
             s_rdy[s_t % QN] = (phase == 3) ? cyc_n + 1 : cyc_n + 1 + ({$random} % 4);
             s_t = s_t + 1;
-            if (s_t - s_h > MAX_INFLIGHT) fail("demasiadas peticiones en vuelo");
+            if (s_t - s_h > MAX_INFLIGHT) fail("too many requests in flight");
         end
-        // --- Esclavo: respuesta del ciclo actual retirada ---
+        // --- Slave: this cycle's response retired ---
         if (ack || err) s_h = s_h + 1;
-        // --- Esclavo: siguiente respuesta ---
+        // --- Slave: next response ---
         if (s_h != s_t && s_rdy[s_h % QN] <= cyc_n + 1) begin
             ack <= !is_err(s_a[s_h % QN]);
             err <=  is_err(s_a[s_h % QN]);
@@ -96,32 +96,32 @@ module tb_updp11_fetch;
         end
         stall <= (phase == 3) ? 1'b0 : (({$random} % 4) == 0);
 
-        // --- Consumidor: comprobar lo que ve la etapa ID este ciclo ---
+        // --- Consumer: check what the ID stage sees this cycle ---
         nv = q_valid[2] ? 3 : q_valid[1] ? 2 : q_valid[0] ? 1 : 0;
         if (q_valid != 3'b000 && q_valid != 3'b001 && q_valid != 3'b011 && q_valid != 3'b111)
-            fail("q_valid incoherente");
+            fail("inconsistent q_valid");
         if (started && !redirect) begin
-            if (nv > 0 && q_pc !== exp_pc) fail("q_pc no sigue a la cabeza");
-        if (dut.q_count > QDEPTH) fail("cola desbordada");
+            if (nv > 0 && q_pc !== exp_pc) fail("q_pc does not follow the head");
+        if (dut.q_count > QDEPTH) fail("queue overflow");
             for (i = 0; i < nv; i = i + 1) begin
                 w = (i == 0) ? q_w0 : (i == 1) ? q_w1 : q_w2;
-                if (q_err[i] !== is_err(exp_pc + 2*i)) fail("q_err incorrecto");
-                else if (!q_err[i] && w !== memf(exp_pc + 2*i)) fail("palabra incorrecta");
+                if (q_err[i] !== is_err(exp_pc + 2*i)) fail("wrong q_err");
+                else if (!q_err[i] && w !== memf(exp_pc + 2*i)) fail("wrong word");
             end
-            // Lo consumido (q_consume) en este ciclo
+            // What was consumed (q_consume) this cycle
             exp_pc = exp_pc + 2 * q_consume;
             consumed = consumed + q_consume;
             if (phase == 3) perf = perf + q_consume;
         end
 
-        // --- Estímulo para el ciclo siguiente ---
+        // --- Stimulus for the next cycle ---
         last_redir = redirect;
         if ((phase == 0 && cyc_n == 20) ||
             (phase == 1 && (({$random} % 33) == 0 || (last_redir && ({$random} % 3) == 0)))) begin
             redirect    <= 1;
             w = {$random} & 16'hFFFE;
-            if (({$random} % 4) == 0) w = 16'hDFF8;          // cerca de la zona de error
-            if (({$random} % 8) == 0) w = 16'hFFFA;          // cerca del final: vuelta a 0
+            if (({$random} % 4) == 0) w = 16'hDFF8;          // near the error area
+            if (({$random} % 8) == 0) w = 16'hFFFA;          // near the end: wraps to 0
             redirect_pc <= w;
             exp_pc       = w;
             started      = 1;
@@ -132,11 +132,11 @@ module tb_updp11_fetch;
         end
     end
 
-    // Consumo: una intención aleatoria por ciclo, recortada a lo que hay
-    // válido. Durante una redirección se pasa sin recortar (debe ignorarse).
-    // Con pausas: a veces el consumidor deja de retirar palabras durante
-    // varios ciclos (como ID con una instrucción de muchas micro-ops), para
-    // que la cola se llene con peticiones aún en vuelo.
+    // Consumption: one random intent per cycle, clipped to what is valid.
+    // During a redirect it is passed unclipped (it must be ignored).
+    // With pauses: sometimes the consumer stops retiring words for several
+    // cycles (like ID with an instruction of many micro-ops), so that the
+    // queue fills up with requests still in flight.
     reg [1:0] want = 0;
     integer   nv2, pause = 0;
     always @(posedge clk) begin
@@ -165,14 +165,14 @@ module tb_updp11_fetch;
         perf = 0;
         repeat (1000) @(posedge clk);
 
-        $display("MAX_INFLIGHT=%0d QDEPTH=%0d: %0d palabras consumidas, %0d redirecciones (%0d seguidas), rendimiento %0d/1000",
+        $display("MAX_INFLIGHT=%0d QDEPTH=%0d: %0d words consumed, %0d redirects (%0d back-to-back), performance %0d/1000",
                  MAX_INFLIGHT, QDEPTH, consumed, redirects, doubles, perf);
-        if (consumed < 5000) fail("poco progreso");
-        if (doubles < 50) fail("pocas redirecciones seguidas");
-        if (MAX_INFLIGHT >= 2 && QDEPTH >= 4 && perf < 990) fail("no alcanza 1 palabra/ciclo");
-        if (MAX_INFLIGHT == 1 && perf < 490) fail("no alcanza 1 palabra/2 ciclos");
+        if (consumed < 5000) fail("too little progress");
+        if (doubles < 50) fail("too few back-to-back redirects");
+        if (MAX_INFLIGHT >= 2 && QDEPTH >= 4 && perf < 990) fail("does not reach 1 word/cycle");
+        if (MAX_INFLIGHT == 1 && perf < 490) fail("does not reach 1 word/2 cycles");
         if (errors == 0) $display("PASS");
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

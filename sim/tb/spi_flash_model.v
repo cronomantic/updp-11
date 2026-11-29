@@ -1,16 +1,17 @@
-// spi_flash_model.v - Modelo de una flash SPI NOR (tipo W25Q128) para las pruebas
+// spi_flash_model.v - Model of an SPI NOR flash (W25Q128-like) for the tests
 //
-// Modo 0, MSB primero. Órdenes: 9F (JEDEC ID: EF 70 18, la de la Xyloni), 05 (estado: bit 0 BUSY,
-// bit 1 WEL), 06 (WREN), 04 (WRDI), 03 (lectura, dirección de 24 bits), 02
-// (programa una página de 256 bytes: da la vuelta dentro de la página y solo
-// pasa bits de 1 a 0), 20 (borra 4 KB) y D8 (borra 64 KB). Programar y borrar
-// piden WEL y lo borran; mientras BUSY, solo se atiende 05. Se ocupa T_PROG o
-// T_ERASE tras subir CS. B9 la duerme (deep power-down) y AB la despierta; dormida
-// solo atiende AB, y tras AB hay que esperar T_RES antes de otra orden. Con DPD = 1
-// empieza dormida, como la deja la Trion al configurarse. Para no gastar memoria se modelan SIZE bytes (la
-// dirección se toma módulo SIZE); FILE (opcional) se carga en OFFSET.
-// Cuenta los errores de uso (órdenes desconocidas, escribir sin WEL o durante
-// BUSY, órdenes dormida o antes de T_RES) en "errors".
+// Mode 0, MSB first. Commands: 9F (JEDEC ID: EF 70 18, the Xyloni's part), 05
+// (status: bit 0 BUSY, bit 1 WEL), 06 (WREN), 04 (WRDI), 03 (read, 24-bit
+// address), 02 (program a 256-byte page: wraps within the page and only
+// turns bits from 1 to 0), 20 (erase 4 KB) and D8 (erase 64 KB). Program and
+// erase require WEL and clear it; while BUSY, only 05 is served. It stays
+// busy for T_PROG or T_ERASE after CS rises. B9 puts it to sleep (deep
+// power-down) and AB wakes it up; while asleep it only serves AB, and after
+// AB T_RES must elapse before another command. With DPD = 1 it starts asleep,
+// as the Trion leaves it after configuration. To save memory only SIZE bytes
+// are modelled (the address is taken modulo SIZE); FILE (optional) is loaded
+// at OFFSET. Usage errors (unknown commands, writing without WEL or during
+// BUSY, commands while asleep or before T_RES) are counted in "errors".
 `timescale 1ns/1ps
 
 module spi_flash_model #(
@@ -19,8 +20,8 @@ module spi_flash_model #(
     parameter OFFSET  = 0,
     parameter T_PROG  = 20000,          // ns
     parameter T_ERASE = 50000,          // ns
-    parameter T_RES   = 3000,           // ns: tras AB
-    parameter DPD     = 0               // 1: empieza dormida
+    parameter T_RES   = 3000,           // ns: after AB
+    parameter DPD     = 0               // 1: starts asleep
 ) (
     input  wire cs_n,
     input  wire sck,
@@ -39,14 +40,14 @@ module spi_flash_model #(
     realtime   t_wake = -1.0e9;
     reg [7:0]  cmd, sh, out;
     reg [23:0] adr;
-    integer    nbits, nbytes;           // bits del byte en curso, bytes recibidos
+    integer    nbits, nbytes;           // bits of the current byte, bytes received
     reg        pend_prog, pend_erase;
     integer    erase_len;
     reg [7:0]  page [0:255];
     reg        pg_used [0:255];
     integer    j;
 
-    function [7:0] nextout(input integer n);   // byte que sale tras n bytes recibidos
+    function [7:0] nextout(input integer n);   // byte sent after n bytes received
         begin
             nextout = 8'hFF;
             case (cmd)
@@ -73,15 +74,15 @@ module spi_flash_model #(
                 cmd = sh;
                 if (dpd && cmd != 8'hAB) begin
                     errors = errors + 1;
-                    $display("flash: orden %h dormida", cmd);
+                    $display("flash: command %h while asleep", cmd);
                     cmd = 8'hFF;
                 end else if (cmd != 8'hAB && $realtime - t_wake < T_RES) begin
                     errors = errors + 1;
-                    $display("flash: orden %h antes de tRES1 tras AB", cmd);
+                    $display("flash: command %h before tRES1 after AB", cmd);
                 end
                 if (busy && cmd != 8'h05) begin
                     errors = errors + 1;
-                    $display("flash: orden %h durante BUSY", cmd);
+                    $display("flash: command %h during BUSY", cmd);
                 end
                 case (cmd)
                 8'h06: if (!busy) wel = 1;
@@ -91,7 +92,7 @@ module spi_flash_model #(
                 8'h9F, 8'h05, 8'h03, 8'h02, 8'h20, 8'hD8, 8'hFF: ;
                 default: begin
                     errors = errors + 1;
-                    $display("flash: orden desconocida %h", cmd);
+                    $display("flash: unknown command %h", cmd);
                 end
                 endcase
             end else if (nbytes <= 3)
@@ -111,7 +112,7 @@ module spi_flash_model #(
         end
     end
 
-    // El dato cambia en el flanco de bajada
+    // Data changes on the falling edge
     always @(negedge sck) if (!cs_n) miso <= out[7 - nbits];
 
     always @(posedge cs_n) begin
@@ -119,7 +120,7 @@ module spi_flash_model #(
         if ((pend_prog || pend_erase) && !busy) begin
             if (!wel) begin
                 errors = errors + 1;
-                $display("flash: programar o borrar sin WEL");
+                $display("flash: program or erase without WEL");
             end else if (pend_prog) begin
                 for (j = 0; j < 256; j = j + 1)
                     if (pg_used[j]) mem[({adr[23:8], 8'd0} + j) % SIZE] =

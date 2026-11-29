@@ -1,9 +1,9 @@
-// updp11_kw11l.v - Reloj de línea compatible KW11-L (DEC), esclavo Wishbone
+// updp11_kw11l.v - DEC KW11-L compatible line clock, Wishbone slave
 //
-// Registro LKS (único, en la ventana de 2 bytes):
-//   bit 7 MONITOR: se pone a 1 en cada tic; el programa lo borra escribiendo 0
-//   bit 6 IE: con IE, cada tic pide una interrupción
-// Los tics salen de dividir el reloj del sistema: CLK_HZ / LINE_HZ.
+// LKS register (the only one, in a 2-byte window):
+//   bit 7 MONITOR: set to 1 on every tick; software clears it by writing 0
+//   bit 6 IE: with IE, every tick requests an interrupt
+// Ticks come from dividing the system clock: CLK_HZ / LINE_HZ.
 
 module updp11_kw11l #(
     parameter CLK_HZ  = 33333333,
@@ -47,7 +47,7 @@ module updp11_kw11l #(
                 if (!dat_i[7]) mon <= 1'b0;
             end
             if (tick) mon <= 1'b1;
-            // Petición en cada tic con IE; se retira con el ack o al quitar IE
+            // Request on every tick with IE; withdrawn by the ack or by clearing IE
             if (irq_ack || (wr && !dat_i[6]))  irq <= 1'b0;
             else if (tick && ie)               irq <= 1'b1;
         end

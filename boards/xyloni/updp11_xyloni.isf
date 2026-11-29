@@ -1,19 +1,19 @@
-# Interfaz de la placa Xyloni (Trion T8F81, grado C2) para updp11_xyloni
+# Xyloni board interface (Trion T8F81, grade C2) for updp11_xyloni
 #
-# Pines según xyloni-devkit-ug-v1.4 y los esquemas v1.1. tools/efx_build.py
-# convierte este fichero en updp11_xyloni.peri.xml.
+# Pins per xyloni-devkit-ug-v1.4 and the v1.1 schematics. tools/efx_build.py
+# turns this file into updp11_xyloni.peri.xml.
 
-# Bancos de E/S (2A y 2B se pueden cambiar en la placa; aquí, 3,3 V)
+# I/O banks (2A and 2B can be changed on the board; here, 3.3 V)
 design.set_device_property("1A","VOLTAGE","3.3","IOBANK")
 design.set_device_property("1B","VOLTAGE","3.3","IOBANK")
 design.set_device_property("1C","VOLTAGE","1.1","IOBANK")
 design.set_device_property("2A","VOLTAGE","3.3","IOBANK")
 design.set_device_property("2B","VOLTAGE","3.3","IOBANK")
 
-# PLL: 33,33 MHz (GPIOL_20_PLLIN, bola C3) -> 25 MHz, el reloj del sistema y el de píxel de
-# la VGA (640x480 a 60 Hz). El PLL solo divide por potencias de 2 y la T8 tiene uno: no
-# puede dar a la vez los 31,25 MHz de antes y los 25 de la VGA.
-#   PFD = 33,33 / N = 33,33;  VCO = PFD * M = 800;  salida = VCO / (O * DIV) = 25
+# PLL: 33.33 MHz (GPIOL_20_PLLIN, ball C3) -> 25 MHz, the system clock and the VGA pixel
+# clock (640x480 at 60 Hz). The PLL only divides by powers of 2 and the T8 has only one:
+# it cannot provide both the former 31.25 MHz and the 25 MHz for the VGA.
+#   PFD = 33.33 / N = 33.33;  VCO = PFD * M = 800;  output = VCO / (O * DIV) = 25
 design.create_pll_input_clock_gpio("clk33")
 design.create_block("pll0","PLL")
 design.set_property("pll0","REFCLK_FREQ","33.33","PLL")
@@ -29,28 +29,28 @@ design.set_property("pll0","LOCKED_PIN","pll_locked","PLL")
 design.set_property("pll0","RSTN_PIN","","PLL")
 
 # GPIO
-design.create_input_gpio("btn1_n")              # BTN1: pull-up externo de 10K
-design.create_input_gpio("btn2_n")              # BTN2: pull-up de 10K (CBUS0)
+design.create_input_gpio("btn1_n")              # BTN1: external 10K pull-up
+design.create_input_gpio("btn2_n")              # BTN2: 10K pull-up (CBUS0)
 design.create_input_gpio("uart_rx")
 design.set_property("uart_rx","PULL_OPTION","WEAK_PULLUP")
 design.create_output_gpio("uart_tx")
 design.create_output_gpio("led",3,0)
 
-# SRAM serie 23AA02M en el Pmod J3 (ver updp11_xyloni.v)
+# 23AA02M serial SRAM on Pmod J3 (see updp11_xyloni.v)
 design.create_output_gpio("sram_cs_n")
 design.create_output_gpio("sram_sck")
 design.create_inout_gpio("sram_sio",3,0)
 design.set_property("sram_sio","IN_PIN","sram_sio_i")
 design.set_property("sram_sio","OUT_PIN","sram_sio_o")
 design.set_property("sram_sio","OE_PIN","sram_sio_oe")
-design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) a 1 sin configurar
+design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) at 1 before configuration
 
-# Sonido y onda del temporizador en el Pmod J3 (IO0 e IO1, libres: la SRAM usa IO2-IO7)
+# Sound and timer wave output on Pmod J3 (IO0 and IO1, free: the SRAM uses IO2-IO7)
 design.create_output_gpio("snd")
 design.create_output_gpio("tim_out")
 
-# Adaptador VGA-PS/2 de Parallax (#28075) en J2 (banco 2A, 3,3 V): VGA de 2 bits por
-# color; teclado con 15 kOhm a GND en CLK y DATA (sus pull-ups de 10 kOhm van a 5 V)
+# Parallax VGA-PS/2 adapter (#28075) on J2 (bank 2A, 3.3 V): 2-bit-per-colour VGA;
+# keyboard with 15 kOhm to GND on CLK and DATA (its 10 kOhm pull-ups go to 5 V)
 design.create_output_gpio("vga_r",1,0)
 design.create_output_gpio("vga_g",1,0)
 design.create_output_gpio("vga_b",1,0)
@@ -59,38 +59,38 @@ design.create_output_gpio("vga_vs")
 design.create_input_gpio("kbd_clk")
 design.create_input_gpio("kbd_dat")
 
-# Flash de configuración (U5), por los pines de configuración: tras configurar son E/S
-# normales; el FT4232H solo llega a ella por el conmutador Q6 al programarla
+# Configuration flash (U5), through the configuration pins: after configuration they are
+# ordinary I/O; the FT4232H only reaches it through switch Q6 while programming it
 design.create_output_gpio("fl_cs_n")
 design.create_output_gpio("fl_sck")
 design.create_output_gpio("fl_mosi")
 design.create_input_gpio("fl_miso")
 design.set_property("fl_miso","PULL_OPTION","WEAK_PULLUP")
 
-# microSD (SD1), en modo SPI
+# microSD (SD1), in SPI mode
 design.create_output_gpio("sd_cs_n")
 design.create_output_gpio("sd_sck")
 design.create_output_gpio("sd_mosi")
 design.create_input_gpio("sd_miso")
 design.set_property("sd_miso","PULL_OPTION","WEAK_PULLUP")
 
-# Asignación de pines
+# Pin assignment
 design.assign_pkg_pin("clk33","C3")             # GPIOL_20_PLLIN
 design.assign_resource("pll0","PLL_0","PLL")
 design.assign_pkg_pin("btn1_n","C5")            # GPIOR_02 (BTN1)
 design.assign_pkg_pin("btn2_n","C9")            # GPIOR_15_CBUS0 (BTN2)
-design.assign_pkg_pin("snd","G1")               # GPIOL_12, J3 pin 3 (IO0): sonido
-design.assign_pkg_pin("tim_out","F1")           # GPIOL_13, J3 pin 4 (IO1): onda del temporizador
-design.assign_pkg_pin("kbd_clk","B9")           # GPIOR_14, J2 pin 8  <- adaptador 3 (KB CLK)
-design.assign_pkg_pin("kbd_dat","D6")           # GPIOR_13, J2 pin 9  <- adaptador 4 (KB DATA)
-design.assign_pkg_pin("vga_r[1]","A9")          # GPIOR_10, J2 pin 12 -> adaptador 7 (R1)
-design.assign_pkg_pin("vga_r[0]","A8")          # GPIOR_08, J2 pin 13 -> adaptador 8 (R0)
-design.assign_pkg_pin("vga_g[1]","C7")          # GPIOR_07, J2 pin 14 -> adaptador 9 (G1)
-design.assign_pkg_pin("vga_g[0]","C6")          # GPIOR_06, J2 pin 15 -> adaptador 10 (G0)
-design.assign_pkg_pin("vga_b[1]","B6")          # GPIOR_05, J2 pin 16 -> adaptador 11 (B1)
-design.assign_pkg_pin("vga_b[0]","A6")          # GPIOR_03, J2 pin 17 -> adaptador 12 (B0)
-design.assign_pkg_pin("vga_hs","B5")            # GPIOR_01, J2 pin 18 -> adaptador 13 (H)
-design.assign_pkg_pin("vga_vs","A5")            # GPIOR_00, J2 pin 19 -> adaptador 14 (V)
+design.assign_pkg_pin("snd","G1")               # GPIOL_12, J3 pin 3 (IO0): sound
+design.assign_pkg_pin("tim_out","F1")           # GPIOL_13, J3 pin 4 (IO1): timer wave output
+design.assign_pkg_pin("kbd_clk","B9")           # GPIOR_14, J2 pin 8  <- adapter 3 (KB CLK)
+design.assign_pkg_pin("kbd_dat","D6")           # GPIOR_13, J2 pin 9  <- adapter 4 (KB DATA)
+design.assign_pkg_pin("vga_r[1]","A9")          # GPIOR_10, J2 pin 12 -> adapter 7 (R1)
+design.assign_pkg_pin("vga_r[0]","A8")          # GPIOR_08, J2 pin 13 -> adapter 8 (R0)
+design.assign_pkg_pin("vga_g[1]","C7")          # GPIOR_07, J2 pin 14 -> adapter 9 (G1)
+design.assign_pkg_pin("vga_g[0]","C6")          # GPIOR_06, J2 pin 15 -> adapter 10 (G0)
+design.assign_pkg_pin("vga_b[1]","B6")          # GPIOR_05, J2 pin 16 -> adapter 11 (B1)
+design.assign_pkg_pin("vga_b[0]","A6")          # GPIOR_03, J2 pin 17 -> adapter 12 (B0)
+design.assign_pkg_pin("vga_hs","B5")            # GPIOR_01, J2 pin 18 -> adapter 13 (H)
+design.assign_pkg_pin("vga_vs","A5")            # GPIOR_00, J2 pin 19 -> adapter 14 (V)
 design.assign_pkg_pin("sd_cs_n","G5")           # GPIOL_00 (SD1 CS)
 design.assign_pkg_pin("sd_mosi","G4")           # GPIOL_03 (SD1 DI)
 design.assign_pkg_pin("sd_sck","J2")            # GPIOL_09 (SD1 SCLK)
@@ -99,14 +99,14 @@ design.assign_pkg_pin("fl_cs_n","J4")           # GPIOL_01_SS_N -> U5 /CS (1)
 design.assign_pkg_pin("fl_sck","H4")            # GPIOL_02_CCK  -> U5 CLK (6)
 design.assign_pkg_pin("fl_mosi","F4")           # GPIOL_04_CDI0 -> U5 DI (5)
 design.assign_pkg_pin("fl_miso","H3")           # GPIOL_06_CDI1 <- U5 DO (2)
-design.assign_pkg_pin("uart_rx","H2")           # GPIOL_10 <- FT4232H canal C
-design.assign_pkg_pin("uart_tx","F3")           # GPIOL_11 -> FT4232H canal C
+design.assign_pkg_pin("uart_rx","H2")           # GPIOL_10 <- FT4232H channel C
+design.assign_pkg_pin("uart_tx","F3")           # GPIOL_11 -> FT4232H channel C
 design.assign_pkg_pin("led[0]","B3")            # GPIOL_21 (LED1)
 design.assign_pkg_pin("led[1]","J6")            # GPIOR_37 (LED2)
 design.assign_pkg_pin("led[2]","D7")            # GPIOR_16 (LED3)
 design.assign_pkg_pin("led[3]","D8")            # GPIOR_17 (LED4)
 design.assign_pkg_pin("sram_cs_n","E3")         # GPIOL_18, J3 pin 10 (IO7) -> CS (1)
-design.assign_pkg_pin("sram_sck","C2")          # GPIOL_16, J3 pin 7 (IO4)  -> SCK (6), 47 R en serie
+design.assign_pkg_pin("sram_sck","C2")          # GPIOL_16, J3 pin 7 (IO4)  -> SCK (6), 47 R in series
 design.assign_pkg_pin("sram_sio[0]","E2")       # GPIOL_14, J3 pin 5 (IO2)  -> SIO0 (5)
 design.assign_pkg_pin("sram_sio[1]","D2")       # GPIOL_17, J3 pin 8 (IO5)  -> SIO1 (2)
 design.assign_pkg_pin("sram_sio[2]","E1")       # GPIOL_15, J3 pin 6 (IO3)  -> SIO2 (3)

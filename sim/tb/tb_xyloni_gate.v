@@ -1,10 +1,10 @@
-// tb_xyloni_gate.v - Simulación de la netlist de Efinity del top de la Xyloni
+// tb_xyloni_gate.v - Simulation of the Efinity netlist of the Xyloni top
 //
-// Usa boards/xyloni/outflow/updp11_xyloni.map.v (salida de la síntesis) con
-// los modelos de primitivas de Efinity. Reloj de 31,25 MHz como el PLL,
-// pll_locked a 1 tras un rato, BTN1 sin pulsar. Decodifica la salida serie a
-// 115200 baudios e informa de los cambios de los LEDs. La RAM está en el modelo de
-// la SRAM serie (sim/tb/sram_23aa02m.v), como en la placa.
+// Uses boards/xyloni/outflow/updp11_xyloni.map.v (synthesis output) with the
+// Efinity primitive models. 31.25 MHz clock like the PLL, pll_locked to 1
+// after a while, BTN1 released. Decodes the serial output at 115200 baud and
+// reports LED changes. The RAM is in the serial SRAM model
+// (sim/tb/sram_23aa02m.v), as on the board.
 `timescale 1ns/1ps
 
 module tb_xyloni_gate;
@@ -14,9 +14,9 @@ module tb_xyloni_gate;
     reg clk = 0, locked = 0, btn = 1, rx = 1;
     wire tx;
     wire [3:0] led;
-    always #16.0 clk = ~clk;                // 31,25 MHz
+    always #16.0 clk = ~clk;                // 31.25 MHz
 
-    // SRAM serie del Pmod J3 (modelo de la 23AA02M, con algo de retardo de cable)
+    // Serial SRAM on Pmod J3 (23AA02M model, with some wire delay)
     wire       cs_n, sck;
     wire [3:0] sio_o, sio_oe, sio;
     assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
@@ -35,11 +35,11 @@ module tb_xyloni_gate;
     );
 
     integer cyc = 0, k, nch = 0;
-    reg [7:0] l1 = 0, l2 = 0;          // dos últimos caracteres recibidos
+    reg [7:0] l1 = 0, l2 = 0;          // last two characters received
     reg [7:0] ch;
     reg [3:0] led_q = 4'hx;
 `ifdef PROBE
-    // Sondas en la netlist (nombres de Efinity)
+    // Probes into the netlist (Efinity names)
     always @(posedge clk)
         if (cyc >= `PROBE && cyc < `PROBE + 60)
             $display("%0d q_pc=%h spc=%h busy=%b x=%b xpc=%h w=%b wpc=%h fl=%b halt=%b",
@@ -51,7 +51,7 @@ module tb_xyloni_gate;
     always @(posedge clk) begin
         cyc = cyc + 1;
         if (led !== led_q) begin
-            $display("ciclo %0d: LED = %b (LED4..LED1)", cyc, led);
+            $display("cycle %0d: LED = %b (LED4..LED1)", cyc, led);
             led_q = led;
         end
     end
@@ -70,7 +70,7 @@ module tb_xyloni_gate;
         end
     end
 
-    // Teclado: tras el primer prompt ("@ "), teclea una orden
+    // Keyboard: after the first prompt ("@ "), types a command
     task send(input [7:0] c);
         integer b;
         begin
@@ -98,8 +98,8 @@ module tb_xyloni_gate;
         repeat (50) @(posedge clk);
         locked = 1;
         repeat (MAX_CYC) @(posedge clk);
-        $display("\nFIN: %0d ciclos, %0d caracteres recibidos", cyc, nch);
-        if (sram.errors != 0) $display("FAIL: %0d errores en el modelo de la SRAM", sram.errors);
+        $display("\nEND: %0d cycles, %0d characters received", cyc, nch);
+        if (sram.errors != 0) $display("FAIL: %0d errors in the SRAM model", sram.errors);
         $finish;
     end
 endmodule

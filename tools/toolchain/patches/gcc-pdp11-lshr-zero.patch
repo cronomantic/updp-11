@@ -1,9 +1,9 @@
-Corrige el desplazamiento lógico a la derecha con cuenta variable cero (pdp11, uPDP-11).
+Fix the logical right shift by a variable count of zero (pdp11, uPDP-11).
 
-lshr<mode>3 con cuenta variable n calculaba (x >> 1) y luego un desplazamiento
-aritmético de n - 1; con n = 0 eso desplaza a la izquierda y pierde el bit 0, y
-x >> 0 no daba x (la división de 32 bits de libgcc salía mal). Ahora, con n = 0,
-el resultado es x.
+lshr<mode>3 with a variable count n computed (x >> 1) and then an arithmetic
+shift by n - 1; with n = 0 that shifts left and loses bit 0, so x >> 0 did not
+give x (the 32-bit division in libgcc went wrong). Now, with n = 0, the result
+is x.
 
 --- a/gcc/config/pdp11/pdp11.md
 +++ b/gcc/config/pdp11/pdp11.md

@@ -1,19 +1,19 @@
-// updp11_intc.v - Controlador de interrupciones genérico
+// updp11_intc.v - Generic interrupt controller
 //
-// N fuentes, cada una con prioridad (1..7, como BR4..BR7 en el Unibus) y
-// vector fijados por parámetros. Presenta al core la petición de mayor
-// prioridad (a igualdad, la de índice menor) y le devuelve el ack a esa
-// fuente. Las fuentes mantienen su petición hasta recibir el ack.
+// N sources, each with a priority (1..7, like BR4..BR7 on the Unibus) and a
+// vector set by parameters. Presents the highest-priority request to the
+// core (on a tie, the lowest index) and routes the ack back to that source.
+// Sources hold their request until they get the ack.
 
 module updp11_intc #(
     parameter           N    = 2,
-    parameter [N*3-1:0] PRIS = 0,       // prioridad de cada fuente (fuente 0 abajo)
-    parameter [N*9-1:0] VECS = 0        // vector (dirección de byte) de cada fuente
+    parameter [N*3-1:0] PRIS = 0,       // priority of each source (source 0 lowest bits)
+    parameter [N*9-1:0] VECS = 0        // vector (byte address) of each source
 ) (
     input  wire [N-1:0] req,
     output wire [N-1:0] ack,
 
-    // Hacia el core
+    // To the core
     output reg          irq_req,
     output reg  [2:0]   irq_pri,
     output reg  [8:2]   irq_vec,

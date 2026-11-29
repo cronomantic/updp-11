@@ -1,9 +1,9 @@
-; bes.s - BASIC de la Xyloni: entrada y salida, pantalla, sonido y memoria
+; bio.s - Xyloni BASIC: input and output, screen, sound and memory
 
 ; PRINT [e] [; | , | TAB(n) | SPC(n)]...
 s_print:
-        mov #1, r4              ; 1: nueva línea al final
-1$:     jsr pc, salta_esp
+        mov #1, r4              ; 1: new line at the end
+1$:     jsr pc, skip_sp
         beq 8$
         cmp r0, #':
         beq 8$
@@ -14,7 +14,7 @@ s_print:
         inc r5
         clr r4
         br  1$
-2$:     cmp r0, #',             ; a la siguiente zona de 10 columnas
+2$:     cmp r0, #',             ; to the next 10-column zone
         bne 3$
         inc r5
         clr r4
@@ -32,7 +32,7 @@ s_print:
         bne 4$
         inc r5
         jsr pc, expr_int
-        jsr pc, cierra
+        jsr pc, rparen
         clr r4
         cmp r0, #NCOL-1
         ble 31$
@@ -48,7 +48,7 @@ s_print:
         bne 5$
         inc r5
         jsr pc, expr_int
-        jsr pc, cierra
+        jsr pc, rparen
         clr r4
         mov r0, r1
         ble 1$
@@ -58,21 +58,21 @@ s_print:
         br  1$
 5$:     jsr pc, expr
         mov #1, r4
-        tst tipo
+        tst etype
         bne 6$
         jsr pc, pnum
         br  1$
-6$:     jsr pc, p_cadena
-        jsr pc, tmp_libera
+6$:     jsr pc, p_str
+        jsr pc, tmp_free
         br  1$
 8$:     tst r4
         beq 9$
         mov #12, r0
         jsr pc, p_putc
-9$:     jmp fin_stmt
+9$:     jmp end_stmt
 
-; Escribe la cadena del descriptor R0
-p_cadena:
+; Write the string of descriptor R0
+p_str:
         mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
@@ -87,81 +87,81 @@ p_cadena:
         mov (sp)+, r0
         rts pc
 
-; INPUT ["texto" ;|,] v [, w...]
+; INPUT ["text" ;|,] v [, w...]
 s_input:
-        mov r5, inp_ini
-1$:     mov inp_ini, r5
-        jsr pc, salta_esp
+        mov r5, inp_start
+1$:     mov inp_start, r5
+        jsr pc, skip_sp
         cmp r0, #'"
         bne 3$
-        jsr pc, expr_cad        ; el texto
-        jsr pc, p_cadena
-        jsr pc, tmp_libera
-        jsr pc, salta_esp
+        jsr pc, expr_str        ; the text
+        jsr pc, p_str
+        jsr pc, tmp_free
+        jsr pc, skip_sp
         cmp r0, #';
         beq 2$
         cmp r0, #',
         bne 8$
-        inc r5                  ; ',': sin "? "
+        inc r5                  ; ',': without "? "
         br  4$
 2$:     inc r5
-3$:     mov #m_preg, r0
+3$:     mov #m_quest, r0
         jsr pc, puts
-4$:     mov r5, inp_prog        ; las variables
-        mov ccol, r1            ; lo escrito empieza en el cursor
-        mov cfila, r0
-        tstb enlace(r0)
+4$:     mov r5, inp_prog        ; the variables
+        mov ccol, r1            ; what is typed starts at the cursor
+        mov crow, r0
+        tstb rowlink(r0)
         beq 41$
         add #NCOL, r1
 41$:    mov #linbuf, r0
-        jsr pc, linea_desde
+        jsr pc, edline_from
         mov #linbuf, inp_dat
-5$:     mov inp_prog, r5        ; la siguiente variable
-        jsr pc, var_crea
+5$:     mov inp_prog, r5        ; the next variable
+        jsr pc, var_make
         mov r0, r4
-        mov tipo, r3
+        mov etype, r3
         mov r5, inp_prog
-        mov inp_dat, r5         ; su valor
+        mov inp_dat, r5         ; its value
         tst r3
         bne 6$
         jsr pc, val_num
         bcs 7$
         mov r0, (r4)
         br  61$
-6$:     jsr pc, item_cad
+6$:     jsr pc, item_str
         mov r4, r2
-        jsr pc, asigna_cad
-61$:    jsr pc, salta_esp
+        jsr pc, assign_str
+61$:    jsr pc, skip_sp
         beq 62$
         cmp r0, #',
         bne 7$
         inc r5
 62$:    mov r5, inp_dat
-        mov inp_prog, r5        ; ¿más variables?
-        jsr pc, salta_esp
+        mov inp_prog, r5        ; more variables?
+        jsr pc, skip_sp
         cmp r0, #',
         bne 9$
         inc r5
         mov r5, inp_prog
         mov inp_dat, r0
         tstb (r0)
-        bne 5$                  ; quedan datos
-7$:     mov #m_repite, r0       ; faltan o sobran datos, o no es un número
+        bne 5$                  ; data left
+7$:     mov #m_redo, r0         ; too few or too many data, or not a number
         jsr pc, puts
         br  1$
-8$:     jmp e_sint
-9$:     jmp fin_stmt
+8$:     jmp e_syntax
+9$:     jmp end_stmt
 
-; GET v: la tecla pulsada, sin esperar (0 o "" si no hay)
-s_get:  jsr pc, var_crea
+; GET v: the key pressed, without waiting (0 or "" if none)
+s_get:  jsr pc, var_make
         mov r0, r2
-        jsr pc, k_tecla
+        jsr pc, k_key
         bcc 1$
         clr r0
-1$:     tst tipo
+1$:     tst etype
         bne 2$
         mov r0, (r2)
-        jmp fin_stmt
+        jmp end_stmt
 2$:     clr r1
         tst r0
         beq 3$
@@ -169,37 +169,37 @@ s_get:  jsr pc, var_crea
         inc r1
 3$:     mov r2, -(sp)
         mov #unchar, r2
-        jsr pc, tmp_nuevo
+        jsr pc, tmp_new
         mov (sp)+, r2
-        jsr pc, asigna_cad
-        jmp fin_stmt
+        jsr pc, assign_str
+        jmp end_stmt
 
 ; CLS
 s_cls:  mov #14, r0
         jsr pc, p_putc
-        jmp fin_stmt
+        jmp end_stmt
 
 ; BEEP
 s_beep: mov #7, r0
         jsr pc, p_putc
-        jmp fin_stmt
+        jmp end_stmt
 
-; LOCATE fila, columna (desde 0)
+; LOCATE row, column (from 0)
 s_locate:
         jsr pc, expr_int
         mov r0, r2
-        jsr pc, coma
+        jsr pc, comma
         jsr pc, expr_int
-        cmp r2, #NFIL
+        cmp r2, #NROW
         bhis 8$
         cmp r0, #NCOL
         bhis 8$
-        mov r2, cfila
+        mov r2, crow
         mov r0, ccol
-        jmp fin_stmt
-8$:     jmp e_valor
+        jmp end_stmt
+8$:     jmp e_value
 
-; COLOR tinta [, fondo]
+; COLOR ink [, background]
 s_color:
         jsr pc, expr_int
         cmp r0, #15.
@@ -207,7 +207,7 @@ s_color:
         mov color, r2
         bic #17, r2
         bis r0, r2
-        jsr pc, salta_esp
+        jsr pc, skip_sp
         cmp r0, #',
         bne 1$
         inc r5
@@ -218,10 +218,10 @@ s_color:
         bic #360, r2
         bis r0, r2
 1$:     mov r2, color
-        jmp fin_stmt
-8$:     jmp e_valor
+        jmp end_stmt
+8$:     jmp e_value
 
-; CHAR código, f1, ..., f8: carácter de usuario (192-255)
+; CHAR code, r1, ..., r8: user-defined character (192-255)
 s_char: jsr pc, expr_int
         sub #192., r0
         cmp r0, #63.
@@ -231,26 +231,26 @@ s_char: jsr pc, expr_int
         asl r0
         mov r0, @#VGA_UADR
         mov #8., r2
-1$:     jsr pc, coma
+1$:     jsr pc, comma
         jsr pc, expr_int
         mov r0, @#VGA_UDAT
         sob r2, 1$
-        mov #1, @#VGA_CSR       ; UCH: los códigos C0-FF son de usuario
-        jmp fin_stmt
-8$:     jmp e_valor
+        mov #1, @#VGA_CSR       ; UCH: codes C0-FF are user-defined
+        jmp end_stmt
+8$:     jmp e_value
 
-; SOUND frecuencia, volumen [, cuadros]: f en Hz (48 o más; 0 calla), volumen
-; 0-15; con cuadros (1/60 s), espera y calla
+; SOUND frequency, volume [, frames]: f in Hz (48 or more; 0 silences), volume
+; 0-15; with frames (1/60 s), waits and then silences
 s_sound:
         jsr pc, expr_int
         mov r0, r2
-        jsr pc, coma
+        jsr pc, comma
         jsr pc, expr_int
         cmp r0, #15.
         bhi 8$
         mov r0, r3
         clr r4
-        jsr pc, salta_esp
+        jsr pc, skip_sp
         cmp r0, #',
         bne 1$
         inc r5
@@ -270,45 +270,45 @@ s_sound:
         mov r3, @#SOUND_VOL
         tst r4
         beq 9$
-2$:     mov @#VGA_FRM, r0       ; espera R4 cuadros (Esc la corta)
-21$:    tst kb_parar
+2$:     mov @#VGA_FRM, r0       ; wait R4 frames (Esc cuts it short)
+21$:    tst kb_break
         bne 3$
         cmp r0, @#VGA_FRM
         beq 21$
         sob r4, 2$
 3$:     clr @#SOUND_VOL
-9$:     jmp fin_stmt
-8$:     jmp e_valor
+9$:     jmp end_stmt
+8$:     jmp e_value
 
-; POKE dirección, byte
+; POKE address, byte
 s_poke: jsr pc, expr_int
         mov r0, r2
-        jsr pc, coma
+        jsr pc, comma
         jsr pc, expr_int
         movb r0, (r2)
-        jmp fin_stmt
+        jmp end_stmt
 
-; DOKE dirección, palabra
+; DOKE address, word
 s_doke: jsr pc, expr_int
         mov r0, r2
-        jsr pc, coma
+        jsr pc, comma
         jsr pc, expr_int
         bit #1, r2
         bne 8$
         mov r0, (r2)
-        jmp fin_stmt
-8$:     jmp e_valor
+        jmp end_stmt
+8$:     jmp e_value
 
-; SYS dirección: JSR PC a ella (vuelve con RTS PC)
+; SYS address: JSR PC to it (returns with RTS PC)
 s_sys:  jsr pc, expr_int
         mov r5, -(sp)
         jsr pc, (r0)
         mov (sp)+, r5
-        jmp fin_stmt
+        jmp end_stmt
 
 ; KEYB "ES" | "US"
-s_keyb: jsr pc, expr_cad
-        jsr pc, tmp_libera
+s_keyb: jsr pc, expr_str
+        jsr pc, tmp_free
         cmp (r0), #2
         bne 8$
         mov 2(r0), r1
@@ -321,21 +321,21 @@ s_keyb: jsr pc, expr_cad
         inc r1
         cmp r2, #'U*400+'S
         bne 8$
-1$:     mov r1, kb_dist
-        jmp fin_stmt
-8$:     jmp e_valor
+1$:     mov r1, kb_layout
+        jmp end_stmt
+8$:     jmp e_value
 
-; Ficheros: en el paso siguiente
+; Files: in a later step
 s_save:
 s_load:
 s_dir:
-s_kill: jmp e_nodisp
+s_kill: jmp e_unavail
 
-; ---------------------------------------------------------------- datos
-inp_ini: .word 0
+; ---------------------------------------------------------------- data
+inp_start: .word 0
 inp_prog: .word 0
 inp_dat: .word 0
-m_preg: .asciz /? /
-m_repite: .ascii /?REDO FROM START/
+m_quest: .asciz /? /
+m_redo: .ascii /?REDO FROM START/
         .byte 12, 0
         .even

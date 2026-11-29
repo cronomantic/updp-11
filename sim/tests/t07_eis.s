@@ -1,30 +1,30 @@
-; EIS: MUL, DIV, ASH, ASHC, con registro par e impar, operandos en memoria,
-; DIV entre cero y con desbordamiento (los registros no cambian) y
-; desplazamientos a ambos lados. Los flags se guardan con MFPS (NZVC).
-; Valores en octal (hex entre paréntesis).
+; EIS: MUL, DIV, ASH, ASHC, with even and odd registers, memory operands,
+; DIV by zero and with overflow (the registers do not change) and
+; shifts both ways. The flags are saved with MFPS (NZVC).
+; Values in octal (hex in parentheses).
 ;
 ; EXPECT m1hi   17      ; 1750 * 1750 = 1000000 decimal = 000F 4240
 ; EXPECT m1lo   41100
-; EXPECT m1cc   1       ; C: no cabe en 16 bits
-; EXPECT m2     177761  ; MUL impar: -3 * 5 = -15 (FFF1), solo la parte baja
+; EXPECT m1cc   1       ; C: does not fit in 16 bits
+; EXPECT m2     177761  ; odd MUL: -3 * 5 = -15 (FFF1), low part only
 ; EXPECT m2cc   10      ; N
-; EXPECT d1q    11      ; 100 / 7 = 11 resto 1 (64 / 7 = 9 resto 1)
+; EXPECT d1q    11      ; 100 / 7 = 11 remainder 1 (64 / 7 = 9 remainder 1)
 ; EXPECT d1r    1
 ; EXPECT d1cc   0
-; EXPECT d2q    177762  ; -100 / 7 = -14 resto -2 (en decimal)
+; EXPECT d2q    177762  ; -100 / 7 = -14 remainder -2 (in decimal)
 ; EXPECT d2r    177776
 ; EXPECT d2cc   10
-; EXPECT d3hi   0       ; entre cero: R y R+1 sin cambios
+; EXPECT d3hi   0       ; by zero: R and R+1 unchanged
 ; EXPECT d3lo   5
 ; EXPECT d3cc   7       ; Z, V, C
-; EXPECT d4hi   1       ; 200000 / 1 desborda: sin cambios
+; EXPECT d4hi   1       ; 200000 / 1 overflows: unchanged
 ; EXPECT d4lo   0
 ; EXPECT d4cc   2       ; V
 ; EXPECT a1     60      ; 3 << 4
 ; EXPECT a1cc   0
-; EXPECT a2     170000  ; 100000 >> 3 (aritmético)
+; EXPECT a2     170000  ; 100000 >> 3 (arithmetic)
 ; EXPECT a2cc   10
-; EXPECT a3     100000  ; 40000 << 1: cambia el signo
+; EXPECT a3     100000  ; 40000 << 1: the sign changes
 ; EXPECT a3cc   12      ; N, V
 ; EXPECT c1hi   2       ; 0:1 << 21 (17 decimal)
 ; EXPECT c1lo   0
@@ -32,21 +32,21 @@
 ; EXPECT c2hi   177777  ; 100000:0 >> 20 (16 decimal)
 ; EXPECT c2lo   100000
 ; EXPECT c2cc   10
-; EXPECT p1     144     ; MUL con (R4)+ y DIV con @#: 12 * 12 = 144 (10 * 10 = 100), / 3 = 41 (33)
+; EXPECT p1     144     ; MUL with (R4)+ and DIV with @#: 12 * 12 = 144 (10 * 10 = 100), / 3 = 41 (33)
 ; EXPECT p2     41
-; EXPECT p3     ptab+2  ; R4 tras el autoincremento
+; EXPECT p3     ptab+2  ; R4 after the autoincrement
 
         . = 1000
 start:  mov #stack, sp
 
-        mov #1750, r0           ; MUL par
+        mov #1750, r0           ; even MUL
         mul #1750, r0
         mfps r5
         mov r0, @#m1hi
         mov r1, @#m1lo
         movb r5, @#m1cc
 
-        mov #-3, r3             ; MUL impar
+        mov #-3, r3             ; odd MUL
         mul #5, r3
         mfps r5
         mov r3, @#m2
@@ -60,7 +60,7 @@ start:  mov #stack, sp
         mov r1, @#d1r
         movb r5, @#d1cc
 
-        mov #177777, r2         ; DIV negativo: -100 decimal = 37777777634
+        mov #177777, r2         ; negative DIV: -100 decimal = 37777777634
         mov #177634, r3
         div #7, r2
         mfps r5
@@ -68,7 +68,7 @@ start:  mov #stack, sp
         mov r3, @#d2r
         movb r5, @#d2cc
 
-        clr r0                  ; DIV entre cero
+        clr r0                  ; DIV by zero
         mov #5, r1
         div #0, r0
         mfps r5
@@ -76,7 +76,7 @@ start:  mov #stack, sp
         mov r1, @#d3lo
         movb r5, @#d3cc
 
-        mov #1, r2              ; DIV que desborda
+        mov #1, r2              ; DIV that overflows
         clr r3
         div #1, r2
         mfps r5
@@ -115,16 +115,16 @@ start:  mov #stack, sp
         mov r3, @#c2lo
         movb r5, @#c2cc
 
-        mov #ptab, r4           ; operandos en memoria
+        mov #ptab, r4           ; memory operands
         clr r0
         mov #12, r1
         mul (r4)+, r1
         mov r1, @#p1
         clr r0
-        div @#tres, r0
+        div @#three, r0
         mov r0, @#p2
         mov r4, @#p3
-        bic #177760, @#m1cc     ; solo NZVC
+        bic #177760, @#m1cc     ; NZVC only
         bic #177760, @#m2cc
         bic #177760, @#d1cc
         bic #177760, @#d2cc
@@ -138,7 +138,7 @@ start:  mov #stack, sp
         halt
 
 ptab:   .word 12, 0
-tres:   .word 3
+three:  .word 3
 
 m1hi:   .word 0
 m1lo:   .word 0

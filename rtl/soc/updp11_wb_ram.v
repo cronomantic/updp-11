@@ -1,18 +1,18 @@
-// updp11_wb_ram.v - RAM/ROM en bloques internos, esclavo Wishbone B4 pipelined
+// updp11_wb_ram.v - RAM/ROM in internal block RAM, Wishbone B4 pipelined slave
 //
-// Palabras de 16 bits en dos carriles de byte (así cada carril se infiere como
-// RAM de 8 bits y las escrituras de byte no dependen de que la FPGA tenga
-// byte enables). Lectura síncrona: ack el ciclo siguiente, sin stall, 1 acceso
-// por ciclo. Con ROM=1 se ignoran las escrituras (se responden con ack).
+// 16-bit words in two byte lanes (so each lane is inferred as an 8-bit RAM
+// and byte writes do not depend on the FPGA having byte enables). Synchronous
+// read: ack on the next cycle, no stall, 1 access per cycle. With ROM=1
+// writes are ignored (they are answered with ack).
 //
-// El contenido inicial se carga de dos ficheros hex de bytes (carril bajo y
-// alto), una línea por palabra; tools/mkrom.py los genera.
+// The initial contents are loaded from two byte hex files (low and high
+// lane), one line per word; tools/mkrom.py generates them.
 
 module updp11_wb_ram #(
-    parameter WORDS   = 4096,           // potencia de dos
+    parameter WORDS   = 4096,           // power of two
     parameter AW      = 12,             // log2(WORDS)
     parameter ROM     = 0,
-    parameter INIT_LO = "",             // fichero hex del byte bajo ("" = sin iniciar)
+    parameter INIT_LO = "",             // low-byte hex file ("" = uninitialised)
     parameter INIT_HI = ""
 ) (
     input  wire          clk,
@@ -21,7 +21,7 @@ module updp11_wb_ram #(
     input  wire          cyc_i,
     input  wire          stb_i,
     input  wire          we_i,
-    input  wire [AW:1]   adr_i,         // dirección de palabra dentro del bloque
+    input  wire [AW:1]   adr_i,         // word address inside the block
     input  wire [1:0]    sel_i,
     input  wire [15:0]   dat_i,
     output reg  [15:0]   dat_o,

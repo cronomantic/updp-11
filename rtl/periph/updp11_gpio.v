@@ -1,15 +1,14 @@
-// updp11_gpio.v - Puerto de E/S de propósito general, esclavo Wishbone
+// updp11_gpio.v - General-purpose I/O port, Wishbone slave
 //
-// W bits (1 a 16), cada uno entrada o salida. Registros (ventana de 8 bytes):
-//   +0 CSR  bit 7 CHG: alguna entrada ha cambiado; se borra escribiendo 0
-//           bit 6 IE: con IE, CHG pide una interrupción (también si ya estaba
-//           a 1 al poner IE, como en los periféricos de DEC)
-//   +2 DIR  1 = salida
-//   +4 OUT  valor de las salidas (se lee lo escrito)
-//   +6 IN   estado de los pines, sincronizado (solo lectura); los bits de
-//           salida se leen como están en el pin
-// Los bits por encima de W se leen a 0. Solo cuentan para CHG los bits que
-// son entradas.
+// W bits (1 to 16), each one an input or an output. Registers (8-byte window):
+//   +0 CSR  bit 7 CHG: some input has changed; cleared by writing 0
+//           bit 6 IE: with IE, CHG requests an interrupt (also if it was
+//           already 1 when IE is set, as in DEC peripherals)
+//   +2 DIR  1 = output
+//   +4 OUT  output values (reads back what was written)
+//   +6 IN   pin state, synchronised (read only); output bits read as they
+//           are on the pin
+// Bits above W read as 0. Only input bits count for CHG.
 
 module updp11_gpio #(
     parameter W = 8
@@ -44,24 +43,24 @@ module updp11_gpio #(
 
     wire        acc = cyc_i & stb_i;
     wire        wr  = acc & we_i;
-    // Escritura de un registro de W bits por bytes
+    // Byte write of a W-bit register
     wire [15:0] bm  = {{8{sel_i[1]}}, {8{sel_i[0]}}};
     function [W-1:0] merge(input [W-1:0] old);
         reg [15:0] o;
         begin
-            o = old;                    // extendido con ceros
+            o = old;                    // zero-extended
             o = (o & ~bm) | (dat_i & bm);
             merge = o[W-1:0];
         end
     endfunction
 
-    wire        ev    = |((s2 ^ s3) & ~dir);           // cambio en una entrada
+    wire        ev    = |((s2 ^ s3) & ~dir);           // change on an input
     wire        wcsr  = wr && adr_i == 2'd0 && sel_i[0];
     wire        ie_n  = wcsr ? dat_i[6] : ie;
     wire        chg_n = ev | (wcsr ? (chg & dat_i[7]) : chg);
 
-    // Sincronización de los pines; sin reset, para que el estado al salir de
-    // él no cuente como cambio (el reset dura más de 3 ciclos)
+    // Pin synchroniser; no reset, so that the state when leaving reset does
+    // not count as a change (reset lasts more than 3 cycles)
     always @(posedge clk) begin
         s1 <= gpio_i; s2 <= s1; s3 <= s2;
     end
@@ -74,7 +73,7 @@ module updp11_gpio #(
             ack_o <= acc;
             case (adr_i)
             2'd0: dat_o <= {8'h00, chg, ie, 6'd0};
-            2'd1: dat_o <= dir;         // extendidos con ceros
+            2'd1: dat_o <= dir;         // zero-extended
             2'd2: dat_o <= out;
             default: dat_o <= s2;
             endcase
@@ -82,9 +81,10 @@ module updp11_gpio #(
             if (wr && adr_i == 2'd2) out <= merge(out);
             ie  <= ie_n;
             chg <= chg_n;
-            // Petición: en cada cambio con IE, o al poner IE con CHG a 1; se
-            // retira con el ack, al quitar IE o al borrar CHG. Un cambio en el
-            // mismo ciclo que el ack o el borrado vuelve a pedir (no se pierde)
+            // Request: on every change with IE, or when IE is set with CHG at
+            // 1; withdrawn by the ack, by clearing IE or by clearing CHG. A
+            // change in the same cycle as the ack or the clear requests again
+            // (it is not lost)
             if ((ev && ie_n) || (ie_n && !ie && chg))  irq <= 1'b1;
             else if (irq_ack || !ie_n || !chg_n)       irq <= 1'b0;
         end

@@ -1,11 +1,11 @@
-"""Verificación semántica del decodificador.
+"""Semantic verification of the decoder.
 
-1. gen(): genera instrucciones aleatorias con un estado inicial aleatorio y
-   escribe las palabras de cada instrucción para el testbench.
-2. El testbench (tb_updp11_decode.v) pasa cada instrucción por updp11_decode y
-   vuelca las micro-ops emitidas.
-3. check(): ejecuta esas micro-ops con uop_interp y la instrucción con el
-   modelo ISA, y compara registros, PC, PSW, memoria y HALT/WAIT.
+1. gen(): generates random instructions with a random initial state and
+   writes the words of each instruction for the testbench.
+2. The testbench (tb_updp11_decode.v) passes each instruction through
+   updp11_decode and dumps the micro-ops it emits.
+3. check(): runs those micro-ops with uop_interp and the instruction with the
+   ISA model, and compares registers, PC, PSW, memory and HALT/WAIT.
 """
 import os
 import random
@@ -17,14 +17,14 @@ import pdp11_isa  # noqa: E402
 import uop_interp  # noqa: E402
 
 N_CASES = 20000
-EIS = True          # False: core sin EIS (HAS_EIS = 0): MUL, DIV, ASH, ASHC reservadas
+EIS = True          # False: core without EIS (HAS_EIS = 0): MUL, DIV, ASH, ASHC reserved
 SEED = 1234
 
 
 def rand_operand(rnd):
     m = rnd.randrange(8)
     r = rnd.choice([0, 1, 2, 3, 4, 5, 6, 7, 7, 6])
-    if r == 7 and m in (4, 5):          # modos reservados: pocos
+    if r == 7 and m in (4, 5):          # reserved modes: only a few
         if rnd.random() < 0.7:
             m = rnd.choice([0, 1, 2, 3, 6, 7])
     return (m << 3) | r
@@ -32,11 +32,11 @@ def rand_operand(rnd):
 
 def rand_instr(rnd):
     k = rnd.random()
-    if k < 0.32:      # doble operando
+    if k < 0.32:      # double operand
         op = rnd.choice([1, 2, 3, 4, 5, 6])
         return ((rnd.randrange(2) << 15) | (op << 12) |
                 (rand_operand(rnd) << 6) | rand_operand(rnd))
-    if k < 0.52:      # un operando (palabra y byte), SWAB, SXT
+    if k < 0.52:      # single operand (word and byte), SWAB, SXT
         op6 = rnd.choice(list(range(0o50, 0o64)) + [0o03, 0o67])
         b15 = 0 if op6 in (0o03, 0o67) else rnd.randrange(2)
         return (b15 << 15) | (op6 << 6) | rand_operand(rnd)
@@ -48,7 +48,7 @@ def rand_instr(rnd):
         return 0o004000 | (rnd.randrange(8) << 6) | rand_operand(rnd)
     if k < 0.68:      # RTS
         return 0o000200 | rnd.randrange(8)
-    if k < 0.76:      # saltos
+    if k < 0.76:      # branches
         c = rnd.randrange(1, 16)
         return ((c >> 3) << 15) | ((c & 7) << 8) | rnd.randrange(256)
     if k < 0.79:      # SOB
@@ -60,26 +60,26 @@ def rand_instr(rnd):
                            0o000003, 0o000004])
     if k < 0.86:      # RTI, RTT
         return rnd.choice([0o000002, 0o000006])
-    if k < 0.89:      # códigos de condición, SPL
+    if k < 0.89:      # condition codes, SPL
         return rnd.choice([0o000240 | rnd.randrange(32), 0o000230 | rnd.randrange(8)])
     if k < 0.93:      # MTPS, MFPS
         return rnd.choice([0o106400, 0o106700]) | rand_operand(rnd)
     if k < 0.95:      # HALT, WAIT, RESET
         return rnd.choice([0, 1, 5])
-    if k < 0.96:      # fuente inmediata y destino PC (MOV #n,PC, ADD #n,PC...)
+    if k < 0.96:      # immediate source and PC destination (MOV #n,PC, ADD #n,PC...)
         op = rnd.choice([1, 1, 2, 3, 4, 5, 6])
         return ((rnd.randrange(2) << 15) | (op << 12) | (0o27 << 6) |
                 rnd.choice([0o07, 0o07, 0o27, 0o17, 0o37]))
-    if k < 0.975:     # EIS: MUL, DIV, ASH, ASHC (registro par e impar)
+    if k < 0.975:     # EIS: MUL, DIV, ASH, ASHC (even and odd register)
         return 0o070000 | (rnd.randrange(4) << 9) | (rnd.randrange(8) << 6) | rand_operand(rnd)
-    return rnd.randrange(65536)        # cualquier cosa (reservadas, FIS, FPU...)
+    return rnd.randrange(65536)        # anything (reserved, FIS, FPU...)
 
 
 def make_case(i):
-    """Estado inicial e instrucción del caso i (reproducible). None si falla."""
+    """Initial state and instruction of case i (reproducible). None if it fails."""
     for attempt in range(50):
         rnd = random.Random(SEED * 1000003 + i * 101 + attempt)
-        cpu = pdp11_isa.CPU(psw_mmio=False, eis=EIS)      # el intérprete de micro-ops no lo modela
+        cpu = pdp11_isa.CPU(psw_mmio=False, eis=EIS)      # the micro-op interpreter does not model it
         cpu.mem[:] = rnd.randbytes(65536)
         for k in range(7):
             v = rnd.randrange(65536)
@@ -89,7 +89,7 @@ def make_case(i):
         cpu.r[6] &= 0xFFFE if rnd.random() < 0.95 else 0xFFFF
         ipc = rnd.randrange(65536) & (0xFFFF if rnd.random() < 0.01 else 0xFFFE)
         cpu.r[7] = ipc
-        cpu.psw = rnd.randrange(256) & ~0o20          # sin bit T
+        cpu.psw = rnd.randrange(256) & ~0o20          # no T bit
         words = [rand_instr(rnd), rnd.randrange(65536), rnd.randrange(65536)]
         if not ipc & 1:
             for k, w in enumerate(words):
@@ -113,11 +113,11 @@ def gen(path):
         for i in range(N_CASES):
             c = make_case(i)
             if c is None:
-                f.write("ffffffffffffffff\n")      # caso descartado
+                f.write("ffffffffffffffff\n")      # discarded case
                 continue
             _, _, ipc, w = c
             f.write(f"{ipc:04x}{w[0]:04x}{w[1]:04x}{w[2]:04x}\n")
-    print(f"{N_CASES} casos -> {path}")
+    print(f"{N_CASES} cases -> {path}")
 
 
 def parse_dump(path):
@@ -158,7 +158,7 @@ def check(dump_path, max_report=15):
         d = cases.get(i)
         msg = None
         if d is None:
-            msg = "sin volcado del testbench"
+            msg = "no dump from the testbench"
         elif d["err"]:
             msg = "testbench: " + d["err"]
         else:
@@ -167,7 +167,7 @@ def check(dump_path, max_report=15):
             try:
                 pc = uop_interp.run(st, d["uops"], start)
             except uop_interp.UopError as e:
-                msg = f"intérprete: {e}"
+                msg = f"interpreter: {e}"
             else:
                 diffs = []
                 for k in range(7):
@@ -190,16 +190,16 @@ def check(dump_path, max_report=15):
         if msg:
             bad += 1
             if bad <= max_report:
-                print(f"ERROR caso {i}: PC={ipc:04X} instr={words[0]:04X}h ({words[0]:06o}o) {words[1]:04X} "
+                print(f"ERROR case {i}: PC={ipc:04X} instr={words[0]:04X}h ({words[0]:06o}o) {words[1]:04X} "
                       f"{words[2]:04X}: {msg}")
                 if d:
                     for u in d["uops"]:
                         print("      ", u)
-    print("micro-ops por instrucción:", dict(sorted(hist.items())))
+    print("micro-ops per instruction:", dict(sorted(hist.items())))
     if bad:
-        print(f"FAIL: {bad} de {n} casos")
+        print(f"FAIL: {bad} of {n} cases")
         return False
-    print(f"PASS: {n} casos")
+    print(f"PASS: {n} cases")
     return True
 
 

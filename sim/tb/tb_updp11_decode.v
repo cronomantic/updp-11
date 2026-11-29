@@ -1,9 +1,9 @@
-// tb_updp11_decode.v - Vuelca las micro-ops que emite el decodificador
+// tb_updp11_decode.v - Dumps the micro-ops issued by the decoder
 //
-// Para cada caso (ipc y 3 palabras) resetea ID, le presenta la instrucción
-// durante un ciclo y recoge las micro-ops hasta que ID queda inactivo, con
-// contrapresión aleatoria (u_ready). Comprueba que la micro-op de salida no
-// cambia mientras no se acepta. La semántica la comprueba decode_check.py.
+// For each case (ipc and 3 words) it resets ID, presents the instruction for
+// one cycle and collects the micro-ops until ID goes idle, with random
+// backpressure (u_ready). Checks that the output micro-op does not change
+// until it is accepted. decode_check.py checks the semantics.
 `timescale 1ns/1ps
 `include "updp11_defs.vh"
 
@@ -61,7 +61,7 @@ module tb_updp11_decode;
         fi = $fopen(inpath, "r");
         fo = $fopen(outpath, "w");
         if (fi == 0 || fo == 0) begin
-            $display("FAIL: no se pueden abrir los ficheros");
+            $display("FAIL: cannot open the files");
             $finish;
         end
         idx = 0;
@@ -72,7 +72,7 @@ module tb_updp11_decode;
                 rst = 1; q_valid = 0;
                 @(posedge clk); #1;
                 rst = 0;
-                // Presentar la instrucción un ciclo
+                // Present the instruction for one cycle
                 q_pc = line[63:48]; q_w0 = line[47:32]; q_w1 = line[31:16]; q_w2 = line[15:0];
                 q_valid = 3'b111;
                 u_ready = ($random % 4) != 0;
@@ -82,15 +82,15 @@ module tb_updp11_decode;
                 @(posedge clk); #1;
                 q_valid = 0;
                 #1;
-                // La redirección sale registrada, el ciclo siguiente al de empezar
+                // The redirect is registered: it comes out the cycle after the start
                 redir = id_redirect; rpc = id_redirect_pc;
                 $fdisplay(fo, "C %0d %0d %0d %h", idx, consume, redir, rpc);
-                // Recoger micro-ops
+                // Collect micro-ops
                 for (cyc = 0; cyc < 64 && !(idle && cyc > 0); cyc = cyc + 1) begin
                     if (hold && (!u_valid || u_all !== held))
-                        $fdisplay(fo, "X micro-op cambiada sin ser aceptada");
+                        $fdisplay(fo, "X micro-op changed before being accepted");
                     if ((id_redirect && cyc > 0) || q_consume != 0)
-                        $fdisplay(fo, "X redireccion o consumo fuera del ciclo de inicio");
+                        $fdisplay(fo, "X redirect or consume outside the start cycle");
                     hold = u_valid && !u_ready;
                     held = u_all;
                     if (u_valid && u_ready) begin
@@ -102,7 +102,7 @@ module tb_updp11_decode;
                     @(posedge clk); #1;
                     u_ready = ($random % 4) != 0;
                 end
-                if (!idle) $fdisplay(fo, "X ID no termina");
+                if (!idle) $fdisplay(fo, "X ID does not finish");
                 $fdisplay(fo, "E %0d %0d", halted, waiting);
             end
             idx = idx + 1;
@@ -110,7 +110,7 @@ module tb_updp11_decode;
         end
         $fclose(fi);
         $fclose(fo);
-        $display("DUMP: %0d casos", idx);
+        $display("DUMP: %0d cases", idx);
         $finish;
     end
 endmodule

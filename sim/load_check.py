@@ -1,10 +1,10 @@
-"""Prueba de tools/load.py contra el monitor real ejecutándose en el modelo ISA.
+"""Test of tools/load.py against the real monitor running on the ISA model.
 
-El binario de sw/monitor/monitor.s corre en model/pdp11_isa.py con una consola
-DL11 emulada; un puerto serie falso conecta esa consola con load.Monitor.
-Se comprueba: cargar y verificar sw/examples/hello.s y ejecutarlo; cargar un
-programa de varios tramos y cientos de palabras; y que la verificación
-detecta un error de transmisión.
+The sw/monitor/monitor.s binary runs on model/pdp11_isa.py with an emulated
+DL11 console; a fake serial port connects that console to load.Monitor.
+Checked: loading and verifying sw/examples/hello.s and running it; loading a
+program with several runs and hundreds of words; and that verification
+detects a transmission error.
 """
 import os
 import sys
@@ -21,7 +21,7 @@ RCSR, RBUF, XCSR, XBUF = 0o177560, 0o177562, 0o177564, 0o177566
 
 
 class ConsoleCPU(pdp11_isa.CPU):
-    """Modelo ISA con una DL11 por sondeo: transmisión siempre lista."""
+    """ISA model with a polled DL11: transmitter always ready."""
 
     def __init__(self):
         super().__init__()
@@ -29,7 +29,7 @@ class ConsoleCPU(pdp11_isa.CPU):
         self.out = bytearray()
         self.rdone = False
         self.rbuf = 0
-        self.idle = 0           # lecturas de RCSR sin dato
+        self.idle = 0           # RCSR reads with no data
 
     def rb(self, a):
         a &= 0xFFFF
@@ -60,11 +60,11 @@ class ConsoleCPU(pdp11_isa.CPU):
 
 
 class FakePort:
-    """Puerto serie falso: escribir alimenta la consola; leer ejecuta el modelo."""
+    """Fake serial port: writing feeds the console; reading runs the model."""
 
     def __init__(self, cpu, corrupt=None):
         self.cpu = cpu
-        self.corrupt = corrupt          # función bytes -> bytes (errores de línea)
+        self.corrupt = corrupt          # function bytes -> bytes (line errors)
 
     def write(self, data):
         if self.corrupt:
@@ -77,7 +77,7 @@ class FakePort:
         steps = 0
         while not cpu.out and not cpu.halted and steps < 200000:
             if cpu.idle > 3 and not cpu.inq:
-                break                   # el monitor espera teclado
+                break                   # the monitor is waiting for the keyboard
             cpu.step()
             steps += 1
         data = bytes(cpu.out[:n])
@@ -100,7 +100,7 @@ def boot():
 def check():
     ok = True
 
-    # 1. hola.s: cargar, verificar, ejecutar
+    # 1. hello.s: load, verify, run
     cpu = boot()
     mon = load.Monitor(FakePort(cpu), timeout=5)
     mon.sync()
@@ -108,13 +108,13 @@ def check():
     load.load(mon, words, verify=True, log=lambda s: None)
     mon.go(entry)
     out = mon._until(load.PROMPT, 5).decode("latin-1")
-    if "Hola desde el uPDP-11" not in out or entry != 0o1000:
-        print(f"FAIL hola.s: entrada {entry:o}, salida {out!r}")
+    if "Hello from the uPDP-11" not in out or entry != 0o1000:
+        print(f"FAIL hello.s: entry {entry:o}, output {out!r}")
         ok = False
     else:
-        print(f"ok   hola.s: {len(words)} palabras, entrada {entry:06o}, ejecutado")
+        print(f"ok   hello.s: {len(words)} words, entry {entry:06o}, run")
 
-    # 2. Varios tramos y cientos de palabras (líneas D múltiples, E por bloques)
+    # 2. Several runs and hundreds of words (multiple D lines, E in blocks)
     src = "        . = 2000\n" + "".join(f"        .word {(k * 0o1234 + 7) & 0o177777:o}\n"
                                         for k in range(300))
     src += "        . = 10000\n        .word 1, 2, 3\n        .end\n"
@@ -125,12 +125,12 @@ def check():
     load.load(mon, words, verify=True, log=lambda s: None)
     mem_ok = all((cpu.mem[a] | (cpu.mem[a + 1] << 8)) == w for a, w in words.items())
     if not mem_ok:
-        print("FAIL varios tramos: la memoria no coincide")
+        print("FAIL several runs: memory does not match")
         ok = False
     else:
-        print(f"ok   varios tramos: {len(words)} palabras depositadas y verificadas")
+        print(f"ok   several runs: {len(words)} words deposited and verified")
 
-    # 3. Un error de transmisión (una cifra cambiada) lo detecta la verificación
+    # 3. A transmission error (one changed digit) is detected by verification
     hits = {"n": 0}
 
     def corrupt(data):
@@ -147,10 +147,10 @@ def check():
     mon.sync()
     try:
         load.load(mon, words, verify=True, log=lambda s: None)
-        print("FAIL error de transmisión: la verificación no lo ha visto")
+        print("FAIL transmission error: verification did not see it")
         ok = False
     except load.LoadError as e:
-        print(f"ok   error de transmisión detectado: {e}")
+        print(f"ok   transmission error detected: {e}")
 
     print("PASS" if ok else "FAIL")
     return ok

@@ -1,5 +1,5 @@
-// tb_updp11_gpio.v - Puerto GPIO: registros, direcciones, escrituras de byte,
-// detección de cambios e interrupción (con W = 8 y W = 16)
+// tb_updp11_gpio.v - GPIO port: registers, directions, byte writes, change
+// detection and interrupt (with W = 8 and W = 16)
 `timescale 1ns/1ps
 
 module tb_updp11_gpio;
@@ -53,7 +53,7 @@ module tb_updp11_gpio;
             rd(a, d);
             if (d !== v) begin
                 errors = errors + 1;
-                $display("ERROR: %0s: +%0d = %o (%h), esperado %o (%h)", what, a * 2, d, d, v, v);
+                $display("ERROR: %0s: +%0d = %o (%h), expected %o (%h)", what, a * 2, d, d, v, v);
             end
         end
     endtask
@@ -65,83 +65,83 @@ module tb_updp11_gpio;
     task settle; repeat (5) @(posedge clk); endtask
 
     initial begin
-        pins = {W{1'b1}};                   // botones con pull-up
+        pins = {W{1'b1}};                   // buttons with pull-ups
         repeat (6) @(posedge clk);
         @(negedge clk) rst = 0;
         settle;
 
-        // Tras el reset: todo entrada, salidas a 0, sin cambios
-        expect(0, 16'o000000, "CSR tras el reset (sin CHG por el estado inicial)");
-        expect(1, 16'h0000, "DIR tras el reset");
-        expect(2, 16'h0000, "OUT tras el reset");
-        expect(3, M, "IN = pines");
-        check(oe == 0 && o == 0, "pines tras el reset");
+        // After reset: all inputs, outputs at 0, no changes
+        expect(0, 16'o000000, "CSR after reset (no CHG)");
+        expect(1, 16'h0000, "DIR after reset");
+        expect(2, 16'h0000, "OUT after reset");
+        expect(3, M, "IN = pins");
+        check(oe == 0 && o == 0, "pins after reset");
 
-        // DIR y OUT, con escrituras de byte
+        // DIR and OUT, with byte writes
         wr(1, 2'b11, 16'hA5C3);
-        expect(1, 16'hA5C3 & M, "DIR palabra");
+        expect(1, 16'hA5C3 & M, "DIR word");
         wr(1, 2'b01, 16'hFF0F);
-        expect(1, 16'hA50F & M, "DIR byte bajo");
+        expect(1, 16'hA50F & M, "DIR low byte");
         wr(2, 2'b10, 16'h5AFF);
-        expect(2, 16'h5A00 & M, "OUT byte alto");
+        expect(2, 16'h5A00 & M, "OUT high byte");
         wr(2, 2'b11, 16'h1234);
-        expect(2, 16'h1234 & M, "OUT palabra");
-        check(o == (16'h1234 & M) && oe == (16'hA50F & M), "pines de salida");
-        wr(3, 2'b11, 16'h0000);             // IN: solo lectura
-        expect(3, M, "IN no se escribe");
+        expect(2, 16'h1234 & M, "OUT word");
+        check(o == (16'h1234 & M) && oe == (16'hA50F & M), "output pins");
+        wr(3, 2'b11, 16'h0000);             // IN: read only
+        expect(3, M, "IN is not written");
 
-        // Cambio en una salida: no cuenta
-        wr(1, 2'b11, 16'h0001);             // bit 0 salida
+        // Change on an output: does not count
+        wr(1, 2'b11, 16'h0001);             // bit 0 output
         pins[0] = 0; settle;
-        expect(0, 16'o000000, "cambio en un bit de salida");
-        expect(3, M & ~16'h1, "IN ve el pin de salida");
+        expect(0, 16'o000000, "change on an output bit");
+        expect(3, M & ~16'h1, "IN sees the output pin");
 
-        // Cambio en una entrada: CHG; sin IE no hay petición
+        // Change on an input: CHG; without IE there is no request
         pins[1] = 0; settle;
-        expect(0, 16'o000200, "CHG tras un cambio");
-        check(!irq, "sin IE no pide");
-        // Poner IE con CHG a 1: pide (regla de DEC)
+        expect(0, 16'o000200, "CHG after a change");
+        check(!irq, "no request without IE");
+        // Setting IE with CHG at 1 requests (DEC rule)
         wr(0, 2'b01, 16'o000300);
         settle;
-        check(irq, "IE con CHG a 1 pide");
+        check(irq, "IE with CHG at 1 requests");
         @(posedge clk) #1 irq_ack = 1; @(posedge clk) #1 irq_ack = 0;
         settle;
-        check(!irq, "el ack retira la petición");
-        // Borrar CHG (escribir 0 en el bit 7, IE sigue)
+        check(!irq, "ack withdraws the request");
+        // Clear CHG (write 0 to bit 7, IE stays)
         wr(0, 2'b01, 16'o000100);
-        expect(0, 16'o000100, "CHG borrado, IE sigue");
-        // Nuevo cambio con IE: pide
+        expect(0, 16'o000100, "CHG cleared, IE stays");
+        // New change with IE: requests
         pins[W-1] = 0; settle;
-        check(irq, "cambio con IE pide");
-        expect(0, 16'o000300, "CHG con IE");
-        // Borrar CHG retira la petición
+        check(irq, "change with IE requests");
+        expect(0, 16'o000300, "CHG with IE");
+        // Clearing CHG withdraws the request
         wr(0, 2'b01, 16'o000100);
         settle;
-        check(!irq, "borrar CHG retira la petición");
-        // Quitar IE retira la petición
+        check(!irq, "clearing CHG withdraws request");
+        // Clearing IE withdraws the request
         pins[W-1] = 1; settle;
-        check(irq, "otro cambio pide");
+        check(irq, "another change requests");
         wr(0, 2'b01, 16'o000200);
         settle;
-        check(!irq, "quitar IE retira la petición");
-        expect(0, 16'o000200, "CHG sigue sin IE");
+        check(!irq, "clearing IE withdraws request");
+        expect(0, 16'o000200, "CHG stays without IE");
 
-        // Cambio en el mismo ciclo que el ack: vuelve a pedir
+        // Change on the same cycle as the ack: requests again
         wr(0, 2'b01, 16'o000100);
         pins[1] = 1; settle;
-        check(irq, "cambio pide (antes de la carrera)");
-        // Con la petición pendiente, otro cambio que se detecta (3 flancos
-        // después de cambiar el pin) en el mismo ciclo del ack
+        check(irq, "change requests (before race)");
+        // With the request pending, another change that is detected (3 edges
+        // after the pin changes) on the same cycle as the ack
         @(posedge clk) #1 pins[1] = 0;
         repeat (2) @(posedge clk); #1 irq_ack = 1;
         @(posedge clk) #1 irq_ack = 0;
         settle;
-        check(irq, "cambio en el ciclo del ack vuelve a pedir");
+        check(irq, "change during ack requests again");
 
-        check(err == 0 && stall == 0, "err y stall a 0");
+        check(err == 0 && stall == 0, "err and stall at 0");
 
         if (errors == 0) $display("PASS: GPIO W=%0d", W);
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

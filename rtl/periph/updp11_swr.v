@@ -1,10 +1,10 @@
-// updp11_swr.v - Registro de interruptores y de visualización de la consola
+// updp11_swr.v - Console switch register and display register
 //
-// Como el de los paneles de DEC (dirección 177570 en el perfil PDP-11): leerlo
-// da el valor de los interruptores (sw, que fija el panel virtual a través de
-// la interfaz de depuración) y escribirlo cambia el registro de visualización
-// (disp, que el panel muestra en sus luces). Esclavo Wishbone de una palabra,
-// ack al ciclo siguiente.
+// Like the one on DEC front panels (address 177570 (0xFFF8) in the PDP-11
+// profile): reading it returns the switches (sw, set by the virtual panel
+// through the debug interface) and writing it changes the display register
+// (disp, shown by the panel on its lights). One-word Wishbone slave, ack on
+// the next cycle.
 
 module updp11_swr (
     input  wire        clk,
@@ -20,8 +20,8 @@ module updp11_swr (
     output wire        err_o,
     output wire        stall_o,
 
-    input  wire [15:0] sw,              // interruptores
-    output reg  [15:0] disp             // visualización
+    input  wire [15:0] sw,              // switches
+    output reg  [15:0] disp             // display
 );
 
     wire acc = cyc_i & stb_i;

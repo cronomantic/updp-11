@@ -1,9 +1,8 @@
-"""Vectores para la unidad EIS (tb_updp11_eis.v), calculados con el modelo.
+"""Vectors for the EIS unit (tb_updp11_eis.v), computed with the model.
 
-Cada línea: op hi lo src2 res_hi res_lo cc (hex). hi:lo es R:R|1 (o R con
-R impar: el mismo valor en los dos), src2 el operando. Casos aleatorios y de
-borde: cero, -1, 100000, 77777, desbordamientos de DIV, cuentas 0, 15, 16, 31,
-32, 33, 63...
+Each line: op hi lo src2 res_hi res_lo cc (hex). hi:lo is R:R|1 (or R with
+R odd: the same value in both), src2 the operand. Random and edge cases:
+zero, -1, 100000, 77777, DIV overflows, counts 0, 15, 16, 31, 32, 33, 63...
 """
 import os
 import random
@@ -28,7 +27,7 @@ def gen(path, seed=4321):
     for _ in range(N_RAND):
         op = rnd.randrange(4)
         hi, lo, s2 = rnd.randrange(65536), rnd.randrange(65536), rnd.randrange(65536)
-        if op == 1 and rnd.random() < 0.6:      # DIV que no desborda casi siempre
+        if op == 1 and rnd.random() < 0.6:      # DIV that does not overflow, most of the time
             s2 = rnd.randrange(1, 65536)
             q = rnd.randrange(-0x8000, 0x8000)
             d = s2 - 0x10000 if s2 & 0x8000 else s2
@@ -38,13 +37,13 @@ def gen(path, seed=4321):
         if op in (2, 3) and rnd.random() < 0.7:
             s2 = (s2 & ~0o77) | rnd.randrange(64)
         if rnd.random() < 0.05:
-            lo = hi                             # registro impar
+            lo = hi                             # odd register
         cases.append((op, hi, lo, s2))
     with open(path, "w") as f:
         for op, hi, lo, s2 in cases:
             h, lw, cc = eis_calc(op, hi, lo, s2)
             f.write(f"{op:x} {hi:04x} {lo:04x} {s2:04x} {h:04x} {lw:04x} {cc:x}\n")
-    print(f"{len(cases)} vectores -> {path}")
+    print(f"{len(cases)} vectors -> {path}")
 
 
 if __name__ == "__main__":

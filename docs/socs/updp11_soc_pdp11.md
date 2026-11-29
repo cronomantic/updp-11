@@ -1,60 +1,60 @@
 # SoC `updp11_soc_pdp11`
 
-SoC mínimo, perfil «PDP-11 clásico». **Generado** por `tools/socgen.py` desde [socs/pdp11_classic.toml](../../socs/pdp11_classic.toml); ver [socgen.md](../socgen.md).
+Minimal SoC, "classic PDP-11" profile. **Generated** by `tools/socgen.py` from [socs/pdp11_classic.toml](../../socs/pdp11_classic.toml); see [socgen.md](../socgen.md).
 
 | | |
 |---|---|
-| Reloj | 33333333 Hz (parámetro `CLK_HZ`) |
-| CPU | updp11_core_unified, con EIS, arranque en `174000 (F800)` |
-| Memoria | 8 KB de RAM de bloques por defecto (`HAS_SRAM = 0`) |
-| Consola | DL11 a 115200 baudios, con el depurador |
+| Clock | 33333333 Hz (parameter `CLK_HZ`) |
+| CPU | updp11_core_unified, with EIS, starts at `174000 (F800)` |
+| Memory | 8 KB of block RAM by default (`HAS_SRAM = 0`) |
+| Console | DL11 at 115200 baud, with the debugger |
 
-## Mapa
+## Map
 
-| Direcciones | | |
+| Addresses | | |
 |---|---|---|
-| `000000`–`017777` | `0000`–`1FFF` | RAM, 8 KB de bloques (HAS_SRAM = 0) |
-| `000000`–`157777` | `0000`–`DFFF` | RAM, 56 KB en la SRAM serie, con caché (HAS_SRAM = 1) |
+| `000000`–`017777` | `0000`–`1FFF` | RAM, 8 KB of block RAM (HAS_SRAM = 0) |
+| `000000`–`157777` | `0000`–`DFFF` | RAM, 56 KB in the serial SRAM, with cache (HAS_SRAM = 1) |
 | `174000`–`175777` | `F800`–`FBFF` | ROM (monitor), 1 KB |
-| `177560`–`177567` | `FF70`–`FF77` | consola DL11 «con»  vector 060 (30), vector 064 (34), BR4 |
-| `177546`–`177547` | `FF66`–`FF67` | reloj de línea KW11-L «lclk»  vector 100 (40), BR6 |
-| `177570`–`177571` | `FF78`–`FF79` | interruptores / visualización de la consola «swr» |
-| `177776`–`177777` | `FFFE`–`FFFF` | PSW (dentro del core) |
+| `177560`–`177567` | `FF70`–`FF77` | DL11 console 'con'  vector 060 (30), vector 064 (34), BR4 |
+| `177546`–`177547` | `FF66`–`FF67` | KW11-L line clock 'lclk'  vector 100 (40), BR6 |
+| `177570`–`177571` | `FF78`–`FF79` | console switches / display 'swr' |
+| `177776`–`177777` | `FFFE`–`FFFF` | PSW (inside the core) |
 
-## Interrupciones
+## Interrupts
 
-| Petición | Vector | Prioridad |
+| Request | Vector | Priority |
 |---|---|---|
 | con_rx_irq | `000060 (0030)` | BR4 |
 | con_tx_irq | `000064 (0034)` | BR4 |
 | lclk_irq | `000100 (0040)` | BR6 |
 
-A igual prioridad gana la que está antes en la tabla.
+At equal priority, the one earlier in the table wins.
 
-## Registros
+## Registers
 
-**consola DL11 «con» en 177560 (FF70)**
+**DL11 console 'con' at 177560 (FF70)**
 
-| Símbolo | Valor | |
+| Symbol | Value | |
 |---|---|---|
 | `RCSR` | `177560 (FF70)` | 7 DONE, 6 IE |
-| `RBUF` | `177562 (FF72)` | 7-0 carácter; leerlo borra DONE |
+| `RBUF` | `177562 (FF72)` | 7-0 character; reading it clears DONE |
 | `XCSR` | `177564 (FF74)` | 7 READY, 6 IE |
-| `XBUF` | `177566 (FF76)` | escribir envía el carácter |
+| `XBUF` | `177566 (FF76)` | writing sends the character |
 | `VEC_RX` | `000060 (0030)` | vector, BR4 |
 | `VEC_TX` | `000064 (0034)` | vector, BR4 |
 
-**reloj de línea KW11-L «lclk» en 177546 (FF66)**
+**KW11-L line clock 'lclk' at 177546 (FF66)**
 
-| Símbolo | Valor | |
+| Symbol | Value | |
 |---|---|---|
-| `LKS` | `177546 (FF66)` | 7 MONITOR (escribir 0 lo borra), 6 IE |
+| `LKS` | `177546 (FF66)` | 7 MONITOR (writing 0 clears it), 6 IE |
 | `VEC_CLOCK` | `000100 (0040)` | vector, BR6 |
 
-**interruptores / visualización de la consola «swr» en 177570 (FF78)**
+**console switches / display 'swr' at 177570 (FF78)**
 
-| Símbolo | Valor | |
+| Symbol | Value | |
 |---|---|---|
-| `SWR` | `177570 (FF78)` | interruptores (al leer) |
-| `DISP` | `177570 (FF78)` | visualización (al escribir) |
+| `SWR` | `177570 (FF78)` | switches (on read) |
+| `DISP` | `177570 (FF78)` | display (on write) |
 

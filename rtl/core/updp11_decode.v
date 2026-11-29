@@ -1,99 +1,101 @@
-// updp11_decode.v - Etapa ID: decodificación y troceado en micro-ops
+// updp11_decode.v - ID stage: decoding and splitting into micro-ops
 //
-// Ver docs/core.md §4.
+// See docs/core.md, section 4.
 //
-// Dos subetapas:
+// Two sub-stages:
 //
-// - PD (predecodificación): mira la instrucción completa en la cabeza de la
-//   cola de fetch (opcode y hasta dos palabras de extensión), la clasifica,
-//   analiza sus operandos y calcula destinos y constantes. Al empezar la
-//   instrucción la consume entera de la cola y guarda todo eso en registros.
-// - SQ (secuenciador): a partir solo de esos registros emite las micro-ops,
-//   una por ciclo, en un registro de salida con valid/ready. Cada instrucción
-//   se describe con un vector de "fases" presentes; cada fase presente emite
-//   una micro-op y la última lleva u_last.
+// - PD (predecode): looks at the whole instruction at the head of the fetch
+//   queue (opcode and up to two extension words), classifies it, analyses
+//   its operands and computes targets and constants. When the instruction
+//   starts, it consumes it entirely from the queue and stores all of that in
+//   registers.
+// - SQ (sequencer): from those registers only, it emits the micro-ops, one
+//   per cycle, into an output register with valid/ready. Each instruction is
+//   described by a vector of present "phases"; each present phase emits one
+//   micro-op and the last one carries u_last.
 //
-// PD puede empezar una instrucción en el mismo ciclo en que SQ emite la
-// última micro-op de la anterior, así que en régimen normal no se pierde
-// ningún ciclo; la primera micro-op sale el ciclo siguiente al de empezar.
+// PD can start an instruction in the same cycle in which SQ emits the last
+// micro-op of the previous one, so in steady state no cycle is lost; the
+// first micro-op comes out the cycle after the start.
 //
-// - Redirige el fetch (el ciclo siguiente al de empezar, desde un registro)
-//   en las instrucciones con destino conocido en ID: BR, Bxx predicho tomado
-//   (salto hacia atrás), SOB, JMP/JSR con destino absoluto o relativo al PC.
-//   Mientras la redirección está pendiente, PD no empieza nada.
-// - Inyecta la secuencia de trap para: EMT, TRAP, BPT, IOT, instrucciones
-//   reservadas (010), JMP/JSR con modo 0 (004), dirección de instrucción
-//   impar o error de bus en el fetch (004), fallos de etapas posteriores
-//   (trap_req) e interrupciones.
-// - Las interrupciones solo se aceptan entre instrucciones y con el pipeline
-//   vacío (pipe_empty), así q_pc es el PC arquitectónico y el PSW es estable.
+// - Redirects the fetch unit (the cycle after the start, from a register)
+//   for instructions whose target is known in ID: BR, Bxx predicted taken
+//   (backward branch), SOB, JMP/JSR with an absolute or PC-relative target.
+//   While the redirect is pending, PD starts nothing.
+// - Injects the trap sequence for: EMT, TRAP, BPT, IOT, reserved
+//   instructions (010), JMP/JSR with mode 0 (004), odd instruction address or
+//   bus error on fetch (004), faults from later stages (trap_req) and
+//   interrupts.
+// - Interrupts are only accepted between instructions and with the pipeline
+//   empty (pipe_empty), so q_pc is the architectural PC and the PSW is stable.
 //
-// - EIS (HAS_EIS): MUL, DIV, ASH y ASHC. El operando se trata como fuente
-//   (fases P_SPRE..P_SPOST) y después: [LDP] (en la fase P_DLD), la micro-op
-//   de la instrucción (P_OP) y [LO] (en P_ST). Sin HAS_EIS son reservadas.
+// - EIS (HAS_EIS): MUL, DIV, ASH and ASHC. The operand is handled as a source
+//   (phases P_SPRE..P_SPOST) and then: [LDP] (in phase P_DLD), the
+//   instruction micro-op (P_OP) and [LO] (in P_ST). Without HAS_EIS they are
+//   reserved.
 //
-// - Parada (modo consola), para la interfaz de depuración: dbg_halt pide
-//   parar, dbg_run continúa, dbg_step deja empezar una sola instrucción (o la
-//   entrada de una interrupción). HALT y los puntos de ruptura también paran.
-//   Parado, ID no empieza nada y el pipeline se vacía; entonces q_pc es el PC.
-//   Una ruptura se comprueba al empezar la instrucción (registrada, fuera del
-//   camino crítico) y el ciclo siguiente la anula antes de emitir nada y
-//   redirige el fetch a su dirección. HALT y ruptura pueden estar en un camino
-//   especulativo: un vaciado las borra, como antes a HALT.
+// - Halt (console mode), for the debug interface: dbg_halt requests a halt,
+//   dbg_run continues, dbg_step lets a single instruction start (or the entry
+//   of an interrupt). HALT and breakpoints also halt. While halted, ID starts
+//   nothing and the pipeline drains; then q_pc is the PC. A breakpoint is
+//   checked when the instruction starts (registered, off the critical path)
+//   and the next cycle cancels it before anything is emitted and redirects
+//   the fetch unit to its address. HALT and breakpoints may be on a
+//   speculative path: a flush clears them, as it did with HALT before.
 //
-// Pendiente: bit T (traza), MFPI/MTPI (MMU).
+// To do: T bit (trace), MFPI/MTPI (MMU).
 
 `include "updp11_defs.vh"
 
 module updp11_decode #(
-    parameter HAS_EIS = 1               // MUL, DIV, ASH, ASHC (si no, trap a 010)
+    parameter HAS_EIS = 1               // MUL, DIV, ASH, ASHC (otherwise, trap to 010)
 ) (
     input  wire        clk,
     input  wire        rst,
-    input  wire        flush,           // EX/MEM: descartar todo lo de ID
+    input  wire        flush,           // EX/MEM: discard everything in ID
 
-    // Cola de fetch
+    // Fetch queue
     input  wire [2:0]  q_valid,
     input  wire [15:0] q_w0,
     input  wire [15:0] q_w1,
     input  wire [15:0] q_w2,
-    input  wire [1:0]  q_len,           // longitud de la instrucción (del fetch)
+    input  wire [1:0]  q_len,           // instruction length (from fetch)
     input  wire [2:0]  q_err,
     input  wire [15:0] q_pc,
     output wire [1:0]  q_consume,
 
-    // Redirección del fetch desde ID (registrada)
+    // Fetch redirect from ID (registered)
     output reg         id_redirect,
     output reg  [15:0] id_redirect_pc,
 
-    // Fallo en una etapa posterior (llega junto con flush)
+    // Fault in a later stage (arrives together with flush)
     input  wire        trap_req,
     input  wire [15:0] trap_vec,
     input  wire [15:0] trap_pc,
-    input  wire [15:0] trap_ipc,        // dirección de la instrucción que falló (trazas)
+    input  wire [15:0] trap_ipc,        // address of the faulting instruction (traces)
 
-    // Interrupciones
+    // Interrupts
     input  wire        irq_req,
     input  wire [2:0]  irq_pri,
     input  wire [8:2]  irq_vec,
     output wire        irq_ack,
     input  wire [2:0]  psw_prio,
-    input  wire        pipe_empty,      // no hay micro-ops en RR..WB
+    input  wire        pipe_empty,      // no micro-ops in RR..WB
 
-    output wire        stop,            // parada pedida (HALT, ruptura, depurador)
+    output wire        stop,            // halt requested (HALT, breakpoint, debugger)
     output reg         waiting,
 
-    // Depuración (pulsos y comparadores de PC)
+    // Debug (pulses and PC comparators)
     input  wire        dbg_halt,
     input  wire        dbg_run,
     input  wire        dbg_step,
     input  wire [1:0]  dbg_bp_en,
     input  wire [15:0] dbg_bp0,
     input  wire [15:0] dbg_bp1,
-    output wire [1:0]  stop_cause,      // 0 depurador, 1 HALT, 2 ruptura, 3 paso
-    output wire        idle,            // ID sin instrucción en curso ni micro-op pendiente
+    output wire [1:0]  stop_cause,      // 0 debugger, 1 HALT, 2 breakpoint, 3 step
+    output wire        idle,            // ID with no instruction in progress and no micro-op pending
 
-    // Micro-op hacia RR
+    // Micro-op towards RR
     output reg         u_valid,
     input  wire        u_ready,
     output reg  [2:0]  u_kind,
@@ -114,7 +116,7 @@ module updp11_decode #(
     localparam [3:0] ZR = `REG_ZERO, T0 = `REG_T0, T1 = `REG_T1, T2 = `REG_T2,
                      SP = `REG_SP, PC = `REG_PC, PSW = `REG_PSW;
 
-    // Fases de la familia "operandos"
+    // Phases of the "operands" family
     localparam P_SPRE = 0, P_SACC = 1, P_SPOST = 2, P_DPRE = 3, P_DLD = 4,
                P_EA = 5, P_OP = 6, P_ST = 7, P_DPOST = 8, P_JRET = 9,
                P_JPUSH = 10, P_JSPD = 11, P_JSETR = 12, P_JUMP = 13;
@@ -122,11 +124,11 @@ module updp11_decode #(
     localparam C_OPER = 3'd0, C_TRAP = 3'd1, C_RTI = 3'd2, C_RTS = 3'd3,
                C_MARK = 3'd4, C_SOB = 3'd5, C_BCC = 3'd6, C_ONE = 3'd7;
 
-    // Subclases de C_ONE
+    // Subclasses of C_ONE
     localparam O_CCOP = 2'd0, O_SPL = 2'd1, O_RESET = 2'd2;
 
     // =======================================================================
-    // PD: predecodificación de la cabeza de la cola
+    // PD: predecode of the queue head
     // =======================================================================
     wire [15:0] c_ir = q_w0;
     wire [15:0] c_x1 = q_w1;
@@ -165,29 +167,30 @@ module updp11_decode #(
     wire is_mfps  =  b15 && g0 && (op6 == 6'o67);
     wire is_xor   = !b15 && (op3 == 3'd7) && (sm == 3'd4);
     wire is_sob   = !b15 && (op3 == 3'd7) && (sm == 3'd7) && (sr != 3'd7);
-    // EIS: el formato (para la longitud) y la instrucción, si la hay
+    // EIS: the format (for the length) and the instruction, if present
     wire is_eisf  = !b15 && (op3 == 3'd7) && (sm < 3'd4);
     wire is_eis   = is_eisf && (HAS_EIS != 0);
-    wire eis_pair = is_eis && sm[0];            // DIV, ASHC: usan R:R|1
-    wire eis_lo   = is_eis && (sm != 3'd2);     // MUL, DIV, ASHC: escriben R|1
-    // Con R6 o R7, R|1 es el PC (como en SIMH: se lee y se escribe, es decir,
-    // salta). Las micro-ops no leen R7 ni escriben el PC salvo en la última:
-    // el PC se lee de T1 (T1 <- next_pc antes, en la fase P_DPRE) y lo que va
-    // a R7 se escribe en T1 y se copia al PC al final (fase P_DPOST).
+    wire eis_pair = is_eis && sm[0];            // DIV, ASHC: use R:R|1
+    wire eis_lo   = is_eis && (sm != 3'd2);     // MUL, DIV, ASHC: write R|1
+    // With R6 or R7, R|1 is the PC (as in SIMH: it is read and written, that
+    // is, it jumps). Micro-ops do not read R7 nor write the PC except in the
+    // last one: the PC is read from T1 (T1 <- next_pc earlier, in phase
+    // P_DPRE) and what goes to R7 is written to T1 and copied to the PC at the
+    // end (phase P_DPOST).
     wire eis_pcin  = is_eis && ((sr == 3'd7) || (sr == 3'd6 && eis_pair));
     wire eis_pcout = is_eis && ((sr == 3'd7) || (sr == 3'd6 && eis_lo));
     wire [3:0] eis_rhi = (sr == 3'd7) ? T1 : {1'b0, sr};                   // R
     wire [3:0] eis_rlo = ((sr | 3'd1) == 3'd7) ? T1 : {1'b0, sr | 3'd1};   // R|1
-    // Destino de la micro-op principal: con R7 y segunda mitad, esta manda
+    // Destination of the main micro-op: with R7 and a second half, the latter wins
     wire [3:0] eis_rd  = (sr == 3'd7) ? (eis_lo ? ZR : T1) : {1'b0, sr};
 
     wire is_known = is_halt | is_wait | is_rti | is_bpt | is_iot | is_reset |
                     is_jmp | is_rts | is_spl | is_ccop | is_bxx | is_jsr |
                     is_emt | is_trapi | is_sgl | is_mark | is_mtps | is_mfps |
                     is_xor | is_sob | is_dop | is_eis;
-    // Todo lo demás (FIS, FPU, MFPI/MTPI, MFPT, huecos) es reservado.
+    // Everything else (FIS, FPU, MFPI/MTPI, MFPT, gaps) is reserved.
 
-    // Operandos
+    // Operands
     wire a_en = is_dop | is_mtps | is_xor | is_eisf;
     wire d_en = is_dop | is_sgl | is_xor | is_mfps | is_jmp | is_jsr;
     wire [2:0] a_mode = (is_mtps | is_eisf) ? dm : is_xor ? 3'd0 : sm;
@@ -199,7 +202,7 @@ module updp11_decode #(
     wire        a_hx, a_isreg, a_isimm, a_resv, a_pre, a_post;
     wire [15:0] a_immv, a_poff, a_off;
     /* verilator lint_off UNUSEDSIGNAL */
-    wire [15:0] a_pval, d_pval;             // 1, 2, -1 o -2: se guardan 2 bits
+    wire [15:0] a_pval, d_pval;             // 1, 2, -1 or -2: 2 bits are stored
     /* verilator lint_on UNUSEDSIGNAL */
     wire [3:0]  a_pbase, a_base;
     updp11_ea ea_a (
@@ -213,7 +216,7 @@ module updp11_decode #(
 
     wire        d_hx, d_isimm, d_resv, d_pre, d_post;
     /* verilator lint_off UNUSEDSIGNAL */
-    wire        d_isreg;                    // el destino usa d_reg0 / d_pc0
+    wire        d_isreg;                    // the destination uses d_reg0 / d_pc0
     /* verilator lint_on UNUSEDSIGNAL */
     wire [15:0] d_immv, d_poff, d_off;
     wire [3:0]  d_pbase, d_base;
@@ -225,8 +228,8 @@ module updp11_decode #(
     );
     wire d_ext = d_en & d_hx;
 
-    // La longitud llega registrada del fetch (camino crítico: consumir de la
-    // cola); la que sale del análisis de operandos debe coincidir
+    // The length arrives registered from fetch (critical path: consuming from
+    // the queue); the one from the operand analysis must match
     wire [1:0]  len     = q_len;
     /* verilator lint_off UNUSEDSIGNAL */
     wire [1:0]  len_dec = 2'd1 + {1'b0, a_ext} + {1'b0, d_ext};
@@ -234,18 +237,18 @@ module updp11_decode #(
     wire [15:0] next_pc = c_pc + {13'd0, len, 1'b0};
 
     wire a_mem  = a_en & ~a_isreg & ~a_isimm & ~a_resv;
-    wire d_reg0 = d_en & (dm == 3'd0);                  // incluye el PC
+    wire d_reg0 = d_en & (dm == 3'd0);                  // includes the PC
     wire d_pc0  = d_reg0 & (dr == 3'd7);
     wire d_mem  = d_en & ~d_reg0 & ~d_resv;
 
-    // ¿Lee / escribe el destino?
+    // Is the destination read / written?
     wire sgl_clr = is_sgl && (op6 == 6'o50);
     wire sgl_tst = is_sgl && (op6 == 6'o57);
     wire sgl_sxt = is_sgl && (op6 == 6'o67);
     wire d_rd = (is_dop & ~is_mov) | (is_sgl & ~sgl_clr & ~sgl_sxt) | is_xor;
     wire d_wr = (is_dop & (op3 != 3'd2) & (op3 != 3'd3)) | (is_sgl & ~sgl_tst) | is_xor | is_mfps;
 
-    // Operación de ALU
+    // ALU operation
     reg [4:0] aluop;
     always @* begin
         aluop = `ALU_MOV;
@@ -282,11 +285,11 @@ module updp11_decode #(
         end
     end
 
-    // MOV: carga directa al registro destino (sin micro-op de ALU)
+    // MOV: direct load into the destination register (no ALU micro-op)
     wire mov_ld  = is_mov & d_reg0 & ~d_pc0 & a_mem & ~(a_post & (a_reg == dr));
-    // MOV a memoria desde registro: el ST pone los flags
+    // MOV to memory from a register: the ST sets the flags
     wire mov_st  = is_mov & d_mem & ~a_isimm;
-    // Fuente inmediata que choca con el PC leído como destino: pasarla a T0
+    // Immediate source that clashes with the PC read as destination: move it to T0
     wire a_mat   = d_pc0 & d_rd & a_isimm;
 
     // JMP / JSR
@@ -295,23 +298,23 @@ module updp11_decode #(
     wire j_ea     = ~j_known & (is_jsr | (d_post & (d_base != T2)));
     wire jsr_pc   = (sr == 3'd7);
 
-    // Saltos
+    // Branches
     wire [15:0] br_off  = {{7{c_ir[7]}}, c_ir[7:0], 1'b0};
     wire [15:0] br_tgt  = p1 + br_off;
     wire [15:0] sob_tgt = p1 - {9'd0, c_ir[5:0], 1'b0};
     wire [15:0] mark_sp = p1 + {9'd0, c_ir[5:0], 1'b0};
-    wire        br_pred = c_ir[7];                  // hacia atrás: tomado
+    wire        br_pred = c_ir[7];                  // backward: taken
 
-    // Traps de instrucción
-    // Solo cuentan los errores de palabras válidas de la cola (las demás
-    // posiciones pueden conservar bits de peticiones anteriores)
+    // Instruction traps
+    // Only errors on valid queue words count (the other positions may keep
+    // bits from earlier requests)
     wire fetch_bad = q_pc[0] | (q_err[0] & q_valid[0]) |
                      (q_err[1] & q_valid[1] & (len >= 2'd2)) |
                      (q_err[2] & q_valid[2] & (len == 2'd3));
     wire illegal   = jj & d_reg0;
     wire reserved  = ~is_known | ((a_en & a_resv) | (d_en & d_resv));
 
-    reg [15:0] dvec;    // vector del trap de instrucción
+    reg [15:0] dvec;    // instruction trap vector
     always @* begin
         if      (is_emt)   dvec = 16'o030;
         else if (is_trapi) dvec = 16'o034;
@@ -323,7 +326,7 @@ module updp11_decode #(
     wire dec_trap = is_emt | is_trapi | is_bpt | is_iot | illegal | reserved;
     wire p_trap   = fetch_bad | dec_trap;
 
-    // Clase y vector de fases presentes
+    // Class and vector of present phases
     reg [2:0]  cls;
     reg [15:0] pres;
     always @* begin
@@ -334,8 +337,8 @@ module updp11_decode #(
         end else if (is_rti) begin
             cls = C_RTI;  pres = 16'b1111;
         end else if (is_rts) begin
-            // RTS PC no necesita copiar R; RTS SP deja en SP el valor
-            // cargado, sin el incremento (como SIMH)
+            // RTS PC does not need to copy R; RTS SP leaves the loaded value
+            // in SP, without the increment (as SIMH does)
             cls = C_RTS;  pres = (dr == 3'd7) ? 16'b1110 :
                                  (dr == 3'd6) ? 16'b1011 : 16'b1111;
         end else if (is_mark) begin
@@ -369,10 +372,10 @@ module updp11_decode #(
         end
     end
 
-    // Constantes que se guardan para el secuenciador. Cada operando tiene una
-    // sola constante: con puntero previo (pre) es el desplazamiento de esa
-    // carga, y el acceso final es entonces [T2 + 0]; si no, el inmediato o el
-    // desplazamiento del acceso. Lo mismo para la base.
+    // Constants stored for the sequencer. Each operand has a single constant:
+    // with a pointer pre-load (pre) it is the offset of that load, and the
+    // final access is then [T2 + 0]; otherwise, the immediate or the offset of
+    // the access. The same goes for the base.
     wire [15:0] a_k  = a_pre ? a_poff : a_isimm ? a_immv : a_off;
     wire [3:0]  a_rb = a_pre ? a_pbase : a_base;
     wire [15:0] d_k  = is_bxx  ? br_tgt  :
@@ -380,55 +383,55 @@ module updp11_decode #(
                        is_mark ? mark_sp :
                        d_pre   ? d_poff  : d_isimm ? d_immv : d_off;
     wire [3:0]  d_rb = d_pre ? d_pbase : d_base;
-    // Incremento posterior: 1, 2, -1 o -2
-    wire [1:0]  a_pv = {a_pval[15], ~a_pval[0]};       // {negativo, de 2}
+    // Post-increment: 1, 2, -1 or -2
+    wire [1:0]  a_pv = {a_pval[15], ~a_pval[0]};       // {negative, by 2}
     wire [1:0]  d_pv = {d_pval[15], ~d_pval[0]};
 
-    // Fuente de la operación (A)
+    // Operation source (A)
     wire [3:0] a_loc = (a_mem | a_mat) ? T0 : {1'b0, a_reg};
 
-    // Micro-op P_OP, ya resuelta (los operandos sin uso quedan en el registro
-    // cero). Si los dos operandos son inmediatos, B se queda con u_imm.
+    // P_OP micro-op, already resolved (unused operands are set to the zero
+    // register). If both operands are immediate, B keeps u_imm.
     wire       a_useimm = a_en & a_isimm & ~a_mat;
     wire [3:0] op_rs1   = is_mfps ? PSW : (a_en & ~a_useimm) ? a_loc : ZR;
     wire       op_aimm  = ~is_mfps & a_useimm;
-    // MOV no lee el destino: con fuente inmediata y destino PC, B no debe
-    // quitarle u_imm a la fuente
+    // MOV does not read the destination: with an immediate source and PC as
+    // destination, B must not take u_imm away from the source
     wire       op_bimm  = d_en & ~d_mem & d_pc0 & ~is_mov;
-    // EIS: B = R en MUL y ASH; destino R
+    // EIS: B = R in MUL and ASH; destination R
     wire [3:0] op_rs2   = is_eis ? ((sm[0] == 1'b0) ? eis_rhi : ZR) :
                           (!d_en || (d_pc0 && !d_mem)) ? ZR : d_mem ? T1 : {1'b0, dr};
     wire [3:0] op_rd    = is_eis ? eis_rd : !d_wr ? ZR : d_mem ? T1 : {1'b0, dr};
 
-    // Redirección al empezar
+    // Redirect at start
     wire rd_en = (is_bxx && (is_br || br_pred)) || is_sob || (jj && j_known);
 
-    // Vector y PC de retorno de un trap de instrucción. Se apila la dirección
-    // siguiente al opcode (como el hardware real ante una instrucción
-    // reservada); no hay efectos laterales de los operandos.
+    // Vector and return PC of an instruction trap. The address following the
+    // opcode is pushed (as the real hardware does for a reserved
+    // instruction); operands have no side effects.
     wire [15:0] t_vec = fetch_bad ? 16'o004 : dvec;
     wire [15:0] t_pc  = fetch_bad ? q_pc    : p1;
 
-    // Vector de fases: ¿queda como mucho una?
+    // Phase vector: at most one left?
     function one_left;
         input [15:0] v;
         one_left = ((v & (v - 16'd1)) == 16'd0);
     endfunction
 
     // =======================================================================
-    // Registros entre PD y SQ
+    // Registers between PD and SQ
     // =======================================================================
-    reg         busy;                   // quedan micro-ops por emitir
-    reg  [15:0] rem;                    // fases que faltan (la más baja es la actual)
-    reg         last;                   // rem tiene una sola fase
+    reg         busy;                   // micro-ops left to emit
+    reg  [15:0] rem;                    // remaining phases (the lowest is the current one)
+    reg         last;                   // rem has a single phase
     reg  [2:0]  s_cls;
-    reg  [1:0]  s_one;                  // subclase de C_ONE
+    reg  [1:0]  s_one;                  // C_ONE subclass
     reg  [2:0]  s_sr, s_dr;
     /* verilator lint_off UNUSEDSIGNAL */
-    reg  [10:0] s_ir;                   // IR[10:0] (BCC: condición y sentido; CCOP, SPL)
+    reg  [10:0] s_ir;                   // IR[10:0] (BCC: condition and direction; CCOP, SPL)
     /* verilator lint_on UNUSEDSIGNAL */
     reg         s_b15;
-    reg  [15:0] s_pc, s_npc, s_tvec;    // PC de la instrucción, siguiente / de retorno, vector
+    reg  [15:0] s_pc, s_npc, s_tvec;    // instruction PC, next / return PC, vector
     reg  [15:0] s_ak, s_dk;
     reg  [3:0]  s_arb, s_drb, s_aloc;
     reg  [2:0]  s_areg;
@@ -436,12 +439,12 @@ module updp11_decode #(
     reg         s_apre, s_dpre, s_amat, s_movld, s_movst, s_byte, s_jea, s_jsrpc;
     reg  [4:0]  s_aluop;
     reg         s_mtps, s_eis;
-    reg  [3:0]  s_erhi, s_erlo;             // EIS: dónde leer R y R|1 (y escribir R|1)
+    reg  [3:0]  s_erhi, s_erlo;             // EIS: where to read R and R|1 (and write R|1)
     reg  [3:0]  s_op_rs1, s_op_rs2, s_op_rd;
     reg         s_op_aimm, s_op_bimm;
 
     // =======================================================================
-    // SQ: generación de la micro-op de la fase actual
+    // SQ: generation of the micro-op for the current phase
     // =======================================================================
     function [3:0] lowest;
         input [15:0] v;
@@ -454,11 +457,11 @@ module updp11_decode #(
     endfunction
 
     wire [3:0]  cur   = lowest(rem);
-    wire [15:0] rem_n = rem & (rem - 16'd1);    // sin la fase actual
+    wire [15:0] rem_n = rem & (rem - 16'd1);    // without the current phase
 
     wire [15:0] a_pvv = s_apv[1] ? {15'h7FFF, ~s_apv[0]} : {14'd0, s_apv[0], ~s_apv[0]};
     wire [15:0] d_pvv = s_dpv[1] ? {15'h7FFF, ~s_dpv[0]} : {14'd0, s_dpv[0], ~s_dpv[0]};
-    // Acceso final de cada operando
+    // Final access of each operand
     wire [3:0]  a_mb  = s_apre ? T2 : s_arb;
     wire [15:0] a_mo  = s_apre ? 16'h0000 : s_ak;
     wire [3:0]  d_mb  = s_dpre ? T2 : s_drb;
@@ -470,7 +473,7 @@ module updp11_decode #(
     reg [3:0]  g_rd, g_rs1, g_rs2;
     reg [15:0] g_imm;
 
-    task alu;   // rd <- rs1 + imm, sin flags
+    task alu;   // rd <- rs1 + imm, no flags
         input [3:0] rd, rs1;
         input [15:0] imm;
         begin
@@ -503,11 +506,11 @@ module updp11_decode #(
         g_a_imm = 1'b0; g_b_imm = 1'b0; g_imm = 16'h0000; g_setcc = 1'b0;
 
         case (s_cls)
-        // Mismo orden que SIMH: el vector se lee antes de apilar
+        // Same order as SIMH: the vector is read before pushing
         C_TRAP: case (cur)
-            4'd0: alu(T1, ZR, s_npc);                       // T1 <- PC de retorno
-            4'd1: ld(T0, ZR, s_tvec, 1'b0);                 // T0 <- nuevo PC
-            4'd2: ld(`REG_T3, ZR, s_tvec + 16'd2, 1'b0);    // T3 <- nuevo PSW
+            4'd0: alu(T1, ZR, s_npc);                       // T1 <- return PC
+            4'd1: ld(T0, ZR, s_tvec, 1'b0);                 // T0 <- new PC
+            4'd2: ld(`REG_T3, ZR, s_tvec + 16'd2, 1'b0);    // T3 <- new PSW
             4'd3: st(SP, 16'hFFFE, PSW, 1'b0);              // [SP-2] <- PSW
             4'd4: st(SP, 16'hFFFC, T1, 1'b0);               // [SP-4] <- PC
             4'd5: alu(SP, SP, 16'hFFFC);                    // SP <- SP-4
@@ -538,7 +541,7 @@ module updp11_decode #(
         endcase
 
         C_SOB: case (cur)
-            4'd0: alu({1'b0, s_sr}, {1'b0, s_sr}, 16'hFFFF); // R <- R-1, sin flags
+            4'd0: alu({1'b0, s_sr}, {1'b0, s_sr}, 16'hFFFF); // R <- R-1, no flags
             default: begin
                 g_kind = `UK_BR; g_op = {1'b1, `BR_REGNZ}; g_rs1 = {1'b0, s_sr};
                 g_b_imm = 1'b1; g_imm = s_dk;
@@ -626,27 +629,27 @@ module updp11_decode #(
     // =======================================================================
     // Control
     // =======================================================================
-    // Parada: halted (HALT o ruptura, especulativa) y dstop (depurador)
+    // Halt: halted (HALT or breakpoint, speculative) and dstop (debugger)
     reg  halted, dstop;
-    // Causa por separado: la de halted (1 HALT, 2 ruptura), que puede ser
-    // especulativa y borrarse en un vaciado, y la del depurador (0 o 3 paso)
+    // Separate causes: that of halted (1 HALT, 2 breakpoint), which may be
+    // speculative and cleared by a flush, and the debugger's (0, or 3 step)
     reg  [1:0] hcause, dcause;
     assign stop_cause = halted ? hcause : dcause;
-    reg  credit;                        // paso a paso: puede empezar una
-    reg  skip;                          // no comprobar la ruptura en la siguiente
-    reg  s_bpk;                         // la instrucción que acaba de empezar es una ruptura
+    reg  credit;                        // single step: one may start
+    reg  skip;                          // do not check the breakpoint on the next one
+    reg  s_bpk;                         // the instruction that just started is a breakpoint
     assign stop = halted | dstop;
-    wire hold_go  = stop && !credit;    // parado: no empezar nada
+    wire hold_go  = stop && !credit;    // halted: start nothing
     wire bpkill   = s_bpk;
     wire bp_match = (dbg_bp_en[0] && q_pc == dbg_bp0) || (dbg_bp_en[1] && q_pc == dbg_bp1);
 
     wire out_free = ~u_valid | u_ready;
     wire emit     = !flush && !trap_req && busy && out_free && !bpkill;
-    wire sq_free  = !busy || (emit && last);    // SQ acepta otra instrucción
+    wire sq_free  = !busy || (emit && last);    // SQ accepts another instruction
 
-    // Con una interrupción pendiente de prioridad suficiente, ID deja de
-    // empezar instrucciones para que el pipeline se vacíe; entonces decide con
-    // el PSW ya exacto (si la prioridad cambió entretanto, sigue sin más).
+    // With an interrupt pending at sufficient priority, ID stops starting
+    // instructions so that the pipeline drains; it then decides with the PSW
+    // already exact (if the priority changed meanwhile, it simply continues).
     wire irq_want = irq_req && !hold_go && (irq_pri > psw_prio);
     wire irq_take = irq_want && !busy && !u_valid && !id_redirect && pipe_empty && !bpkill;
     wire can_go   = sq_free && !hold_go && !waiting && !irq_want && !id_redirect && !bpkill &&
@@ -683,7 +686,7 @@ module updp11_decode #(
             s_tvec      <= trap_vec;
             s_npc       <= trap_pc;
             s_pc        <= trap_ipc;
-            // HALT/WAIT vistos en un camino especulativo no cuentan
+            // HALT/WAIT seen on a speculative path do not count
             halted      <= 1'b0;
             waiting     <= 1'b0;
         end else begin
@@ -691,8 +694,8 @@ module updp11_decode #(
             id_redirect <= 1'b0;
             s_bpk       <= 1'b0;
 
-            // ---- Ruptura: anular la instrucción que acaba de empezar y volver
-            // a pedir su dirección (sustituye a la redirección que ella pidió)
+            // ---- Breakpoint: cancel the instruction that just started and
+            // request its address again (replaces the redirect it asked for)
             if (bpkill) begin
                 busy           <= 1'b0;
                 halted         <= 1'b1;
@@ -702,7 +705,7 @@ module updp11_decode #(
                 id_redirect_pc <= s_pc;
             end
 
-            // ---- SQ: emitir la micro-op de la fase actual
+            // ---- SQ: emit the micro-op of the current phase
             if (emit) begin
                 u_valid   <= 1'b1;
                 u_kind    <= g_kind;
@@ -723,7 +726,7 @@ module updp11_decode #(
                 if (last) busy <= 1'b0;
             end
 
-            // ---- PD -> SQ: empezar una instrucción (o una interrupción)
+            // ---- PD -> SQ: start an instruction (or an interrupt)
             if (irq_take) begin
                 credit   <= 1'b0;
                 skip     <= 1'b0;
@@ -786,10 +789,10 @@ module updp11_decode #(
             end
         end
 
-        // ---- Órdenes del depurador (también durante un vaciado)
+        // ---- Debugger commands (also during a flush)
         if (!rst) begin
-            // (una parada especulativa en curso, HALT o ruptura, no cuenta: se
-            // puede borrar en un vaciado y la petición se perdería)
+            // (a speculative halt in progress, HALT or breakpoint, does not
+            // count: it may be cleared by a flush and the request would be lost)
             if (dbg_halt && !dstop) begin
                 dstop  <= 1'b1;
                 dcause <= 2'd0;
@@ -812,7 +815,7 @@ module updp11_decode #(
 `ifdef SIMULATION
     always @(posedge clk)
         if (!rst && q_valid[0] && len_dec != q_len)
-            $display("FAIL: updp11_decode: q_len=%0d y el análisis de operandos da %0d (instrucción %o, t=%0t)",
+            $display("FAIL: updp11_decode: q_len=%0d but the operand analysis gives %0d (instruction %o, t=%0t)",
                      q_len, len_dec, q_w0, $time);
 `endif
 

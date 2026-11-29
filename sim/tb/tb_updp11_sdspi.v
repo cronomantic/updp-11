@@ -1,13 +1,13 @@
-// tb_updp11_sdspi.v - Controlador SPI de la SD contra el modelo de tarjeta
+// tb_updp11_sdspi.v - SD card SPI controller against the card model
 //
-// Inicialización (SDHC o SDSC según HC) y bloques aleatorios de escritura y
-// lectura contra un espejo, con esperas aleatorias del que entrega o recoge
-// los bytes.
+// Initialization (SDHC or SDSC depending on HC) and random block writes and
+// reads against a mirror, with random waits on the side that supplies or
+// collects the bytes.
 `timescale 1ns/1ps
 
 module tb_updp11_sdspi;
     parameter HC = 1;
-    parameter N  = 40;                  // operaciones
+    parameter N  = 40;                  // operations
 
     reg clk = 0, rst = 1;
     always #16 clk = ~clk;
@@ -49,15 +49,15 @@ module tb_updp11_sdspi;
             acc = 0;
             while (nb < 512) begin
                 @(negedge clk);
-                if (acc) wr_valid = 0;                      // tomado en la subida anterior
+                if (acc) wr_valid = 0;                      // taken on the previous rising edge
                 if (!wr_valid && ({$random} % 3 != 0)) begin wr_valid = 1; wr_data = $random; end
                 @(posedge clk);
-                acc = wr_valid && wr_ready;                 // valores de antes del flanco
+                acc = wr_valid && wr_ready;                 // values from before the edge
                 if (acc) begin mirror[b * 512 + nb] = wr_data; nb = nb + 1; end
             end
             @(negedge clk) wr_valid = 0;
             while (!done) @(posedge clk);
-            if (err) begin errors = errors + 1; $display("ERROR: escritura del bloque %0d con err", b); end
+            if (err) begin errors = errors + 1; $display("ERROR: write of block %0d with err", b); end
             known[b] = 1;
         end
     endtask
@@ -73,15 +73,15 @@ module tb_updp11_sdspi;
                 if (rd_valid && rd_ready) begin
                     if (known[b] && rd_data !== mirror[b * 512 + nb]) begin
                         errors = errors + 1;
-                        if (errors <= 10) $display("ERROR: bloque %0d byte %0d: %h, esperado %h",
+                        if (errors <= 10) $display("ERROR: block %0d byte %0d: %h, expected %h",
                                                    b, nb, rd_data, mirror[b * 512 + nb]);
                     end
                     nb = nb + 1;
                 end
             end
             rd_ready = 0;
-            if (err) begin errors = errors + 1; $display("ERROR: lectura del bloque %0d con err", b); end
-            if (nb != 512) begin errors = errors + 1; $display("ERROR: %0d bytes leídos", nb); end
+            if (err) begin errors = errors + 1; $display("ERROR: read of block %0d with err", b); end
+            if (nb != 512) begin errors = errors + 1; $display("ERROR: %0d bytes read", nb); end
         end
     endtask
 
@@ -90,7 +90,7 @@ module tb_updp11_sdspi;
         @(negedge clk) rst = 0;
         wait (ready || init_err);
         if (init_err || hc != HC) begin
-            errors = errors + 1; $display("ERROR: inicialización (init_err=%b hc=%b)", init_err, hc);
+            errors = errors + 1; $display("ERROR: initialization (init_err=%b hc=%b)", init_err, hc);
         end else begin
             for (i = 0; i < N; i = i + 1) begin
                 k = {$random} % 64;
@@ -98,11 +98,11 @@ module tb_updp11_sdspi;
                 op_read(k);
             end
         end
-        $display("HC=%0d: %0d operaciones", HC, N);
+        $display("HC=%0d: %0d operations", HC, N);
         if (errors == 0 && card.errors == 0) $display("PASS");
-        else $display("FAIL: %0d errores (modelo: %0d)", errors, card.errors);
+        else $display("FAIL: %0d errors (model: %0d)", errors, card.errors);
         $finish;
     end
 
-    initial begin #500_000_000; $display("FAIL: tiempo agotado"); $finish; end
+    initial begin #500_000_000; $display("FAIL: timeout"); $finish; end
 endmodule

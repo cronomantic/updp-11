@@ -1,30 +1,30 @@
-// tb_updp11_cache.v - Caché write-back + controlador SQI + modelo de la 23AA02M
+// tb_updp11_cache.v - Write-back cache + SQI controller + 23AA02M model
 //
-// Un maestro Wishbone pipelined aleatorio (peticiones seguidas o con huecos,
-// escrituras de palabra y de byte) contra un espejo de la memoria. Las
-// direcciones se concentran en pocos índices de la caché con etiquetas
-// distintas, para forzar fallos por conflicto y escrituras de víctimas sucias;
-// también hay tramos secuenciales y accesos sin caché (desde 160000) a un
-// esclavo con stall y latencia aleatorios. Comprueba datos y orden de las
-// respuestas, y que al esclavo sin caché solo le llega una petición cada vez.
+// A random pipelined Wishbone master (back-to-back requests or with gaps,
+// word and byte writes) against a mirror of the memory. The addresses are
+// concentrated on a few cache indices with different tags, to force conflict
+// misses and dirty victim write-backs; there are also sequential runs and
+// uncached accesses (from 160000 / 0xE000) to a slave with random stall and
+// latency. Checks the data and order of the responses, and that the uncached
+// slave only ever sees one request at a time.
 `timescale 1ns/1ps
 
 module tb_updp11_cache;
     parameter HALF = 1;
-    parameter KB   = 8;                 // tamaño de la caché
-    parameter PAW  = 16;                // 16, o 18 con los registros de mapeo
-    localparam integer CW = (PAW == 16) ? 'o70000 : 'o370000;  // palabras con caché (hasta TOP)
-    localparam integer MW = 1 << (PAW - 1);             // palabras del espacio físico
-    localparam integer LWORDS = KB * 512;               // palabras de la caché
+    parameter KB   = 8;                 // cache size
+    parameter PAW  = 16;                // 16, or 18 with the mapping registers
+    localparam integer CW = (PAW == 16) ? 'o70000 : 'o370000;  // cached words (up to TOP)
+    localparam integer MW = 1 << (PAW - 1);             // words of the physical space
+    localparam integer LWORDS = KB * 512;               // words in the cache
     localparam integer LINES  = KB * 64;
-    localparam integer NT     = (CW + LWORDS - 1) / LWORDS;      // etiquetas con RAM debajo
-    localparam integer NTAG   = (NT < 7) ? NT : 7;              // etiquetas en conflicto
-    parameter N    = 4000;              // peticiones
+    localparam integer NT     = (CW + LWORDS - 1) / LWORDS;      // tags with RAM behind them
+    localparam integer NTAG   = (NT < 7) ? NT : 7;              // conflicting tags
+    parameter N    = 4000;              // requests
 
     reg clk = 0, rst = 1;
     always #16 clk = ~clk;
 
-    // Maestro
+    // Master
     reg         cyc = 0, stb = 0, we = 0;
     reg  [PAW-1:1] adr = 0;
     reg  [1:0]  sel = 0;
@@ -32,7 +32,7 @@ module tb_updp11_cache;
     wire [15:0] s_dat;
     wire        s_ack, s_err, s_stall;
 
-    // Esclavo sin caché
+    // Uncached slave
     wire        m_cyc, m_stb, m_we;
     wire [PAW-1:1] m_adr;
     wire [1:0]  m_sel;
@@ -73,7 +73,7 @@ module tb_updp11_cache;
 
     sram_23aa02m mem (.cs_n(cs_d), .sck(sck_d), .sio(sio));
 
-    // Espejo: todo el espacio físico (la parte sin caché es la memoria del esclavo)
+    // Mirror: the whole physical space (the uncached part is the slave's memory)
     reg  [15:0] mirror [0:MW-1];
     integer     i, errors = 0;
     reg  [15:0] v;
@@ -90,7 +90,7 @@ module tb_updp11_cache;
         end
     end
 
-    // ---- Esclavo sin caché: stall y latencia aleatorios, una petición cada vez
+    // ---- Uncached slave: random stall and latency, one request at a time
     reg         u_pend = 0;
     integer     u_cnt;
     reg  [PAW-1:1] u_adr;
@@ -107,19 +107,19 @@ module tb_updp11_cache;
         if (m_cyc && m_stb && !m_stall) begin
             if (u_pend || m_ack) begin
                 errors = errors + 1;
-                $display("ERROR (t=%0t): segunda petición al esclavo sin caché con una pendiente", $time);
+                $display("ERROR (t=%0t): second request to the uncached slave with one pending", $time);
             end
             if (m_adr < CW) begin
                 errors = errors + 1;
-                $display("ERROR (t=%0t): dirección con caché %o al decodificador (we=%b)", $time, {m_adr, 1'b0}, m_we);
+                $display("ERROR (t=%0t): cached address %o sent to the decoder (we=%b)", $time, {m_adr, 1'b0}, m_we);
             end
             u_pend <= 1'b1; u_cnt <= {$random} % 4; u_adr <= m_adr; u_we <= m_we;
-            // la escritura del espejo la hace el maestro al aceptarse en la caché
+            // the master updates the mirror when the cache accepts the write
         end
         m_stall <= ({$random} % 3 == 0);
     end
 
-    // ---- Maestro
+    // ---- Master
     reg  [15:0] qexp [0:4095];
     reg         qrd  [0:4095];
     reg  [PAW-1:1] qadr [0:4095];
@@ -131,17 +131,17 @@ module tb_updp11_cache;
     task gen;
         begin
             r = {$random} % 100;
-            if (r < 25)                 // conflictos: pocos índices, hasta 7 etiquetas
+            if (r < 25)                 // conflicts: few indices, up to 7 tags
                 na = ({$random} % NTAG) * LWORDS + idxs[{$random} % 4] * 8 + {$random} % 8;
-            else if (r < 40)            // la misma (lectura tras escritura)
+            else if (r < 40)            // the same one (read after write)
                 na = (last < CW) ? last : 0;
-            else if (r < 50)            // la misma línea
+            else if (r < 50)            // the same line
                 na = (last < CW) ? last ^ ({$random} % 4) : 0;
-            else if (r < 85)            // secuencial
+            else if (r < 85)            // sequential
                 na = (last + 1 < CW) ? last + 1 : 0;
-            else if (r < 92)            // cualquier sitio con caché
+            else if (r < 92)            // anywhere cached
                 na = {$random} % CW;
-            else                        // sin caché
+            else                        // uncached
                 na = CW + ({$random} % 16);
             last = na;
             adr <= na;
@@ -155,16 +155,16 @@ module tb_updp11_cache;
     always @(posedge clk) begin
         if (!rst) begin
             cyc_n = cyc_n + 1;
-            // Respuestas, en orden
+            // Responses, in order
             if (s_ack || s_err) begin
                 if (qh == qt) begin
-                    errors = errors + 1; $display("ERROR: respuesta sin petición");
+                    errors = errors + 1; $display("ERROR: response without a request");
                 end else begin
-                    if (s_err) begin errors = errors + 1; $display("ERROR: err en %o", {qadr[qh % 4096], 1'b0}); end
+                    if (s_err) begin errors = errors + 1; $display("ERROR: err at %o", {qadr[qh % 4096], 1'b0}); end
                     if (qrd[qh % 4096] && s_dat !== qexp[qh % 4096]) begin
                         errors = errors + 1;
                         if (errors <= 10)
-                            $display("ERROR: lectura %o = %o (%h), esperado %o (%h)",
+                            $display("ERROR: read %o = %o (%h), expected %o (%h)",
                                      {qadr[qh % 4096], 1'b0}, s_dat, s_dat,
                                      qexp[qh % 4096], qexp[qh % 4096]);
                     end
@@ -172,7 +172,7 @@ module tb_updp11_cache;
                     nresp = nresp + 1;
                 end
             end
-            // Petición aceptada
+            // Request accepted
             if (stb && !s_stall) begin
                 qrd[qt % 4096]  = !we;
                 qadr[qt % 4096] = adr;
@@ -186,7 +186,7 @@ module tb_updp11_cache;
                 qt = qt + 1;
                 nreq = nreq + 1;
             end
-            // Siguiente petición
+            // Next request
             if (!stb || !s_stall) begin
                 if (nreq + (stb ? 1 : 0) < N && ({$random} % 10 < 8)) begin
                     cyc <= 1'b1; stb <= 1'b1; gen;
@@ -196,7 +196,7 @@ module tb_updp11_cache;
         end
     end
 
-    // Cobertura (mira dentro de la caché: no con la netlist, -DNETLIST)
+    // Coverage (looks inside the cache: not with the netlist, -DNETLIST)
     integer c_miss = 0, c_wb = 0, c_unc = 0, c_rep = 0, c_lw = 0, c_lw2 = 0, c_hit = 0;
 `ifndef NETLIST
     always @(posedge clk) begin
@@ -215,22 +215,22 @@ module tb_updp11_cache;
     initial begin
         idxs[0] = 0; idxs[1] = 1; idxs[2] = LINES * 3 / 5; idxs[3] = LINES - 1;
         repeat (3) @(posedge clk);
-        @(negedge clk) rst = 0;           // lejos del flanco activo (netlist)
+        @(negedge clk) rst = 0;           // away from the active edge (netlist)
         t_start = $time;
         wait (nresp == N);
         repeat (5) @(posedge clk);
-        if (qh != qt) begin errors = errors + 1; $display("ERROR: %0d respuestas pendientes", qt - qh); end
-        $display("KB=%0d HALF=%0d: %0d peticiones (%0d lecturas) en %0d ciclos", KB, HALF, N, nrd, ($time - t_start) / 32);
-        $display("aciertos %0d, fallos %0d, víctimas sucias %0d, sin caché %0d, repetidas %0d, adelantos %0d + %0d",
+        if (qh != qt) begin errors = errors + 1; $display("ERROR: %0d responses pending", qt - qh); end
+        $display("KB=%0d HALF=%0d: %0d requests (%0d reads) in %0d cycles", KB, HALF, N, nrd, ($time - t_start) / 32);
+        $display("hits %0d, misses %0d, dirty victims %0d, uncached %0d, replayed %0d, forwards %0d + %0d",
                  c_hit, c_miss, c_wb, c_unc, c_rep, c_lw, c_lw2);
         if (errors == 0 && mem.errors == 0) $display("PASS");
-        else $display("FAIL: %0d errores (modelo: %0d)", errors, mem.errors);
+        else $display("FAIL: %0d errors (model: %0d)", errors, mem.errors);
         $finish;
     end
 
     initial begin
         #200000000;
-        $display("FAIL: tiempo agotado (%0d de %0d respuestas)", nresp, N);
+        $display("FAIL: timeout (%0d of %0d responses)", nresp, N);
         $finish;
     end
 endmodule

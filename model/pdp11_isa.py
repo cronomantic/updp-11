@@ -1,29 +1,29 @@
-"""Modelo de referencia del juego de instrucciones PDP-11 (nivel ISA).
+"""Reference model of the PDP-11 instruction set (ISA level).
 
-Escrito de forma independiente al RTL, al estilo de SIMH: el PC es un registro
-más (así #n, @#a, a y @a salen solos de los modos 2, 3, 6 y 7), y cada
-instrucción se ejecuta en el orden natural del manual. Semántica de un
-PDP-11/40 (la fuente de "OPR R,(R)+" es el valor inicial de R) con las
-desviaciones documentadas de esta implementación:
+Written independently of the RTL, in the style of SIMH: the PC is just another
+register (so #n, @#a, a and @a come out of modes 2, 3, 6 and 7 by themselves),
+and each instruction runs in the natural order of the manual. PDP-11/40
+semantics (the source of "OPR R,(R)+" is the initial value of R) with the
+documented deviations of this implementation:
 
-  - -(PC) y @-(PC) son modos reservados (trap a 010).
-  - SOB con R7 es reservado (trap a 010).
-  - Todo trap de instrucción (EMT, TRAP, BPT, IOT, reservada, JMP/JSR modo 0)
-    ocurre antes de cualquier efecto lateral y apila la dirección siguiente
-    al opcode.
-  - Dirección de instrucción impar: trap a 004 apilando el PC impar.
-  - EIS (MUL, DIV, ASH, ASHC) como SIMH (pdp11_cpu.c, J11/11-70); con
-    eis=False son reservadas. FIS, FPU, MFPI/MTPI, MFPT: reservados (trap a 010).
-  - PSW mapeado en 177776 (psw_mmio=True): las escrituras no cambian el bit T.
-  - Con odd_trap=True, un acceso de palabra impar a un dato, o un acceso a la
-    zona inexistente nxm=(desde, hasta), provoca un trap a 004 que apila la
-    dirección siguiente a la instrucción completa; los efectos laterales ya
-    hechos se quedan (como el core; los programas de prueba evitan los casos
-    en que el orden importa). Con odd_trap=False lanza OddAddress / NXM.
-  - Un fetch en dirección impar o inexistente: trap a 004 apilando su dirección.
+  - -(PC) and @-(PC) are reserved modes (trap to 010).
+  - SOB with R7 is reserved (trap to 010).
+  - Every instruction trap (EMT, TRAP, BPT, IOT, reserved, JMP/JSR mode 0)
+    happens before any side effect and pushes the address following the
+    opcode.
+  - Odd instruction address: trap to 004 pushing the odd PC.
+  - EIS (MUL, DIV, ASH, ASHC) as in SIMH (pdp11_cpu.c, J11/11-70); with
+    eis=False they are reserved. FIS, FPU, MFPI/MTPI, MFPT: reserved (trap to 010).
+  - PSW mapped at 177776 (psw_mmio=True): writes do not change the T bit.
+  - With odd_trap=True, an odd word data access, or an access to the
+    non-existent range nxm=(from, to), causes a trap to 004 that pushes the
+    address following the whole instruction; side effects already done
+    remain (as in the core; the test programs avoid the cases where the order
+    matters). With odd_trap=False it raises OddAddress / NXM.
+  - A fetch at an odd or non-existent address: trap to 004 pushing its address.
 
-Uso: cpu = CPU(); cpu.r[...] = ...; cpu.mem[...]; cpu.step()
-Un acceso de palabra a dirección impar en un dato lanza OddAddress.
+Usage: cpu = CPU(); cpu.r[...] = ...; cpu.mem[...]; cpu.step()
+A word data access at an odd address raises OddAddress.
 """
 
 from alu_ref import alu, OP
@@ -36,7 +36,7 @@ class OddAddress(Exception):
 
 
 class NXM(Exception):
-    """Acceso a memoria inexistente."""
+    """Access to non-existent memory."""
 
 
 class _FetchFault(Exception):
@@ -44,7 +44,7 @@ class _FetchFault(Exception):
 
 
 def n_ext(ir):
-    """Palabras de extensión que usa la instrucción ir."""
+    """Extension words used by instruction ir."""
     def ext(field):
         m, r = (field >> 3) & 7, field & 7
         return int(m in (6, 7) or (r == 7 and m in (2, 3)))
@@ -75,11 +75,11 @@ def sext8(v):
 
 
 def eis_calc(op, hi, lo, src2):
-    """MUL (0), DIV (1), ASH (2), ASHC (3) como SIMH (pdp11_cpu.c).
+    """MUL (0), DIV (1), ASH (2), ASHC (3) as in SIMH (pdp11_cpu.c).
 
-    hi = R, lo = R|1 (con R impar, el mismo valor), src2 = operando.
-    Devuelve (nuevo R, nuevo R|1, NZVC). Si DIV falla, R y R|1 vuelven tal
-    cual. ASH no usa lo y devuelve lo sin cambios.
+    hi = R, lo = R|1 (with R odd, the same value), src2 = operand.
+    Returns (new R, new R|1, NZVC). If DIV fails, R and R|1 come back
+    unchanged. ASH does not use lo and returns it unchanged.
     """
     def s16(v):
         return v - 0x10000 if v & 0x8000 else v
@@ -103,7 +103,7 @@ def eis_calc(op, hi, lo, src2):
             s, d2 = s32(src), s16(src2)
             q = abs(s) // abs(d2)
             if (s < 0) != (d2 < 0):
-                q = -q                              # división de C: hacia cero
+                q = -q                              # C division: toward zero
             n = q < 0
             if not (-0o100000 <= q <= 0o77777):
                 v = 1
@@ -167,7 +167,7 @@ class CPU:
         self.waiting = False
         self.psw_mmio = psw_mmio
         self.odd_trap = odd_trap
-        self.nxm = nxm            # (desde, hasta): rango de bytes inexistente
+        self.nxm = nxm            # (from, to): non-existent byte range
         self.eis = eis
         self.resets = 0
 
@@ -175,12 +175,12 @@ class CPU:
         if self.nxm and self.nxm[0] <= a < self.nxm[1]:
             raise NXM(a)
 
-    # ---------------------------------------------------------------- memoria
+    # ---------------------------------------------------------------- memory
     def is_psw(self, a):
         return self.psw_mmio and (a & 0xFFFE) == self.PSW_ADDR
 
     def set_psw_mmio(self, v):
-        self.psw = (v & ~0o20) | (self.psw & 0o20)      # el bit T no se escribe
+        self.psw = (v & ~0o20) | (self.psw & 0o20)      # the T bit is not written
 
     def rw(self, a):
         a &= M16
@@ -224,7 +224,7 @@ class CPU:
         a = self.r[7]
         if a & 1 or (self.nxm and self.nxm[0] <= a < self.nxm[1]):
             raise _FetchFault(a)
-        v = self.mem[a] | (self.mem[(a + 1) & M16] << 8)   # el fetch no ve el PSW mapeado
+        v = self.mem[a] | (self.mem[(a + 1) & M16] << 8)   # the fetch does not see the mapped PSW
         self.r[7] = (self.r[7] + 2) & M16
         return v
 
@@ -236,9 +236,9 @@ class CPU:
     def set_cc(self, cc):
         self.psw = (self.psw & ~0xF) | (cc & 0xF)
 
-    # ---------------------------------------------------------------- operandos
+    # ---------------------------------------------------------------- operands
     def ea(self, mode, reg, byte):
-        """Dirección efectiva (modos 1..7), con sus efectos laterales."""
+        """Effective address (modes 1..7), with its side effects."""
         inc = 1 if (byte and reg < 6) else 2
         r = self.r
         if mode == 1:
@@ -267,14 +267,14 @@ class CPU:
         if mode == 7:
             x = self.fetch()
             return self.rw((r[reg] + x) & M16)
-        raise ValueError("modo 0 no tiene dirección")
+        raise ValueError("mode 0 has no address")
 
     def check_resv(self, mode, reg):
         if reg == 7 and mode in (4, 5):
             raise _Trap(0o10)
 
     def read_op(self, mode, reg, byte):
-        """Lee un operando; devuelve (valor, dirección o None si es registro)."""
+        """Read an operand; returns (value, address or None for a register)."""
         self.check_resv(mode, reg)
         if mode == 0:
             v = self.r[reg]
@@ -310,7 +310,7 @@ class CPU:
         return v
 
     def trap(self, vec, pc):
-        # Como SIMH: se lee el vector, luego se apilan PSW y PC
+        # As in SIMH: read the vector, then push PSW and PC
         new_pc = self.rw(vec)
         new_psw = self.rw(vec + 2)
         sp = self.r[6]
@@ -325,9 +325,9 @@ class CPU:
         self.set_cc(cc)
         return y
 
-    # ---------------------------------------------------------------- ejecución
+    # ---------------------------------------------------------------- execution
     def interrupt(self, vec):
-        """Acepta una interrupción entre instrucciones."""
+        """Take an interrupt between instructions."""
         self.waiting = False
         self.trap(vec, self.r[7])
 
@@ -343,9 +343,9 @@ class CPU:
             self.precheck(ir)
             self.execute(ir)
         except _Trap as t:
-            self.r = regs                 # sin efectos laterales
+            self.r = regs                 # no side effects
             self.trap(t.vec, (ipc + 2) & M16)
-        except _FetchFault:               # palabra de extensión inexistente
+        except _FetchFault:               # non-existent extension word
             self.r = regs
             self.trap(0o4, ipc)
         except (OddAddress, NXM):
@@ -354,7 +354,7 @@ class CPU:
             self.trap(0o4, (ipc + 2 + 2 * n_ext(ir)) & M16)
 
     def precheck(self, ir):
-        """Modos reservados en cualquier operando: trap antes de ejecutar."""
+        """Reserved modes in any operand: trap before executing."""
         b15 = ir >> 15
         op3 = (ir >> 12) & 7
         op6 = (ir >> 6) & 0o77
@@ -383,7 +383,7 @@ class CPU:
         sm, sr = (ir >> 9) & 7, (ir >> 6) & 7
         dm, dr = (ir >> 3) & 7, ir & 7
 
-        # ---- doble operando
+        # ---- double operand
         if op3 in (1, 2, 3, 4, 5, 6):
             byte = b15 and op3 != 6
             name = {1: "MOV", 2: "CMP", 3: "BIT", 4: "BIC", 5: "BIS",
@@ -424,7 +424,7 @@ class CPU:
             raise _Trap(0o10)                           # FIS, 076
 
         # ---- op3 == 0
-        if (ir >> 11) & 0o17 == 0 and (b15 or (ir >> 8) & 7):   # saltos
+        if (ir >> 11) & 0o17 == 0 and (b15 or (ir >> 8) & 7):   # branches
             cond = (b15 << 3) | ((ir >> 8) & 7)
             if self.cond(cond):
                 off = ir & 0xFF
@@ -467,7 +467,7 @@ class CPU:
             if (ir >> 3) == 0o0023:                     # SPL
                 self.psw = (self.psw & ~0o340) | ((ir & 7) << 5)
                 return
-            if (ir >> 5) == 0o005:                      # códigos de condición
+            if (ir >> 5) == 0o005:                      # condition codes
                 mask = ir & 0o17
                 if ir & 0o20:
                     self.psw |= mask
@@ -496,7 +496,7 @@ class CPU:
                 self.write_dst(dr, addr, False, self.alu("SXT", 0, 0, 0))
                 return
 
-        if 0o50 <= op6 <= 0o63:                         # un operando
+        if 0o50 <= op6 <= 0o63:                         # single operand
             name = ["CLR", "COM", "INC", "DEC", "NEG", "ADC", "SBC", "TST",
                     "ROR", "ROL", "ASR", "ASL"][op6 - 0o50]
             byte = bool(b15)
@@ -524,12 +524,12 @@ class CPU:
         raise _Trap(0o10)
 
     def eis_op(self, op, rn, src2):
-        """MUL, DIV, ASH, ASHC sobre el registro rn y el operando src2."""
+        """MUL, DIV, ASH, ASHC on register rn and operand src2."""
         r = self.r
         hi, lo, cc = eis_calc(op, r[rn], r[rn | 1], src2)
         r[rn] = hi
-        if op != 2:                     # ASH solo escribe rn
-            r[rn | 1] = lo              # con rn impar, el mismo registro
+        if op != 2:                     # ASH only writes rn
+            r[rn | 1] = lo              # with rn odd, the same register
         self.set_cc(cc)
 
     def cond(self, c):

@@ -1,20 +1,20 @@
-// updp11_eis.v - Unidad EIS: MUL, DIV, ASH, ASHC (semántica de SIMH)
+// updp11_eis.v - EIS unit: MUL, DIV, ASH, ASHC (SIMH semantics)
 //
-// Ver docs/core.md §4.11. Unidad multiciclo de EX. Entradas y salidas
-// registradas: no alarga los caminos de EX.
+// See docs/core.md, section 4.11. Multicycle unit in EX. Registered inputs
+// and outputs: it does not lengthen the EX paths.
 //
-//  - ldp: guarda el par R:R|1 (ldp_hi, ldp_lo) para DIV y ASHC.
-//  - start: empieza op (0 MUL, 1 DIV, 2 ASH, 3 ASHC) con a = operando y
-//    b = R (MUL, ASH). done sube cuando res_hi, res_lo y cc están listos y se
-//    queda hasta el siguiente start o abort.
-//  - res_hi va a R; res_lo a R|1 (MUL, DIV, ASHC). Si DIV falla, son el par
-//    original (las escrituras del core son siempre incondicionales).
+//  - ldp: stores the pair R:R|1 (ldp_hi, ldp_lo) for DIV and ASHC.
+//  - start: begins op (0 MUL, 1 DIV, 2 ASH, 3 ASHC) with a = operand and
+//    b = R (MUL, ASH). done rises when res_hi, res_lo and cc are ready and
+//    stays up until the next start or abort.
+//  - res_hi goes to R; res_lo to R|1 (MUL, DIV, ASHC). If DIV fails, they are
+//    the original pair (core writes are always unconditional).
 //
-// Implementación por parámetros:
-//  - MUL_HW = 1: multiplicador de la FPGA (inferido con *; en la Trion, un
-//    bloque de 18x18 con signo). 3 ciclos. 0: iterativo, 1 bit por ciclo.
-//  - DIV_BITS = 1 o 2: bits de cociente por ciclo (restauración, radix 2 o 4).
-//  - SHIFT_BARREL = 1: desplazamiento de 32 bits en un ciclo; 0: 1 bit/ciclo.
+// Implementation selected by parameters:
+//  - MUL_HW = 1: FPGA multiplier (inferred with *; on the Trion, a signed
+//    18x18 block). 3 cycles. 0: iterative, 1 bit per cycle.
+//  - DIV_BITS = 1 or 2: quotient bits per cycle (restoring, radix 2 or 4).
+//  - SHIFT_BARREL = 1: 32-bit shift in one cycle; 0: 1 bit/cycle.
 
 module updp11_eis #(
     parameter MUL_HW       = 1,
@@ -23,7 +23,7 @@ module updp11_eis #(
 ) (
     input  wire        clk,
     input  wire        rst,
-    input  wire        abort,       // la micro-op de EX se anula
+    input  wire        abort,       // the EX micro-op is cancelled
 
     input  wire        ldp,
     input  wire [15:0] ldp_hi,
@@ -42,74 +42,74 @@ module updp11_eis #(
 
     localparam OP_MUL = 2'd0, OP_DIV = 2'd1, OP_ASH = 2'd2, OP_ASHC = 2'd3;
     localparam S_IDLE = 3'd0, S_PREP = 3'd1, S_RUN = 3'd2, S_FIX = 3'd3, S_FIN = 3'd4,
-               S_DCHK = 3'd5;            // DIV: comprobar el desbordamiento
+               S_DCHK = 3'd5;            // DIV: check for overflow
 
     reg  [2:0]  st;
     reg  [1:0]  cop;
-    reg  [15:0] ra, rb;             // operandos
-    reg  [15:0] ph, pl;             // par R:R|1
+    reg  [15:0] ra, rb;             // operands
+    reg  [15:0] ph, pl;             // pair R:R|1
 
-    reg  [31:0] acc;                // MUL: producto parcial; DIV: {resto, cociente}; desplazamiento
+    reg  [31:0] acc;                // MUL: partial product; DIV: {remainder, quotient}; shift
     reg  [15:0] mag;                // MUL: |a|; DIV: |divisor|
     reg  [17:0] mag3;               // DIV radix 4: 3 * |divisor|
     reg  [5:0]  cnt;
-    reg         neg, dneg;          // signo del resultado / del dividendo
-    reg         left;               // desplazamiento a la izquierda
-    reg         sv, sc;             // V y C del desplazamiento
+    reg         neg, dneg;          // sign of the result / of the dividend
+    reg         left;               // left shift
+    reg         sv, sc;             // V and C of the shift
 
-    // Resultado antes de los flags
+    // Result before the flags
     reg  [15:0] fh, fl;
-    reg  [3:0]  fcc;                // flags de DIV
+    reg  [3:0]  fcc;                // DIV flags
 
     // -----------------------------------------------------------------------
-    // Preparación (combinacional desde registros)
+    // Preparation (combinational from registers)
     // -----------------------------------------------------------------------
     wire [15:0] a_mag = ra[15] ? (16'd0 - ra) : ra;
     wire [15:0] b_mag = rb[15] ? (16'd0 - rb) : rb;
     wire [31:0] d_all = {ph, pl};
     wire [31:0] d_mag = ph[15] ? (32'd0 - d_all) : d_all;
 
-    // Cuenta de desplazamiento como en SIMH: 0..31 izquierda, 32..63 derecha
-    // (32 = 32 a la derecha; 33..63 = 31..1 a la derecha)
+    // Shift count as in SIMH: 0..31 left, 32..63 right
+    // (32 = 32 to the right; 33..63 = 31..1 to the right)
     wire [5:0]  k     = ra[5:0];
     wire        k_lft = !k[5];
     wire [5:0]  k_rgt = 6'd0 - k;               // 64 - k
-    // ASH: a la izquierda trabaja sobre {R, 0} y el resultado es la parte
-    // alta; a la derecha, sobre R extendido y el resultado es la parte baja
+    // ASH: to the left it works on {R, 0} and the result is the high half;
+    // to the right, on sign-extended R and the result is the low half
     wire [31:0] sh_in = (cop == OP_ASHC) ? {ph, pl} :
                         k_lft ? {rb, 16'h0000} : {{16{rb[15]}}, rb};
 
     // -----------------------------------------------------------------------
-    // Pasos
+    // Steps
     // -----------------------------------------------------------------------
-    // MUL iterativo: suma y desplaza
+    // Iterative MUL: add and shift
     wire [16:0] mul_s  = {1'b0, acc[31:16]} + (acc[0] ? {1'b0, mag} : 17'd0);
-    // DIV radix 2: resto desplazado con el bit siguiente del dividendo
+    // DIV radix 2: remainder shifted in with the next dividend bit
     wire [16:0] div_r  = {acc[31:16], acc[15]};
     wire [17:0] div_d  = {1'b0, div_r} - {2'b00, mag};
-    // DIV radix 4: dos bits del dividendo; el resto es < 4 * |divisor|
+    // DIV radix 4: two dividend bits; the remainder is < 4 * |divisor|
     wire [17:0] div4_r = {acc[31:16], acc[15:14]};
     wire [18:0] div4_1 = {1'b0, div4_r} - {3'b000, mag};
     wire [18:0] div4_2 = {1'b0, div4_r} - {2'b00, mag, 1'b0};
     wire [18:0] div4_3 = {1'b0, div4_r} - {1'b0, mag3};
-    // Desplazamiento iterativo
+    // Iterative shift
     wire        sh_v1  = acc[31] ^ acc[30];
 
-    // Desplazamiento en un ciclo (SHIFT_BARREL)
+    // Single-cycle shift (SHIFT_BARREL)
     wire signed [31:0] sh_sx = sh_in;
-    wire [31:0] bl_rgt = sh_sx >>> k_rgt;       // aritmético (k_rgt hasta 32)
+    wire [31:0] bl_rgt = sh_sx >>> k_rgt;       // arithmetic (k_rgt up to 32)
     wire [31:0] bl_res = k_lft ? (sh_in << k) : bl_rgt;
     wire [30:0] bl_dif = sh_in[31:1] ^ sh_in[30:0];
-    wire [30:0] bl_msk = ~(31'h7FFFFFFF >> k);  // las k parejas de arriba
+    wire [30:0] bl_msk = ~(31'h7FFFFFFF >> k);  // the top k bit pairs
     wire        bl_v   = k_lft && |(bl_dif & bl_msk);
     wire [5:0]  bl_ci  = k_lft ? (6'd32 - k) : (k_rgt - 6'd1);
     wire        bl_c   = (k == 6'd0) ? 1'b0 : sh_in[bl_ci[4:0]];
 
-    // Multiplicador de la FPGA
+    // FPGA multiplier
     wire signed [31:0] hw_prod = $signed(ra) * $signed(rb);
 
     // -----------------------------------------------------------------------
-    // Máquina de estados
+    // State machine
     // -----------------------------------------------------------------------
     always @(posedge clk) begin
         if (rst || abort) begin
@@ -147,8 +147,8 @@ module updp11_eis #(
                     end
                 end
                 OP_DIV: begin
-                    // Valores absolutos aquí; la comparación, en S_DCHK (dos
-                    // sumas largas seguidas no caben en un ciclo)
+                    // Absolute values here; the comparison in S_DCHK (two long
+                    // additions in a row do not fit in one cycle)
                     mag  <= a_mag;
                     neg  <= ph[15] ^ ra[15];
                     dneg <= ph[15];
@@ -156,7 +156,7 @@ module updp11_eis #(
                     cnt  <= (DIV_BITS == 2) ? 6'd8 : 6'd16;
                     fh   <= ph;
                     fl   <= pl;
-                    if (ra == 16'h0000) begin                       // entre cero
+                    if (ra == 16'h0000) begin                       // divide by zero
                         fcc <= 4'b0111;
                         st  <= S_FIN;
                     end else
@@ -180,9 +180,9 @@ module updp11_eis #(
 
             S_DCHK: begin
                 mag3 <= {2'b00, mag} + {1'b0, mag, 1'b0};
-                if (acc[31:16] >= mag) begin                        // cociente >= 2^16
+                if (acc[31:16] >= mag) begin                        // quotient >= 2^16
                     fcc <= {neg, 3'b010};
-                    st  <= S_FIN;                                   // fh, fl = el par
+                    st  <= S_FIN;                                   // fh, fl = the pair
                 end else
                     st <= S_RUN;
             end
@@ -223,7 +223,7 @@ module updp11_eis #(
                     st  <= S_FIN;
                 end
                 OP_DIV: begin
-                    // Cociente en 16 bits; con signo debe caber en 15
+                    // 16-bit quotient; signed, it must fit in 15 bits
                     if (neg ? (acc[15:0] > 16'h8000) : acc[15]) begin
                         fcc <= {neg, 3'b010};
                         fh <= ph; fl <= pl;
@@ -234,7 +234,7 @@ module updp11_eis #(
                     end
                     st <= S_FIN;
                 end
-                default: st <= S_FIN;                           // desplazamientos
+                default: st <= S_FIN;                           // shifts
                 endcase
             end
 
@@ -246,7 +246,7 @@ module updp11_eis #(
                     res_hi <= acc[31:16];
                     res_lo <= acc[15:0];
                     cc <= {acc[31], acc == 32'd0, 1'b0,
-                           acc[31:15] != {17{acc[31]}}};         // no cabe en 16 bits
+                           acc[31:15] != {17{acc[31]}}};         // does not fit in 16 bits
                 end
                 OP_DIV: begin
                     res_hi <= fh;

@@ -1,13 +1,13 @@
-"""Comprobación de la salida VGA (prueba "vga", tb_updp11_vga.v).
+"""Check of the VGA output (test "vga", tb_updp11_vga.v).
 
-gen(dir): la fuente (sw/font/font8x8.txt) en dir/font.hex.
-check(dir): de vga_muestras.txt ({hs, vs, r, g, b} por píxel, dos cuadros) saca
-las sincronías y comprueba la temporización de 640x480 a 60 Hz (línea de 800,
-pulso de 96; cuadro de 525 líneas, pulso de 2; las dos activas a 0); reconstruye
-el cuadro desde ellas (pórticos traseros de 48 píxeles y 33 líneas) y lo compara
-píxel a píxel con lo que deben dar la fuente, los caracteres de usuario
-(vga_usuario.txt: los códigos C0-FF, con UCH a 1) y vga_pantalla.txt; fuera de la zona
-visible, negro. Deja una captura en dir/vga.png.
+gen(dir): the font (sw/font/font8x8.txt) in dir/font.hex.
+check(dir): takes the syncs from vga_samples.txt ({hs, vs, r, g, b} per pixel,
+two frames) and checks the 640x480 at 60 Hz timing (800-pixel line, 96-pixel
+pulse; 525-line frame, 2-line pulse; both active low); rebuilds the frame from
+them (back porches of 48 pixels and 33 lines) and compares it pixel by pixel
+with what the font, the user characters (vga_user.txt: codes C0-FF, with UCH
+set) and vga_screen.txt should give; outside the visible area, black. Leaves
+a capture in dir/vga.png. (The file names are the ones tb_updp11_vga.v writes.)
 """
 import os
 import struct
@@ -21,15 +21,15 @@ import font  # noqa: E402
 W, H, HT, VT = 640, 480, 800, 525
 HSW, HBP, VSW, VBP = 96, 48, 2, 33
 
-# Paleta tipo CGA en RGB de 2 bits (la de updp11_vga.v)
+# CGA-like palette in 2-bit RGB (the one in updp11_vga.v)
 PAL = [0b000000, 0b000010, 0b001000, 0b001010, 0b100000, 0b100010, 0b100100, 0b101010,
        0b010101, 0b010111, 0b011101, 0b011111, 0b110101, 0b110111, 0b111101, 0b111111]
 
 
 def gen(d):
     os.makedirs(d, exist_ok=True)
-    data, _ = font.leer()
-    font.escribir_hex(os.path.join(d, "font.hex"), data)
+    data, _ = font.read()
+    font.write_hex(os.path.join(d, "font.hex"), data)
     return []
 
 
@@ -52,14 +52,14 @@ def png(path, img):
 
 def check(d):
     try:
-        s = [int(x, 16) for x in open(os.path.join(d, "vga_muestras.txt")).read().split()]
-        scr = [int(x, 16) for x in open(os.path.join(d, "vga_pantalla.txt")).read().split()]
+        s = [int(x, 16) for x in open(os.path.join(d, "vga_samples.txt")).read().split()]
+        scr = [int(x, 16) for x in open(os.path.join(d, "vga_screen.txt")).read().split()]
     except OSError as e:
         print(f"FAIL: VGA: {e}")
         return False
-    glyphs, _ = font.leer()
-    # Caracteres de usuario (UCH a 1 durante la captura): los códigos C0-FF, de la RAM
-    up = os.path.join(d, "vga_usuario.txt")
+    glyphs, _ = font.read()
+    # User characters (UCH set during the capture): codes C0-FF, from the RAM
+    up = os.path.join(d, "vga_user.txt")
     user = [int(x, 16) for x in open(up).read().split()] if os.path.isfile(up) else None
     hs = [(v >> 7) & 1 for v in s]
     vs = [(v >> 6) & 1 for v in s]
@@ -68,27 +68,27 @@ def check(d):
 
     hf = falling(hs)
     if len(hf) < 600 or any(b - a != HT for a, b in zip(hf, hf[1:])):
-        errs.append("periodo de línea distinto de 800")
+        errs.append("line period is not 800")
     elif any(hs[i:i + HSW] != [0] * HSW or hs[i + HSW] != 1 for i in hf[:-1]):
-        errs.append("pulso de sincronía horizontal distinto de 96")
+        errs.append("horizontal sync pulse is not 96")
     vf = falling(vs)
     if len(vf) < 1 or (len(vf) > 1 and vf[1] - vf[0] != HT * VT):
-        errs.append("periodo de cuadro distinto de 525 líneas")
+        errs.append("frame period is not 525 lines")
     if errs:
         print("FAIL: VGA: " + "; ".join(errs))
         return False
     v0 = vf[0]
     if vs[v0:v0 + VSW * HT] != [0] * (VSW * HT) or vs[v0 + VSW * HT] != 1:
-        print("FAIL: VGA: pulso de sincronía vertical distinto de 2 líneas")
+        print("FAIL: VGA: vertical sync pulse is not 2 lines")
         return False
-    # La sincronía vertical baja al empezar una línea: cada línea empieza 96 + 48
-    # píxeles después de que baje la horizontal de la anterior
+    # The vertical sync falls at the start of a line: each line starts 96 + 48
+    # pixels after the horizontal sync of the previous one falls
     if any((h + HSW + HBP - v0) % HT for h in hf):
-        print("FAIL: VGA: la sincronía horizontal no cae 144 píxeles antes de cada línea")
+        print("FAIL: VGA: the horizontal sync does not fall 144 pixels before each line")
         return False
-    top = v0 + (VSW + VBP) * HT                 # primera línea visible
+    top = v0 + (VSW + VBP) * HT                 # first visible line
     if top + VT * HT > len(s):
-        print("FAIL: VGA: no hay un cuadro entero tras la sincronía vertical")
+        print("FAIL: VGA: there is no whole frame after the vertical sync")
         return False
     img = [[0] * W for _ in range(H)]
     bad = 0
@@ -98,7 +98,7 @@ def check(d):
         for x in range(W):
             i = base + x
             if i >= len(rgb):
-                print("FAIL: VGA: faltan muestras")
+                print("FAIL: VGA: missing samples")
                 return False
             got = rgb[i]
             img[y][x] = got
@@ -114,7 +114,7 @@ def check(d):
                 bad += 1
                 if first is None:
                     first = (x, y, got, want)
-    # Fuera de la zona visible: negro
+    # Outside the visible area: black
     dark = 0
     for y in range(VT):
         for x in range(HT):
@@ -128,12 +128,12 @@ def check(d):
         msg = []
         if bad:
             x, y, got, want = first
-            msg.append(f"{bad} píxeles distintos (el primero en {x},{y}: {got:02o}, "
-                       f"esperado {want:02o})")
+            msg.append(f"{bad} pixels differ (the first at {x},{y}: {got:02o}, "
+                       f"expected {want:02o})")
         if dark:
-            msg.append(f"{dark} píxeles encendidos fuera de la zona visible")
+            msg.append(f"{dark} pixels lit outside the visible area")
         print("FAIL: VGA: " + "; ".join(msg))
         return False
-    print(f"PASS: VGA 640x480 a 60 Hz, 40x30 caracteres: {W * H} píxeles iguales; "
-          f"captura en {os.path.join(d, 'vga.png')}")
+    print(f"PASS: VGA 640x480 at 60 Hz, 40x30 characters: {W * H} pixels match; "
+          f"capture in {os.path.join(d, 'vga.png')}")
     return True

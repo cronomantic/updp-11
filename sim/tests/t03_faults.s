@@ -1,20 +1,20 @@
-; Fallos: dirección impar, memoria inexistente, saltos a direcciones malas,
-; instrucción reservada y JMP con modo 0
+; Faults: odd address, non-existent memory, jumps to bad addresses,
+; reserved instruction and JMP with mode 0
 ;
-; La memoria inexistente del testbench está en 177000-177377 (FE00-FEFF).
-; El manejador de 004 anota el PC apilado; si "resume" no es cero, vuelve allí.
+; The testbench's non-existent memory is at 177000-177377 (FE00-FEFF).
+; The 004 handler logs the stacked PC; if "resume" is not zero, it returns there.
 ;
-; EXPECT log    f1      ; lectura de palabra impar: PC siguiente
-; EXPECT log+2  f2      ; escritura de palabra impar
-; EXPECT log+4  f3      ; lectura de memoria inexistente
-; EXPECT log+6  f4      ; escritura en memoria inexistente
-; EXPECT log+10 f5      ; byte de memoria inexistente
-; EXPECT log+12 2001    ; salto a dirección impar: se apila esa dirección
-; EXPECT log+14 177100  ; salto a memoria inexistente
-; EXPECT log+16 f8      ; reservada (trap a 010): dirección tras el opcode
-; EXPECT log+20 f9      ; JMP R0 (trap a 004)
-; EXPECT count  110     ; 8 traps a 004 (+1) y uno a 010 (+100)
-; EXPECT keep   1234    ; la escritura impar no ha escrito nada
+; EXPECT log    f1      ; odd word read: next PC
+; EXPECT log+2  f2      ; odd word write
+; EXPECT log+4  f3      ; non-existent memory read
+; EXPECT log+6  f4      ; non-existent memory write
+; EXPECT log+10 f5      ; non-existent memory byte
+; EXPECT log+12 2001    ; jump to odd address: that address is pushed
+; EXPECT log+14 177100  ; jump to non-existent memory
+; EXPECT log+16 f8      ; reserved (trap to 010): address after the opcode
+; EXPECT log+20 f9      ; JMP R0 (trap to 004)
+; EXPECT count  110     ; 8 traps to 004 (+1) and one to 010 (+100)
+; EXPECT keep   1234    ; the odd write wrote nothing
 
         . = 4
         .word trap4, 0
@@ -26,18 +26,18 @@ start:  mov #stack, sp
         mov #log, r4
 
         mov #4001, r1
-        mov (r1), r0            ; palabra impar (lectura)
+        mov (r1), r0            ; odd word (read)
 f1:     mov #keep+1, r1
-        clr (r1)                ; palabra impar (escritura). No MOV: si su store
-                                ; falla, el core no deja los flags del MOV (SIMH sí)
-f2:     mov @#177000, r0        ; inexistente (lectura)
-f3:     clr @#177376            ; inexistente (escritura)
-f4:     movb @#177001, r0       ; inexistente (byte)
+        clr (r1)                ; odd word (write). Not MOV: if its store
+                                ; fails, the core does not leave MOV's flags (SIMH does)
+f2:     mov @#177000, r0        ; non-existent (read)
+f3:     clr @#177376            ; non-existent (write)
+f4:     movb @#177001, r0       ; non-existent (byte)
 f5:     mov #back6, @#resume
-        jmp @#2001              ; salto a dirección impar
+        jmp @#2001              ; jump to odd address
 back6:  mov #back7, @#resume
-        jmp @#177100            ; salto a memoria inexistente
-back7:  .word 007000            ; reservada
+        jmp @#177100            ; jump to non-existent memory
+back7:  .word 007000            ; reserved
 f8:     .word 000100            ; JMP R0
 f9:     halt
 

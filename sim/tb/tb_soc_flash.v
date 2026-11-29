@@ -1,21 +1,21 @@
-// tb_soc_flash.v - Arranque de la Xyloni desde la flash de configuración
+// tb_soc_flash.v - Xyloni boot from the configuration flash
 //
-// El SoC de la placa (socs/xyloni.toml) con la ROM sw/monitor/xyloni.s, la SRAM
-// serie y una flash SPI (sim/tb/spi_flash_model.v) en el CS1 del SPI, con el MISO
-// elegido como en boards/xyloni/updp11_xyloni.v. Cuatro arranques, cada uno tras
-// un reset y separado en la consola (soc_output.txt) por "#n":
-//   1  firmware válido en 0x200000 (fw.hex): lo copia y lo ejecuta (R0 = 1 al HALT)
-//   2  flash borrada: el monitor dice que no hay firmware
-//   3  firmware con una palabra cambiada: el monitor dice que la suma no cuadra
-//   4  firmware válido y BTN2 pulsado: el monitor
-//   5  como firmware, sw/flash/writer.s pidiendo el JEDEC ID (fw_id.hex)
-//   6  el escritor grabando 600 bytes en 0x280000 (fw_gr.hex): borra, graba por
-//      páginas y verifica; el sector siguiente no se toca
-// Lo comprueba sim/flash_check.py (la consola) y este banco (lo demás).
+// The board SoC (socs/xyloni.toml) with the sw/monitor/xyloni.s ROM, the
+// serial SRAM and an SPI flash (sim/tb/spi_flash_model.v) on SPI CS1, with
+// MISO selected as in boards/xyloni/updp11_xyloni.v. Six boots, each after a
+// reset and separated on the console (soc_output.txt) by "#n":
+//   1  valid firmware at 0x200000 (fw.hex): copied and run (R0 = 1 at HALT)
+//   2  erased flash: the monitor reports there is no firmware
+//   3  firmware with one word changed: the monitor reports a bad checksum
+//   4  valid firmware with BTN2 pressed: the monitor
+//   5  as firmware, sw/flash/writer.s reading the JEDEC ID (fw_id.hex)
+//   6  the writer programming 600 bytes at 0x280000 (fw_gr.hex): erases,
+//      programs page by page and verifies; the next sector is left untouched
+// Checked by sim/flash_check.py (the console) and by this bench (the rest).
 `timescale 1ns/1ps
 
 module tb_soc_flash;
-    parameter CLK_HZ  = 1600;           // solo para la UART: con BAUD=100, 16 ciclos por bit
+    parameter CLK_HZ  = 1600;           // UART only: with BAUD=100, 16 cycles per bit
     parameter BAUD    = 100;
     localparam DIV = CLK_HZ / BAUD;
     localparam FW  = 24'h200000;
@@ -40,7 +40,7 @@ module tb_soc_flash;
         .gpio0_i({btn2, 4'b0000}), .gpio0_o(g_o), .gpio0_oe(g_oe),
         .tim0_out(),
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
-        .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),          // sin tarjeta en el CS0
+        .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),          // no card on CS0
         .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
         .kbd_clk(1'b1), .kbd_dat(1'b1), .sound_out()
     );
@@ -56,7 +56,7 @@ module tb_soc_flash;
     spi_flash_model #(.SIZE(4 * 1024 * 1024), .DPD(1)) fl (
         .cs_n(s_cs_n[1]), .sck(s_sck), .mosi(s_mosi), .miso(fl_miso));
 
-    // Salida de la consola
+    // Console output
     integer fo, k;
     reg [7:0] rch;
     initial begin
@@ -71,21 +71,21 @@ module tb_soc_flash;
         end
     end
 
-    // La imagen del firmware (bytes), para ponerla en la flash en cada arranque
+    // The firmware image (bytes), to put into the flash on each boot
     reg [7:0] img [0:16383];
     integer   n_img;
 
-    task leer_img(input [8*16-1:0] fich);
+    task load_img(input [8*16-1:0] fname);
         integer i;
         begin
             for (i = 0; i < 16384; i = i + 1) img[i] = 8'hxx;
-            $readmemh(fich, img);
+            $readmemh(fname, img);
             n_img = 0;
             while (n_img < 16384 && img[n_img] !== 8'hxx) n_img = n_img + 1;
         end
     endtask
 
-    task poner_fw;
+    task put_fw;
         integer i;
         begin
             for (i = 0; i < 65536; i = i + 1) fl.mem[FW + i] = 8'hFF;
@@ -93,15 +93,15 @@ module tb_soc_flash;
         end
     endtask
 
-    task arranque(input integer n, input integer ciclos);
+    task boot(input integer n, input integer cycles);
         begin
             $fwrite(fo, "\n#%0d\n", n);
             @(negedge clk) rst = 1;
             repeat (20) @(posedge clk);
-            @(negedge clk) rst = 0;             // lejos del flanco: lo ven todos a la vez
-            repeat (ciclos) begin
+            @(negedge clk) rst = 0;             // away from the edge: everyone sees it at once
+            repeat (cycles) begin
                 @(posedge clk);
-                if (halted) disable arranque;
+                if (halted) disable boot;
             end
         end
     endtask
@@ -109,66 +109,66 @@ module tb_soc_flash;
     integer i, r0, bad;
     initial begin
         fo = $fopen("soc_output.txt", "w");
-        leer_img("fw.hex");
+        load_img("fw.hex");
 
-        // 1: firmware válido
-        poner_fw;
-        arranque(1, 400000);
+        // 1: valid firmware
+        put_fw;
+        boot(1, 400000);
         repeat (20 * DIV) @(posedge clk);
         r0 = soc.cpu.core.rf.regs[0];
-        $display("arranque 1: halted=%0d R0=%0d, CS de la flash=%b", halted, r0, s_cs_n[1]);
-        if (!halted || r0 != 1) $display("FAIL: el firmware no termina bien");
-        if (s_cs_n[1] !== 1'b1) $display("FAIL: la flash queda seleccionada");
+        $display("boot 1: halted=%0d R0=%0d, flash CS=%b", halted, r0, s_cs_n[1]);
+        if (!halted || r0 != 1) $display("FAIL: the firmware does not finish correctly");
+        if (s_cs_n[1] !== 1'b1) $display("FAIL: the flash is left selected");
 
-        // 2: flash borrada
+        // 2: erased flash
         for (i = 0; i < 65536; i = i + 1) fl.mem[FW + i] = 8'hFF;
-        arranque(2, 60000);
-        if (halted) $display("FAIL: arranque 2 para");
+        boot(2, 60000);
+        if (halted) $display("FAIL: boot 2 halts");
 
-        // 3: una palabra del firmware cambiada (tras la cabecera de 10 bytes)
-        poner_fw;
+        // 3: one firmware word changed (after the 10-byte header)
+        put_fw;
         fl.mem[FW + 12] = fl.mem[FW + 12] ^ 8'h01;
-        arranque(3, 60000);
-        if (halted) $display("FAIL: arranque 3 para");
+        boot(3, 60000);
+        if (halted) $display("FAIL: boot 3 halts");
 
-        // 4: BTN2 pulsado
-        poner_fw;
+        // 4: BTN2 pressed
+        put_fw;
         btn2 = 1;
-        arranque(4, 60000);
-        if (halted) $display("FAIL: arranque 4 para");
+        boot(4, 60000);
+        if (halted) $display("FAIL: boot 4 halts");
         btn2 = 0;
 
-        // 5: el escritor lee el JEDEC ID
-        leer_img("fw_id.hex");
-        poner_fw;
-        arranque(5, 400000);
-        $display("arranque 5: halted=%0d R0=%0d ID=%h %h", halted, soc.cpu.core.rf.regs[0],
+        // 5: the writer reads the JEDEC ID
+        load_img("fw_id.hex");
+        put_fw;
+        boot(5, 400000);
+        $display("boot 5: halted=%0d R0=%0d ID=%h %h", halted, soc.cpu.core.rf.regs[0],
                  soc.cpu.core.rf.regs[1], soc.cpu.core.rf.regs[2]);
         if (!halted || soc.cpu.core.rf.regs[0] != 0 || soc.cpu.core.rf.regs[1] != 16'h00EF ||
             soc.cpu.core.rf.regs[2] != 16'h7018) $display("FAIL: JEDEC ID");
 
-        // 6: el escritor graba 600 bytes en 0x180000 (antes, basura; el sector
-        // siguiente con un dibujo que debe quedar)
-        leer_img("fw_gr.hex");
-        poner_fw;
+        // 6: the writer programs 600 bytes at 0x280000 (garbage before; the next
+        // sector holds a pattern that must survive)
+        load_img("fw_gr.hex");
+        put_fw;
         for (i = 0; i < 4096; i = i + 1) begin
             fl.mem[24'h280000 + i] = i & 8'h0F;
             fl.mem[24'h281000 + i] = 8'h5A;
         end
-        arranque(6, 3000000);
-        $display("arranque 6: halted=%0d R0=%0d R1=%o", halted, soc.cpu.core.rf.regs[0],
+        boot(6, 3000000);
+        $display("boot 6: halted=%0d R0=%0d R1=%o", halted, soc.cpu.core.rf.regs[0],
                  soc.cpu.core.rf.regs[1]);
-        if (!halted || soc.cpu.core.rf.regs[0] != 0) $display("FAIL: el escritor no termina bien");
+        if (!halted || soc.cpu.core.rf.regs[0] != 0) $display("FAIL: the writer does not finish correctly");
         bad = 0;
         for (i = 0; i < 4096; i = i + 1) begin
             if (fl.mem[24'h280000 + i] !== (i < 600 ? ((i * 7 + 3) & 8'hFF) : 8'hFF)) bad = bad + 1;
             if (fl.mem[24'h281000 + i] !== 8'h5A) bad = bad + 1;
         end
-        if (bad != 0) $display("FAIL: %0d bytes mal en la flash", bad);
+        if (bad != 0) $display("FAIL: %0d wrong bytes in the flash", bad);
 
-        if (fl.errors != 0) $display("FAIL: %0d errores en el modelo de la flash", fl.errors);
+        if (fl.errors != 0) $display("FAIL: %0d errors in the flash model", fl.errors);
         $fclose(fo);
-        $display("fin");
+        $display("done");
         $finish;
     end
 endmodule

@@ -1,5 +1,5 @@
-// tb_updp11_timer.v - Temporizador: periodos con cada prescaler, repetición,
-// parada, onda de salida, DONE/OVF, interrupción y escrituras de byte
+// tb_updp11_timer.v - Timer: periods with each prescaler, repeat, stop,
+// output wave, DONE/OVF, interrupt and byte writes
 `timescale 1ns/1ps
 
 module tb_updp11_timer;
@@ -28,7 +28,7 @@ module tb_updp11_timer;
     integer cyc_n = 0;
     always @(posedge clk) cyc_n <= cyc_n + 1;
 
-    // Fines de cuenta y su ciclo
+    // End-of-count events and their cycle
     integer nev = 0, t_last = 0, t_prev = 0;
     always @(posedge clk)
         if (!rst && dut.ev) begin
@@ -59,7 +59,7 @@ module tb_updp11_timer;
             rd(a, d);
             if ((d & m) !== v) begin
                 errors = errors + 1;
-                $display("ERROR: %0s: +%0d = %o (%h), esperado %o (%h) con máscara %o",
+                $display("ERROR: %0s: +%0d = %o (%h), expected %o (%h) with mask %o",
                          what, a * 2, d, d, v, v, m);
             end
         end
@@ -69,7 +69,7 @@ module tb_updp11_timer;
         if (!c) begin errors = errors + 1; $display("ERROR: %0s", what); end
     endtask
 
-    // Periodo con repetición: CSB = n, prescaler p (0..3); mide entre fines de cuenta
+    // Period with repeat: CSB = n, prescaler p (0..3); measured between end-of-count events
     task period(input [15:0] n, input [1:0] p);
         integer f, e0, want;
         begin
@@ -82,7 +82,7 @@ module tb_updp11_timer;
             wait (nev == e0 + 3);
             if (t_last - t_prev != want) begin
                 errors = errors + 1;
-                $display("ERROR: periodo CSB=%0d prescaler %0d: %0d ciclos, esperado %0d",
+                $display("ERROR: period CSB=%0d prescaler %0d: %0d cycles, expected %0d",
                          n, f, t_last - t_prev, want);
             end
             wr(0, 2'b11, 16'd0);
@@ -96,21 +96,21 @@ module tb_updp11_timer;
         repeat (3) @(posedge clk);
         @(negedge clk) rst = 0;
 
-        expect(0, 16'hFFFF, 16'd0, "CSR tras el reset");
-        expect(1, 16'hFFFF, 16'd0, "CSB tras el reset");
-        expect(2, 16'hFFFF, 16'd0, "CTR tras el reset");
-        expect(3, 16'hFFFF, 16'd0, "+6 se lee 0");
+        expect(0, 16'hFFFF, 16'd0, "CSR after reset");
+        expect(1, 16'hFFFF, 16'd0, "CSB after reset");
+        expect(2, 16'hFFFF, 16'd0, "CTR after reset");
+        expect(3, 16'hFFFF, 16'd0, "+6 reads 0");
 
-        // CSB: lectura, bytes y carga de la cuenta
+        // CSB: read back, bytes and count load
         wr(1, 2'b11, 16'o123456);
         expect(1, 16'hFFFF, 16'o123456, "CSB");
-        expect(2, 16'hFFFF, 16'o123456, "escribir CSB carga CTR");
+        expect(2, 16'hFFFF, 16'o123456, "writing CSB loads CTR");
         wr(1, 2'b10, 16'hAB00);
-        expect(1, 16'hFFFF, 16'hAB2E, "CSB byte alto");
+        expect(1, 16'hFFFF, 16'hAB2E, "CSB high byte");
         wr(2, 2'b11, 16'h0000);
-        expect(2, 16'hFFFF, 16'hAB2E, "CTR no se escribe");
+        expect(2, 16'hFFFF, 16'hAB2E, "CTR is not written");
 
-        // Periodos
+        // Periods
         period(16'd1, 2'd0);
         period(16'd5, 2'd0);
         period(16'd3, 2'd1);
@@ -118,78 +118,78 @@ module tb_updp11_timer;
         period(16'd2, 2'd3);
         period(16'd0, 2'd0);                // 65536
 
-        // Sin repetición: un fin de cuenta, RUN a 0, cuenta a 0
+        // Without repeat: one end of count, RUN to 0, count at 0
         wr(0, 2'b11, 16'd0);
         wr(1, 2'b11, 16'd10);
         e1 = nev;
         wr(0, 2'b01, RUN);
         t0 = cyc_n;
         repeat (40) @(posedge clk);
-        check(nev == e1 + 1, "sin REP: un solo fin de cuenta");
-        expect(0, RUN | DONE, DONE, "sin REP: para con DONE");
-        expect(2, 16'hFFFF, 16'd0, "sin REP: cuenta a 0");
-        // Volver a arrancar recarga desde CSB (sin borrar DONE)
+        check(nev == e1 + 1, "no REP: a single end of count");
+        expect(0, RUN | DONE, DONE, "no REP: stops with DONE");
+        expect(2, 16'hFFFF, 16'd0, "no REP: count at 0");
+        // Restarting reloads from CSB (without clearing DONE)
         wr(0, 2'b01, RUN | DONE);
         rd(2, d);
-        check(d <= 16'd10 && d >= 16'd8, "rearranque recarga CTR");
+        check(d <= 16'd10 && d >= 16'd8, "restart reloads CTR");
         repeat (20) @(posedge clk);
-        // Segundo fin con DONE todavía a 1: OVF
-        expect(0, OVF | DONE, OVF | DONE, "OVF con DONE sin borrar");
-        wr(0, 2'b01, 16'd0);                // borra DONE (byte bajo), OVF sigue
-        expect(0, OVF | DONE, OVF, "DONE borrado, OVF sigue");
-        wr(0, 2'b10, 16'd0);                // byte alto: borra OVF
-        expect(0, OVF | DONE, 16'd0, "OVF borrado");
+        // Second end of count with DONE still at 1: OVF
+        expect(0, OVF | DONE, OVF | DONE, "OVF with DONE not cleared");
+        wr(0, 2'b01, 16'd0);                // clears DONE (low byte), OVF stays
+        expect(0, OVF | DONE, OVF, "DONE cleared, OVF stays");
+        wr(0, 2'b10, 16'd0);                // high byte: clears OVF
+        expect(0, OVF | DONE, 16'd0, "OVF cleared");
 
-        // Onda: OUT cambia en cada fin de cuenta; se puede fijar
+        // Wave: OUT toggles on each end of count; it can be set
         wr(0, 2'b01, OUT);
-        check(tout == 1, "OUT escrito a 1");
+        check(tout == 1, "OUT written to 1");
         wr(1, 2'b11, 16'd4);
         wr(0, 2'b01, OUT | RUN);
         repeat (8) @(posedge clk);
-        check(tout == 0, "OUT cambia al terminar");
-        expect(0, OUT, 16'd0, "OUT se lee");
+        check(tout == 0, "OUT toggles at the end");
+        expect(0, OUT, 16'd0, "OUT reads back");
         wr(0, 2'b11, 16'd0);
 
-        // Interrupción
+        // Interrupt
         wr(1, 2'b11, 16'd6);
         wr(0, 2'b01, RUN | REP | IE);
         wait (irq);
-        expect(0, DONE | IE, DONE | IE, "DONE con IE");
+        expect(0, DONE | IE, DONE | IE, "DONE with IE");
         @(posedge clk) #1 irq_ack = 1; @(posedge clk) #1 irq_ack = 0;
         @(posedge clk) #1;
-        check(!irq, "el ack retira la petición");
-        wr(0, 2'b01, RUN | REP | IE);       // borra DONE
+        check(!irq, "ack withdraws the request");
+        wr(0, 2'b01, RUN | REP | IE);       // clears DONE
         wait (irq);
         check(1, "");
-        wr(0, 2'b01, RUN | REP | IE);       // borrar DONE retira la petición
+        wr(0, 2'b01, RUN | REP | IE);       // clearing DONE withdraws the request
         @(posedge clk) #1;
-        check(!irq || dut.done, "borrar DONE retira la petición");
+        check(!irq || dut.done, "clearing DONE withdraws request");
         wr(0, 2'b11, 16'd0);
         @(posedge clk) #1;
-        check(!irq, "parar sin IE retira la petición");
-        // IE con DONE ya a 1: pide
+        check(!irq, "stop without IE withdraws request");
+        // IE with DONE already at 1: requests
         wr(1, 2'b11, 16'd3);
         wr(0, 2'b01, RUN);
         repeat (10) @(posedge clk);
-        check(!irq, "sin IE no pide");
+        check(!irq, "no request without IE");
         wr(0, 2'b01, DONE | IE);
         @(posedge clk) #1;
-        check(irq, "IE con DONE a 1 pide");
+        check(irq, "IE with DONE at 1 requests");
         wr(0, 2'b11, 16'd0);
 
-        // Fin de cuenta en el mismo ciclo que el ack: vuelve a pedir
+        // End of count on the same cycle as the ack: requests again
         wr(1, 2'b11, 16'd20);
         wr(0, 2'b01, RUN | REP | IE);
         wait (irq);
-        wait (dut.step && dut.ctr == 16'd2);   // el próximo paso es fin de cuenta
+        wait (dut.step && dut.ctr == 16'd2);   // the next step is the end of count
         @(posedge clk) #1 irq_ack = 1;
         @(posedge clk) #1 irq_ack = 0;
-        check(irq, "fin de cuenta en el ciclo del ack vuelve a pedir");
+        check(irq, "end of count during ack requests again");
         wr(0, 2'b11, 16'd0);
 
-        check(err == 0 && stall == 0, "err y stall a 0");
-        if (errors == 0) $display("PASS: temporizador");
-        else             $display("FAIL: %0d errores", errors);
+        check(err == 0 && stall == 0, "err and stall at 0");
+        if (errors == 0) $display("PASS: timer");
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

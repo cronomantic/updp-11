@@ -1,18 +1,19 @@
-// tb_updp11_core_dbg.v - Prueba dirigida del puerto de depuración del core
+// tb_updp11_core_dbg.v - Directed test of the core's debug port
 //
-// updp11_core_unified con una memoria sin esperas y el programa
-// sim/tests_dbg/core_dbg.s (direcciones fijas). Comprueba: parar por petición,
-// leer y escribir registros, PC y PSW, paso a paso, puntos de ruptura (y
-// continuar desde uno), HALT que para en modo consola y continúa, que parado
-// no se acepta una interrupción, que un paso puede ser la entrada a una y que
-// una parada pedida mientras hay un HALT especulativo en vuelo no se pierde.
+// updp11_core_unified with a zero-wait memory and the program
+// sim/tests_dbg/core_dbg.s (fixed addresses). Checks: halting on request,
+// reading and writing registers, PC and PSW, single stepping, breakpoints (and
+// continuing from one), HALT that stops in console mode and continues, that
+// an interrupt is not accepted while halted, that a step can be the entry into
+// one, and that a halt requested while a speculative HALT is in flight is not
+// lost.
 `timescale 1ns/1ps
 
 module tb_updp11_core_dbg;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
-    // Bus y memoria (ack al ciclo siguiente)
+    // Bus and memory (ack on the next cycle)
     wire        cyc, stb, we;
     wire [15:1] adr;
     wire [1:0]  sel;
@@ -32,12 +33,12 @@ module tb_updp11_core_dbg;
         end
     end
 
-    // Interrupción
+    // Interrupt
     reg        irq = 0;
     wire       irq_ack;
     always @(posedge clk) if (irq_ack) irq <= 1'b0;
 
-    // Depuración
+    // Debug
     reg         d_halt = 0, d_run = 0, d_step = 0, d_we = 0;
     reg  [1:0]  d_bpen = 0;
     reg  [15:0] d_bp0 = 0, d_bp1 = 0, d_wdat = 0;
@@ -77,7 +78,7 @@ module tb_updp11_core_dbg;
             n = 0;
             @(negedge clk);
             while (!halted && n < 2000) begin @(negedge clk); n = n + 1; end
-            if (!halted) fail("no llega a parar");
+            if (!halted) fail("does not halt");
         end
     endtask
 
@@ -98,7 +99,7 @@ module tb_updp11_core_dbg;
             rd(r, g);
             if (g !== val) begin
                 errors = errors + 1;
-                $display("ERROR (t=%0t): %0s: R%0d = %o, esperado %o", $time, what, r, g, val);
+                $display("ERROR (t=%0t): %0s: R%0d = %o, expected %o", $time, what, r, g, val);
             end
         end
     endtask
@@ -107,7 +108,7 @@ module tb_updp11_core_dbg;
         begin
             if (d_cause !== c) begin
                 errors = errors + 1;
-                $display("ERROR (t=%0t): %0s: causa %0d, esperada %0d", $time, what, d_cause, c);
+                $display("ERROR (t=%0t): %0s: cause %0d, expected %0d", $time, what, d_cause, c);
             end
         end
     endtask
@@ -120,87 +121,87 @@ module tb_updp11_core_dbg;
         repeat (3) @(posedge clk);
         @(negedge clk) rst = 0;
 
-        // 1. Parar por petición en el bucle
+        // 1. Halt on request inside the loop
         repeat (300) @(negedge clk);
-        if (halted) fail("parado sin pedirlo");
+        if (halted) fail("halted without a request");
         pulse_halt;
         wait_halted;
-        expect_cause(2'd0, "parada pedida");
+        expect_cause(2'd0, "requested halt");
         rd(4'd7, v);
-        if (v != 16'o001002 && v != 16'o001004) fail("PC fuera del bucle");
+        if (v != 16'o001002 && v != 16'o001004) fail("PC outside the loop");
         rd(4'd0, v);
-        if (v == 16'd0) fail("R0 no ha avanzado");
+        if (v == 16'd0) fail("R0 has not advanced");
 
-        // 2. Escribir PC y R0; paso a paso
+        // 2. Write PC and R0; single step
         wr(4'd7, 16'o001002);
         wr(4'd0, 16'd100);
-        expect_reg(4'd7, 16'o001002, "PC escrito");
-        expect_reg(4'd0, 16'd100, "R0 escrito");
+        expect_reg(4'd7, 16'o001002, "PC written");
+        expect_reg(4'd0, 16'd100, "R0 written");
         pulse_step; wait_halted;
-        expect_cause(2'd3, "paso");
-        expect_reg(4'd7, 16'o001004, "paso 1: PC");
-        expect_reg(4'd0, 16'd101, "paso 1: R0");
+        expect_cause(2'd3, "step");
+        expect_reg(4'd7, 16'o001004, "step 1: PC");
+        expect_reg(4'd0, 16'd101, "step 1: R0");
         pulse_step; wait_halted;
-        expect_reg(4'd7, 16'o001002, "paso 2 (BR): PC");
+        expect_reg(4'd7, 16'o001002, "step 2 (BR): PC");
         pulse_step; wait_halted;
-        expect_reg(4'd0, 16'd102, "paso 3: R0");
+        expect_reg(4'd0, 16'd102, "step 3: R0");
 
-        // 3. Punto de ruptura en el INC; continuar desde él
+        // 3. Breakpoint on the INC; continue from it
         d_bp1 = 16'o001002; d_bpen = 2'b10;
         pulse_run; wait_halted;
-        expect_cause(2'd2, "ruptura");
-        expect_reg(4'd7, 16'o001002, "ruptura: PC");
-        expect_reg(4'd0, 16'd102, "ruptura: el INC no se ejecuta");
+        expect_cause(2'd2, "breakpoint");
+        expect_reg(4'd7, 16'o001002, "breakpoint: PC");
+        expect_reg(4'd0, 16'd102, "breakpoint: the INC is not executed");
         pulse_run; wait_halted;
-        expect_cause(2'd2, "ruptura otra vez");
-        expect_reg(4'd0, 16'd103, "desde la ruptura: una vuelta");
+        expect_cause(2'd2, "breakpoint again");
+        expect_reg(4'd0, 16'd103, "from the breakpoint: one iteration");
         d_bpen = 2'b00;
 
-        // 4. HALT para en modo consola y CONT sigue
+        // 4. HALT stops in console mode and CONT continues
         wr(4'd7, 16'o001100);
         pulse_run; wait_halted;
         expect_cause(2'd1, "HALT");
-        expect_reg(4'd7, 16'o001106, "HALT: PC tras el HALT");
+        expect_reg(4'd7, 16'o001106, "HALT: PC after the HALT");
         expect_reg(4'd1, 16'd5, "HALT: R1");
         pulse_run;
         repeat (50) @(negedge clk);
-        if (halted) fail("no continúa tras HALT");
+        if (halted) fail("does not continue after HALT");
         pulse_halt; wait_halted;
-        expect_reg(4'd1, 16'd7, "tras continuar: R1");
-        expect_reg(4'd7, 16'o001112, "tras continuar: PC");
+        expect_reg(4'd1, 16'd7, "after continuing: R1");
+        expect_reg(4'd7, 16'o001112, "after continuing: PC");
 
         // 5. PSW
         wr(4'd8, 16'o000017);
-        expect_reg(4'd8, 16'o000017, "PSW escrito");
+        expect_reg(4'd8, 16'o000017, "PSW written");
 
-        // 6. Interrupción: parado no se acepta; un paso entra en ella
+        // 6. Interrupt: not accepted while halted; a step enters it
         wr(4'd7, 16'o001200);
         pulse_run;
         repeat (40) @(negedge clk);
         pulse_halt; wait_halted;
-        expect_reg(4'd7, 16'o001212, "bucle de espera");
-        expect_reg(4'd2, 16'd0, "R2 antes");
+        expect_reg(4'd7, 16'o001212, "wait loop");
+        expect_reg(4'd2, 16'd0, "R2 before");
         @(negedge clk) irq = 1;
         repeat (100) @(negedge clk);
-        if (!halted) fail("parado acepta la interrupción");
-        expect_reg(4'd7, 16'o001212, "parado: PC igual");
+        if (!halted) fail("accepts the interrupt while halted");
+        expect_reg(4'd7, 16'o001212, "halted: PC unchanged");
         pulse_step; wait_halted;
-        expect_reg(4'd7, 16'o001300, "paso: entrada al manejador");
-        expect_reg(4'd8, 16'o000340, "paso: PSW del vector");
+        expect_reg(4'd7, 16'o001300, "step: entry into the handler");
+        expect_reg(4'd8, 16'o000340, "step: PSW from the vector");
         pulse_step; wait_halted;
-        expect_reg(4'd2, 16'd1, "paso: INC R2 del manejador");
+        expect_reg(4'd2, 16'd1, "step: the handler's INC R2");
         pulse_step; wait_halted;
-        expect_reg(4'd7, 16'o001212, "paso: RTI vuelve");
-        if (irq) fail("interrupción no reconocida");
+        expect_reg(4'd7, 16'o001212, "step: RTI returns");
+        if (irq) fail("interrupt not acknowledged");
 
-        // 7. Pedir parada estando parado no cambia nada
+        // 7. Requesting a halt while halted changes nothing
         pulse_halt;
         repeat (5) @(negedge clk);
-        if (!halted) fail("parar dos veces");
-        expect_reg(4'd7, 16'o001212, "parar dos veces: PC");
+        if (!halted) fail("halt twice");
+        expect_reg(4'd7, 16'o001212, "halt twice: PC");
 
-        // 8. Parar con un HALT especulativo en vuelo (tras un salto hacia
-        // delante predicho no tomado que sí se toma): la petición no se pierde
+        // 8. Halt with a speculative HALT in flight (after a forward branch
+        // predicted not taken that is taken): the request is not lost
         wr(4'd0, 16'd1);
         wr(4'd7, 16'o001400);
         for (k = 0; k < 200; k = k + 1) begin
@@ -209,20 +210,20 @@ module tb_updp11_core_dbg;
             pulse_halt; wait_halted;
             if (d_cause !== 2'd0) begin
                 errors = errors + 1;
-                $display("ERROR (t=%0t): parada %0d con causa %0d", $time, k, d_cause);
+                $display("ERROR (t=%0t): halt %0d with cause %0d", $time, k, d_cause);
             end
         end
         rd(4'd7, v);
-        if (v != 16'o001400 && v != 16'o001402 && v != 16'o001406) fail("HALT especulativo: PC");
+        if (v != 16'o001400 && v != 16'o001402 && v != 16'o001406) fail("speculative HALT: PC");
 
         if (errors == 0) $display("PASS");
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 
     initial begin
         #2000000;
-        $display("FAIL: tiempo agotado");
+        $display("FAIL: timeout");
         $finish;
     end
 endmodule

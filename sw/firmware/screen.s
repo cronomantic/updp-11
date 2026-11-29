@@ -1,51 +1,51 @@
-; pantalla.s - Pantalla de texto de la consola de la Xyloni (40 x 30)
+; screen.s - Text screen of the Xyloni console (40 x 30)
 ;
-; Cada celda es una palabra en VGA_SCREEN: bits 7-0 el carácter, 11-8 la tinta y
-; 15-12 el fondo. Las filas son contiguas, así que una línea lógica de dos filas
-; (como en el C64: al pasar de la columna 39 la fila siguiente pasa a ser su
-; continuación) son 80 celdas seguidas. enlace(f) = 1 si la fila f continúa la
-; anterior.
+; Each cell is a word in VGA_SCREEN: bits 7-0 the character, 11-8 the ink and
+; 15-12 the background. Rows are contiguous, so a logical line of two rows
+; (as on the C64: when the cursor passes column 39 the next row becomes its
+; continuation) is 80 consecutive cells. rowlink(r) = 1 if row r continues the
+; previous one.
 ;
-; p_putc escribe el carácter de r0 (docs/firmware.md): 00-0F son órdenes,
-; 10-FF se escriben tal cual; tras 06 el byte siguiente es el color, y tras 0F
-; el siguiente se escribe tal cual aunque sea 00-0F. Conserva los registros.
+; p_putc writes the character in r0 (docs/firmware.md): 00-0F are commands,
+; 10-FF are written as is; after 06 the next byte is the color, and after 0F
+; the next one is written as is even if it is 00-0F. Preserves the registers.
 
 NCOL   = 40.
-NFIL   = 30.
-COL_DEF = 037                   ; tinta 15 (blanco) sobre fondo 1 (azul)
-ESPACIO = 40
+NROW   = 30.
+COL_DEF = 037                   ; ink 15 (white) on background 1 (blue)
+SPACE  = 40
 
-; ---------------------------------------------------------- inicialización
+; ------------------------------------------------------------ initialization
 p_init: mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
-        mov #VGA_SCREEN, r0       ; tabla de direcciones de las filas
-        mov #filas, r1
+        mov #VGA_SCREEN, r0     ; table of row addresses
+        mov #rows, r1
 1$:     mov r0, (r1)+
         add #NCOL+NCOL, r0
-        cmp r1, #filas+NFIL+NFIL
+        cmp r1, #rows+NROW+NROW
         blo 1$
         mov #COL_DEF, color
-        clr escest
+        clr escstate
         clr cur_on
-        jsr pc, c_borrar
+        jsr pc, ctl_cls
         mov (sp)+, r2
         mov (sp)+, r1
         mov (sp)+, r0
         rts pc
 
-; r2 = dirección de la celda del cursor
-celda:  mov cfila, r2
+; r2 = address of the cursor's cell
+cell:   mov crow, r2
         asl r2
-        mov filas(r2), r2
+        mov rows(r2), r2
         add ccol, r2
         add ccol, r2
         rts pc
 
-; r1 = una celda en blanco con el color actual
-blanco: mov color, r1
+; r1 = a blank cell with the current color
+blank:  mov color, r1
         swab r1
-        bis #ESPACIO, r1
+        bis #SPACE, r1
         rts pc
 
 ; ------------------------------------------------------------- p_putc
@@ -54,35 +54,35 @@ p_putc: mov r0, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
         bic #177400, r0
-        mov escest, r1
+        mov escstate, r1
         beq 3$
-        clr escest
+        clr escstate
         cmp r1, #1
         bne 2$
-        mov r0, color           ; 06: el byte es el color
+        mov r0, color           ; 06: the byte is the color
         br  9$
-2$:     jsr pc, imprime         ; 0F: literal
+2$:     jsr pc, putchr          ; 0F: literal
         br  9$
 3$:     cmp r0, #20
         bhis 4$
         asl r0
         jsr pc, @ctltab(r0)
         br  9$
-4$:     jsr pc, imprime
+4$:     jsr pc, putchr
 9$:     mov (sp)+, r3
         mov (sp)+, r2
         mov (sp)+, r1
         mov (sp)+, r0
         rts pc
 
-ctltab: .word c_nada, c_arriba, c_abajo, c_izq, c_der, c_inicio, c_color, c_pitido
-        .word c_retro, c_tab, c_nueva, c_supr, c_borrar, c_retorno, c_insert, c_literal
+ctltab: .word ctl_none, ctl_up, ctl_down, ctl_left, ctl_right, ctl_home, ctl_color, ctl_bell
+        .word ctl_bs, ctl_tab, ctl_nl, ctl_del, ctl_cls, ctl_cr, ctl_ins, ctl_lit
 
-; Escribe el carácter r0 en el cursor y avanza; al pasar de la columna 39, la
-; fila siguiente (nueva, en blanco) continúa la línea, si esta no era ya la
-; continuación de otra
-imprime:
-        jsr pc, celda
+; Write the character r0 at the cursor and advance; when passing column 39, the
+; next row (new, blank) continues the line, unless this row was already the
+; continuation of another one
+putchr:
+        jsr pc, cell
         mov color, r1
         swab r1
         bisb r0, r1
@@ -91,92 +91,92 @@ imprime:
         cmp ccol, #NCOL
         blo 9$
         clr ccol
-        mov cfila, r1
-        tstb enlace(r1)
+        mov crow, r1
+        tstb rowlink(r1)
         bne 2$
-        jsr pc, fila_nueva      ; la continuación
-        mov cfila, r1
-        movb #1, enlace(r1)
+        jsr pc, new_row         ; the continuation
+        mov crow, r1
+        movb #1, rowlink(r1)
         rts pc
-2$:     jsr pc, bajar
-        mov cfila, r1
-        clrb enlace(r1)
+2$:     jsr pc, cdown
+        mov crow, r1
+        clrb rowlink(r1)
 9$:     rts pc
 
-; El cursor baja una fila; en la última, la pantalla sube
-bajar:  cmp cfila, #NFIL-1
+; The cursor moves down one row; on the last one, the screen scrolls up
+cdown:  cmp crow, #NROW-1
         bhis 1$
-        inc cfila
+        inc crow
         rts pc
-1$:     jsr pc, subir
+1$:     jsr pc, scroll
         rts pc
 
-; El cursor pasa a una fila en blanco debajo: en la última, la pantalla sube;
-; si no, se inserta una fila (las de abajo bajan y la última se pierde)
-fila_nueva:
-        cmp cfila, #NFIL-1
+; The cursor moves to a blank row below: on the last one, the screen scrolls up;
+; otherwise a row is inserted (the ones below move down and the last is lost)
+new_row:
+        cmp crow, #NROW-1
         bhis 1$
-        inc cfila
-        mov cfila, r0
-        jsr pc, ins_fila
+        inc crow
+        mov crow, r0
+        jsr pc, ins_row
         rts pc
-1$:     jsr pc, subir
+1$:     jsr pc, scroll
         rts pc
 
-; Sube la pantalla una fila; la última queda en blanco
-subir:  mov r0, -(sp)
+; Scroll the screen up one row; the last one is left blank
+scroll: mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
         mov #VGA_SCREEN, r2
         mov #VGA_SCREEN+NCOL+NCOL, r3
-        mov #NFIL-1*NCOL, r0
+        mov #NROW-1*NCOL, r0
 1$:     mov (r3)+, (r2)+
         sob r0, 1$
-        jsr pc, blanco
+        jsr pc, blank
         mov #NCOL, r0
 2$:     mov r1, (r2)+
         sob r0, 2$
-        mov #enlace, r2         ; los enlaces también suben
-        mov #NFIL-1, r0
+        mov #rowlink, r2        ; the links move up too
+        mov #NROW-1, r0
 3$:     movb 1(r2), (r2)+
         sob r0, 3$
         clrb (r2)
-        clrb enlace
+        clrb rowlink
         mov (sp)+, r3
         mov (sp)+, r2
         mov (sp)+, r1
         mov (sp)+, r0
         rts pc
 
-; Inserta una fila en blanco en la fila r0 (0-29): las de abajo bajan
-ins_fila:
+; Insert a blank row at row r0 (0-29): the ones below move down
+ins_row:
         mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
-        mov r0, r1              ; celdas a mover: (29 - r0) x 40
+        mov r0, r1              ; cells to move: (29 - r0) x 40
         neg r1
-        add #NFIL-1, r1
+        add #NROW-1, r1
         beq 2$
-        mul #NCOL, r1           ; r1 = celdas (MUL con registro impar: 16 bits)
-        mov #NFIL*NCOL*2+VGA_SCREEN, r3   ; fin de la pantalla
+        mul #NCOL, r1           ; r1 = cells (MUL with an odd register: 16 bits)
+        mov #NROW*NCOL*2+VGA_SCREEN, r3   ; end of the screen
         mov r3, r2
         sub #NCOL+NCOL, r2
 1$:     mov -(r2), -(r3)
         sob r1, 1$
-        mov #enlace+NFIL-1, r2  ; los enlaces de r0 en adelante bajan
+        mov #rowlink+NROW-1, r2 ; the links from r0 on move down
         mov r0, r1
         neg r1
-        add #NFIL-1, r1
+        add #NROW-1, r1
 3$:     movb -1(r2), (r2)
         dec r2
         sob r1, 3$
-2$:     mov r0, r2              ; la fila r0, en blanco y sin enlace
-        clrb enlace(r2)
+2$:     mov r0, r2              ; row r0, blank and unlinked
+        clrb rowlink(r2)
         asl r2
-        mov filas(r2), r2
-        jsr pc, blanco
+        mov rows(r2), r2
+        jsr pc, blank
         mov #NCOL, r0
 4$:     mov r1, (r2)+
         sob r0, 4$
@@ -186,71 +186,73 @@ ins_fila:
         mov (sp)+, r0
         rts pc
 
-; Principio y fin de la línea lógica del cursor: r2 = primera celda, r3 = última
-logica: mov r1, -(sp)
-        mov cfila, r1
-        tstb enlace(r1)
+; Start and end of the cursor's logical line: r2 = first cell, r3 = last
+logical: mov r1, -(sp)
+        mov crow, r1
+        tstb rowlink(r1)
         beq 1$
         dec r1
 1$:     mov r1, r2
         asl r2
-        mov filas(r2), r2
-        cmp r1, #NFIL-1
+        mov rows(r2), r2
+        cmp r1, #NROW-1
         bhis 2$
-        tstb enlace+1(r1)
+        tstb rowlink+1(r1)
         beq 2$
         inc r1
 2$:     asl r1
-        mov filas(r1), r3
+        mov rows(r1), r3
         add #NCOL+NCOL-2, r3
         mov (sp)+, r1
         rts pc
 
-; ------------------------------------------------------------- órdenes
-c_nada: rts pc
+; ------------------------------------------------------------- commands
+ctl_none: rts pc
 
-c_arriba:
-        tst cfila
+ctl_up:
+        tst crow
         beq 1$
-        dec cfila
+        dec crow
 1$:     rts pc
 
-c_abajo:
-        jsr pc, bajar
+ctl_down:
+        jsr pc, cdown
         rts pc
 
-c_izq:  tst ccol
+ctl_left:
+        tst ccol
         beq 1$
         dec ccol
         rts pc
-1$:     tst cfila
+1$:     tst crow
         beq 2$
-        dec cfila
+        dec crow
         mov #NCOL-1, ccol
 2$:     rts pc
 
-c_der:  inc ccol
+ctl_right:
+        inc ccol
         cmp ccol, #NCOL
         blo 1$
         clr ccol
-        jsr pc, bajar
+        jsr pc, cdown
 1$:     rts pc
 
-c_inicio:
-        clr cfila
+ctl_home:
+        clr crow
         clr ccol
         rts pc
 
-c_color:
-        mov #1, escest
+ctl_color:
+        mov #1, escstate
         rts pc
 
-c_literal:
-        mov #2, escest
+ctl_lit:
+        mov #2, escstate
         rts pc
 
-; 07: un pitido de 1 kHz durante 6 cuadros (0,1 s)
-c_pitido:
+; 07: a 1 kHz beep for 6 frames (0.1 s)
+ctl_bell:
         mov #1561., @#SOUND_FRQ        ; 25 MHz / 16 / 1000 - 1
         mov #12., @#SOUND_VOL
         mov #6, r1
@@ -261,80 +263,81 @@ c_pitido:
         clr @#SOUND_VOL
         rts pc
 
-; 08: retroceso: a la izquierda (sin salir de la línea lógica) y suprime
-c_retro:
+; 08: backspace: move left (without leaving the logical line) and delete
+ctl_bs:
         tst ccol
         bne 1$
-        mov cfila, r1
-        tstb enlace(r1)
+        mov crow, r1
+        tstb rowlink(r1)
         beq 2$
-1$:     jsr pc, c_izq
-        jsr pc, c_supr
+1$:     jsr pc, ctl_left
+        jsr pc, ctl_del
 2$:     rts pc
 
-; 09: tabulador: a la siguiente columna múltiplo de 8
-c_tab:  bis #7, ccol
-        jsr pc, c_der
+; 09: tab: to the next column that is a multiple of 8
+ctl_tab:
+        bis #7, ccol
+        jsr pc, ctl_right
         rts pc
 
-; 0A: nueva línea: columna 0 de la fila siguiente, que empieza línea lógica
-c_nueva:
+; 0A: new line: column 0 of the next row, which starts a logical line
+ctl_nl:
         clr ccol
-        jsr pc, bajar
-        mov cfila, r1
-        clrb enlace(r1)
+        jsr pc, cdown
+        mov crow, r1
+        clrb rowlink(r1)
         rts pc
 
-; 0B: suprime el carácter del cursor; el resto de la línea lógica se acerca
-c_supr: jsr pc, celda
+; 0B: delete the character at the cursor; the rest of the logical line moves in
+ctl_del: jsr pc, cell
         mov r2, r0
-        jsr pc, logica          ; r3 = última celda
+        jsr pc, logical         ; r3 = last cell
 1$:     cmp r0, r3
         bhis 2$
         mov 2(r0), (r0)+
         br  1$
-2$:     jsr pc, blanco
+2$:     jsr pc, blank
         mov r1, (r3)
         rts pc
 
-; 0C: borra la pantalla y lleva el cursor arriba a la izquierda
-c_borrar:
-        jsr pc, blanco
+; 0C: clear the screen and move the cursor to the top left corner
+ctl_cls:
+        jsr pc, blank
         mov #VGA_SCREEN, r2
-        mov #NFIL*NCOL, r0
+        mov #NROW*NCOL, r0
 1$:     mov r1, (r2)+
         sob r0, 1$
-        mov #enlace, r2
-        mov #NFIL, r0
+        mov #rowlink, r2
+        mov #NROW, r0
 2$:     clrb (r2)+
         sob r0, 2$
-        clr cfila
+        clr crow
         clr ccol
         rts pc
 
-; 0D: retorno: columna 0
-c_retorno:
+; 0D: carriage return: column 0
+ctl_cr:
         clr ccol
         rts pc
 
-; 0E: inserta un espacio en el cursor; el resto de la línea lógica se aleja
-; (el último carácter se pierde)
-c_insert:
-        jsr pc, logica          ; r3 = última celda
-        jsr pc, celda
+; 0E: insert a space at the cursor; the rest of the logical line moves out
+; (the last character is lost)
+ctl_ins:
+        jsr pc, logical         ; r3 = last cell
+        jsr pc, cell
 1$:     cmp r3, r2
         blos 2$
         mov -2(r3), (r3)
         sub #2, r3
         br  1$
-2$:     jsr pc, blanco
+2$:     jsr pc, blank
         mov r1, (r2)
         rts pc
 
 ; ---------------------------------------------------------------- cursor
-; Se ve (tinta y fondo cambiados) solo mientras se espera una tecla, y
-; parpadea con el bit 5 del contador de cuadros (~0,5 s).
-cur_parpadeo:
+; Visible (ink and background swapped) only while waiting for a key, and
+; blinks with bit 5 of the frame counter (~0.5 s).
+cur_blink:
         mov r0, -(sp)
         clr r0
         bit #40, @#VGA_FRM
@@ -342,27 +345,27 @@ cur_parpadeo:
         inc r0
 1$:     cmp r0, cur_on
         beq 2$
-        jsr pc, cur_cambia
+        jsr pc, cur_toggle
 2$:     mov (sp)+, r0
         rts pc
 
-cur_quitar:
+cur_hide:
         tst cur_on
         beq 1$
-        jsr pc, cur_cambia
+        jsr pc, cur_toggle
 1$:     rts pc
 
-; Cambia tinta y fondo de la celda del cursor
-cur_cambia:
+; Swap ink and background of the cursor's cell
+cur_toggle:
         mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
-        jsr pc, celda
+        jsr pc, cell
         mov (r2), r0
         mov r0, r1
-        bic #170377, r0         ; tinta, en 11-8
+        bic #170377, r0         ; ink, in 11-8
         ash #4, r0
-        bic #7777, r1           ; fondo, en 15-12
+        bic #7777, r1           ; background, in 15-12
         ash #-4, r1
         bic #170000, r1
         bis r1, r0
@@ -375,12 +378,12 @@ cur_cambia:
         mov (sp)+, r0
         rts pc
 
-; ---------------------------------------------------------------- datos
-cfila:  .word 0                 ; cursor
+; ---------------------------------------------------------------- data
+crow:   .word 0                 ; cursor
 ccol:   .word 0
-color:  .word COL_DEF           ; fondo (7-4) y tinta (3-0)
-escest: .word 0                 ; 1: espera el color; 2: espera un literal
-cur_on: .word 0                 ; 1: el cursor se ve
-filas:  .blkw NFIL              ; dirección de cada fila
-enlace: .blkb NFIL              ; 1: la fila continúa la anterior
+color:  .word COL_DEF           ; background (7-4) and ink (3-0)
+escstate: .word 0               ; 1: expecting the color; 2: expecting a literal
+cur_on: .word 0                 ; 1: the cursor is visible
+rows:   .blkw NROW              ; address of each row
+rowlink: .blkb NROW             ; 1: the row continues the previous one
         .even

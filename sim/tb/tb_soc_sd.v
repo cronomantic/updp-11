@@ -1,19 +1,19 @@
-// tb_soc_sd.v - SoC generado con un SPI (sim/socs/sd.toml) y una tarjeta SD
+// tb_soc_sd.v - Generated SoC with an SPI (sim/socs/sd.toml) and an SD card
 //
-// El programa en C (sim/tests_soc/sd.c) se precarga en la RAM de bloques
-// (+ram_lo=, +ram_hi=); la ROM salta a él. La tarjeta es sim/tb/sdcard_model.v
-// (HC: SDHC o SDSC). La consola se guarda en soc_output.txt.
+// The C program (sim/tests_soc/sd.c) is preloaded into block RAM (+ram_lo=,
+// +ram_hi=); the ROM jumps to it. The card is sim/tb/sdcard_model.v (HC: SDHC
+// or SDSC). The console is saved to soc_output.txt.
 `timescale 1ns/1ps
 
 module tb_soc_sd;
     parameter HC      = 1;
-    parameter CLK_HZ  = 1600;           // solo para la UART: con BAUD=100, 16 ciclos por bit
+    parameter CLK_HZ  = 1600;           // UART only: with BAUD=100, 16 cycles per bit
     parameter BAUD    = 100;
     parameter MAX_CYC = 3000000;
     localparam DIV = CLK_HZ / BAUD;
 
     reg clk = 0, rst = 1;
-    always #5 clk = ~clk;               // 100 MHz, el reloj de la descripción
+    always #5 clk = ~clk;               // 100 MHz, the clock in the SoC description
 
     wire       txd, halted, waiting, bus_init, dbg_active;
     wire       cs_n, sck;
@@ -42,7 +42,7 @@ module tb_soc_sd;
     integer cyc = 0;
     always @(posedge clk) cyc = cyc + 1;
 
-    // Salida de la consola
+    // Console output
     integer fo, k;
     reg [7:0] rch;
     initial begin
@@ -65,16 +65,16 @@ module tb_soc_sd;
         wait (halted || cyc >= MAX_CYC);
         repeat (40 * DIV) @(posedge clk);
         $fclose(fo);
-        $display("SOC: %0d ciclos, halted=%0d, R0=%0d", cyc, halted, soc.cpu.core.rf.regs[0]);
-        if (!halted) $display("FAIL: no llega al HALT");
-        // Lo escrito está en la tarjeta (bloques 5 y 6)
+        $display("SOC: %0d cycles, halted=%0d, R0=%0d", cyc, halted, soc.cpu.core.rf.regs[0]);
+        if (!halted) $display("FAIL: does not reach HALT");
+        // What was written is on the card (blocks 5 and 6)
         bad = 0;
         for (i = 0; i < 512; i = i + 1) begin
             if (sd.mem[5 * 512 + i] !== ((i * 7 + 1) & 8'hFF)) bad = bad + 1;
             if (sd.mem[6 * 512 + i] !== ((255 - i) & 8'hFF)) bad = bad + 1;
         end
-        if (bad != 0) $display("FAIL: %0d bytes mal en la tarjeta", bad);
-        if (sd.errors != 0) $display("FAIL: %0d errores en el modelo de la tarjeta", sd.errors);
+        if (bad != 0) $display("FAIL: %0d wrong bytes on the card", bad);
+        if (sd.errors != 0) $display("FAIL: %0d errors in the card model", sd.errors);
         $finish;
     end
 endmodule

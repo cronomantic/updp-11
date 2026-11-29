@@ -1,4 +1,4 @@
-// tb_ea_gate.v - Compara la netlist de Efinity de updp11_ea con el RTL
+// tb_ea_gate.v - Compares the Efinity netlist of updp11_ea with the RTL
 `timescale 1ns/1ps
 module tb_ea_gate;
     reg [2:0] mode, r;
@@ -26,11 +26,11 @@ module tb_ea_gate;
                 {h2, ir2, ii2, iv2, rv2, pr2, pb2, pof2, b2, of2, po2, pv2}) begin
                 bad = bad + 1;
                 if (bad <= 8)
-                    $display("DIF modo=%0d r=%0d x=%h pcb=%h: off rtl=%h net=%h  pre_off rtl=%h net=%h",
+                    $display("DIFF mode=%0d r=%0d x=%h pcb=%h: off rtl=%h net=%h  pre_off rtl=%h net=%h",
                              mode, r, x, pcb, of1, of2, pof1, pof2);
             end
         end
-        $display("%0d diferencias en 100000", bad);
+        $display("%0d differences in 100000", bad);
         $finish;
     end
 endmodule

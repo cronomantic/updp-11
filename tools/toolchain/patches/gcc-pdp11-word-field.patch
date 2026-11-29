@@ -1,12 +1,12 @@
-Corrige la palabra que se toma de un registro de varias palabras en los campos de bits (pdp11, uPDP-11).
+Fix the word taken from a multi-word register in bit fields (pdp11, uPDP-11).
 
-extract_bit_field y store_bit_field reducían un registro de 32 bits a la
-palabra del campo con el desplazamiento bitnum / BITS_PER_WORD * UNITS_PER_WORD.
-Eso supone que bits y palabras se numeran en el mismo orden, y en el PDP-11
-no: los bits se cuentan desde el bajo (BYTES_BIG_ENDIAN = 0) y las palabras
-van de la alta a la baja (WORDS_BIG_ENDIAN = 1). (a & 64L) != 0 con un long
-miraba el bit 6 de la palabra alta. Igual en extract_split_bit_field y
-store_split_bit_field. Ahora la palabra se cuenta en orden de memoria.
+extract_bit_field and store_bit_field reduced a 32-bit register to the word of
+the field with the offset bitnum / BITS_PER_WORD * UNITS_PER_WORD. That assumes
+bits and words are numbered in the same order, and on the PDP-11 they are not:
+bits are counted from the low one (BYTES_BIG_ENDIAN = 0) and words go from the
+high one to the low one (WORDS_BIG_ENDIAN = 1). (a & 64L) != 0 with a long
+looked at bit 6 of the high word. The same in extract_split_bit_field and
+store_split_bit_field. Now the word is counted in memory order.
 
 --- a/gcc/expmed.cc
 +++ b/gcc/expmed.cc

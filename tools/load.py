@@ -1,21 +1,21 @@
-"""Carga un programa PDP-11 en la placa a través del monitor de la ROM y lo ejecuta.
+"""Load a PDP-11 program into the board through the ROM monitor and run it.
 
-Uso:
-  python tools/load.py programa.s [opciones]
+Usage:
+  python tools/load.py program.s [options]
 
-  -p, --puerto COMn      puerto serie (por defecto, el canal C del FT4232H de la Xyloni)
-  -b, --baudios N        115200 por defecto
-  --entrada DIR          dirección de entrada (por defecto, la de ".end inicio")
-  --no-verificar         no relee lo depositado con E
-  --no-ejecutar          solo carga (y verifica)
-  --sin-terminal         ejecuta y sale, sin quedarse como terminal
+  -p, --port COMn        serial port (default: channel C of the Xyloni's FT4232H)
+  -b, --baud N           115200 by default
+  --entry ADDR           entry address (default: the one from ".end start")
+  --no-verify            do not read back what was deposited with E
+  --no-run               only load (and verify)
+  --no-terminal          run and exit, without staying as a terminal
 
-Pasos: ensambla con tools/asm11.py, sincroniza con el monitor (prompt "@ "),
-deposita con órdenes D, relee con E y compara, lanza G y se queda como
-terminal: muestra lo que escribe la placa y le envía el teclado. Ctrl+] o
-Ctrl+C para salir.
+Steps: assemble with tools/asm11.py, synchronise with the monitor (prompt "@ "),
+deposit with D commands, read back with E and compare, start with G and stay
+as a terminal: show what the board writes and send it the keyboard. Ctrl+] or
+Ctrl+C to quit.
 
-Las direcciones del monitor se escriben en octal; aquí se muestran también en
+Monitor addresses are written in octal; here they are also shown in
 hexadecimal.
 """
 import argparse
@@ -29,9 +29,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from asm11 import Assembler, AsmError, parse_number  # noqa: E402
 
 PROMPT = b"@ "
-LINE_MAX = 60                       # el monitor admite 62 caracteres por línea
+LINE_MAX = 60                       # the monitor accepts 62 characters per line
 ROM_LO, ROM_HI = 0o174000, 0o176000
-MON_LO = 0o017400                   # pila y búfer del monitor hasta 020000
+MON_LO = 0o017400                   # monitor stack and buffer up to 020000
 
 
 class LoadError(Exception):
@@ -39,10 +39,10 @@ class LoadError(Exception):
 
 
 # --------------------------------------------------------------------------
-# Diálogo con el monitor
+# Dialogue with the monitor
 # --------------------------------------------------------------------------
 class Monitor:
-    """Habla con el monitor por un puerto con write(bytes) y read(n) con espera."""
+    """Talks to the monitor through a port with write(bytes) and a blocking read(n)."""
 
     def __init__(self, port, timeout=2.0):
         self.port = port
@@ -53,19 +53,19 @@ class Monitor:
         limit = time.monotonic() + (timeout or self.timeout)
         while marker not in buf:
             if time.monotonic() > limit:
-                raise LoadError(f"el monitor no responde (recibido: {buf[-80:]!r})")
+                raise LoadError(f"the monitor does not answer (received: {buf[-80:]!r})")
             buf += self.port.read(256)
         return buf
 
     def drain(self, quiet=0.3):
-        """Descarta lo que llegue hasta que la línea quede en silencio."""
+        """Discard whatever arrives until the line goes quiet."""
         last = time.monotonic()
         while time.monotonic() - last < quiet:
             if self.port.read(256):
                 last = time.monotonic()
 
     def sync(self):
-        """Lleva el monitor a un prompt limpio, sin prompts pendientes en la línea."""
+        """Bring the monitor to a clean prompt, with no prompts pending on the line."""
         for _ in range(3):
             self.port.write(b"\r")
             try:
@@ -73,7 +73,7 @@ class Monitor:
             except LoadError:
                 continue
             self.drain()
-            # Una línea vacía más: debe contestar exactamente un prompt
+            # One more empty line: it must answer exactly one prompt
             self.port.write(b"\r")
             try:
                 self._until(PROMPT, 1.5)
@@ -81,21 +81,21 @@ class Monitor:
                 continue
             self.drain()
             return
-        raise LoadError("no aparece el prompt \"@ \" del monitor: ¿placa programada? "
-                        "Prueba a pulsar BTN1")
+        raise LoadError("the monitor prompt \"@ \" does not appear: is the board programmed? "
+                        "Try pressing BTN1")
 
     def command(self, line):
-        """Envía una orden y devuelve lo que responde (sin el eco ni el prompt)."""
+        """Send a command and return the reply (without the echo or the prompt)."""
         self.port.write(line.encode("ascii") + b"\r")
         out = self._until(PROMPT).decode("latin-1")
         body = out[:out.rfind("@ ")]
         if body.rstrip().endswith("?"):
-            raise LoadError(f"el monitor rechaza la orden {line!r}")
+            raise LoadError(f"the monitor rejects the command {line!r}")
         echo = body.find(line.upper())
         return body[echo + len(line):] if echo >= 0 else body
 
     def deposit(self, addr, values):
-        """Deposita palabras consecutivas con órdenes D, en líneas de hasta LINE_MAX."""
+        """Deposit consecutive words with D commands, in lines of up to LINE_MAX."""
         i = 0
         while i < len(values):
             line = f"D {addr + 2 * i:o}"
@@ -116,7 +116,7 @@ class Monitor:
 
 
 # --------------------------------------------------------------------------
-# Programa
+# Program
 # --------------------------------------------------------------------------
 def assemble(path):
     asm = Assembler()
@@ -128,7 +128,7 @@ def assemble(path):
 
 
 def blocks(words):
-    """Agrupa {dirección: palabra} en tramos consecutivos [(inicio, [palabras])]."""
+    """Group {address: word} into consecutive runs [(start, [words])]."""
     out = []
     for a in sorted(words):
         if out and a == out[-1][0] + 2 * len(out[-1][1]):
@@ -141,10 +141,10 @@ def blocks(words):
 def check_range(words):
     for a in words:
         if ROM_LO <= a < ROM_HI:
-            raise LoadError(f"el programa escribe en la ROM ({a:06o} / {a:04X})")
+            raise LoadError(f"the program writes into the ROM ({a:06o} / {a:04X})")
         if MON_LO <= a < 0o020000:
-            print(f"aviso: {a:06o} ({a:04X}) está en la zona del monitor (pila y búfer); "
-                  "la carga puede fallar")
+            print(f"warning: {a:06o} ({a:04X}) is in the monitor area (stack and buffer); "
+                  "loading may fail")
             return
 
 
@@ -154,7 +154,7 @@ def load(mon, words, verify=True, log=print):
     t0 = time.monotonic()
     for a, vals in bl:
         mon.deposit(a, vals)
-    log(f"depositadas {total} palabras en {len(bl)} tramo(s) en {time.monotonic() - t0:.1f} s")
+    log(f"deposited {total} words in {len(bl)} run(s) in {time.monotonic() - t0:.1f} s")
     if verify:
         bad = []
         for a, vals in bl:
@@ -166,30 +166,30 @@ def load(mon, words, verify=True, log=print):
                         bad.append((a + 2 * (k + j), e, g))
         if bad:
             a, e, g = bad[0]
-            gs = "nada" if g is None else f"{g:06o}"
-            raise LoadError(f"verificación: {len(bad)} palabra(s) distintas; la primera en "
-                            f"{a:06o} ({a:04X}): {gs}, esperado {e:06o}")
-        log("verificado con E")
+            gs = "nothing" if g is None else f"{g:06o}"
+            raise LoadError(f"verify: {len(bad)} word(s) differ; the first at "
+                            f"{a:06o} ({a:04X}): {gs}, expected {e:06o}")
+        log("verified with E")
 
 
 # --------------------------------------------------------------------------
-# Puerto serie y terminal
+# Serial port and terminal
 # --------------------------------------------------------------------------
 def find_port():
     from serial.tools import list_ports
     ftdi = [p for p in list_ports.comports() if p.vid == 0x0403 and p.pid == 0x6011]
     if len(ftdi) == 1:
         return ftdi[0].device
-    # FT4232H: el canal C (interfaz 2) es la UART de la Xyloni
+    # FT4232H: channel C (interface 2) is the Xyloni UART
     c = [p for p in ftdi if (p.serial_number or "").upper().endswith("C")]
     if len(c) == 1:
         return c[0].device
-    ports = ", ".join(f"{p.device} ({p.description})" for p in list_ports.comports()) or "ninguno"
-    raise LoadError(f"no encuentro la UART de la Xyloni; indícala con -p. Puertos: {ports}")
+    ports = ", ".join(f"{p.device} ({p.description})" for p in list_ports.comports()) or "none"
+    raise LoadError(f"cannot find the Xyloni UART; give it with -p. Ports: {ports}")
 
 
 def terminal(port):
-    """Muestra lo que llega y envía el teclado hasta Ctrl+] o Ctrl+C."""
+    """Show what arrives and send the keyboard until Ctrl+] or Ctrl+C."""
     stop = threading.Event()
 
     def reader():
@@ -201,7 +201,7 @@ def terminal(port):
 
     th = threading.Thread(target=reader, daemon=True)
     th.start()
-    print("[terminal: Ctrl+] para salir]")
+    print("[terminal: Ctrl+] to quit]")
     try:
         if os.name == "nt":
             import msvcrt
@@ -210,7 +210,7 @@ def terminal(port):
                     ch = msvcrt.getwch()
                     if ch == "\x1d":
                         break
-                    if ch in ("\x00", "\xe0"):          # teclas especiales
+                    if ch in ("\x00", "\xe0"):          # special keys
                         msvcrt.getwch()
                         continue
                     port.write(("\r" if ch == "\n" else ch).encode("latin-1", "replace"))
@@ -223,11 +223,11 @@ def terminal(port):
         pass
     stop.set()
     th.join(0.5)
-    print("\n[fin del terminal]")
+    print("\n[end of terminal]")
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Carga y ejecuta un programa en el uPDP-11")
+    ap = argparse.ArgumentParser(description="Load and run a program on the uPDP-11")
     ap.add_argument("program")
     ap.add_argument("-p", "--port")
     ap.add_argument("-b", "--baud", type=int, default=115200)
@@ -242,19 +242,19 @@ def main(argv=None):
         if a.entry:
             entry = parse_number(a.entry)
         if not words:
-            raise LoadError("el programa está vacío")
+            raise LoadError("the program is empty")
         check_range(words)
         if entry is None:
             entry = min(words)
-            print(f"sin \".end inicio\": entrada en la primera dirección, {entry:06o} ({entry:04X})")
+            print(f"no \".end start\": entry at the first address, {entry:06o} ({entry:04X})")
         lo, hi = min(words), max(words) + 2
-        print(f"{a.program}: {len(words)} palabras, {lo:06o}-{hi - 2:06o} "
-              f"({lo:04X}-{hi - 2:04X}), entrada {entry:06o} ({entry:04X})")
+        print(f"{a.program}: {len(words)} words, {lo:06o}-{hi - 2:06o} "
+              f"({lo:04X}-{hi - 2:04X}), entry {entry:06o} ({entry:04X})")
 
         import serial
         name = a.port or find_port()
         port = serial.Serial(name, a.baud, timeout=0.05)
-        print(f"puerto {name} a {a.baud} baudios")
+        print(f"port {name} at {a.baud} baud")
         mon = Monitor(port)
         mon.sync()
         load(mon, words, verify=not a.no_verify)

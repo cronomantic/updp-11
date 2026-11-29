@@ -1,23 +1,23 @@
-// updp11_fetch.v - Etapa IF: búsqueda de instrucciones y cola de prefetch
+// updp11_fetch.v - IF stage: instruction fetch and prefetch queue
 //
-// Ver docs/core.md §3.1 y §4.
+// See docs/core.md, sections 3.1 and 4.
 //
-// - Maestro Wishbone B4 pipelined de solo lectura (ibus), hasta MAX_INFLIGHT
-//   peticiones en vuelo, direcciones consecutivas de palabra.
-// - Cola de QDEPTH palabras. La etapa ID ve las 3 primeras a la vez (opcode y
-//   hasta dos palabras de extensión) y consume de 0 a 3 por ciclo.
-// - Redirección: vacía la cola y sigue en redirect_pc. Cada petición en vuelo
-//   lleva un bit "viva"; la redirección lo borra en todas, así sus respuestas
-//   se descartan (no se aborta el ciclo de bus). Una petición parada por stall
-//   en el momento de la redirección se mantiene (regla Wishbone), pero ya
-//   muerta. Funciona con cualquier número de redirecciones seguidas.
-// - Tras reset no busca nada hasta la primera redirección (el core decide de
-//   dónde arranca: RESET_PC o el vector de arranque).
-// - Un error de bus marca la palabra (q_err); ID genera el trap al usarla.
-// - El bit 0 de la dirección no llega al bus: q_pc[0] = 1 (salto a dirección
-//   impar) lo detecta ID.
-// - Cada palabra entra en la cola con la longitud de la instrucción que
-//   empezaría en ella (updp11_ilen.vh); ID la recibe registrada en q_len.
+// - Read-only Wishbone B4 pipelined master (ibus), up to MAX_INFLIGHT
+//   requests in flight, consecutive word addresses.
+// - Queue of QDEPTH words. The ID stage sees the first 3 at once (opcode and
+//   up to two extension words) and consumes 0 to 3 per cycle.
+// - Redirect: flushes the queue and continues at redirect_pc. Each request in
+//   flight carries a "live" bit; a redirect clears it in all of them, so their
+//   responses are discarded (the bus cycle is not aborted). A request held by
+//   stall at the time of the redirect is kept (Wishbone rule), but already
+//   dead. Works with any number of back-to-back redirects.
+// - After reset nothing is fetched until the first redirect (the core decides
+//   where it starts: RESET_PC or the boot vector).
+// - A bus error marks the word (q_err); ID raises the trap when it uses it.
+// - Address bit 0 does not reach the bus: q_pc[0] = 1 (jump to an odd
+//   address) is detected by ID.
+// - Each word enters the queue with the length of the instruction that would
+//   start at it (updp11_ilen.vh); ID receives it registered in q_len.
 
 module updp11_fetch #(
     parameter QDEPTH       = 4,     // 3..4
@@ -26,25 +26,25 @@ module updp11_fetch #(
     input  wire          clk,
     input  wire          rst,
 
-    // Redirección (desde ID o EX)
+    // Redirect (from ID or EX)
     input  wire          redirect,
     input  wire [15:0]   redirect_pc,
-    input  wire          hold,          // no emitir peticiones nuevas (las en curso siguen)
+    input  wire          hold,          // issue no new requests (those in progress continue)
 
-    // Vista de la cola para ID
-    output wire [2:0]    q_valid,   // q_valid[i]: hay palabra i
+    // Queue view for ID
+    output wire [2:0]    q_valid,   // q_valid[i]: word i present
     output wire [15:0]   q_w0,
     output wire [15:0]   q_w1,
     output wire [15:0]   q_w2,
-    output wire [1:0]    q_len,     // longitud de la instrucción que empieza en q_w0
+    output wire [1:0]    q_len,     // length of the instruction starting at q_w0
     output wire [2:0]    q_err,
-    output reg  [15:0]   q_pc,      // dirección de q_w0
-    input  wire [1:0]    q_consume, // palabras que ID retira este ciclo (≤ válidas)
+    output reg  [15:0]   q_pc,      // address of q_w0
+    input  wire [1:0]    q_consume, // words ID removes this cycle (<= valid ones)
 
-    // ibus (Wishbone B4 pipelined, solo lectura)
+    // ibus (Wishbone B4 pipelined, read only)
     output wire          ibus_cyc_o,
     output wire          ibus_stb_o,
-    output wire [15:1]   ibus_adr_o,     // dirección virtual de 16 bits
+    output wire [15:1]   ibus_adr_o,     // 16-bit virtual address
     input  wire [15:0]   ibus_dat_i,
     input  wire          ibus_ack_i,
     input  wire          ibus_err_i,
@@ -54,23 +54,23 @@ module updp11_fetch #(
     `include "updp11_ilen.vh"
 
     // -----------------------------------------------------------------------
-    // Estado
+    // State
     // -----------------------------------------------------------------------
     reg         running;
 
     reg         req_valid;              // = stb
     reg  [15:1] req_addr;
     reg         req_live;
-    reg  [15:0] fetch_pc;               // siguiente dirección a pedir
+    reg  [15:0] fetch_pc;               // next address to request
 
-    // Peticiones en vuelo (FIFO, [0] = más antigua): bit "viva"
+    // Requests in flight (FIFO, [0] = oldest): "live" bit
     reg  [1:0]  fl_live;
-    reg  [1:0]  fl_count;               // en vuelo, vivas o no
-    reg  [2:0]  inflight_cur;           // en vuelo y vivas
+    reg  [1:0]  fl_count;               // in flight, live or not
+    reg  [2:0]  inflight_cur;           // in flight and live
 
-    // Cola
+    // Queue
     reg  [15:0] qd [0:3];
-    reg  [1:0]  ql [0:3];               // longitud si la palabra es un opcode
+    reg  [1:0]  ql [0:3];               // length if the word is an opcode
     reg  [3:0]  qe;
     reg  [2:0]  q_count;
 
@@ -86,7 +86,7 @@ module updp11_fetch #(
     wire resp_cur = resp & fl_live[0] & ~redirect;
 
     // -----------------------------------------------------------------------
-    // Salida hacia ID
+    // Output to ID
     // -----------------------------------------------------------------------
     assign q_valid = {q_count >= 3'd3, q_count >= 3'd2, q_count >= 3'd1};
     assign q_w0    = qd[0];
@@ -96,7 +96,7 @@ module updp11_fetch #(
     assign q_err   = qe[2:0];
 
     // -----------------------------------------------------------------------
-    // Siguiente estado
+    // Next state
     // -----------------------------------------------------------------------
     wire [2:0] pop_n = redirect ? 3'd0 : {1'b0, q_consume};
 
@@ -109,18 +109,18 @@ module updp11_fetch #(
     wire       running_n      = running | redirect;
     wire [15:0] fetch_pc_n    = redirect ? redirect_pc : fetch_pc;
 
-    // Hueco para una petición nueva el ciclo siguiente. La ocupación de la
-    // cola se estima sin restar lo que ID consume este ciclo (q_count_c >=
-    // q_count_n): así la decisión no espera al decodificador. Con QDEPTH = 4
-    // y latencia 1 se sigue alcanzando 1 palabra por ciclo.
+    // Room for a new request next cycle. Queue occupancy is estimated without
+    // subtracting what ID consumes this cycle (q_count_c >= q_count_n): that
+    // way the decision does not wait for the decoder. With QDEPTH = 4 and
+    // latency 1, 1 word per cycle is still reached.
     wire [2:0] q_count_c = redirect ? 3'd0 : q_count + {2'b00, resp_cur};
     wire slot_free = ~(req_valid & ibus_stall_i);
     wire issue     = slot_free & running_n & ~hold
                    & ({1'b0, q_count_c} + {1'b0, inflight_cur_n} < QDEPTH)
                    & (fl_count_n < MAX_INFLIGHT);
 
-    // Siguiente contenido de la cola: desplazar lo consumido y añadir la respuesta
-    wire [2:0] wpos = q_count - pop_n;     // posición donde entra la respuesta
+    // Next queue contents: shift out what was consumed and append the response
+    wire [2:0] wpos = q_count - pop_n;     // position where the response goes
     reg  [15:0] qd_n [0:3];
     reg  [1:0]  ql_n [0:3];
     reg  [3:0]  qe_n;
@@ -165,8 +165,8 @@ module updp11_fetch #(
             q_count      <= q_count_n;
             fl_count     <= fl_count_n;
 
-            // FIFO de peticiones en vuelo: pop de la más antigua, push de la
-            // aceptada; una redirección mata todo lo que hay en vuelo.
+            // FIFO of requests in flight: pop the oldest, push the accepted
+            // one; a redirect kills everything in flight.
             begin : fifo
                 reg [1:0] e;
                 reg [1:0] c;
@@ -181,7 +181,7 @@ module updp11_fetch #(
                 fl_live <= e;
             end
 
-            // Petición
+            // Request
             if (slot_free) begin
                 if (issue) begin
                     req_valid <= 1'b1;
@@ -193,7 +193,7 @@ module updp11_fetch #(
                     fetch_pc  <= fetch_pc_n;
                 end
             end else begin
-                fetch_pc <= fetch_pc_n;     // petición retenida por stall
+                fetch_pc <= fetch_pc_n;     // request held by stall
                 if (redirect) req_live <= 1'b0;
             end
 
@@ -201,9 +201,9 @@ module updp11_fetch #(
                 qd[k] <= qd_n[k];
                 ql[k] <= ql_n[k];
             end
-            qe <= redirect ? 4'b0000 : qe_n;    // sin errores viejos tras redirigir
+            qe <= redirect ? 4'b0000 : qe_n;    // no stale errors after a redirect
 
-            // Dirección de la cabeza
+            // Head address
             if (redirect) q_pc <= redirect_pc;
             else          q_pc <= q_pc + {12'd0, pop_n, 1'b0};
         end

@@ -1,9 +1,9 @@
-/ crt0.s - Arranque de los programas en C del uPDP-11 (ensamblador de GNU)
+/ crt0.s - Startup code for uPDP-11 C programs (GNU assembler)
 /
-/ Ver docs/c.md. Lo enlaza tools/cc.py delante de todo, en 001000:
-/   - SP = __stack (sw/c/updp11.ld), la BSS a cero,
-/   - main(), y exit() con lo que devuelva: R0 = código y HALT.
-/ ___main es el gancho de constructores que GCC llama al empezar main: vacío.
+/ See docs/c.md. tools/cc.py links it first, at 001000:
+/   - SP = __stack (sw/c/updp11.ld), BSS cleared,
+/   - main(), then exit() with its return value: R0 = code and HALT.
+/ ___main is the constructor hook GCC calls at the start of main: empty.
 
 	.text
 	.globl	_start, _exit, ___main
@@ -18,7 +18,7 @@ _start:
 	mov	r0, -(sp)
 	jsr	pc, _exit
 
-/ exit(int code): R0 = code y HALT (si se continúa desde el depurador, vuelve a parar)
+/ exit(int code): R0 = code and HALT (continuing from the debugger halts again)
 _exit:	mov	2(sp), r0
 3:	halt
 	br	3b

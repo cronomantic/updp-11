@@ -1,8 +1,8 @@
-# sindbg.toml - SoC de prueba con todos los periféricos (prueba "socgen")
+# nodbg.toml - Test SoC with the peripherals and no debugger (test "socgen")
 
 [soc]
-module      = "updp11_soc_sindbg"
-description = "SoC de prueba con todos los periféricos de la biblioteca"
+module      = "updp11_soc_nodbg"
+description = "Test SoC with the library peripherals and no debugger"
 
 [memory]
 sram = false
@@ -22,7 +22,7 @@ bits = 8
 
 [[device]]
 type = "gpio"
-name   = "botones"
+name   = "buttons"
 bits = 2
 priority  = 5
 
@@ -37,8 +37,8 @@ cs = 2
 type = "i2c"
 
 [output]
-verilog = "sim/build/socgen/sindbg/updp11_soc_sindbg.v"
-c       = "sim/build/socgen/sindbg/updp11_soc.h"
-gnu     = "sim/build/socgen/sindbg/updp11_soc.inc"
-asm11   = "sim/build/socgen/sindbg/updp11_soc.mac"
-doc     = "sim/build/socgen/sindbg/updp11_soc_sindbg.md"
+verilog = "sim/build/socgen/nodbg/updp11_soc_nodbg.v"
+c       = "sim/build/socgen/nodbg/updp11_soc.h"
+gnu     = "sim/build/socgen/nodbg/updp11_soc.inc"
+asm11   = "sim/build/socgen/nodbg/updp11_soc.mac"
+doc     = "sim/build/socgen/nodbg/updp11_soc_nodbg.md"

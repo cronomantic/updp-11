@@ -1,8 +1,8 @@
-"""Diagnóstico de interrupciones (sw/diag/interrupts.s) en el SoC.
+"""Interrupt diagnostic (sw/diag/interrupts.s) on the SoC.
 
-gen(dir): ensambla el monitor (ROM) y el diagnóstico, que se precarga en la RAM
-de bloques del SoC (ram_lo.hex, ram_hi.hex) y se lanza con "G 1000" desde el
-monitor. check(dir): la consola dice "bien" y la CPU acaba en HALT.
+gen(dir): assembles the monitor (ROM) and the diagnostic, which is preloaded
+into the SoC's block RAM (ram_lo.hex, ram_hi.hex) and started with "G 1000"
+from the monitor. check(dir): the console says "ok" and the CPU ends in HALT.
 """
 import os
 import sys
@@ -29,16 +29,16 @@ def gen(d):
             f.write("".join(f"{x:02x}\n" for x in v))
     with open(os.path.join(d, "soc_input.txt"), "w", newline="\n") as f:
         f.write("G 1000\n")
-    print(f"interrupciones: {len(words)} palabras -> {d}")
+    print(f"interrupts: {len(words)} words -> {d}")
     return ["+ram_lo=ram_lo.hex", "+ram_hi=ram_hi.hex"]
 
 
 def check(d):
     path = os.path.join(d, "soc_output.txt")
     out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""
-    if "bien: 10 pruebas" in out:
-        print("PASS: diagnóstico de interrupciones, 10 pruebas")
+    if "ok: 10 tests" in out:
+        print("PASS: interrupt diagnostic, 10 tests")
         return True
-    print("FAIL: diagnóstico de interrupciones")
+    print("FAIL: interrupt diagnostic")
     print(out[-600:])
     return False

@@ -1,17 +1,21 @@
-"""Diagnósticos propios del uPDP-11: generación y ejecución.
+"""The uPDP-11's own diagnostics: generation and execution.
 
-Uso:
-  python tools/diag.py lista                       grupos y número de casos
-  python tools/diag.py modelo [GRUPO...]           en el modelo ISA (con consola)
-  python tools/diag.py placa [GRUPO...] [-p COMn]  en la placa, por el depurador
-                                                   (más "interrupciones", solo en la placa)
-  python tools/diag.py fuente GRUPO salida.s       el programa en ensamblador
+Usage:
+  python tools/diag.py list                        groups and number of cases
+  python tools/diag.py model [GROUP...]            on the ISA model (with console)
+  python tools/diag.py board [GROUP...] [-p COMn]  on the board, through the debugger
+                                                   (plus "interrupts", board only)
+  python tools/diag.py source GROUP out.s          the program in assembler
 
-Ver docs/diag.md. Cada grupo es un programa: el motor (sw/diag/engine.s) más
-una tabla de casos. Los casos se generan con una semilla fija y lo esperado
-se calcula con el modelo ISA (model/pdp11_isa.py); se descartan los que
-leerían o escribirían fuera de la ventana de datos (en la placa ahí está el
-propio programa).
+See docs/diag.md. Each group is a program: the engine (sw/diag/engine.s) plus
+a table of cases. The cases are generated with a fixed seed and the expected
+results are computed with the ISA model (model/pdp11_isa.py); cases that
+would read or write outside the data window are discarded (on the board the
+program itself lives there).
+
+Groups: double, doubleb, single, branches, eis, traps, sequences (and
+interrupts, board only). The case generator is still seeded with the groups'
+original names (SEED_NAMES), so the cases are the same as before the rename.
 """
 import argparse
 import os
@@ -26,12 +30,12 @@ sys.path.insert(0, HERE)
 import pdp11_isa  # noqa: E402
 from asm11 import assemble  # noqa: E402
 
-MOTOR = os.path.join(ROOT, "sw", "diag", "engine.s")
+ENGINE = os.path.join(ROOT, "sw", "diag", "engine.s")
 SLOT, RET, WIN, WINT = 0o3000, 0o3100, 0o4000, 0o4100
 WINW = 32
-SLOTMAX = 30                            # palabras de la ranura (más el JMP @#RET)
-NXM = (0o170000, 0o172000)              # sin memoria: error de bus (160000-167777: pantalla)
-TABLE_END = 0o157000                    # la tabla no pasa de aquí (56 KB de RAM)
+SLOTMAX = 30                            # words in the slot (plus the JMP @#RET)
+NXM = (0o170000, 0o172000)              # no memory: bus error (160000-167777: screen)
+TABLE_END = 0o157000                    # the table must end below this (56 KB of RAM)
 VECTORS = {0o4: 1, 0o10: 2, 0o14: 3, 0o20: 4, 0o24: 5, 0o30: 6, 0o34: 7, 0o114: 0o10}
 VEC_ADDRS = {a for v in VECTORS for a in (v, v + 1, v + 2, v + 3)}
 MAX_STEPS = 400
@@ -40,7 +44,7 @@ M16 = 0xFFFF
 
 
 # --------------------------------------------------------------------------
-# Un caso en el modelo
+# One case on the model
 # --------------------------------------------------------------------------
 class Disallowed(Exception):
     pass
@@ -63,11 +67,11 @@ def memsum(words):
 
 
 class CaseCPU(pdp11_isa.CPU):
-    """El modelo con las reglas de la ranura: solo la ventana, la ranura y los vectores.
+    """The model with the slot rules: only the window, the slot and the vectors.
 
-    Descarta además los casos en que el core y el modelo difieren a propósito
-    (docs/isa.md §8): un MOV cuyo store falla (el core no cambia los flags) y
-    un fallo dentro de la secuencia de un trap."""
+    It also discards the cases where the core and the model differ on purpose
+    (docs/isa.md §8): a MOV whose store faults (the core does not change the
+    flags) and a fault inside a trap sequence."""
 
     def __init__(self, slot_hi):
         super().__init__(psw_mmio=True, odd_trap=True, nxm=NXM, eis=True)
@@ -85,7 +89,7 @@ class CaseCPU(pdp11_isa.CPU):
         try:
             super().trap(vec, pc)
         except (pdp11_isa.OddAddress, pdp11_isa.NXM):
-            raise Disallowed("fallo dentro de un trap")
+            raise Disallowed("fault inside a trap")
         finally:
             self.in_trap = False
 
@@ -93,14 +97,14 @@ class CaseCPU(pdp11_isa.CPU):
         a &= M16
         fault = (word and a & 1) or NXM[0] <= a < NXM[1]
         if fault and (self.in_trap or (write and (self.ir & 0o70000) == 0o10000)):
-            raise Disallowed("MOV con store fallido, o fallo en un trap")
+            raise Disallowed("MOV with a faulting store, or fault in a trap")
         if word and a & 1:
-            return                                      # trap de dirección impar
+            return                                      # odd address trap
         if self.is_psw(a) or NXM[0] <= a < NXM[1] or WIN <= a < WIN + 2 * WINW:
             return
         if not write and (SLOT <= a < self.slot_hi or a in VEC_ADDRS):
             return
-        raise Disallowed(f"{'escribe' if write else 'lee'} {a:06o}")
+        raise Disallowed(f"{'writes' if write else 'reads'} {a:06o}")
 
     def rw(self, a):
         self._ok(a, False, True)
@@ -123,18 +127,18 @@ class Case:
     def __init__(self, slot, regs, psw=0, seed=None, patches=(), rnd=None):
         self.slot = [w & M16 for w in slot]
         self.regs = [r & M16 for r in regs] + [0] * (6 - len(regs))
-        self.psw = psw & 0o357                          # sin T ni byte alto
+        self.psw = psw & 0o357                          # no T nor high byte
         self.seed = (rnd.randrange(65536) if seed is None else seed) & M16
         self.patches = [(a & M16, v & M16) for a, v in patches]
         self.expect = None
 
     def run(self):
-        """Ejecuta el caso en el modelo. Devuelve lo esperado o lanza Disallowed."""
+        """Run the case on the model. Return the expected values or raise Disallowed."""
         if not 1 <= len(self.slot) <= SLOTMAX:
-            raise Disallowed("ranura")
+            raise Disallowed("slot")
         for a, _ in self.patches:
             if not WIN <= a < WIN + 2 * WINW - 4 or a & 1:
-                raise Disallowed("parche")          # las dos últimas: el RTI del motor
+                raise Disallowed("patch")            # the last two: the engine's RTI
         code = self.slot + [0o137, RET]
         cpu = CaseCPU(SLOT + 2 * len(code))
         for v, c in VECTORS.items():
@@ -145,7 +149,7 @@ class Case:
         win = window(self.seed)
         for a, v in self.patches:
             win[(a - WIN) // 2] = v
-        win[WINW - 2], win[WINW - 1] = SLOT, self.psw   # el motor empieza con RTI
+        win[WINW - 2], win[WINW - 1] = SLOT, self.psw   # the engine starts with RTI
         for i, w in enumerate(win):
             cpu.mem[WIN + 2 * i], cpu.mem[WIN + 2 * i + 1] = w & 0xFF, w >> 8
         cpu.r[:6] = self.regs
@@ -158,10 +162,10 @@ class Case:
             if not (SLOT <= pc < SLOT + 2 * len(code)) and not (pc & 1 or NXM[0] <= pc < NXM[1]):
                 raise Disallowed(f"PC {pc:06o}")
             if cpu.halted or cpu.waiting:
-                raise Disallowed("HALT o WAIT")
+                raise Disallowed("HALT or WAIT")
             cpu.step()
         else:
-            raise Disallowed("demasiados pasos")
+            raise Disallowed("too many steps")
         mem = [cpu.mem[WIN + 2 * i] | (cpu.mem[WIN + 2 * i + 1] << 8) for i in range(WINW)]
         self.expect = cpu.r[:7] + [cpu.psw, memsum(mem)]
         return self.expect
@@ -174,19 +178,19 @@ class Case:
 
 
 # --------------------------------------------------------------------------
-# Generación
+# Generation
 # --------------------------------------------------------------------------
 EDGE = [0, 1, 2, 0o77777, 0o100000, 0o100001, 0o177777, 0o177776, 0o125252, 0o52525,
         0o377, 0o200, 0o177400, 0o177600, 0o100377, 0o177, 0o400, 0o77776]
 
-# Modos de operando: (modo, registro "puntero" o PC)
+# Operand modes: (mode, "pointer" register or PC)
 MODES = [(0, None), (1, None), (2, None), (3, None), (4, None), (5, None), (6, None), (7, None),
          (2, 7), (3, 7), (6, 7), (7, 7)]
 PSW_FLAGS = [0, 1, 2, 4, 8, 3, 5, 9, 12, 15, 6, 10]
 
 
 class Gen:
-    """Construye operandos: registros, punteros a la ventana y parches."""
+    """Builds operands: registers, pointers into the window and patches."""
 
     def __init__(self, rnd):
         self.rnd = rnd
@@ -200,7 +204,7 @@ class Gen:
         return a if byte else a & ~1
 
     def operand(self, mode, preg, byte, regs, used, patches, exts):
-        """Devuelve el campo de 6 bits; añade palabras de extensión a exts como (tipo, valor)."""
+        """Return the 6-bit field; append extension words to exts as (kind, value)."""
         if preg == 7:                                   # #n, @#a, a, @a
             if mode == 2:
                 exts.append(("lit", self.value() if not byte else self.rnd.randrange(65536)))
@@ -238,7 +242,7 @@ class Gen:
 
     @staticmethod
     def place(ir, exts, at=SLOT):
-        """Palabras de la instrucción en la dirección at (resuelve los modos relativos al PC)."""
+        """Words of the instruction at address at (resolves the PC-relative modes)."""
         out = [ir]
         for i, (kind, v) in enumerate(exts):
             pc_after = at + 2 * (i + 2)
@@ -247,7 +251,7 @@ class Gen:
 
 
 def make(rnd, build, tries=40):
-    """Intenta construir un caso válido con build(gen) -> Case."""
+    """Try to build a valid case with build(gen) -> Case."""
     g = Gen(rnd)
     for _ in range(tries):
         c = build(g)
@@ -262,8 +266,9 @@ def make(rnd, build, tries=40):
 
 
 def double_op(op, byte, opbyte=None):
-    """Caso de doble operando: op es el código de 3 bits; opbyte, el bit 15 del
-    código (SUB lo lleva aunque es de palabra); byte, si los operandos son bytes."""
+    """Double-operand case: op is the 3-bit code; opbyte, bit 15 of the opcode
+    (SUB has it although it is a word instruction); byte, whether the operands
+    are bytes."""
     opbyte = byte if opbyte is None else opbyte
 
     def build_for(smode, dmode):
@@ -291,7 +296,7 @@ def single_op(base, byte):
 
 
 def same_reg_cases(rnd, ops):
-    """OPR R,(R)+ y OPR R,-(R) (docs/isa.md: la fuente es el valor inicial de R)."""
+    """OPR R,(R)+ and OPR R,-(R) (docs/isa.md: the source is the initial value of R)."""
     out = []
     for op in ops:
         for dm in (2, 4):
@@ -307,25 +312,25 @@ def same_reg_cases(rnd, ops):
     return out
 
 
-def g_dos(rnd, byte):
+def g_double(rnd, byte):
     ops = [1, 2, 3, 4, 5, 6] if not byte else [1, 2, 3, 4, 5]
     names = {1: "MOV", 2: "CMP", 3: "BIT", 4: "BIC", 5: "BIS", 6: "ADD"}
     cases = []
-    for op in ops + ([] if byte else [0o16]):          # SUB es 16 (con el bit 15)
+    for op in ops + ([] if byte else [0o16]):          # SUB is 16 (with bit 15)
         if op == 0o16:
-            bf = double_op(6, 0, opbyte=1)              # SUB: palabra
+            bf = double_op(6, 0, opbyte=1)              # SUB: word
         else:
             bf = double_op(op, byte)
         reg = (0, None)
-        for m in MODES:                                 # todos los modos de fuente y destino
+        for m in MODES:                                 # every source and destination mode
             for c in (make(rnd, bf(m, reg)), make(rnd, bf(reg, m))):
                 if c:
                     cases.append(c)
-        for _ in range(16):                             # valores y flags (registros)
+        for _ in range(16):                             # values and flags (registers)
             c = make(rnd, bf(reg, reg))
             if c:
                 cases.append(c)
-        for _ in range(8):                              # modos al azar
+        for _ in range(8):                              # random modes
             c = make(rnd, bf(rnd.choice(MODES), rnd.choice(MODES)))
             if c:
                 cases.append(c)
@@ -349,7 +354,7 @@ SINGLE = [0o5000, 0o5100, 0o5200, 0o5300, 0o5400, 0o5500, 0o5600, 0o5700,   # CL
           0o6000, 0o6100, 0o6200, 0o6300]                                    # ROR..ASL
 
 
-def g_uno(rnd):
+def g_single(rnd):
     cases = []
     reg = (0, None)
     for byte in (0, 1):
@@ -357,7 +362,7 @@ def g_uno(rnd):
             bf = single_op(base, byte)
             for m in MODES:
                 if m[1] == 7 and m[0] == 2:
-                    continue                            # #n como destino: escribe en la ranura
+                    continue                            # #n as destination: writes into the slot
                 c = make(rnd, bf(m))
                 if c:
                     cases.append(c)
@@ -365,7 +370,7 @@ def g_uno(rnd):
                 c = make(rnd, bf(reg))
                 if c:
                     cases.append(c)
-    for base in (0o300, 0o6700):                        # SWAB, SXT (solo palabra)
+    for base in (0o300, 0o6700):                        # SWAB, SXT (word only)
         bf = single_op(base, 0)
         for m in MODES + [reg] * 12:
             if m[1] == 7 and m[0] == 2:
@@ -396,32 +401,32 @@ BRANCHES = [0o000400, 0o001000, 0o001400, 0o002000, 0o002400, 0o003000, 0o003400
 
 
 def br(op, frm, to):
-    """Salto en la palabra frm (índice) hacia la palabra to."""
+    """Branch at word frm (index) to word to."""
     return op | ((to - frm - 1) & 0o377)
 
 
-def g_saltos(rnd):
+def g_branches(rnd):
     cases = []
     inc = lambda r: 0o5200 | r          # noqa: E731
     for op in BRANCHES:
         for cc in range(16):
-            # Hacia delante: salta sobre INC R0
+            # Forward: skips INC R0
             cases.append(Case([br(op, 0, 2), inc(0)], [0] * 6, cc, rnd=rnd))
-            # Hacia atrás: BR a la palabra 3; INC R1; BR al final; Bxx a la palabra 1
+            # Backward: BR to word 3; INC R1; BR to the end; Bxx to word 1
             cases.append(Case([br(0o400, 0, 3), inc(1), br(0o400, 2, 4), br(op, 3, 1)],
                               [0] * 6, cc, rnd=rnd))
     for r in range(6):                                  # SOB
         for n in (1, 2, 5):
             cases.append(Case([inc((r + 1) % 6), 0o77000 | (r << 6) | 1], [n if i == r else 0
                               for i in range(6)], 0, rnd=rnd))
-    for _ in range(30):                                 # JMP en todos los modos (a RET)
+    for _ in range(30):                                 # JMP in every mode (to RET)
         def build(g):
             regs, used, patches, exts = [g.value() for _ in range(6)], set(), [], []
             m = g.rnd.choice([(1, None), (2, None), (3, None), (6, None), (7, None), (3, 7),
                               (6, 7), (7, 7), (0, None)])
             d = g.operand(*m, False, regs, used, patches, exts)
             ir = 0o100 | d
-            # el destino del salto: RET (en el puntero, el parche o la extensión)
+            # the jump target: RET (in the pointer, the patch or the extension)
             if m == (1, None) or m == (2, None):
                 regs[d & 7] = RET
             elif m == (6, None):
@@ -437,7 +442,7 @@ def g_saltos(rnd):
         c = make(rnd, build)
         if c:
             cases.append(c)
-    for r in list(range(6)) + [7]:                      # JSR R,@#RET y JSR R,(Rn)
+    for r in list(range(6)) + [7]:                      # JSR R,@#RET and JSR R,(Rn)
         for _ in range(3):
             def build(g, r=r):
                 regs = [g.value() for _ in range(6)]
@@ -449,7 +454,7 @@ def g_saltos(rnd):
             c = make(rnd, build)
             if c:
                 cases.append(c)
-    for r in list(range(6)) + [7]:                      # RTS: MOV #RET a R, valor a la pila
+    for r in list(range(6)) + [7]:                      # RTS: MOV #RET to R, value to the stack
         def build(g, r=r):
             regs = [g.value() for _ in range(6)]
             if r == 7:
@@ -459,12 +464,12 @@ def g_saltos(rnd):
         c = make(rnd, build)
         if c:
             cases.append(c)
-    for nn in (0, 1, 3):                                # MARK NN: SP = PC + 2NN; PC = R5; R5 = pila
+    for nn in (0, 1, 3):                                # MARK NN: SP = PC + 2NN; PC = R5; R5 = stack
         regs = [0] * 6
         regs[5] = RET
         slot = [0o6400 | nn] + [rnd.randrange(65536) for _ in range(nn)] + [rnd.randrange(65536)]
         cases.append(Case(slot, regs, 0, rnd=rnd))
-    for psw in (0, 0o17, 0o340, 0o357, 0o20, 0o377, 0o125):    # RTI y RTT
+    for psw in (0, 0o17, 0o340, 0o357, 0o20, 0o377, 0o125):    # RTI and RTT
         for rt in (2, 6):
             cases.append(Case([0o12746, psw, 0o12746, RET, rt], [0] * 6, 0, rnd=rnd))
     for v in range(0o240, 0o300):                       # CCC, SCC, NOP, SPL
@@ -526,12 +531,12 @@ def g_traps(rnd):
             tuple(0o104400 | n for n in (0, 1, 0o177, 0o200, 0o377)):
         for psw in (0, 0o17, 0o340):
             cases.append(Case([ir], [rnd.randrange(65536) for _ in range(6)], psw, rnd=rnd))
-    for ir in RESERVED:                                 # instrucciones reservadas (trap a 010)
+    for ir in RESERVED:                                 # reserved instructions (trap to 010)
         cases.append(Case([ir], [rnd.randrange(65536) for _ in range(6)], 0o5, rnd=rnd))
-    for r in range(6):                                  # JMP R, JSR PC,R: trap a 004 (modo 0)
+    for r in range(6):                                  # JMP R, JSR PC,R: trap to 004 (mode 0)
         cases.append(Case([0o100 | r], [0] * 6, 0, rnd=rnd))
         cases.append(Case([0o4700 | r], [0] * 6, 0, rnd=rnd))
-    # Dirección impar y memoria inexistente (lectura y escritura, palabra y byte)
+    # Odd address and non-existent memory (read and write, word and byte)
     for _ in range(80):
         def build(g):
             regs = [g.value() for _ in range(6)]
@@ -558,12 +563,12 @@ def g_traps(rnd):
         c = make(rnd, build)
         if c:
             cases.append(c)
-    # El PSW mapeado en 177776: escrituras de palabra y de byte, BIS y BIC
+    # The PSW mapped at 177776: word and byte writes, BIS and BIC
     for ir in (0o12737, 0o52737, 0o42737, 0o112737):
         for v in (0, 0o17, 0o340, 0o357, 0o20, 0o177777, 0o100):
             cases.append(Case([ir, v, 0o177776], [0] * 6, rnd.choice(PSW_FLAGS), rnd=rnd))
-    cases.append(Case([0o112737, 0o377, 0o177777], [0] * 6, 0o5, rnd=rnd))   # byte alto
-    cases.append(Case([0o13700, 0o177776], [0] * 6, 0o13, rnd=rnd))           # leerlo
+    cases.append(Case([0o112737, 0o377, 0o177777], [0] * 6, 0o5, rnd=rnd))   # high byte
+    cases.append(Case([0o13700, 0o177776], [0] * 6, 0o13, rnd=rnd))           # read it
     cases.append(Case([0o113700, 0o177777], [0] * 6, 0o13, rnd=rnd))
     out = []
     for c in cases:
@@ -575,8 +580,8 @@ def g_traps(rnd):
     return out
 
 
-def g_secuencias(rnd):
-    """Secuencias de 2 a 5 instrucciones con dependencias entre registros."""
+def g_sequences(rnd):
+    """Sequences of 2 to 5 instructions with dependencies between registers."""
     cases = []
     g = Gen(rnd)
     while len(cases) < 400:
@@ -608,32 +613,38 @@ def g_secuencias(rnd):
 
 
 GROUPS = {
-    "dos":        ("doble operando, palabra (MOV CMP BIT BIC BIS ADD SUB XOR)", lambda r: g_dos(r, 0)),
-    "dosb":       ("doble operando, byte (MOVB CMPB BITB BICB BISB)", lambda r: g_dos(r, 1)),
-    "uno":        ("un operando, palabra y byte; SWAB SXT MTPS MFPS", g_uno),
-    "saltos":     ("saltos, SOB, JMP, JSR, RTS, MARK, RTI, RTT, códigos de condición, SPL",
-                   g_saltos),
+    "double":     ("double operand, word (MOV CMP BIT BIC BIS ADD SUB XOR)", lambda r: g_double(r, 0)),
+    "doubleb":    ("double operand, byte (MOVB CMPB BITB BICB BISB)", lambda r: g_double(r, 1)),
+    "single":     ("single operand, word and byte; SWAB SXT MTPS MFPS", g_single),
+    "branches":   ("branches, SOB, JMP, JSR, RTS, MARK, RTI, RTT, condition codes, SPL",
+                   g_branches),
     "eis":        ("MUL, DIV, ASH, ASHC", g_eis),
-    "traps":      ("TRAP, EMT, BPT, IOT, reservadas, dirección impar, error de bus, PSW",
+    "traps":      ("TRAP, EMT, BPT, IOT, reserved, odd address, bus error, PSW",
                    g_traps),
-    "secuencias": ("secuencias de instrucciones dependientes", g_secuencias),
+    "sequences":  ("sequences of dependent instructions", g_sequences),
 }
 SEED = 2026
 
 
+# The seed still uses the groups' original (Spanish) names, so the generated
+# cases stay exactly the same as before the rename
+SEED_NAMES = {"double": "dos", "doubleb": "dosb", "single": "uno", "branches": "saltos",
+              "sequences": "secuencias"}
+
+
 def cases(name):
-    rnd = random.Random(f"{SEED}-{name}")
+    rnd = random.Random(f"{SEED}-{SEED_NAMES.get(name, name)}")
     return GROUPS[name][1](rnd)
 
 
 def source(name, cs=None):
-    """Programa en ensamblador del grupo: el motor y su tabla de casos."""
+    """Assembler program of the group: the engine and its table of cases."""
     cs = cases(name) if cs is None else cs
-    lines = [open(MOTOR, encoding="utf-8").read(), "",
-             f"nombre: .asciz /{name}/", "        .even", f"ncasos: .word {len(cs)}.", "casos:"]
+    lines = [open(ENGINE, encoding="utf-8").read(), "",
+             f"grpname: .asciz /{name}/", "        .even", f"ncases: .word {len(cs)}.", "cases:"]
     for k, c in enumerate(cs):
         w = c.words()
-        lines.append(f"; caso {k + 1}")
+        lines.append(f"; case {k + 1}")
         for i in range(0, len(w), 8):
             lines.append("        .word " + ", ".join(f"{x:o}" for x in w[i:i + 8]))
     lines.append("        .word 0")
@@ -641,17 +652,17 @@ def source(name, cs=None):
 
 
 def program(name):
-    """(palabras {dirección: valor}, número de casos)."""
+    """(words {address: value}, number of cases)."""
     cs = cases(name)
     words, _ = assemble(source(name, cs))
     top = max(words)
     if top >= TABLE_END:
-        raise SystemExit(f"{name}: el programa llega a {top:06o}; demasiados casos")
+        raise SystemExit(f"{name}: the program reaches {top:06o}; too many cases")
     return words, len(cs)
 
 
 # --------------------------------------------------------------------------
-# Ejecución en el modelo (con consola)
+# Execution on the model (with console)
 # --------------------------------------------------------------------------
 class ConsoleCPU(pdp11_isa.CPU):
     def __init__(self):
@@ -695,16 +706,16 @@ def run_model(name, max_steps=20_000_000):
 
 
 # --------------------------------------------------------------------------
-# Ejecución en la placa (depurador)
+# Execution on the board (debugger)
 # --------------------------------------------------------------------------
 INTR = os.path.join(ROOT, "sw", "diag", "interrupts.s")
-BOARD_ONLY = {"interrupciones": "reloj de línea y consola: prioridades, WAIT, RESET, RTI, SPL"}
+BOARD_ONLY = {"interrupts": "line clock and console: priorities, WAIT, RESET, RTI, SPL"}
 LKS, RCSR = 0o177546, 0o177560
 
 
 def board_program(name):
-    """(palabras, casos, SP inicial) de un grupo para la placa."""
-    if name == "interrupciones":
+    """(words, cases, initial SP) of a group for the board."""
+    if name == "interrupts":
         words, _ = assemble(open(INTR, encoding="utf-8").read(), INTR)
         return words, 10, 0o1000
     words, n = program(name)
@@ -712,14 +723,14 @@ def board_program(name):
 
 
 def run_board(dbg, name, log=print, timeout=120.0):
-    """Carga por el depurador, ejecuta con la consola libre y espera al HALT.
+    """Load through the debugger, run with the console released and wait for HALT.
 
-    Devuelve (R0 o None si no para, casos, segundos de carga, segundos de
-    ejecución, texto de la consola)."""
+    Return (R0 or None if it does not stop, cases, load seconds, run seconds,
+    console text)."""
     words, n, sp = board_program(name)
     t0 = time.time()
     dbg.halt()
-    for a in (LKS, RCSR, XCSR):                 # periféricos sin interrupciones
+    for a in (LKS, RCSR, XCSR):                 # peripherals without interrupts
         dbg.wmem(a, 0)
     dbg.wmem_block(sorted(words.items()))
     for r in range(6):
@@ -729,12 +740,12 @@ def run_board(dbg, name, log=print, timeout=120.0):
     dbg.wreg(7, 0o1000)
     tl = time.time() - t0
     dbg.run()
-    dbg.exit()                                  # la consola vuelve al programa
+    dbg.exit()                                  # the console goes back to the program
     ser, out, t1 = dbg.ser, b"", time.time()
     while time.time() - t1 < timeout:
         out += ser.read(256)
-        if b"bien:" in out or b"FALLO" in out:
-            end = time.time() + 1.0             # el resto del informe
+        if b"ok:" in out or b"ERROR" in out:
+            end = time.time() + 1.0             # the rest of the report
             while time.time() < end:
                 out += ser.read(256)
             break
@@ -748,7 +759,7 @@ def run_board(dbg, name, log=print, timeout=120.0):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Diagnósticos propios del uPDP-11")
+    ap = argparse.ArgumentParser(description="The uPDP-11's own diagnostics")
     ap.add_argument("command", choices=["list", "model", "board", "source"])
     ap.add_argument("groups", nargs="*")
     ap.add_argument("-p", "--port")
@@ -757,16 +768,16 @@ def main(argv=None):
     names = a.groups or known
     for g in names if a.command != "source" else names[:1]:
         if g not in known:
-            ap.error(f"grupo desconocido: {g} (hay: {', '.join(known)})")
+            ap.error(f"unknown group: {g} (available: {', '.join(known)})")
 
     if a.command == "list":
         for g in names:
             words, n = program(g)
-            print(f"{g:11s} {n:4d} casos, hasta {max(words):06o}  {GROUPS[g][0]}")
+            print(f"{g:11s} {n:4d} cases, up to {max(words):06o}  {GROUPS[g][0]}")
         return 0
     if a.command == "source":
         if len(a.groups) != 2:
-            ap.error("fuente GRUPO salida.s")
+            ap.error("source GROUP out.s")
         open(a.groups[1], "w", encoding="utf-8").write(source(a.groups[0]))
         return 0
     bad = 0
@@ -775,7 +786,7 @@ def main(argv=None):
             r0, out, steps, n = run_model(g)
             ok = r0 == 0
             bad += not ok
-            print(f"{g:11s} {'bien' if ok else 'FALLO'}: {n} casos, {steps} instrucciones")
+            print(f"{g:11s} {'ok' if ok else 'ERROR'}: {n} cases, {steps} instructions")
             if not ok:
                 print(out)
         return 1 if bad else 0
@@ -784,12 +795,12 @@ def main(argv=None):
     with Debugger(a.port or load.find_port()) as dbg:
         for g in names:
             r0, n, tl, tr, out = run_board(dbg, g)
-            what = "pruebas" if g in BOARD_ONLY else "casos"
+            what = "tests" if g in BOARD_ONLY else "cases"
             if r0 == 0:
-                print(f"{g:15s} bien: {n} {what} (carga {tl:.1f} s, ejecución {tr:.1f} s)")
+                print(f"{g:15s} ok: {n} {what} (load {tl:.1f} s, run {tr:.1f} s)")
             else:
                 bad += 1
-                print(f"{g:15s} FALLO" + (f" en {r0} de {n} {what}" if r0 else ": no llega al HALT"))
+                print(f"{g:15s} ERROR" + (f" in {r0} of {n} {what}" if r0 else ": does not reach HALT"))
                 print(out.strip())
     return 1 if bad else 0
 

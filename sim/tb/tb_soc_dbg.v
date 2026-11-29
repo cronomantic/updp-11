@@ -1,32 +1,32 @@
-// tb_soc_dbg.v - Interfaz de depuración del SoC por la UART
+// tb_soc_dbg.v - SoC debug interface over the UART
 //
-// Lee dbg_input.txt, una acción por línea:
-//   B                  BREAK (20 bits a 0), pausa y la firma A5 5A C3 3C
-//   P b0 b1 ... b5     orden de 6 bytes (hex); espera los 5 de la respuesta
-//   M k                k órdenes (en las k líneas siguientes, 6 bytes cada una)
-//                      seguidas, sin esperar; después espera las 5k respuestas
-//   K b                un byte suelto (hex) por la línea (prueba de resincronización)
-//   W                  espera el prompt del monitor ("@ ")
-//   D n                espera n tiempos de carácter
-// Escribe en dbg_output.txt cada byte recibido ("R xx") y una marca por
-// acción ("A n"). La comprobación la hace sim/dbg_check.py.
+// Reads dbg_input.txt, one action per line:
+//   B                  BREAK (20 bits at 0), pause and the signature A5 5A C3 3C
+//   P b0 b1 ... b5     6-byte command (hex); waits for the 5 response bytes
+//   M k                k commands (on the next k lines, 6 bytes each) sent
+//                      back to back without waiting; then waits for the 5k responses
+//   K b                a single stray byte (hex) on the line (resync test)
+//   W                  waits for the monitor prompt ("@ ")
+//   D n                waits n character times
+// Writes to dbg_output.txt every byte received ("R xx") and a mark per
+// action ("A n"). sim/dbg_check.py does the checking.
 `timescale 1ns/1ps
 
 module tb_soc_dbg;
-    parameter CLK_HZ  = 1600;           // con BAUD=100: 16 ciclos por bit
+    parameter CLK_HZ  = 1600;           // with BAUD=100: 16 cycles per bit
     parameter BAUD    = 100;
     parameter LINE_HZ = 1;
     parameter MAX_CYC = 4000000;
-    parameter HAS_SRAM = 0;             // 1: RAM en el modelo de la 23AA02M, con caché
-    parameter CACHE_KB = 8;             // tamaño de la caché (con HAS_SRAM)
+    parameter HAS_SRAM = 0;             // 1: RAM in the 23AA02M model, with cache
+    parameter CACHE_KB = 8;             // cache size (with HAS_SRAM)
     localparam DIV = CLK_HZ / BAUD;
-    localparam HP  = HAS_SRAM ? 16 : 5; // medio periodo (con SRAM, 31,25 MHz: SCK a 15,6 MHz)
+    localparam HP  = HAS_SRAM ? 16 : 5; // half period (with SRAM, 31.25 MHz: SCK at 15.6 MHz)
 
     reg clk = 0, rst = 1;
     always #(HP) clk = ~clk;
 
     reg  rxd = 1;
-    wire       cs_n, sck;               // SRAM serie
+    wire       cs_n, sck;               // serial SRAM
     wire [3:0] sio_o, sio_oe, sio;
     wire txd, halted, waiting, bus_init, dbg_active;
 
@@ -38,7 +38,7 @@ module tb_soc_dbg;
         .sram_sio_i(sio)
     );
 
-    // SRAM serie (con HAS_SRAM)
+    // Serial SRAM (with HAS_SRAM)
     assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
     assign #1 sio[1] = sio_oe[1] ? sio_o[1] : 1'bz;
     assign #1 sio[2] = sio_oe[2] ? sio_o[2] : 1'bz;
@@ -53,13 +53,13 @@ module tb_soc_dbg;
         assign sram_err = 0;
     end endgenerate
 
-    // Uso de la SRAM y errores del modelo
+    // SRAM usage and model errors
     integer n_rd = 0, n_wr = 0;
     task sram_report;
         begin
-            $display("SRAM: %0d lecturas y %0d escrituras de línea", n_rd, n_wr);
-            if (sram_err != 0) $display("FAIL: %0d errores en el modelo de la SRAM", sram_err);
-            if (n_rd == 0) $display("FAIL: no se ha leído la SRAM");
+            $display("SRAM: %0d line reads and %0d line writes", n_rd, n_wr);
+            if (sram_err != 0) $display("FAIL: %0d errors in the SRAM model", sram_err);
+            if (n_rd == 0) $display("FAIL: the SRAM was never read");
         end
     endtask
     generate if (HAS_SRAM) begin : g_cnt
@@ -72,7 +72,7 @@ module tb_soc_dbg;
     integer fo, fi, r, nrx = 0, k;
     reg [7:0] rch, last1 = 0, last2 = 0;
 
-    // Salida serie del SoC
+    // SoC serial output
     initial begin
         forever begin
             @(negedge txd);
@@ -111,7 +111,7 @@ module tb_soc_dbg;
 
     integer act = 0, c, n0, i, v;
     reg [7:0] b [0:5];
-    reg [7:0] mb [0:383];               // hasta 64 órdenes seguidas
+    reg [7:0] mb [0:383];               // up to 64 back-to-back commands
     integer   k2;
     initial begin
         fo = $fopen("dbg_output.txt", "w");
@@ -154,21 +154,21 @@ module tb_soc_dbg;
                 r = $fscanf(fi, "%d", v);
                 repeat (v * 10 * DIV) @(posedge clk);
             end
-            // resto de la línea
+            // rest of the line
             while (c != -1 && c != 10) c = $fgetc(fi);
             if (c == 10) c = $fgetc(fi);
         end
         repeat (20 * DIV) @(posedge clk);
         $fdisplay(fo, "E %0d %0d", halted, dbg_active);
         $fclose(fo);
-        $display("SOC_DBG: %0d acciones", act);
+        $display("SOC_DBG: %0d actions", act);
         if (HAS_SRAM) sram_report;
         $finish;
     end
 
     initial begin
         #(MAX_CYC * 2 * HP);
-        $display("FAIL: tiempo agotado");
+        $display("FAIL: timeout");
         $fclose(fo);
         $finish;
     end

@@ -1,86 +1,86 @@
-; mapeo.s - Prueba de los registros de mapeo (updp11_map) con la SRAM serie
+; mapping.s - Test of the mapping registers (updp11_map) with the serial SRAM
 ;
-; Va en la ROM del SoC de prueba sim/socs/mapping.toml (prueba "mapeo") y usa
-; su mapa generado (updp11_soc.mac). Escribe "bien" o "mal N" (N = prueba)
-; por la consola y HALT.
+; Goes in the ROM of the test SoC sim/socs/mapping.toml (test "mapping") and
+; uses its generated map (updp11_soc.mac). Writes "ok" or "bad N" (N = test)
+; on the console and HALTs.
 ;
-;   1  KISAR: se escriben y se leen; los bits 6-0 se leen a 0
-;   2  SR0: bit 0 se escribe y se lee
-;   3  mapeo identidad (página 7 a la de E/S): la RAM sigue igual
-;   4  la página 1 recorre los marcos 7-36 (de 56 a 248 KB): cada uno
-;      guarda lo suyo; el marco 1 no se toca
-;   5  dos páginas al mismo marco ven lo mismo
-;   6  sin mapeo, la página 1 vuelve al marco 1
-;   7  RESET quita el mapeo
-;   8  no hubo traps ni interrupciones inesperados
+;   1  KISAR: written and read back; bits 6-0 read as 0
+;   2  SR0: bit 0 is written and read back
+;   3  identity mapping (page 7 to the I/O page): RAM stays the same
+;   4  page 1 walks frames 7-36 (from 56 to 248 KB): each one keeps
+;      its own data; frame 1 is not touched
+;   5  two pages on the same frame see the same data
+;   6  without mapping, page 1 goes back to frame 1
+;   7  RESET turns mapping off
+;   8  no unexpected traps or interrupts
 
         .include "updp11_soc.mac"
 
-MARCA   = 052525
+MARK    = 052525
 nbad    = 2000
 
         . = 174000
 start:  mov #1000, sp
-        mov #4, r0                      ; vectores 004-374: inesperado
+        mov #4, r0                      ; vectors 004-374: unexpected
 v1:     mov #bad, (r0)+
         mov #340, (r0)+
         cmp r0, #400
         blo v1
         clr @#nbad
-        clr r5                          ; prueba en curso
+        clr r5                          ; current test
 
 ; ---- 1 KISAR
         inc r5
         mov #KISAR0, r0
-        clr r1                          ; marco = página: identidad
+        clr r1                          ; frame = page: identity
 k1:     mov r1, (r0)+
         add #200, r1
         cmp r0, #KISAR7
         blo k1
         mov #MAP_IO, @#KISAR7
-        mov #1234, @#KISAR6             ; los bits 6-0 no cuentan
+        mov #1234, @#KISAR6             ; bits 6-0 do not count
         cmp @#KISAR6, #1200
         beq .+6
-        jmp fallo
-        mov #1400, @#KISAR6             ; identidad otra vez
+        jmp fail
+        mov #1400, @#KISAR6             ; identity again
         cmp @#KISAR1, #200
         beq .+6
-        jmp fallo
+        jmp fail
         cmp @#KISAR7, #MAP_IO
         beq .+6
-        jmp fallo
+        jmp fail
 
 ; ---- 2 SR0
         inc r5
         tst @#SR0
         beq .+6
-        jmp fallo
-        mov #MARCA, @#3000              ; para la prueba 3
-        mov #MARCA, @#20000             ; marco 1 (para la 4 y la 6)
+        jmp fail
+        mov #MARK, @#3000               ; for test 3
+        mov #MARK, @#20000              ; frame 1 (for tests 4 and 6)
         mov #MAP_EN, @#SR0
         cmp @#SR0, #MAP_EN
         beq .+6
-        jmp fallo
+        jmp fail
 
-; ---- 3 identidad
+; ---- 3 identity
         inc r5
-        cmp @#3000, #MARCA
+        cmp @#3000, #MARK
         beq .+6
-        jmp fallo
-        cmp @#20000, #MARCA
+        jmp fail
+        cmp @#20000, #MARK
         beq .+6
-        jmp fallo
+        jmp fail
 
-; ---- 4 marcos 7-36 por la página 1
+; ---- 4 frames 7-36 through page 1
         inc r5
-        mov #7, r1                      ; marco
+        mov #7, r1                      ; frame
 m1:     mov r1, r2
-        ash #7, r2                      ; KISAR = marco * 200
+        ash #7, r2                      ; KISAR = frame * 200
         mov r2, @#KISAR1
         mov r1, r3
-        mul #3, r3                      ; con registro impar, la parte baja
-        inc r3                          ; marco * 3 + 1
-        mov r3, @#20000                 ; principio y final del marco
+        mul #3, r3                      ; odd register: the low part
+        inc r3                          ; frame * 3 + 1
+        mov r3, @#20000                 ; start and end of the frame
         mov r3, @#37776
         inc r1
         cmp r1, #37
@@ -94,59 +94,59 @@ m2:     mov r1, r2
         inc r3
         cmp @#20000, r3
         beq .+6
-        jmp fallo
+        jmp fail
         cmp @#37776, r3
         beq .+6
-        jmp fallo
+        jmp fail
         inc r1
         cmp r1, #37
         blo m2
-        mov #200, @#KISAR1              ; identidad
-        cmp @#20000, #MARCA
+        mov #200, @#KISAR1              ; identity
+        cmp @#20000, #MARK
         beq .+6
-        jmp fallo
+        jmp fail
 
-; ---- 5 dos páginas, un marco
+; ---- 5 two pages, one frame
         inc r5
-        mov #5000, @#KISAR1             ; marco 24 (20.)
+        mov #5000, @#KISAR1             ; frame 24 (20.)
         mov #5000, @#KISAR2
         mov #123456, @#40100
         cmp @#20100, #123456
         beq .+6
-        jmp fallo
+        jmp fail
         mov #400, @#KISAR2
 
-; ---- 6 sin mapeo
+; ---- 6 without mapping
         inc r5
-        mov #6000, @#KISAR1             ; marco 30 (24.): no cuenta sin mapeo
+        mov #6000, @#KISAR1             ; frame 30 (24.): does not count without mapping
         clr @#SR0
-        cmp @#20000, #MARCA
+        cmp @#20000, #MARK
         beq .+6
-        jmp fallo
-        mov #MAP_EN, @#SR0              ; con mapeo, el marco 30 (24.)
+        jmp fail
+        mov #MAP_EN, @#SR0              ; with mapping, frame 30 (24.)
         cmp @#20000, #111               ; 24. * 3 + 1
         beq .+6
-        jmp fallo
+        jmp fail
 
 ; ---- 7 RESET
         inc r5
         reset
         tst @#SR0
         beq .+6
-        jmp fallo
+        jmp fail
 
-; ---- 8 nada inesperado
+; ---- 8 nothing unexpected
         inc r5
         tst @#nbad
         beq .+6
-        jmp fallo
+        jmp fail
 
-        mov #bien, r1
+        mov #msgok, r1
         jsr pc, puts
         clr r0
         halt
 
-fallo:  mov #mal, r1
+fail:   mov #msgbad, r1
         jsr pc, puts
         mov r5, r0
         add #60, r0
@@ -168,8 +168,8 @@ pu1:    rts pc
 bad:    inc @#nbad
         rti
 
-bien:   .asciz /bien/
-mal:    .asciz /mal /
+msgok:  .asciz /ok/
+msgbad: .asciz /bad /
         .even
 
         .end start

@@ -1,9 +1,9 @@
-"""Intérprete secuencial de micro-ops del uPDP-11.
+"""Sequential micro-op interpreter of the uPDP-11.
 
-Define la semántica de cada micro-op tal como la ejecutarán EX, MEM y WB
-(ver docs/core.md §4). Sirve para verificar el decodificador: las micro-ops de
-una instrucción, ejecutadas aquí, deben dejar el mismo estado que el modelo
-ISA (pdp11_isa.py).
+Defines the semantics of each micro-op as EX, MEM and WB will execute it
+(see docs/core.md §4). Used to verify the decoder: the micro-ops of an
+instruction, executed here, must leave the same state as the ISA model
+(pdp11_isa.py).
 """
 
 from alu_ref import alu, OPS
@@ -12,8 +12,8 @@ from pdp11_isa import eis_calc
 M16 = 0xFFFF
 UK_ALU, UK_LD, UK_ST, UK_BR, UK_EIS, UK_SYS = range(6)
 SYS_MTPS, SYS_SPL, SYS_RESET = range(3)
-# Micro-ops EIS (campo op): las cuatro instrucciones, cargar el par R:R|1 en la
-# unidad y leer la segunda mitad del resultado
+# EIS micro-ops (op field): the four instructions, load the R:R|1 pair into the
+# unit, and read the second half of the result
 EIS_MUL, EIS_DIV, EIS_ASH, EIS_ASHC, EIS_LDP, EIS_LO = range(6)
 REG_PC, REG_PSW, REG_ZERO = 7, 12, 15
 
@@ -44,28 +44,28 @@ def sext8(v):
 
 
 class State:
-    """Estado arquitectónico + temporales: r[0..7], t[0..3], psw, mem."""
+    """Architectural state + temporaries: r[0..7], t[0..3], psw, mem."""
 
     def __init__(self, cpu):
         self.r = list(cpu.r)
         self.t = [0, 0, 0, 0]
         self.psw = cpu.psw
         self.mem = bytearray(cpu.mem)
-        self.eis_pair = None        # (R, R|1) guardados por EIS_LDP
-        self.eis_lo = None          # segunda mitad del último resultado
+        self.eis_pair = None        # (R, R|1) saved by EIS_LDP
+        self.eis_lo = None          # second half of the last result
 
     def read(self, idx):
         if idx < 7:
             return self.r[idx]
         if idx == REG_PC:
-            raise UopError("una micro-op lee R7")
+            raise UopError("a micro-op reads R7")
         if 8 <= idx <= 11:
             return self.t[idx - 8]
         if idx == REG_PSW:
             return self.psw
         if idx == REG_ZERO:
             return 0
-        raise UopError(f"lectura del registro reservado {idx}")
+        raise UopError(f"read of reserved register {idx}")
 
     def write(self, idx, v):
         v &= M16
@@ -78,25 +78,25 @@ class State:
         elif idx == REG_ZERO:
             pass
         else:
-            raise UopError(f"escritura del registro reservado {idx}")
+            raise UopError(f"write of reserved register {idx}")
 
     def rw(self, a):
         a &= M16
         if a & 1:
-            raise UopError(f"acceso de palabra impar {a:04X}")
+            raise UopError(f"odd word access {a:04X}")
         return self.mem[a] | (self.mem[a + 1] << 8)
 
     def ww(self, a, v):
         a &= M16
         if a & 1:
-            raise UopError(f"acceso de palabra impar {a:04X}")
+            raise UopError(f"odd word access {a:04X}")
         self.mem[a] = v & 0xFF
         self.mem[a + 1] = (v >> 8) & 0xFF
 
     def mov_cc(self, v, byte):
         n = (v >> 7) & 1 if byte else (v >> 15) & 1
         z = int((v & (0xFF if byte else M16)) == 0)
-        self.psw = (self.psw & ~0xE) | (n << 3) | (z << 2)      # V=0, C intacto
+        self.psw = (self.psw & ~0xE) | (n << 3) | (z << 2)      # V=0, C unchanged
 
     def cond(self, c, rs1):
         if c == 0:
@@ -112,11 +112,11 @@ class State:
 
 
 def run(state, uops, start_pc):
-    """Ejecuta las micro-ops de una instrucción. Devuelve el PC final."""
+    """Run the micro-ops of one instruction. Returns the final PC."""
     pc = start_pc
     for i, u in enumerate(uops):
         if u.last != (i == len(uops) - 1):
-            raise UopError("marca 'last' mal puesta")
+            raise UopError("'last' flag set wrongly")
         a = u.imm if u.a_imm else state.read(u.rs1)
         b = u.imm if u.b_imm else state.read(u.rs2)
         if u.kind == UK_ALU:
@@ -125,23 +125,23 @@ def run(state, uops, start_pc):
                 state.psw = (state.psw & ~0xF) | cc
             if u.rd == REG_PC:
                 if not u.last:
-                    raise UopError("escritura en PC que no es la última micro-op")
+                    raise UopError("PC write that is not the last micro-op")
                 pc = y
             else:
                 state.write(u.rd, y)
         elif u.kind == UK_LD:
             if not u.b_imm:
-                raise UopError("LD sin desplazamiento inmediato")
+                raise UopError("LD without immediate offset")
             addr = (state.read(u.rs1) + u.imm) & M16
             v = sext8(state.mem[addr]) if u.byte else state.rw(addr)
             if u.rd == REG_PC:
-                raise UopError("LD directo al PC")
+                raise UopError("LD directly into PC")
             state.write(u.rd, v)
             if u.setcc:
                 state.mov_cc(v, u.byte)
         elif u.kind == UK_ST:
             if not u.b_imm:
-                raise UopError("ST sin desplazamiento inmediato")
+                raise UopError("ST without immediate offset")
             addr = (state.read(u.rs1) + u.imm) & M16
             d = state.read(u.rs2)
             if u.byte:
@@ -152,16 +152,16 @@ def run(state, uops, start_pc):
                 state.mov_cc(d, u.byte)
         elif u.kind == UK_BR:
             if not u.last:
-                raise UopError("salto que no es la última micro-op")
+                raise UopError("branch that is not the last micro-op")
             pc = u.imm if state.cond(u.op & 0xF, u.rs1) else u.next_pc
         elif u.kind == UK_EIS:
             if u.byte:
-                raise UopError("EIS de byte")
+                raise UopError("byte EIS")
             if u.op == EIS_LDP:
                 state.eis_pair = (a, b)
             elif u.op == EIS_LO:
                 if state.eis_lo is None:
-                    raise UopError("EIS_LO sin resultado")
+                    raise UopError("EIS_LO without a result")
                 state.write(u.rd, state.eis_lo)
                 state.eis_lo = None
             elif u.op in (EIS_MUL, EIS_ASH, EIS_DIV, EIS_ASHC):
@@ -169,7 +169,7 @@ def run(state, uops, start_pc):
                     hi, lo = b, 0               # B = R
                 else:
                     if state.eis_pair is None:
-                        raise UopError("DIV/ASHC sin EIS_LDP")
+                        raise UopError("DIV/ASHC without EIS_LDP")
                     hi, lo = state.eis_pair
                     state.eis_pair = None
                 h, l, cc = eis_calc(u.op, hi, lo, a)
@@ -178,7 +178,7 @@ def run(state, uops, start_pc):
                 if u.setcc:
                     state.psw = (state.psw & ~0xF) | cc
             else:
-                raise UopError(f"EIS desconocida {u.op}")
+                raise UopError(f"unknown EIS {u.op}")
         elif u.kind == UK_SYS:
             if u.op == SYS_MTPS:
                 state.psw = (state.psw & ~0o357) | (a & 0o357)
@@ -187,7 +187,7 @@ def run(state, uops, start_pc):
             elif u.op == SYS_RESET:
                 pass
             else:
-                raise UopError(f"SYS desconocida {u.op}")
+                raise UopError(f"unknown SYS {u.op}")
         else:
-            raise UopError(f"tipo de micro-op {u.kind}")
+            raise UopError(f"micro-op kind {u.kind}")
     return pc

@@ -1,10 +1,11 @@
-"""Prueba de la SD por software (sw/c/lib/sd.c) en un SoC generado con SPI.
+"""Test of the software SD driver (sw/c/lib/sd.c) on a generated SoC with SPI.
 
-gen(dir, hc): genera sim/socs/sd.toml, pone en su ROM sim/tests_soc/boot.s
-(salta a 1000) y compila sim/tests_soc/sd.c contra su updp11_soc.h, con la pila
-en la RAM de bloques de 8 KB; el programa se precarga en la RAM.
-check(dir, hc): la consola dice "tipo 2" (SDHC) o "tipo 1" (SDSC) y "bien".
-Necesita la toolchain de C (docs/c.md).
+gen(dir, hc): generates sim/socs/sd.toml, puts sim/tests_soc/boot.s in its ROM
+(jumps to 1000) and compiles sim/tests_soc/sd.c against its updp11_soc.h, with
+the stack in the 8 KB block RAM; the program is preloaded into the RAM.
+check(dir, hc): the console says "type 2" (SDHC) or "type 1" (SDSC) and
+"ok" (the strings sim/tests_soc/sd.c prints).
+Needs the C toolchain (docs/c.md).
 """
 import os
 import sys
@@ -28,7 +29,7 @@ def sources():
 def gen(d):
     os.makedirs(d, exist_ok=True)
     if socgen.main([SOC]) != 0:
-        print("FAIL: no se genera sim/socs/sd.toml")
+        print("FAIL: sim/socs/sd.toml is not generated")
         return None
     mkrom.build(ROM, 0o174000, 512, os.path.join(d, "boot"))
     s = socgen.Soc(SOC)
@@ -42,7 +43,7 @@ def gen(d):
         cc.SOC_DIRS[:] = []
     words = cc.load_srec(srec)
     if max(words) >= 0o20000 - 0o400:
-        print("FAIL: el programa no cabe en los 8 KB de RAM")
+        print("FAIL: the program does not fit in the 8 KB of RAM")
         return None
     lo, hi = [0] * 4096, [0] * 4096
     for a, w in words.items():
@@ -50,16 +51,16 @@ def gen(d):
     for name, v in (("ram_lo.hex", lo), ("ram_hi.hex", hi)):
         with open(os.path.join(d, name), "w", newline="\n") as f:
             f.write("".join(f"{x:02x}\n" for x in v))
-    print(f"sd.c: {len(words)} palabras")
+    print(f"sd.c: {len(words)} words")
     return ["+ram_lo=ram_lo.hex", "+ram_hi=ram_hi.hex"]
 
 
 def check(d, hc):
     path = os.path.join(d, "soc_output.txt")
     out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""
-    want = f"tipo {2 if hc else 1}"
-    if want in out and "bien" in out:
-        print(f"PASS: SD por software ({'SDHC' if hc else 'SDSC'})")
+    want = f"type {2 if hc else 1}"
+    if want in out and "ok" in out.split():
+        print(f"PASS: software SD ({'SDHC' if hc else 'SDSC'})")
         return True
-    print(f"FAIL: SD por software: {out.strip()!r}")
+    print(f"FAIL: software SD: {out.strip()!r}")
     return False

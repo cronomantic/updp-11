@@ -1,31 +1,31 @@
-# xyloni.toml - SoC de la Xyloni: el perfil clásico con registros de mapeo y
-# periféricos de la biblioteca (docs/socgen.md)
+# xyloni.toml - Xyloni SoC: the classic profile with mapping registers and
+# library peripherals (docs/socgen.md)
 #
 #   python tools/socgen.py socs/xyloni.toml
 #
-# Lo instancia boards/xyloni/updp11_xyloni.v, que conecta los puertos:
-#   gpio0[3:0]  LED1..LED4, compartidos con el estado (ver el top de la placa)
-#   gpio0[4]    BTN2 (1 = pulsado)
-#   sonido      J3 IO0 (GPIOL_12, bola G1, pin 3): una voz de onda cuadrada con volumen
-#   tim0_out    J3 IO1 (GPIOL_13, bola F1, pin 4): onda del temporizador
-#   spi0        CS0: zócalo microSD SD1 (CS G5, DI G4, SCLK J2, DO J3)
-#               CS1: flash de configuración (SS_N J4, CCK H4, CDI0 F4, CDI1 H3)
-#   vga         adaptador VGA-PS/2 en J2 (40x30 caracteres, 640x480 a 60 Hz)
-#   teclado     PS/2, en el mismo adaptador
+# Instantiated by boards/xyloni/updp11_xyloni.v, which connects the ports:
+#   gpio0[3:0]  LED1..LED4, shared with the status (see the board top level)
+#   gpio0[4]    BTN2 (1 = pressed)
+#   sound       J3 IO0 (GPIOL_12, ball G1, pin 3): one square-wave voice with volume
+#   tim0_out    J3 IO1 (GPIOL_13, ball F1, pin 4): timer waveform
+#   spi0        CS0: microSD socket SD1 (CS G5, DI G4, SCLK J2, DO J3)
+#               CS1: configuration flash (SS_N J4, CCK H4, CDI0 F4, CDI1 H3)
+#   vga         VGA-PS/2 adapter on J2 (40x30 characters, 640x480 at 60 Hz)
+#   kbd         PS/2 keyboard, on the same adapter
 
 [soc]
 module      = "updp11_soc_xyloni"
-description = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido"
-clock_hz    = 25000000          # PLL de la placa (también el píxel de la VGA)
+description = "Xyloni SoC: classic profile with mapping registers, GPIO, timer, SPI, VGA, keyboard and sound"
+clock_hz    = 25000000          # board PLL (also the VGA pixel clock)
 
 [cpu]
 eis      = true
 reset_pc = 0o174000
 
 [memory]
-sram     = true                 # SRAM 23AA02M en el Pmod J3
-cache_kb = 4                    # 4 KB: los bloques de RAM que quedan, para la pantalla y la fuente
-mapping  = true                 # registros de mapeo: los 256 KB de la SRAM (248 de RAM)
+sram     = true                 # 23AA02M SRAM on Pmod J3
+cache_kb = 4                    # 4 KB: the block RAM left over goes to the screen and the font
+mapping  = true                 # mapping registers: the 256 KB of the SRAM (248 of RAM)
 
 [rom]
 base    = 0o174000
@@ -52,16 +52,16 @@ type = "timer"                  # 176010, vector 304, BR6
 
 [[device]]
 type = "spi"                    # 176020, vector 310
-cs   = 2                        # 0 microSD, 1 flash de configuración
+cs   = 2                        # 0 microSD, 1 configuration flash
 
 [[device]]
-type = "vga"                    # registros en 176030, vector 314; pantalla en 160000
+type = "vga"                    # registers at 176030, vector 314; screen at 160000
 
 [[device]]
-type = "ps2"                    # teclado: 176040, vector 320
+type = "ps2"                    # keyboard: 176040, vector 320
 
 [[device]]
-type = "sound"                 # 176050: una voz con volumen
+type = "sound"                 # 176050: one voice with volume
 
 [output]
 verilog = "rtl/soc/updp11_soc_xyloni.v"

@@ -1,3 +1,3 @@
-; arranque.s - ROM de los SoCs de prueba que ejecutan un programa en C de la RAM
+; boot.s - ROM of the test SoCs that run a C program from RAM
         . = 174000
         jmp @#1000

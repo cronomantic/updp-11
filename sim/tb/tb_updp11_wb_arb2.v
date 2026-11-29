@@ -1,17 +1,17 @@
-// tb_updp11_wb_arb2.v - Prueba aleatoria del árbitro Wishbone B4 pipelined 2:1
+// tb_updp11_wb_arb2.v - Random test of the 2:1 pipelined Wishbone B4 arbiter
 //
-// - Dos maestros con tráfico aleatorio (lecturas/escrituras, bytes y palabras),
-//   que suben y bajan cyc, y que de vez en cuando abortan (bajan cyc con
-//   transacciones pendientes).
-// - Esclavo con stall aleatorio y latencia de respuesta aleatoria (1..4),
-//   respondiendo en orden, con una zona de direcciones que termina en err.
-// - Modelo de referencia: memoria actualizada en el orden de aceptación visto
-//   desde los maestros. Cada maestro comprueba sus respuestas en orden y que
-//   nunca recibe respuestas de transacciones abortadas.
-// - Comprobaciones de protocolo en el lado del esclavo: petición estable
-//   durante stall, stb solo con cyc, cyc alto mientras haya respuestas pendientes.
-// - Fase final de rendimiento: sin stall, latencia 1, ambos maestros pidiendo
-//   siempre; con MAX_OUT >= 2 debe salir 1 transacción por ciclo.
+// - Two masters with random traffic (reads/writes, bytes and words) that
+//   raise and drop cyc, and that now and then abort (drop cyc with
+//   transactions pending).
+// - Slave with random stall and random response latency (1..4), responding
+//   in order, with an address area that ends in err.
+// - Reference model: memory updated in the acceptance order seen from the
+//   masters. Each master checks its responses in order and that it never
+//   receives responses to aborted transactions.
+// - Protocol checks on the slave side: request stable during stall, stb only
+//   with cyc, cyc high while responses are pending.
+// - Final performance phase: no stall, latency 1, both masters always
+//   requesting; with MAX_OUT >= 2 it must issue 1 transaction per cycle.
 `timescale 1ns/1ps
 
 module tb_updp11_wb_arb2;
@@ -21,7 +21,7 @@ module tb_updp11_wb_arb2;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
-    // Maestros (dirección de byte interna; al bus va adr[15:1])
+    // Masters (internal byte address; adr[15:1] goes to the bus)
     reg         m0_cyc = 0, m0_stb = 0, m0_we = 0;
     reg         m1_cyc = 0, m1_stb = 0, m1_we = 0;
     reg  [15:0] m0_a = 0, m1_a = 0, m0_wd = 0, m1_wd = 0;
@@ -29,7 +29,7 @@ module tb_updp11_wb_arb2;
     wire [15:0] m0_rd, m1_rd;
     wire        m0_ack, m0_err, m0_stall, m1_ack, m1_err, m1_stall;
 
-    // Esclavo
+    // Slave
     wire        s_cyc, s_stb, s_we;
     wire [15:1] s_adr;
     wire [1:0]  s_sel;
@@ -50,11 +50,11 @@ module tb_updp11_wb_arb2;
         .s_ack_i(s_ack), .s_err_i(s_err), .s_stall_i(s_stall)
     );
 
-    // Memorias: referencia (lado maestros) y la del esclavo. 256 palabras.
+    // Memories: reference (master side) and the slave's. 256 words.
     reg [15:0] ref_mem [0:255];
     reg [15:0] slv_mem [0:255];
 
-    function is_err(input [7:0] widx);          // índice de palabra
+    function is_err(input [7:0] widx);          // word index
         is_err = (widx[7:4] == 4'b1111);
     endfunction
 
@@ -62,12 +62,12 @@ module tb_updp11_wb_arb2;
         merge = {be[1] ? wd[15:8] : old[15:8], be[0] ? wd[7:0] : old[7:0]};
     endfunction
 
-    // Colas de respuestas esperadas por maestro
+    // Queues of expected responses per master
     reg [15:0] e0_data [0:QN-1]; reg e0_we [0:QN-1]; reg e0_err [0:QN-1];
     reg [15:0] e1_data [0:QN-1]; reg e1_we [0:QN-1]; reg e1_err [0:QN-1];
     integer e0_h = 0, e0_t = 0, e1_h = 0, e1_t = 0;
 
-    // Cola del esclavo
+    // Slave queue
     reg [7:0]  q_w [0:QN-1];
     reg [15:0] q_wd [0:QN-1];
     reg        q_we [0:QN-1];
@@ -75,7 +75,7 @@ module tb_updp11_wb_arb2;
     integer    q_rdy [0:QN-1];
     integer    q_h = 0, q_t = 0;
 
-    // Estabilidad de la petición en el lado del esclavo
+    // Request stability on the slave side
     reg        p_pend = 0, p_we;
     reg [15:1] p_adr;
     reg [15:0] p_wd;
@@ -83,7 +83,7 @@ module tb_updp11_wb_arb2;
     reg        abort_now, p_abort = 0;
 
     integer cyc = 0, errors = 0, n0 = 0, n1 = 0, nr0 = 0, nr1 = 0, ab0 = 0, ab1 = 0, i;
-    integer phase = 0;          // 0 = aleatorio, 1 = drenar, 2 = rendimiento
+    integer phase = 0;          // 0 = random, 1 = drain, 2 = performance
     integer perf_acc = 0;
     reg [15:0] exp_d;
     reg        exp_e;
@@ -91,7 +91,7 @@ module tb_updp11_wb_arb2;
     task fail(input [8*64-1:0] msg);
         begin
             errors = errors + 1;
-            if (errors <= 20) $display("ERROR ciclo %0d: %0s", cyc, msg);
+            if (errors <= 20) $display("ERROR cycle %0d: %0s", cyc, msg);
         end
     endtask
 
@@ -119,16 +119,16 @@ module tb_updp11_wb_arb2;
         cyc = cyc + 1;
         abort_now = 0;
 
-        // 1. Protocolo en el lado del esclavo
-        if (s_stb && !s_cyc) fail("stb sin cyc");
-        if (q_h != q_t && !s_cyc) fail("cyc bajo con respuestas pendientes");
-        if (m0_stall == 0 && !(m0_cyc && m0_stb)) ; // stall sin petición: indiferente
-        if (!m0_stall && !m1_stall) fail("ambos maestros aceptados");
+        // 1. Protocol on the slave side
+        if (s_stb && !s_cyc) fail("stb without cyc");
+        if (q_h != q_t && !s_cyc) fail("cyc low with responses pending");
+        if (m0_stall == 0 && !(m0_cyc && m0_stb)) ; // stall without a request: don't care
+        if (!m0_stall && !m1_stall) fail("both masters accepted");
         if ((!m0_stall && m0_stb && m0_cyc) || (!m1_stall && m1_stb && m1_cyc)) begin
-            if (!(s_stb && s_cyc && !s_stall)) fail("aceptacion de maestro sin aceptacion en esclavo");
-        end else if (s_stb && !s_stall) fail("aceptacion en esclavo sin maestro");
+            if (!(s_stb && s_cyc && !s_stall)) fail("master accepted without slave acceptance");
+        end else if (s_stb && !s_stall) fail("slave acceptance without a master");
 
-        // 2. Aceptación vista por el esclavo
+        // 2. Acceptance seen by the slave
         if (s_cyc && s_stb && !s_stall) begin
             q_w[q_t % QN] = s_adr[8:1]; q_wd[q_t % QN] = s_wd;
             q_we[q_t % QN] = s_we;      q_sel[q_t % QN] = s_sel;
@@ -137,7 +137,7 @@ module tb_updp11_wb_arb2;
             if (phase == 2) perf_acc = perf_acc + 1;
         end
 
-        // 3. Aceptación vista por los maestros -> modelo de referencia
+        // 3. Acceptance seen by the masters -> reference model
         if (m0_cyc && m0_stb && !m0_stall) begin
             exp_e = is_err(m0_a[8:1]);
             exp_d = ref_mem[m0_a[8:1]];
@@ -153,34 +153,34 @@ module tb_updp11_wb_arb2;
             e1_t = e1_t + 1; n1 = n1 + 1;
         end
 
-        // 4. Respuestas recibidas por los maestros
-        if ((m0_ack || m0_err) && !m0_cyc) fail("m0: respuesta con cyc bajo");
-        if ((m1_ack || m1_err) && !m1_cyc) fail("m1: respuesta con cyc bajo");
-        if (m0_ack && m0_err) fail("m0: ack y err a la vez");
-        if (m1_ack && m1_err) fail("m1: ack y err a la vez");
+        // 4. Responses received by the masters
+        if ((m0_ack || m0_err) && !m0_cyc) fail("m0: response with cyc low");
+        if ((m1_ack || m1_err) && !m1_cyc) fail("m1: response with cyc low");
+        if (m0_ack && m0_err) fail("m0: ack and err at once");
+        if (m1_ack && m1_err) fail("m1: ack and err at once");
         if (m0_ack || m0_err) begin
-            if (e0_h == e0_t) fail("m0: respuesta inesperada");
+            if (e0_h == e0_t) fail("m0: unexpected response");
             else begin
-                if (m0_err !== e0_err[e0_h % QN]) fail("m0: err incorrecto");
+                if (m0_err !== e0_err[e0_h % QN]) fail("m0: wrong err");
                 if (!e0_we[e0_h % QN] && !e0_err[e0_h % QN] && m0_rd !== e0_data[e0_h % QN])
-                    fail("m0: dato leido incorrecto");
+                    fail("m0: wrong read data");
                 e0_h = e0_h + 1; nr0 = nr0 + 1;
             end
         end
         if (m1_ack || m1_err) begin
-            if (e1_h == e1_t) fail("m1: respuesta inesperada");
+            if (e1_h == e1_t) fail("m1: unexpected response");
             else begin
-                if (m1_err !== e1_err[e1_h % QN]) fail("m1: err incorrecto");
+                if (m1_err !== e1_err[e1_h % QN]) fail("m1: wrong err");
                 if (!e1_we[e1_h % QN] && !e1_err[e1_h % QN] && m1_rd !== e1_data[e1_h % QN])
-                    fail("m1: dato leido incorrecto");
+                    fail("m1: wrong read data");
                 e1_h = e1_h + 1; nr1 = nr1 + 1;
             end
         end
 
-        // 5. El esclavo retira la respuesta entregada en este ciclo
+        // 5. The slave retires the response delivered this cycle
         if (s_ack || s_err) q_h = q_h + 1;
 
-        // 6. Siguiente respuesta del esclavo (en orden)
+        // 6. Next slave response (in order)
         if (q_h != q_t && q_rdy[q_h % QN] <= cyc + 1) begin
             i = q_h % QN;
             s_ack <= !is_err(q_w[i]);
@@ -194,18 +194,18 @@ module tb_updp11_wb_arb2;
             s_rd  <= 16'hxxxx;
         end
 
-        // 7. Stall del esclavo
+        // 7. Slave stall
         s_stall <= (phase == 2) ? 1'b0 : (({$random} % 4) == 0);
 
-        // 8. Maestros
-        //    Aborto: con probabilidad baja, bajar cyc (y stb) aunque haya pendientes.
+        // 8. Masters
+        //    Abort: with low probability, drop cyc (and stb) even with pending ones.
         if (phase == 0 && m0_cyc && ({$random} % 300) == 0) begin
             m0_cyc <= 0; m0_stb <= 0; e0_h = e0_t; ab0 = ab0 + 1; abort_now = 1;
         end else if (!(m0_stb && m0_stall)) begin
             if (phase == 2 || (phase == 0 && ({$random} % 10) < 3)) new_req(0);
             else begin
                 m0_stb <= 0;
-                // Bajar cyc cuando no queda nada pendiente (a veces)
+                // Drop cyc when nothing is pending (sometimes)
                 if (e0_h == e0_t && !(m0_stb && !m0_stall) && ({$random} % 2)) m0_cyc <= 0;
             end
         end
@@ -219,12 +219,12 @@ module tb_updp11_wb_arb2;
             end
         end
 
-        // 9. Estabilidad: una petición parada por stall debe mantenerse en el
-        //    ciclo siguiente, salvo que un maestro haya abortado en ese ciclo
-        //    (el aborto decidido en el flanco anterior se ve ahora).
+        // 9. Stability: a request held by stall must stay the same on the next
+        //    cycle, unless a master aborted on that cycle (the abort decided on
+        //    the previous edge is visible now).
         if (p_pend && !p_abort && (!s_stb || s_adr !== p_adr || s_we !== p_we ||
                                      s_sel !== p_sel || s_wd !== p_wd))
-            fail("peticion inestable durante stall");
+            fail("request unstable during stall");
         p_pend  = s_cyc && s_stb && s_stall;
         p_abort = abort_now;
         p_adr = s_adr; p_we = s_we; p_sel = s_sel; p_wd = s_wd;
@@ -239,28 +239,28 @@ module tb_updp11_wb_arb2;
         #1 rst = 0;
 
         repeat (30000) @(posedge clk);
-        phase = 1;                              // drenar
+        phase = 1;                              // drain
         repeat (200) @(posedge clk);
         if (e0_h != e0_t || e1_h != e1_t || q_h != q_t || m0_stb || m1_stb)
-            fail("quedan transacciones sin completar al drenar");
+            fail("transactions left incomplete after draining");
 
-        phase = 2;                              // rendimiento
+        phase = 2;                              // performance
         repeat (5) @(posedge clk);
         perf_acc = 0;
         repeat (1000) @(posedge clk);
         phase = 1;
         repeat (50) @(posedge clk);
-        if (e0_h != e0_t || e1_h != e1_t) fail("quedan respuestas tras la fase de rendimiento");
+        if (e0_h != e0_t || e1_h != e1_t) fail("responses left after the performance phase");
 
-        $display("MAX_OUT=%0d: m0 %0d/%0d, m1 %0d/%0d transacciones, abortos %0d/%0d, rendimiento %0d/1000",
+        $display("MAX_OUT=%0d: m0 %0d/%0d, m1 %0d/%0d transactions, aborts %0d/%0d, performance %0d/1000",
                  MAX_OUT, n0, nr0, n1, nr1, ab0, ab1, perf_acc);
-        if (n0 < 1000 || n1 < 1000) fail("poco trafico");
-        if (ab0 < 5 || ab1 < 5) fail("pocos abortos");
-        if (MAX_OUT >= 2 && perf_acc < 995) fail("no alcanza 1 transaccion/ciclo");
-        if (MAX_OUT == 1 && perf_acc < 495) fail("no alcanza 1 transaccion/2 ciclos");
+        if (n0 < 1000 || n1 < 1000) fail("too little traffic");
+        if (ab0 < 5 || ab1 < 5) fail("too few aborts");
+        if (MAX_OUT >= 2 && perf_acc < 995) fail("does not reach 1 transaction/cycle");
+        if (MAX_OUT == 1 && perf_acc < 495) fail("does not reach 1 transaction/2 cycles");
 
         if (errors == 0) $display("PASS");
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

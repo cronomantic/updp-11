@@ -1,11 +1,11 @@
-"""Arranque de la Xyloni desde la flash (sim/tb/tb_soc_flash.v).
+"""Xyloni boot from the flash (sim/tb/tb_soc_flash.v).
 
-gen(dir): ensambla la ROM de la placa (sw/monitor/xyloni.s), el firmware de
-prueba (sim/tests_soc/firmware.s) y el escritor de la flash (sw/flash/writer.s)
-con los parámetros puestos (JEDEC ID; grabar 600 bytes en 0x280000); sus
-imágenes (tools/firmware.py) van a fw.hex, fw_id.hex y fw_gr.hex. Escribe la
-fuente de la pantalla.
-check(dir): la consola de cada arranque dice lo que debe.
+gen(dir): assembles the board ROM (sw/monitor/xyloni.s), the test firmware
+(sim/tests_soc/firmware.s) and the flash writer (sw/flash/writer.s) with its
+parameters set (JEDEC ID; program 600 bytes at 0x280000); their images
+(tools/firmware.py) go to fw.hex, fw_id.hex and fw_gr.hex. Writes the screen
+font.
+check(dir): the console of each boot says what it should.
 """
 import os
 import sys
@@ -22,7 +22,7 @@ from asm11 import Assembler  # noqa: E402
 SOC = os.path.join(ROOT, "socs", "xyloni.toml")
 ROM = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
 FW = os.path.join(ROOT, "sim", "tests_soc", "firmware.s")
-ESC = os.path.join(ROOT, "sw", "flash", "writer.s")
+WRITER = os.path.join(ROOT, "sw", "flash", "writer.s")
 INC = os.path.join(ROOT, "sw", "socs", "xyloni")
 
 
@@ -39,15 +39,15 @@ def put(d, name, img):
 def gen(d):
     os.makedirs(d, exist_ok=True)
     used, _ = mkrom.build(ROM, 0o174000, 512, os.path.join(d, "rom"), [INC])
-    print(f"xyloni.s: {used} de 512 palabras en la ROM")
+    print(f"xyloni.s: {used} of 512 words in the ROM")
     words, _ = Assembler([INC]).run(open(FW, encoding="utf-8").read(), FW)
-    put(d, "fw.hex", firmware.imagen(words, 0o1000))
+    put(d, "fw.hex", firmware.image(words, 0o1000))
 
-    # El escritor como firmware, con los parámetros puestos
-    words, sym = Assembler([INC]).run(open(ESC, encoding="utf-8").read(), ESC)
+    # The writer as firmware, with its parameters set
+    words, sym = Assembler([INC]).run(open(WRITER, encoding="utf-8").read(), WRITER)
     w = dict(words)
     w[sym["P_OP"]] = 1
-    put(d, "fw_id.hex", firmware.imagen(w, sym["INICIO"]))
+    put(d, "fw_id.hex", firmware.image(w, sym["START"]))
     w = dict(words)
     buf = 0o4000
     data = [(i * 7 + 3) & 0xFF for i in range(600)]
@@ -55,10 +55,10 @@ def gen(d):
         w[buf + i] = data[i] | (data[i + 1] << 8)
     w.update({sym["P_OP"]: 2, sym["P_AHI"]: 0x28, sym["P_ALO"]: 0, sym["P_LEN"]: len(data),
               sym["P_BUF"]: buf})
-    put(d, "fw_gr.hex", firmware.imagen(w, sym["INICIO"]))
+    put(d, "fw_gr.hex", firmware.image(w, sym["START"]))
 
-    data, _ = font.leer()
-    font.escribir_hex(os.path.join(d, "font.hex"), data)
+    data, _ = font.read()
+    font.write_hex(os.path.join(d, "font.hex"), data)
     return []
 
 
@@ -81,8 +81,8 @@ def check(d):
     for n, wants in WANT.items():
         got = parts.get(n, "")
         if not all(w in got for w in wants) or (n == 1 and "monitor" in got):
-            print(f"FAIL: arranque {n}: {got.strip()!r}")
+            print(f"FAIL: boot {n}: {got.strip()!r}")
             ok = False
     if ok:
-        print("PASS: arranque desde la flash")
+        print("PASS: boot from the flash")
     return ok

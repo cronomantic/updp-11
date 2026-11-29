@@ -1,19 +1,19 @@
-"""Generador de SoCs uPDP-11 a partir de una descripción en TOML.
+"""uPDP-11 SoC generator from a TOML description.
 
-Uso:
-  python tools/socgen.py socs/pdp11_classic.toml            # genera todo
-  python tools/socgen.py socs/pdp11_classic.toml --comprobar  # ¿está al día lo generado?
-  python tools/socgen.py socs/pdp11_classic.toml --fuentes    # ficheros RTL que necesita
+Usage:
+  python tools/socgen.py socs/pdp11_classic.toml            # generate everything
+  python tools/socgen.py socs/pdp11_classic.toml --check    # is the generated output up to date?
+  python tools/socgen.py socs/pdp11_classic.toml --sources  # RTL files it needs
 
-De una descripción salen (ver docs/socgen.md):
-  - el Verilog del SoC entero (CPU, depurador, memoria, decodificador,
-    periféricos e interrupciones);
-  - updp11_soc.h, con los registros y vectores para C (lo incluye updp11.h);
-  - updp11_soc.mac (asm11) y updp11_soc.inc (GNU as), con los mismos símbolos;
-  - una página Markdown con el mapa de memoria y los registros.
+A description produces (see docs/socgen.md):
+  - the Verilog of the whole SoC (CPU, debugger, memory, decoder,
+    peripherals and interrupts);
+  - updp11_soc.h, with the registers and vectors for C (included by updp11.h);
+  - updp11_soc.mac (asm11) and updp11_soc.inc (GNU as), with the same symbols;
+  - a Markdown page with the memory map and the registers.
 
-Las rutas de salida se dan en la sección [salida], relativas a la raíz del
-repositorio; si faltan, van junto a la descripción.
+The output paths are given in the [output] section, relative to the repository
+root; when missing, they go next to the description.
 """
 import argparse
 import os
@@ -32,54 +32,54 @@ def o6(v):
 
 
 def oh(v):
-    """Octal con el hexadecimal entre paréntesis."""
+    """Octal with the hexadecimal in parentheses."""
     return f"{v:06o} ({v:04X})"
 
 
 def log2(n):
     k = n.bit_length() - 1
     if n <= 0 or (1 << k) != n:
-        raise SocError(f"{n} no es potencia de 2")
+        raise SocError(f"{n} is not a power of 2")
     return k
 
 
 # ---------------------------------------------------------------------------
-# Dispositivos
+# Devices
 # ---------------------------------------------------------------------------
 class Device:
-    """Un esclavo del decodificador con registros, interrupciones y pines."""
-    tipo = ""
+    """A decoder slave with registers, interrupts and pins."""
+    kind = ""
     window = 8
-    fixed_base = None           # dirección de DEC (si la hay)
-    vectors = ()                # (sufijo de la petición, vector fijo o None, prioridad por defecto)
-    regs = ()                   # (nombre, desplazamiento, descripción)
-    bits = ()                   # (símbolo, valor, descripción), comunes al tipo
-    rtl = ()                    # ficheros RTL
+    fixed_base = None           # DEC address (if any)
+    vectors = ()                # (request suffix, fixed vector or None, default priority)
+    regs = ()                   # (name, offset, description)
+    bits = ()                   # (symbol, value, description), common to the type
+    rtl = ()                    # RTL files
     descr = ""
 
     def __init__(self, d, idx):
         self.d = d
-        self.nombre = d.get("name", self.default_name(idx))
-        if not self.nombre.isidentifier():
-            raise SocError(f"nombre de dispositivo no válido: {self.nombre!r}")
+        self.name = d.get("name", self.default_name(idx))
+        if not self.name.isidentifier():
+            raise SocError(f"invalid device name: {self.name!r}")
         self.base = d.get("base", self.fixed_base)
         self.prio = d.get("priority")
         self.vec = d.get("vector")
-        self.irqs = []          # (señal de petición, señal de ack, vector, prioridad, símbolo)
+        self.irqs = []          # (request signal, ack signal, vector, priority, symbol)
         known = {"type", "name", "base", "priority", "vector"} | set(self.params())
         extra = set(d) - known
         if extra:
-            raise SocError(f"{self.nombre}: claves desconocidas: {', '.join(sorted(extra))}")
+            raise SocError(f"{self.name}: unknown keys: {', '.join(sorted(extra))}")
 
     def default_name(self, idx):
-        return f"{self.tipo}{idx}"
+        return f"{self.kind}{idx}"
 
     def params(self):
         return {}
 
     @property
     def up(self):
-        return self.nombre.upper()
+        return self.name.upper()
 
     def sym(self, reg):
         return f"{self.up}_{reg}"
@@ -91,41 +91,41 @@ class Device:
         return []
 
     def extra(self):
-        """Ventanas de más, después de la de los registros: [(sufijo, base, tamaño, qué)]."""
+        """Extra windows, after the register window: [(suffix, base, size, what)]."""
         return []
 
     def instance(self, k):
-        """k: índice en el decodificador de la ventana de los registros (las de
-        extra() van a continuación)."""
+        """k: decoder index of the register window (the extra() windows
+        follow it)."""
         raise NotImplementedError
 
     def header_regs(self):
-        """(símbolo, dirección, comentario)."""
+        """(symbol, address, comment)."""
         return [(self.sym(r), self.base + off, c) for r, off, c in self.regs]
 
 
 class DL11(Device):
-    tipo = "dl11"
+    kind = "dl11"
     fixed_base = 0o177560
-    regs = (("RCSR", 0, "7 DONE, 6 IE"), ("RBUF", 2, "7-0 carácter; leerlo borra DONE"),
-            ("XCSR", 4, "7 READY, 6 IE"), ("XBUF", 6, "escribir envía el carácter"))
+    regs = (("RCSR", 0, "7 DONE, 6 IE"), ("RBUF", 2, "7-0 character; reading it clears DONE"),
+            ("XCSR", 4, "7 READY, 6 IE"), ("XBUF", 6, "writing sends the character"))
     rtl = ("rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v")
-    descr = "consola DL11"
+    descr = "DL11 console"
 
     def default_name(self, idx):
         return "con"
 
-    def header_regs(self):          # nombres de DEC, sin prefijo
+    def header_regs(self):          # DEC names, no prefix
         return [(r, self.base + off, c) for r, off, c in self.regs]
 
 
 class KW11L(Device):
-    tipo = "kw11l"
+    kind = "kw11l"
     window = 2
     fixed_base = 0o177546
-    regs = (("LKS", 0, "7 MONITOR (escribir 0 lo borra), 6 IE"),)
+    regs = (("LKS", 0, "7 MONITOR (writing 0 clears it), 6 IE"),)
     rtl = ("rtl/periph/updp11_kw11l.v",)
-    descr = "reloj de línea KW11-L"
+    descr = "KW11-L line clock"
 
     def default_name(self, idx):
         return "lclk"
@@ -138,7 +138,7 @@ class KW11L(Device):
 
     def instance(self, k):
         req, ack = self.irqs[0][0], self.irqs[0][1]
-        return f"""    updp11_kw11l #(.CLK_HZ(CLK_HZ), .LINE_HZ(LINE_HZ)) {self.nombre} (
+        return f"""    updp11_kw11l #(.CLK_HZ(CLK_HZ), .LINE_HZ(LINE_HZ)) {self.name} (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
@@ -149,21 +149,21 @@ class KW11L(Device):
 
 
 class SWR(Device):
-    tipo = "swr"
+    kind = "swr"
     window = 2
     fixed_base = 0o177570
     rtl = ("rtl/periph/updp11_swr.v",)
-    descr = "interruptores / visualización de la consola"
+    descr = "console switches / display"
 
     def default_name(self, idx):
         return "swr"
 
     def header_regs(self):
-        return [("SWR", self.base, "interruptores (al leer)"),
-                ("DISP", self.base, "visualización (al escribir)")]
+        return [("SWR", self.base, "switches (on read)"),
+                ("DISP", self.base, "display (on write)")]
 
     def instance(self, k):
-        return f"""    updp11_swr {self.nombre} (
+        return f"""    updp11_swr {self.name} (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
@@ -174,7 +174,7 @@ class SWR(Device):
 
 
 class NewDevice(Device):
-    """Periféricos propios: ventana de 8 bytes, un vector flotante."""
+    """Our own peripherals: 8-byte window, one floating vector."""
     vectors = (("irq", None, 4),)
 
     def wb(self, k):
@@ -188,11 +188,11 @@ class NewDevice(Device):
 
 
 class GPIO(NewDevice):
-    tipo = "gpio"
-    regs = (("CSR", 0, "7 CHG, 6 IE"), ("DIR", 2, "1 = salida"), ("OUT", 4, "salidas"),
-            ("IN", 6, "pines (solo lectura)"))
-    bits = (("GPIO_CHG", 0o200, "alguna entrada ha cambiado (escribir 0 lo borra)"),
-            ("GPIO_IE", 0o100, "interrupción por cambio"))
+    kind = "gpio"
+    regs = (("CSR", 0, "7 CHG, 6 IE"), ("DIR", 2, "1 = output"), ("OUT", 4, "outputs"),
+            ("IN", 6, "pins (read only)"))
+    bits = (("GPIO_CHG", 0o200, "some input has changed (writing 0 clears it)"),
+            ("GPIO_IE", 0o100, "interrupt on change"))
     rtl = ("rtl/periph/updp11_gpio.v",)
     descr = "GPIO"
 
@@ -202,56 +202,56 @@ class GPIO(NewDevice):
     def width(self):
         w = self.d.get("bits", 8)
         if not 1 <= w <= 16:
-            raise SocError(f"{self.nombre}: bits = {w} (1 a 16)")
+            raise SocError(f"{self.name}: bits = {w} (1 to 16)")
         return w
 
     def ports(self):
         w = self.width()
         r = f"[{w - 1}:0] " if w > 1 else ""
-        n = self.nombre
+        n = self.name
         return [f"input  wire {r}{n}_i", f"output wire {r}{n}_o", f"output wire {r}{n}_oe"]
 
     def instance(self, k):
-        n = self.nombre
+        n = self.name
         return (f"    updp11_gpio #(.W({self.width()})) {n} (\n" + self.wb(k) +
                 f"        .gpio_i({n}_i), .gpio_o({n}_o), .gpio_oe({n}_oe)\n    );\n")
 
 
 class Timer(NewDevice):
-    tipo = "timer"
+    kind = "timer"
     vectors = (("irq", None, 6),)
     regs = (("CSR", 0, "0 RUN, 1 REP, 3-2 prescaler, 5 OUT, 6 IE, 7 DONE, 15 OVF"),
-            ("CSB", 2, "recarga"), ("CTR", 4, "cuenta (solo lectura)"))
-    bits = (("TIM_RUN", 0o1, "contando"), ("TIM_REP", 0o2, "repetir"),
+            ("CSB", 2, "reload"), ("CTR", 4, "count (read only)"))
+    bits = (("TIM_RUN", 0o1, "counting"), ("TIM_REP", 0o2, "repeat"),
             ("TIM_PS1", 0o0, "prescaler 1"), ("TIM_PS8", 0o4, "prescaler 8"),
             ("TIM_PS64", 0o10, "prescaler 64"), ("TIM_PS1024", 0o14, "prescaler 1024"),
-            ("TIM_OUT", 0o40, "nivel de la salida de onda"), ("TIM_IE", 0o100, "interrupción"),
-            ("TIM_DONE", 0o200, "fin de cuenta (escribir 0 lo borra)"),
-            ("TIM_OVF", 0o100000, "fin de cuenta con DONE a 1"))
+            ("TIM_OUT", 0o40, "level of the waveform output"), ("TIM_IE", 0o100, "interrupt"),
+            ("TIM_DONE", 0o200, "end of count (writing 0 clears it)"),
+            ("TIM_OVF", 0o100000, "end of count with DONE already set"))
     rtl = ("rtl/periph/updp11_timer.v",)
-    descr = "temporizador"
+    descr = "timer"
 
     def default_name(self, idx):
         return f"tim{idx}"
 
     def ports(self):
-        return [f"output wire {self.nombre}_out"]
+        return [f"output wire {self.name}_out"]
 
     def instance(self, k):
-        n = self.nombre
+        n = self.name
         return f"    updp11_timer {n} (\n" + self.wb(k) + f"        .tout({n}_out)\n    );\n"
 
 
 class SPI(NewDevice):
-    tipo = "spi"
+    kind = "spi"
     regs = (("CSR", 0, "0 CPHA, 1 CPOL, 2 LSB, 6 IE, 7 DONE, 11-8 CS"),
-            ("DATA", 2, "escribir envía; leer da lo recibido"),
-            ("DIV", 4, "SCK = reloj / (2 (DIV + 1))"))
-    bits = (("SPI_CPHA", 0o1, "muestrear en el segundo flanco"), ("SPI_CPOL", 0o2, "SCK a 1 en reposo"),
-            ("SPI_LSB", 0o4, "primero el bit bajo"), ("SPI_IE", 0o100, "interrupción"),
-            ("SPI_DONE", 0o200, "listo"), ("SPI_CS0", 0o400, "CS0 activa"),
-            ("SPI_CS1", 0o1000, "CS1 activa"), ("SPI_CS2", 0o2000, "CS2 activa"),
-            ("SPI_CS3", 0o4000, "CS3 activa"))
+            ("DATA", 2, "writing sends; reading gives what was received"),
+            ("DIV", 4, "SCK = clock / (2 (DIV + 1))"))
+    bits = (("SPI_CPHA", 0o1, "sample on the second edge"), ("SPI_CPOL", 0o2, "SCK idles high"),
+            ("SPI_LSB", 0o4, "low bit first"), ("SPI_IE", 0o100, "interrupt"),
+            ("SPI_DONE", 0o200, "ready"), ("SPI_CS0", 0o400, "CS0 active"),
+            ("SPI_CS1", 0o1000, "CS1 active"), ("SPI_CS2", 0o2000, "CS2 active"),
+            ("SPI_CS3", 0o4000, "CS3 active"))
     rtl = ("rtl/periph/updp11_spi.v",)
     descr = "SPI"
 
@@ -261,66 +261,66 @@ class SPI(NewDevice):
     def ncs(self):
         c = self.d.get("cs", 1)
         if not 1 <= c <= 4:
-            raise SocError(f"{self.nombre}: cs = {c} (1 a 4)")
+            raise SocError(f"{self.name}: cs = {c} (1 to 4)")
         return c
 
     def ports(self):
-        n, c = self.nombre, self.ncs()
+        n, c = self.name, self.ncs()
         r = f"[{c - 1}:0] " if c > 1 else ""
         return [f"output wire {n}_sck", f"output wire {n}_mosi", f"input  wire {n}_miso",
                 f"output wire {r}{n}_cs_n"]
 
     def instance(self, k):
-        n = self.nombre
+        n = self.name
         return (f"    updp11_spi #(.NCS({self.ncs()})) {n} (\n" + self.wb(k) +
                 f"        .sck({n}_sck), .mosi({n}_mosi), .miso({n}_miso), .cs_n({n}_cs_n)\n    );\n")
 
 
 class I2C(NewDevice):
-    tipo = "i2c"
+    kind = "i2c"
     regs = (("CSR", 0, "0 START, 1 STOP, 2 WRITE, 3 READ, 4 NAK, 5 RXNAK, 6 IE, 7 DONE"),
-            ("DATA", 2, "byte enviado / recibido"),
-            ("DIV", 4, "SCL = reloj / (4 (DIV + 1))"))
-    bits = (("I2C_START", 0o1, "condición de inicio"), ("I2C_STOP", 0o2, "condición de parada"),
-            ("I2C_WRITE", 0o4, "enviar DATA"), ("I2C_READ", 0o10, "recibir en DATA"),
-            ("I2C_NAK", 0o20, "responder NACK al leer"),
-            ("I2C_RXNAK", 0o40, "el esclavo no respondió ACK"),
-            ("I2C_IE", 0o100, "interrupción"), ("I2C_DONE", 0o200, "listo"))
+            ("DATA", 2, "byte sent / received"),
+            ("DIV", 4, "SCL = clock / (4 (DIV + 1))"))
+    bits = (("I2C_START", 0o1, "start condition"), ("I2C_STOP", 0o2, "stop condition"),
+            ("I2C_WRITE", 0o4, "send DATA"), ("I2C_READ", 0o10, "receive into DATA"),
+            ("I2C_NAK", 0o20, "answer NACK when reading"),
+            ("I2C_RXNAK", 0o40, "the slave did not answer ACK"),
+            ("I2C_IE", 0o100, "interrupt"), ("I2C_DONE", 0o200, "ready"))
     rtl = ("rtl/periph/updp11_i2c.v",)
     descr = "I²C"
 
     def ports(self):
-        n = self.nombre
+        n = self.name
         return [f"input  wire {n}_scl_i", f"output wire {n}_scl_oe",
                 f"input  wire {n}_sda_i", f"output wire {n}_sda_oe"]
 
     def instance(self, k):
-        n = self.nombre
+        n = self.name
         return (f"    updp11_i2c {n} (\n" + self.wb(k) +
                 f"        .scl_i({n}_scl_i), .scl_oe({n}_scl_oe), .sda_i({n}_sda_i),"
                 f" .sda_oe({n}_sda_oe)\n    );\n")
 
 
-COLORES = ("BLACK", "BLUE", "GREEN", "CYAN", "RED", "MAGENTA", "BROWN", "LIGHT_GRAY",
+COLORS = ("BLACK", "BLUE", "GREEN", "CYAN", "RED", "MAGENTA", "BROWN", "LIGHT_GRAY",
            "DARK_GRAY", "LIGHT_BLUE", "LIGHT_GREEN", "LIGHT_CYAN", "LIGHT_RED",
            "LIGHT_MAGENTA", "YELLOW", "WHITE")
 
 
 class VGA(NewDevice):
-    tipo = "vga"
-    regs = (("CSR", 0, "7 VBL (escribir 0 lo borra), 6 IE, 0 UCH"),
-            ("FRM", 2, "cuadros desde el reset (solo lectura)"),
-            ("UADR", 4, "caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT"),
-            ("UDAT", 6, "fila de UADR (8 bits)"))
-    bits = (("VGA_VBL", 0o200, "empezó el retrazo vertical (60 por segundo)"),
-            ("VGA_IE", 0o100, "interrupción en cada retrazo"),
-            ("VGA_UCH", 0o1, "códigos C0-FF de los caracteres de usuario"),
-            ("VGA_USER", 0o300, "primer código de los caracteres de usuario"),
-            ("VGA_COLS", 40, "caracteres por fila"),
-            ("VGA_ROWS", 30, "filas")) + tuple(
-        (f"COLOR_{c}", i, f"color {i}") for i, c in enumerate(COLORES))
+    kind = "vga"
+    regs = (("CSR", 0, "7 VBL (writing 0 clears it), 6 IE, 0 UCH"),
+            ("FRM", 2, "frames since reset (read only)"),
+            ("UADR", 4, "user characters: (code - C0) x 8 + row; advances with UDAT"),
+            ("UDAT", 6, "row at UADR (8 bits)"))
+    bits = (("VGA_VBL", 0o200, "vertical retrace started (60 per second)"),
+            ("VGA_IE", 0o100, "interrupt on every retrace"),
+            ("VGA_UCH", 0o1, "codes C0-FF are the user characters"),
+            ("VGA_USER", 0o300, "first code of the user characters"),
+            ("VGA_COLS", 40, "characters per row"),
+            ("VGA_ROWS", 30, "rows")) + tuple(
+        (f"COLOR_{c}", i, f"color {i}") for i, c in enumerate(COLORS))
     rtl = ("rtl/periph/updp11_vga.v",)
-    descr = "pantalla de texto VGA"
+    descr = "VGA text screen"
 
     def default_name(self, idx):
         return "vga" if idx == 0 else f"vga{idx}"
@@ -332,22 +332,22 @@ class VGA(NewDevice):
         super().__init__(d, idx)
         self.screen = d.get("screen", 0o160000)
         if self.screen & 0o7777 or not 0o160000 <= self.screen < 0o170000:
-            raise SocError(f"{self.nombre}: la pantalla va en 160000 (4 KB alineados, página de E/S)")
+            raise SocError(f"{self.name}: the screen goes at 160000 (4 KB aligned, I/O page)")
 
     def extra(self):
-        return [("_SCREEN", self.screen, 4096, "pantalla (40 x 30 palabras: carácter y color)")]
+        return [("_SCREEN", self.screen, 4096, "screen (40 x 30 words: character and color)")]
 
     def header_regs(self):
         return super().header_regs() + [(self.sym("SCREEN"), self.screen,
-                                         "pantalla: fila x 40 + columna; byte bajo carácter, alto color")]
+                                         "screen: row x 40 + column; low byte character, high byte color")]
 
     def ports(self):
-        n = self.nombre
+        n = self.name
         return [f"output wire [1:0] {n}_r", f"output wire [1:0] {n}_g",
                 f"output wire [1:0] {n}_b", f"output wire {n}_hs", f"output wire {n}_vs"]
 
     def instance(self, k):
-        n = self.nombre
+        n = self.name
         font = self.d.get("font", "font.hex")
         return f"""    updp11_vga #(.FONT("{font}")) {n} (
         .clk(clk), .rst(init),
@@ -363,45 +363,45 @@ class VGA(NewDevice):
 
 
 class PS2(NewDevice):
-    tipo = "ps2"
-    regs = (("CSR", 0, "7 DONE (leer BUF lo borra), 6 IE"),
-            ("BUF", 2, "7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING"))
-    bits = (("PS2_DONE", 0o200, "hay un byte en BUF"), ("PS2_IE", 0o100, "interrupción"),
-            ("PS2_ERROR", 0o100000, "OVERRUN o FRAMING"),
-            ("PS2_OVERRUN", 0o40000, "se perdió el byte anterior"),
-            ("PS2_FRAMING", 0o20000, "trama mal (inicio, paridad o parada)"))
+    kind = "ps2"
+    regs = (("CSR", 0, "7 DONE (reading BUF clears it), 6 IE"),
+            ("BUF", 2, "7-0 keyboard byte; 15 ERROR, 14 OVERRUN, 13 FRAMING"))
+    bits = (("PS2_DONE", 0o200, "there is a byte in BUF"), ("PS2_IE", 0o100, "interrupt"),
+            ("PS2_ERROR", 0o100000, "OVERRUN or FRAMING"),
+            ("PS2_OVERRUN", 0o40000, "the previous byte was lost"),
+            ("PS2_FRAMING", 0o20000, "bad frame (start, parity or stop)"))
     rtl = ("rtl/periph/updp11_ps2.v",)
-    descr = "teclado PS/2"
+    descr = "PS/2 keyboard"
 
     def default_name(self, idx):
         return "kbd" if idx == 0 else f"kbd{idx}"
 
     def ports(self):
-        n = self.nombre
+        n = self.name
         return [f"input  wire {n}_clk", f"input  wire {n}_dat"]
 
     def instance(self, k):
-        n = self.nombre
+        n = self.name
         return (f"    updp11_ps2 #(.CLK_HZ(CLK_HZ)) {n} (\n" + self.wb(k) +
                 f"        .ps2_clk({n}_clk), .ps2_dat({n}_dat)\n    );\n")
 
 
-class Sonido(Device):
-    """Una voz de onda cuadrada con volumen; sin interrupciones."""
-    tipo = "sound"
-    regs = (("FRQ", 0, "nota: f = reloj / (16 x (FRQ + 1))"),
-            ("VOL", 2, "volumen: 0 (silencio) a 15"))
+class Sound(Device):
+    """One square-wave voice with volume; no interrupts."""
+    kind = "sound"
+    regs = (("FRQ", 0, "note: f = clock / (16 x (FRQ + 1))"),
+            ("VOL", 2, "volume: 0 (silence) to 15"))
     rtl = ("rtl/periph/updp11_sound.v",)
-    descr = "sonido"
+    descr = "sound"
 
     def default_name(self, idx):
         return "sound" if idx == 0 else f"sound{idx}"
 
     def ports(self):
-        return [f"output wire {self.nombre}_out"]
+        return [f"output wire {self.name}_out"]
 
     def instance(self, k):
-        n = self.nombre
+        n = self.name
         return f"""    updp11_sound {n} (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
@@ -412,25 +412,25 @@ class Sonido(Device):
 """
 
 
-TYPES = {c.tipo: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sonido)}
+TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound)}
 
-# Registros de mapeo (updp11_map), en las direcciones de la KT11
+# Mapping registers (updp11_map), at the KT11 addresses
 MAP_PAR = 0o172340              # KISAR0-7
 MAP_SR0 = 0o177572              # SR0
 
 
 def phys(a, paw):
-    """Dirección de 16 bits con el mapeo apagado -> física: la página 7 es la de E/S."""
+    """16-bit address with mapping off -> physical: page 7 is the I/O page."""
     return a | 0o600000 if paw == 18 and a >= 0o160000 else a
 
 
 def physmask(mask, paw):
-    """Máscara de una ventana de la página de E/S, con los bits físicos de más."""
+    """Mask of an I/O page window, with the extra physical bits."""
     return mask | 0o600000 if paw == 18 else mask
 
 
 # ---------------------------------------------------------------------------
-# Descripción
+# Description
 # ---------------------------------------------------------------------------
 class Soc:
     def __init__(self, path):
@@ -439,8 +439,8 @@ class Soc:
             t = tomllib.load(f)
         self.t = t
         s = self.sec("soc", {"module", "description", "clock_hz", "io_block", "free_vector"})
-        self.modulo = s.get("module", os.path.splitext(os.path.basename(path))[0])
-        self.descripcion = s.get("description", "SoC uPDP-11")
+        self.module = s.get("module", os.path.splitext(os.path.basename(path))[0])
+        self.description = s.get("description", "SoC uPDP-11")
         self.clk_hz = s.get("clock_hz", 33333333)
         self.io_block = s.get("io_block", 0o176000)
         self.vec_free = s.get("free_vector", 0o300)
@@ -453,18 +453,18 @@ class Soc:
         self.sram = m.get("sram", False)
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
-        # Registros de mapeo (updp11_map): direcciones físicas de 18 bits
-        self.mapeo = m.get("mapping", False)
-        self.paw = 18 if self.mapeo else 16
-        # Fin de la RAM con SRAM, en direcciones físicas: con mapeo, toda la SRAM
-        # salvo la página de E/S (248 KB)
-        self.sram_top = m.get("sram_top", 0o760000 if self.mapeo else 0o160000)
+        # Mapping registers (updp11_map): 18-bit physical addresses
+        self.mapping = m.get("mapping", False)
+        self.paw = 18 if self.mapping else 16
+        # End of RAM with SRAM, in physical addresses: with mapping, the whole SRAM
+        # except the I/O page (248 KB)
+        self.sram_top = m.get("sram_top", 0o760000 if self.mapping else 0o160000)
         self.sqi_half = m.get("sqi_half", 1)
         log2(self.ram_kb)
-        if self.sram_top > (0o760000 if self.mapeo else 0o160000):
-            raise SocError("sram_hasta pasa de la página de E/S")
-        if self.mapeo and self.sram_top != 0o760000:
-            raise SocError("con mapeo, la SRAM llega siempre hasta la página de E/S (760000)")
+        if self.sram_top > (0o760000 if self.mapping else 0o160000):
+            raise SocError("sram_top goes past the I/O page")
+        if self.mapping and self.sram_top != 0o760000:
+            raise SocError("with mapping, the SRAM always reaches the I/O page (760000)")
 
         r = self.sec("rom", {"base", "kb", "file"})
         self.rom_base = r.get("base", 0o174000)
@@ -472,44 +472,44 @@ class Soc:
         self.rom_file = r.get("file", "monitor")
         log2(self.rom_kb)
         if self.rom_base & (self.rom_kb * 1024 - 1):
-            raise SocError("la ROM no está alineada a su tamaño")
+            raise SocError("the ROM is not aligned to its size")
 
         k = self.sec("console", {"baud", "debugger"})
         self.baud = k.get("baud", 115200)
         self.dbg = k.get("debugger", True)
 
-        self.salida = self.sec("output", {"verilog", "c", "asm11", "gnu", "doc"})
+        self.out_paths = self.sec("output", {"verilog", "c", "asm11", "gnu", "doc"})
 
-        # Dispositivos: la consola primero (sus interrupciones también)
+        # Devices: the console first (its interrupts too)
         self.con = DL11({}, 0)
         self.devs = []
         count = {}
         for d in t.get("device", []):
             tp = d.get("type")
             if tp not in TYPES:
-                raise SocError(f"tipo de dispositivo desconocido: {tp!r} "
-                               f"(hay {', '.join(TYPES)})")
+                raise SocError(f"unknown device type: {tp!r} "
+                               f"(available: {', '.join(TYPES)})")
             idx = count.get(tp, 0)
             count[tp] = idx + 1
             self.devs.append(TYPES[tp](d, idx))
-        names = [self.con.nombre] + [d.nombre for d in self.devs]
+        names = [self.con.name] + [d.name for d in self.devs]
         dup = {n for n in names if names.count(n) > 1}
         if dup:
-            raise SocError(f"nombres repetidos: {', '.join(sorted(dup))}")
+            raise SocError(f"duplicate names: {', '.join(sorted(dup))}")
         if sum(isinstance(d, KW11L) for d in self.devs) > 1:
-            raise SocError("solo puede haber un KW11-L")
+            raise SocError("there can only be one KW11-L")
         if sum(isinstance(d, SWR) for d in self.devs) > 1:
-            raise SocError("solo puede haber un registro de interruptores")
+            raise SocError("there can only be one switch register")
         self.assign()
 
     def sec(self, name, keys):
         s = self.t.get(name, {})
         extra = set(s) - keys
         if extra:
-            raise SocError(f"[{name}]: claves desconocidas: {', '.join(sorted(extra))}")
+            raise SocError(f"[{name}]: unknown keys: {', '.join(sorted(extra))}")
         return s
 
-    # Direcciones, vectores y prioridades
+    # Addresses, vectors and priorities
     def assign(self):
         nxt = self.io_block
         vec = self.vec_free
@@ -519,7 +519,7 @@ class Soc:
                 nxt = (nxt + d.window - 1) & ~(d.window - 1)
                 d.base, nxt = nxt, nxt + d.window
             if d.base & (d.window - 1):
-                raise SocError(f"{d.nombre}: la dirección {oh(d.base)} no está alineada a "
+                raise SocError(f"{d.name}: address {oh(d.base)} is not aligned to "
                                f"{d.window} bytes")
         self.con.irqs = [("con_rx_irq", "irq_acks[0]", 0o60, 4, "VEC_RX"),
                          ("con_tx_irq", "irq_acks[1]", 0o64, 4, "VEC_TX")]
@@ -528,7 +528,7 @@ class Soc:
         for d in self.devs:
             if isinstance(d, KW11L):
                 v = d.vec if d.vec is not None else 0o100
-                d.irqs = [(f"{d.nombre}_irq", f"irq_acks[{n}]", v,
+                d.irqs = [(f"{d.name}_irq", f"irq_acks[{n}]", v,
                            d.prio if d.prio is not None else 6, "VEC_CLOCK")]
             elif isinstance(d, NewDevice):
                 if d.vec is not None:
@@ -537,53 +537,53 @@ class Soc:
                     while vec in used_vec:
                         vec += 4
                     v = vec
-                d.irqs = [(f"{d.nombre}_irq", f"irq_acks[{n}]", v,
+                d.irqs = [(f"{d.name}_irq", f"irq_acks[{n}]", v,
                            d.prio if d.prio is not None else d.vectors[0][2], f"VEC_{d.up}")]
             else:
                 continue
             v = d.irqs[0][2]
             if v in used_vec or v & 3 or not 0 < v < 0o1000:
-                raise SocError(f"{d.nombre}: vector {oh(v)} repetido o no válido")
+                raise SocError(f"{d.name}: vector {oh(v)} duplicate or invalid")
             if not 1 <= d.irqs[0][3] <= 7:
-                raise SocError(f"{d.nombre}: prioridad {d.irqs[0][3]} (1 a 7)")
+                raise SocError(f"{d.name}: priority {d.irqs[0][3]} (1 to 7)")
             used_vec.add(v)
             n += 1
         self.nirq = n
 
-        # Ventanas: sin solapes entre sí ni con la ROM, el PSW o la RAM
+        # Windows: no overlap with each other nor with the ROM, the PSW or the RAM
         wins = [(self.rom_base, self.rom_kb * 1024, "ROM"), (0o177776, 2, "PSW")]
-        if self.mapeo:
+        if self.mapping:
             wins += [(MAP_PAR, 16, "KISAR"), (MAP_SR0, 2, "SR0")]
-        # En el espacio de 16 bits (con el mapeo apagado)
+        # In the 16-bit space (with mapping off)
         ram_end = min(self.sram_top, 0o160000) if self.sram else self.ram_kb * 1024
         wins.append((0, ram_end, "RAM"))
         if self.sram and self.ram_kb * 1024 > min(self.sram_top, 0o160000):
-            raise SocError("la RAM de bloques no cabe por debajo de sram_hasta")
+            raise SocError("the block RAM does not fit below sram_top")
         for d in [self.con] + self.devs:
-            wins.append((d.base, d.window, d.nombre))
+            wins.append((d.base, d.window, d.name))
             for suf, b, w, _ in d.extra():
                 if b & (w - 1):
-                    raise SocError(f"{d.nombre}: {oh(b)} no está alineada a {w} bytes")
-                wins.append((b, w, d.nombre + suf.lower()))
+                    raise SocError(f"{d.name}: {oh(b)} is not aligned to {w} bytes")
+                wins.append((b, w, d.name + suf.lower()))
         wins.sort()
         for (a0, l0, n0), (a1, l1, n1) in zip(wins, wins[1:]):
             if a1 < a0 + l0:
-                raise SocError(f"se solapan {n0} ({oh(a0)}) y {n1} ({oh(a1)})")
+                raise SocError(f"{n0} ({oh(a0)}) and {n1} ({oh(a1)}) overlap")
         if self.reset_pc < self.rom_base or self.reset_pc >= self.rom_base + self.rom_kb * 1024:
-            raise SocError("reset_pc fuera de la ROM")
+            raise SocError("reset_pc outside the ROM")
 
     def out(self, key, default):
-        p = self.salida.get(key)
+        p = self.out_paths.get(key)
         if p is None:
             return os.path.join(os.path.dirname(self.path), default)
         return os.path.join(ROOT, p)
 
     def outputs(self):
-        return {"verilog": self.out("verilog", self.modulo + ".v"),
+        return {"verilog": self.out("verilog", self.module + ".v"),
                 "c": self.out("c", "updp11_soc.h"),
                 "asm11": self.out("asm11", "updp11_soc.mac"),
                 "gnu": self.out("gnu", "updp11_soc.inc"),
-                "doc": self.out("doc", self.modulo + ".md")}
+                "doc": self.out("doc", self.module + ".md")}
 
     def rtl_files(self):
         f = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
@@ -595,7 +595,7 @@ class Soc:
         for d in self.devs:
             f += [x for x in d.rtl if x not in f]
         f += ["rtl/soc/updp11_dbg.v", "rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v"]
-        if self.mapeo:
+        if self.mapping:
             f.append("rtl/soc/updp11_map.v")
         f.append(os.path.relpath(self.outputs()["verilog"], ROOT).replace("\\", "/"))
         return f
@@ -603,32 +603,32 @@ class Soc:
     def src(self):
         return os.path.relpath(self.path, ROOT).replace("\\", "/")
 
-    # Mapa (para los comentarios y la documentación)
+    # Map (for the comments and the documentation)
     def map_rows(self):
         rows = []
         rk = self.ram_kb * 1024
-        rows.append((0, rk - 1, f"RAM, {self.ram_kb} KB de bloques (HAS_SRAM = 0)"))
+        rows.append((0, rk - 1, f"RAM, {self.ram_kb} KB of block RAM (HAS_SRAM = 0)"))
         top16 = min(self.sram_top, 0o160000)
-        if self.mapeo:
+        if self.mapping:
             rows.append((0, top16 - 1,
-                         f"RAM en la SRAM serie, con caché (HAS_SRAM = 1): {self.sram_top // 1024} KB "
-                         f"físicos, 56 KB a la vez por los registros de mapeo"))
+                         f"RAM in the serial SRAM, with cache (HAS_SRAM = 1): {self.sram_top // 1024} KB "
+                         f"physical, 56 KB at a time through the mapping registers"))
         else:
             rows.append((0, top16 - 1,
-                         f"RAM, {top16 // 1024} KB en la SRAM serie, con caché (HAS_SRAM = 1)"))
+                         f"RAM, {top16 // 1024} KB in the serial SRAM, with cache (HAS_SRAM = 1)"))
         rows.append((self.rom_base, self.rom_base + self.rom_kb * 1024 - 1,
                      f"ROM ({self.rom_file}), {self.rom_kb} KB"))
-        if self.mapeo:
-            rows.append((MAP_PAR, MAP_PAR + 15, "registros de mapeo KISAR0-7"))
-            rows.append((MAP_SR0, MAP_SR0 + 1, "SR0: habilitar el mapeo"))
+        if self.mapping:
+            rows.append((MAP_PAR, MAP_PAR + 15, "mapping registers KISAR0-7"))
+            rows.append((MAP_SR0, MAP_SR0 + 1, "SR0: enable mapping"))
         for d in [self.con] + self.devs:
             v = ", ".join(f"vector {o6(i[2])[3:]} ({i[2]:02X})" for i in d.irqs)
             pr = sorted({i[3] for i in d.irqs})
             extra = (f"  {v}, BR{pr[0]}" if d.irqs else "")
-            rows.append((d.base, d.base + d.window - 1, f"{d.descr} «{d.nombre}»{extra}"))
+            rows.append((d.base, d.base + d.window - 1, f"{d.descr} '{d.name}'{extra}"))
             for suf, b, w, what in d.extra():
-                rows.append((b, b + w - 1, f"{d.descr} «{d.nombre}»: {what}"))
-        rows.append((0o177776, 0o177777, "PSW (dentro del core)"))
+                rows.append((b, b + w - 1, f"{d.descr} '{d.name}': {what}"))
+        rows.append((0o177776, 0o177777, "PSW (inside the core)"))
         return rows
 
 
@@ -636,8 +636,8 @@ class Soc:
 # Verilog
 # ---------------------------------------------------------------------------
 def _decl(items):
-    """Parámetros o puertos: (código, comentario); None = línea en blanco;
-    (comentario, None) = línea de comentario. Comas en todos menos el último."""
+    """Parameters or ports: (code, comment); None = blank line;
+    (comment, None) = comment line. Commas on all but the last."""
     real = [i for i, x in enumerate(items) if x and x[1] is not None]
     out = []
     for i, x in enumerate(items):
@@ -654,14 +654,14 @@ def _decl(items):
 
 def gen_verilog(s):
     devs = s.devs
-    # Esclavos del decodificador: 0 RAM, 1 ROM, 2 consola, luego los dispositivos
+    # Decoder slaves: 0 RAM, 1 ROM, 2 console, then the devices
     slaves = [("RAM", None), ("ROM", None), ("CON", s.con)]
-    first = {}                          # dispositivo -> índice de su primera ventana
+    first = {}                          # device -> index of its first window
     for d in devs:
         first[id(d)] = len(slaves)
         slaves.append((d.up, d))
         slaves += [(d.up + suf, (b, w)) for suf, b, w, _ in d.extra()]
-    if s.mapeo:                         # registros de mapeo: los dos últimos
+    if s.mapping:                         # mapping registers: the last two
         slaves += [("KISAR", None), ("SR0", None)]
     ns = len(slaves)
     has_lclk = any(isinstance(d, KW11L) for d in devs)
@@ -669,31 +669,31 @@ def gen_verilog(s):
     L = []
     a = L.append
 
-    # Cabecera
-    a(f"// {s.modulo}.v - {s.descripcion}\n")
+    # Header
+    a(f"// {s.module}.v - {s.description}\n")
     a("//\n")
-    a(f"// GENERADO por tools/socgen.py desde {s.src()}: no editar a mano.\n")
-    a("// Ver docs/socgen.md y docs/soc.md. Mapa:\n")
+    a(f"// GENERATED by tools/socgen.py from {s.src()}: do not edit by hand.\n")
+    a("// See docs/socgen.md and docs/soc.md. Map:\n")
     a("//\n")
     for lo, hi, txt in s.map_rows():
         rng = f"{lo:06o}-{hi:06o} ({lo:04X}-{hi:04X})" if hi > lo + 1 else \
               f"{lo:06o}        ({lo:04X})     "
         a(f"//   {rng}  {txt}\n")
     a("//\n")
-    a("// CPU: updp11_core_unified (un solo bus).")
+    a("// CPU: updp11_core_unified (single bus).")
     if s.dbg:
-        a(" Depuración (updp11_dbg): comparte la UART de la\n"
-          "// consola (BREAK + firma) y es un segundo maestro del bus, delante de la CPU\n"
-          "// en un árbitro updp11_wb_arb2.\n")
+        a(" Debugging (updp11_dbg): shares the console UART\n"
+          "// (BREAK + signature) and is a second bus master, ahead of the CPU\n"
+          "// in an updp11_wb_arb2 arbiter.\n")
     else:
-        a(" Sin depurador.\n")
+        a(" No debugger.\n")
     a("//\n"
-      "// Con HAS_SRAM la caché (updp11_cache) va entre el árbitro y el decodificador:\n"
-      "// atiende ella la RAM y pasa el resto (ROM, E/S) al decodificador. Los pines de\n"
-      "// la SRAM están siempre en la interfaz; con HAS_SRAM = 0 quedan inactivos.\n\n")
+      "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
+      "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The SRAM\n"
+      "// pins are always in the interface; with HAS_SRAM = 0 they stay inactive.\n\n")
 
-    # Parámetros y puertos
-    a(f"module {s.modulo} #(\n")
+    # Parameters and ports
+    a(f"module {s.module} #(\n")
     params = [(f"parameter CLK_HZ   = {s.clk_hz}", ""),
               (f"parameter BAUD     = {s.baud}", "")]
     if has_lclk:
@@ -701,28 +701,28 @@ def gen_verilog(s):
         params.append((f"parameter LINE_HZ  = {lc.d.get('hz', 50)}", ""))
     params += [(f'parameter ROM_LO   = "{s.rom_file}_lo.hex"', ""),
                (f'parameter ROM_HI   = "{s.rom_file}_hi.hex"', ""),
-               (f"parameter HAS_SRAM = {int(s.sram)}", "1: RAM en la SRAM serie, con caché"),
-               (f"parameter CACHE_KB = {s.cache_kb}", "tamaño de la caché: 1, 2, 4, 8, 16 o 32 KB"),
+               (f"parameter HAS_SRAM = {int(s.sram)}", "1: RAM in the serial SRAM, with cache"),
+               (f"parameter CACHE_KB = {s.cache_kb}", "cache size: 1, 2, 4, 8, 16 or 32 KB"),
                (f"parameter SQI_HALF = {s.sqi_half}", "SCK = clk / (2 SQI_HALF)"),
-               ("parameter SQI_INIT = CLK_HZ / 5000", "espera inicial de la SRAM (200 us)")]
+               ("parameter SQI_INIT = CLK_HZ / 5000", "initial SRAM wait (200 us)")]
     a(_decl(params))
     a(") (\n")
     ports = [("input  wire       clk", ""), ("input  wire       rst", ""),
              ("input  wire       uart_rxd", ""), ("output wire       uart_txd", ""),
              ("output wire       halted", ""), ("output wire       waiting", ""),
              ("output wire       bus_init", ""),
-             ("output wire       dbg_active", "la UART está en modo depuración"),
-             None, ("// SRAM serie 23AA02M (SQI)", None),
+             ("output wire       dbg_active", "the UART is in debug mode"),
+             None, ("// 23AA02M serial SRAM (SQI)", None),
              ("output wire       sram_cs_n", ""), ("output wire       sram_sck", ""),
              ("output wire [3:0] sram_sio_o", ""), ("output wire [3:0] sram_sio_oe", ""),
              ("input  wire [3:0] sram_sio_i", "")]
     for d in devs:
         if d.ports():
-            ports += [None, (f"// {d.descr} «{d.nombre}»", None)] + [(x, "") for x in d.ports()]
+            ports += [None, (f"// {d.descr} '{d.name}'", None)] + [(x, "") for x in d.ports()]
     a(_decl(ports))
     a(");\n\n")
 
-    # Ventanas, en direcciones físicas de PAW bits
+    # Windows, in PAW-bit physical addresses
     P = s.paw
     full = (1 << P) - 1
 
@@ -730,44 +730,44 @@ def gen_verilog(s):
         a(f"    localparam [{P - 1}:0] {name}_BASE = {P}'o{base:0{(P + 2) // 3}o}, "
           f"{name}_MASK = {P}'o{mask:0{(P + 2) // 3}o};   // {com}\n")
 
-    if s.mapeo:
-        a("    // Direcciones físicas de 18 bits (registros de mapeo): la página de E/S está\n"
-          "    // en 760000-777777\n")
-    lp("RAM", 0, full & ~(s.ram_kb * 1024 - 1), f"{s.ram_kb} KB (sin SRAM)")
+    if s.mapping:
+        a("    // 18-bit physical addresses (mapping registers): the I/O page is\n"
+          "    // at 760000-777777\n")
+    lp("RAM", 0, full & ~(s.ram_kb * 1024 - 1), f"{s.ram_kb} KB (without SRAM)")
     a(f"    localparam [{P - 1}:0] RAM_TOP  = {P}'o{s.sram_top:0{(P + 2) // 3}o};"
-      f"   // fin de la RAM con SRAM\n")
+      f"   // end of RAM with SRAM\n")
     lp("ROM", phys(s.rom_base, P), physmask(0xFFFF & ~(s.rom_kb * 1024 - 1), P), f"{s.rom_kb} KB")
     for nm, d in slaves[2:]:
         if d is None:
             continue
-        if isinstance(d, tuple):            # ventana de más de un dispositivo
+        if isinstance(d, tuple):            # extra window of a device
             b, w = d
             lp(nm, phys(b, P), physmask(0xFFFF & ~(w - 1), P), f"{w} bytes")
         else:
             lp(nm, phys(d.base, P), physmask(d.mask(), P), f"{d.window} bytes")
-    if s.mapeo:
-        lp("KISAR", phys(MAP_PAR, P), physmask(0o177760, P), "registros de mapeo, 16 bytes")
-        lp("SR0", phys(MAP_SR0, P), physmask(0o177776, P), "habilitar el mapeo, 2 bytes")
-    a("\n    // Reset del sistema: externo o instrucción RESET (INIT del Unibus)\n"
+    if s.mapping:
+        lp("KISAR", phys(MAP_PAR, P), physmask(0o177760, P), "mapping registers, 16 bytes")
+        lp("SR0", phys(MAP_SR0, P), physmask(0o177776, P), "mapping enable, 2 bytes")
+    a("\n    // System reset: external or RESET instruction (Unibus INIT)\n"
       "    wire init = rst | bus_init;\n\n")
 
-    # CPU, árbitro y depurador
+    # CPU, arbiter and debugger
     a("""    // ------------------------------------------------------------------ CPU
     wire        cyc, stb, we, ack, err, stall;          // CPU
-    wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // hacia la caché o el decodificador
+    wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // to the cache or the decoder
     wire [15:1] b_adr;
     wire [1:0]  b_sel;
     wire [15:0] b_wdat, b_rdat;
-    wire        c_cyc, c_stb, c_we, c_ack, c_err, c_stall;  // hacia el decodificador
-    wire [@PAW1@:1] c_adr;               // física
+    wire        c_cyc, c_stb, c_we, c_ack, c_err, c_stall;  // to the decoder
+    wire [@PAW1@:1] c_adr;               // physical
     wire [1:0]  c_sel;
     wire [15:0] c_wdat, c_rdat;
-    // Depuración
+    // Debugging
     wire        d_halt, d_run, d_step, d_we;
     wire [1:0]  d_cause, d_bpen;
     wire [15:0] d_bp0, d_bp1, d_rdat, d_wdat;
     wire [3:0]  d_reg;
-    wire [15:0] swr_sw, swr_disp;           // interruptores y visualización
+    wire [15:0] swr_sw, swr_disp;           // switches and display
     wire [15:1] adr;
     wire [1:0]  sel;
     wire [15:0] wdat, rdat;
@@ -790,7 +790,7 @@ def gen_verilog(s):
 
 """)
     if s.dbg:
-        a("""    // ------------------------------------- Árbitro: depuración (m0) y CPU (m1)
+        a("""    // ------------------------------------- Arbiter: debugging (m0) and CPU (m1)
     wire        dm_cyc, dm_stb, dm_we, dm_ack, dm_err, dm_stall;
     wire [15:1] dm_adr;
     wire [1:0]  dm_sel;
@@ -811,7 +811,7 @@ def gen_verilog(s):
 
 """)
     else:
-        a("""    // ------------------------------------------------------ Sin depurador
+        a("""    // ----------------------------------------------------------- No debugger
     assign b_cyc = cyc, b_stb = stb, b_we = we, b_adr = adr, b_sel = sel, b_wdat = wdat;
     assign rdat = b_rdat, ack = b_ack, err = b_err, stall = b_stall;
     assign d_halt = 1'b0, d_run = 1'b0, d_step = 1'b0, d_we = 1'b0, d_bpen = 2'b00;
@@ -821,16 +821,16 @@ def gen_verilog(s):
 
 """)
 
-    # Dirección física: de los registros de mapeo, o la misma
-    if s.mapeo:
-        a("    wire [17:1] p_adr;                      // física, de los registros de mapeo (updp11_map)\n"
-          "    wire        p_io;                       // ... y si es de la página de E/S\n\n")
+    # Physical address: from the mapping registers, or the same
+    if s.mapping:
+        a("    wire [17:1] p_adr;                      // physical, from the mapping registers (updp11_map)\n"
+          "    wire        p_io;                       // ... and whether it is in the I/O page\n\n")
     else:
-        a("    wire [15:1] p_adr = b_adr;              // física: sin mapeo, la misma\n"
-          "    wire        p_io = 1'b0;                // (solo con mapeo)\n\n")
+        a("    wire [15:1] p_adr = b_adr;              // physical: without mapping, the same\n"
+          "    wire        p_io = 1'b0;                // (only with mapping)\n\n")
 
-    # Caché y SRAM
-    a("""    // ------------------------------------------------ Caché de la SRAM serie
+    # Cache and SRAM
+    a("""    // ------------------------------------------------- Serial SRAM cache
     generate if (HAS_SRAM) begin : g_sram
         wire        q_ready, q_busy, q_start, q_we, q_wnext, q_rvalid;
         wire [17:0] q_addr;
@@ -872,10 +872,10 @@ def gen_verilog(s):
 
 """)
 
-    # Decodificador
+    # Decoder
     names = [n for n, _ in slaves]
-    a("    // ------------------------------------------------------- Decodificador\n")
-    a("    // Esclavos: " + ", ".join(f"{i} {n}" for i, n in enumerate(names)) + "\n")
+    a("    // ------------------------------------------------------------- Decoder\n")
+    a("    // Slaves: " + ", ".join(f"{i} {n}" for i, n in enumerate(names)) + "\n")
     a(f"    localparam NS = {ns};\n")
     a("""    wire          s_cyc, s_we;
     wire [NS-1:0] s_stb, s_ack, s_err, s_stall;
@@ -890,7 +890,7 @@ def gen_verilog(s):
     a("        .BASES({" + ", ".join(f"{n}_BASE" for n in reversed(names)) + "}),\n")
     a("        .MASKS({" + ", ".join(f"{n}_MASK" for n in reversed(names)) + "}),\n")
     a(f"        .VAR_LAT({ns}'b{'0' * ns})" +
-      "         // todos de latencia fija: ack al ciclo siguiente, sin stall\n")
+      "         // all fixed latency: ack on the next cycle, no stall\n")
     a("""    ) dec (
         .clk(clk), .rst(rst),
         .m_cyc_i(c_cyc), .m_stb_i(c_stb), .m_we_i(c_we), .m_adr_i(c_adr), .m_sel_i(c_sel),
@@ -902,13 +902,13 @@ def gen_verilog(s):
 
 """)
 
-    # Memorias
+    # Memories
     rw = s.ram_kb * 512
     raw = log2(rw)
     ow = s.rom_kb * 512
     oaw = log2(ow)
-    a(f"""    // ------------------------------------------------------------- Memorias
-    // Con HAS_SRAM la caché no pasa nunca direcciones de RAM: el hueco 0 queda vacío
+    a(f"""    // ------------------------------------------------------------- Memories
+    // With HAS_SRAM the cache never passes RAM addresses on: slot 0 stays empty
     generate if (!HAS_SRAM) begin : g_ram
         updp11_wb_ram #(.WORDS({rw}), .AW({raw})) ram (
             .clk(clk), .rst(rst),
@@ -930,12 +930,12 @@ def gen_verilog(s):
 
 """)
 
-    # Consola
-    a("    // ---------------------------------------------------------- Periféricos\n")
+    # Console
+    a("    // ---------------------------------------------------------- Peripherals\n")
     reqs = [i[0] for d in [s.con] + devs for i in d.irqs]
     a(f"    wire {', '.join(reqs)};\n")
     a(f"    wire [{s.nirq - 1}:0] irq_acks;\n\n")
-    a("""    // UART de la consola""" + (", compartida con la depuración" if s.dbg else "") + """
+    a("""    // Console UART""" + (", shared with debugging" if s.dbg else "") + """
     localparam DIV = (CLK_HZ + BAUD / 2) / BAUD;
     wire       u_rxv, u_ferr, u_txs, u_txb, c_rxv, c_ferr, c_txs, c_txb;
     wire [7:0] u_rxd, u_txd, c_rxd, c_txd;
@@ -982,15 +982,15 @@ def gen_verilog(s):
 
 """)
     if not has_swr and s.dbg:
-        a("    assign swr_disp = 16'd0;            // sin registro de interruptores\n\n")
+        a("    assign swr_disp = 16'd0;            // no switch register\n\n")
     for d in devs:
         a(d.instance(first[id(d)]))
         a("\n")
 
-    # Registros de mapeo: los dos últimos esclavos
-    if s.mapeo:
+    # Mapping registers: the last two slaves
+    if s.mapping:
         k = ns - 2
-        a(f"""    // ------------------------------------------------- Registros de mapeo
+        a(f"""    // --------------------------------------------------- Mapping registers
     updp11_map map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
@@ -1003,10 +1003,10 @@ def gen_verilog(s):
 
 """)
 
-    # Interrupciones
+    # Interrupts
     irqs = [i for d in [s.con] + devs for i in d.irqs]
-    a("    // ------------------------------------------------------- Interrupciones\n")
-    a("    // Fuentes: " + "; ".join(f"{n} {i[0]} ({o6(i[2])[3:]}, BR{i[3]})"
+    a("    // ---------------------------------------------------------- Interrupts\n")
+    a("    // Sources: " + "; ".join(f"{n} {i[0]} ({o6(i[2])[3:]}, BR{i[3]})"
                                     for n, i in enumerate(irqs)) + "\n")
     a("    updp11_intc #(\n")
     a(f"        .N({len(irqs)}),\n")
@@ -1020,40 +1020,40 @@ def gen_verilog(s):
 
 
 # ---------------------------------------------------------------------------
-# Símbolos (C, asm11, GNU as) y documentación
+# Symbols (C, asm11, GNU as) and documentation
 # ---------------------------------------------------------------------------
 def symbols(s):
-    """[(símbolo, valor, comentario)] en grupos [(título, filas)]."""
+    """[(symbol, value, comment)] in groups [(title, rows)]."""
     groups = []
     for d in [s.con] + s.devs:
         rows = list(d.header_regs())
         rows += [(i[4], i[2], f"vector, BR{i[3]}") for i in d.irqs]
-        groups.append((f"{d.descr} «{d.nombre}» en {oh(d.base)}", rows, "reg"))
+        groups.append((f"{d.descr} '{d.name}' at {oh(d.base)}", rows, "reg"))
     seen = set()
     for d in s.devs:
-        if d.bits and d.tipo not in seen:
-            seen.add(d.tipo)
-            groups.append((f"Bits y valores: {d.descr}", list(d.bits), "bit"))
-    if s.mapeo:
+        if d.bits and d.kind not in seen:
+            seen.add(d.kind)
+            groups.append((f"Bits and values: {d.descr}", list(d.bits), "bit"))
+    if s.mapping:
         rows = [(f"KISAR{n}", MAP_PAR + 2 * n,
-                 f"página {n} ({n * 0o20000:06o}): marco de 8 KB en los bits 11-7")
+                 f"page {n} ({n * 0o20000:06o}): 8 KB frame in bits 11-7")
                 for n in range(8)]
-        rows.append(("SR0", MAP_SR0, "bit 0: habilitar el mapeo"))
-        groups.append((f"registros de mapeo en {oh(MAP_PAR)} y {oh(MAP_SR0)}", rows, "reg"))
-        groups.append(("Bits y valores del mapeo",
-                       [("MAP_EN", 1, "SR0: mapeo habilitado"),
-                        ("MAP_IO", 0o7600, "KISAR de la página de E/S (760000)")], "bit"))
+        rows.append(("SR0", MAP_SR0, "bit 0: enable mapping"))
+        groups.append((f"mapping registers at {oh(MAP_PAR)} and {oh(MAP_SR0)}", rows, "reg"))
+        groups.append(("Mapping bits and values",
+                       [("MAP_EN", 1, "SR0: mapping enabled"),
+                        ("MAP_IO", 0o7600, "KISAR of the I/O page (760000)")], "bit"))
     return groups
 
 
 def gen_c(s):
-    L = [f"/* updp11_soc.h - Registros y vectores del SoC {s.modulo}\n",
-         f" *\n * GENERADO por tools/socgen.py desde {s.src()}: no editar a mano.\n",
-         " * Lo incluye updp11.h; direcciones en octal, como en DEC.\n */\n",
+    L = [f"/* updp11_soc.h - Registers and vectors of the {s.module} SoC\n",
+         f" *\n * GENERATED by tools/socgen.py from {s.src()}: do not edit by hand.\n",
+         " * Included by updp11.h; addresses in octal, as at DEC.\n */\n",
          "#ifndef UPDP11_SOC_H\n#define UPDP11_SOC_H\n\n#include <stdint.h>\n\n",
          "#ifndef UPDP11_REG\n#define UPDP11_REG(a) (*(volatile uint16_t *)(a))\n#endif\n\n",
-         f'#define UPDP11_SOC "{s.modulo}"\n',
-         f"#define UPDP11_CLK_HZ {s.clk_hz}UL   /* el de la descripción (CLK_HZ por defecto) */\n\n"]
+         f'#define UPDP11_SOC "{s.module}"\n',
+         f"#define UPDP11_CLK_HZ {s.clk_hz}UL   /* the one in the description (default CLK_HZ) */\n\n"]
     for title, rows, kind in symbols(s):
         L.append(f"/* {title} */\n")
         for nm, v, c in rows:
@@ -1067,9 +1067,9 @@ def gen_c(s):
 
 
 def gen_asm11(s):
-    L = [f"; updp11_soc.mac - Registros y vectores del SoC {s.modulo} (asm11)\n",
-         f";\n; GENERADO por tools/socgen.py desde {s.src()}: no editar a mano.\n",
-         "; Uso: .include \"updp11_soc.mac\". Números en octal.\n\n"]
+    L = [f"; updp11_soc.mac - Registers and vectors of the {s.module} SoC (asm11)\n",
+         f";\n; GENERATED by tools/socgen.py from {s.src()}: do not edit by hand.\n",
+         "; Usage: .include \"updp11_soc.mac\". Numbers in octal.\n\n"]
     for title, rows, _ in symbols(s):
         L.append(f"; {title}\n")
         for nm, v, c in rows:
@@ -1079,9 +1079,9 @@ def gen_asm11(s):
 
 
 def gen_gnu(s):
-    L = [f"/ updp11_soc.inc - Registros y vectores del SoC {s.modulo} (GNU as)\n",
-         f"/\n/ GENERADO por tools/socgen.py desde {s.src()}: no editar a mano.\n",
-         "/ Uso: .include \"updp11_soc.inc\". Con 0 delante, en octal.\n\n"]
+    L = [f"/ updp11_soc.inc - Registers and vectors of the {s.module} SoC (GNU as)\n",
+         f"/\n/ GENERATED by tools/socgen.py from {s.src()}: do not edit by hand.\n",
+         "/ Usage: .include \"updp11_soc.inc\". With a leading 0, in octal.\n\n"]
     for title, rows, _ in symbols(s):
         L.append(f"/ {title}\n")
         for nm, v, c in rows:
@@ -1096,34 +1096,34 @@ def gen_doc(s):
     def rel(p):
         return os.path.relpath(os.path.join(ROOT, p), here).replace("\\", "/")
 
-    L = [f"# SoC `{s.modulo}`\n\n",
-         f"{s.descripcion}. **Generado** por `tools/socgen.py` desde "
-         f"[{s.src()}]({rel(s.src())}); ver [socgen.md]({rel('docs/socgen.md')}).\n\n",
+    L = [f"# SoC `{s.module}`\n\n",
+         f"{s.description}. **Generated** by `tools/socgen.py` from "
+         f"[{s.src()}]({rel(s.src())}); see [socgen.md]({rel('docs/socgen.md')}).\n\n",
          "| | |\n|---|---|\n",
-         f"| Reloj | {s.clk_hz} Hz (parámetro `CLK_HZ`) |\n",
-         f"| CPU | updp11_core_unified, {'con' if s.eis else 'sin'} EIS, arranque en "
+         f"| Clock | {s.clk_hz} Hz (parameter `CLK_HZ`) |\n",
+         f"| CPU | updp11_core_unified, {'with' if s.eis else 'without'} EIS, starts at "
          f"`{oh(s.reset_pc)}` |\n",
-         f"| Memoria | {'SRAM serie con caché de ' + str(s.cache_kb) + ' KB' if s.sram else str(s.ram_kb) + ' KB de RAM de bloques'}"
-         f" por defecto (`HAS_SRAM = {int(s.sram)}`) |\n",
-         f"| Consola | DL11 a {s.baud} baudios{', con el depurador' if s.dbg else ', sin depurador'} |\n\n",
-         "## Mapa\n\n| Direcciones | | |\n|---|---|---|\n"]
+         f"| Memory | {'serial SRAM with a ' + str(s.cache_kb) + ' KB cache' if s.sram else str(s.ram_kb) + ' KB of block RAM'}"
+         f" by default (`HAS_SRAM = {int(s.sram)}`) |\n",
+         f"| Console | DL11 at {s.baud} baud{', with the debugger' if s.dbg else ', no debugger'} |\n\n",
+         "## Map\n\n| Addresses | | |\n|---|---|---|\n"]
     for lo, hi, txt in s.map_rows():
         L.append(f"| `{lo:06o}`–`{hi:06o}` | `{lo:04X}`–`{hi:04X}` | {txt} |\n")
-    L.append("\n## Interrupciones\n\n| Petición | Vector | Prioridad |\n|---|---|---|\n")
+    L.append("\n## Interrupts\n\n| Request | Vector | Priority |\n|---|---|---|\n")
     for d in [s.con] + s.devs:
         for i in d.irqs:
             L.append(f"| {i[0]} | `{oh(i[2])}` | BR{i[3]} |\n")
-    L.append("\nA igual prioridad gana la que está antes en la tabla.\n\n## Registros\n\n")
+    L.append("\nAt equal priority, the one earlier in the table wins.\n\n## Registers\n\n")
     for title, rows, kind in symbols(s):
-        L.append(f"**{title}**\n\n| Símbolo | Valor | |\n|---|---|---|\n")
+        L.append(f"**{title}**\n\n| Symbol | Value | |\n|---|---|---|\n")
         for nm, v, c in rows:
             L.append(f"| `{nm}` | `{oh(v)}` | {c} |\n")
         L.append("\n")
     pins = [(d, p) for d in s.devs for p in d.ports()]
     if pins:
-        L.append("## Pines de los periféricos\n\n| Dispositivo | Puerto |\n|---|---|\n")
+        L.append("## Peripheral pins\n\n| Device | Port |\n|---|---|\n")
         for d, p in pins:
-            L.append(f"| {d.nombre} | `{p}` |\n")
+            L.append(f"| {d.name} | `{p}` |\n")
         L.append("\n")
     return "".join(L)
 
@@ -1132,11 +1132,11 @@ GENS = {"verilog": gen_verilog, "c": gen_c, "asm11": gen_asm11, "gnu": gen_gnu, 
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Generador de SoCs uPDP-11")
-    ap.add_argument("description", help="fichero .toml")
+    ap = argparse.ArgumentParser(description="uPDP-11 SoC generator")
+    ap.add_argument("description", help=".toml file")
     ap.add_argument("--check", action="store_true",
-                    help="no escribir: fallar si lo generado no coincide con lo que hay")
-    ap.add_argument("--sources", action="store_true", help="ficheros RTL del SoC")
+                    help="do not write: fail if the generated output differs from the existing files")
+    ap.add_argument("--sources", action="store_true", help="RTL files of the SoC")
     o = ap.parse_args(argv)
     try:
         s = Soc(o.description)
@@ -1152,17 +1152,17 @@ def main(argv=None):
         if o.check:
             cur = open(path, encoding="utf-8").read() if os.path.isfile(path) else None
             if cur != txt:
-                print(f"desfasado: {rel}")
+                print(f"out of date: {rel}")
                 bad += 1
         else:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            tmp = f"{path}.{os.getpid()}.tmp"      # atómico: otra prueba puede estar leyéndolo
+            tmp = f"{path}.{os.getpid()}.tmp"      # atomic: another test may be reading it
             with open(tmp, "w", encoding="utf-8", newline="\n") as f:
                 f.write(txt)
             os.replace(tmp, path)
-            print(f"escrito: {rel}")
+            print(f"written: {rel}")
     if o.check:
-        print("al día" if not bad else f"{bad} ficheros desfasados: python tools/socgen.py "
+        print("up to date" if not bad else f"{bad} files out of date: python tools/socgen.py "
               f"{o.description}")
     return 1 if bad else 0
 

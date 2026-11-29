@@ -1,6 +1,6 @@
-// tb_updp11_ps2.v - Receptor PS/2 contra un teclado modelado: bytes buenos, error
-// de paridad, de parada, dato perdido (OVERRUN), trama cortada a medias (plazo),
-// rebotes en el reloj e interrupción.
+// tb_updp11_ps2.v - PS/2 receiver against a modelled keyboard: good bytes,
+// parity error, stop error, lost data (OVERRUN), frame cut halfway (timeout),
+// clock glitches and interrupt.
 `timescale 1ns/1ps
 
 module tb_updp11_ps2;
@@ -47,14 +47,14 @@ module tb_updp11_ps2;
         end
     endtask
 
-    // Teclado: un bit cada 60 us (reloj de ~16,7 kHz), el dato cambia con el reloj a 1
+    // Keyboard: one bit every 60 us (~16.7 kHz clock), data changes while the clock is high
     localparam HALF = 30000;
     task bit_out(input b, input glitch);
         begin
             kdat = b;
             #(HALF / 2);
             kclk = 0;
-            if (glitch) begin           // rebote corto (100 ns) con el reloj a 0
+            if (glitch) begin           // short glitch (100 ns) while the clock is low
                 #(HALF / 3) kclk = 1; #100 kclk = 0;
             end
             #(HALF);
@@ -63,7 +63,7 @@ module tb_updp11_ps2;
         end
     endtask
 
-    // Trama: inicio, 8 bits, paridad (impar si par_ok), parada; nbits < 11 la corta
+    // Frame: start, 8 bits, parity (odd if par_ok), stop; nbits < 11 cuts it short
     task frame(input [7:0] b, input par_ok, input stop, input integer nbits, input glitch);
         integer k;
         reg [10:0] f;
@@ -82,48 +82,48 @@ module tb_updp11_ps2;
         repeat (4) @(posedge clk);
         @(negedge clk) rst = 0;
 
-        rd(0, d); check(d == 0, "CSR tras el reset");
+        rd(0, d); check(d == 0, "CSR after reset");
         frame(8'h1C, 1, 1, 11, 0);
-        rd(0, d); check(d == 16'o000200, "DONE tras un byte");
-        rd(1, d); check(d == 16'h001C, "el byte 1C");
-        rd(0, d); check(d == 0, "leer BUF borra DONE");
+        rd(0, d); check(d == 16'o000200, "DONE after a byte");
+        rd(1, d); check(d == 16'h001C, "the byte 1C");
+        rd(0, d); check(d == 0, "reading BUF clears DONE");
 
-        frame(8'hF0, 1, 1, 11, 1);                      // con un rebote en el reloj
-        rd(1, d); check(d == 16'h00F0, "F0 con un rebote en el reloj");
+        frame(8'hF0, 1, 1, 11, 1);                      // with a clock glitch
+        rd(1, d); check(d == 16'h00F0, "F0 with a clock glitch");
 
-        frame(8'h5A, 0, 1, 11, 0);                      // paridad mal
-        rd(1, d); check(d == 16'hA05A, "FRAMING por la paridad");
-        frame(8'h33, 1, 0, 11, 0);                      // parada a 0
-        rd(1, d); check(d[15] && d[13] && d[7:0] == 8'h33, "FRAMING por la parada");
+        frame(8'h5A, 0, 1, 11, 0);                      // bad parity
+        rd(1, d); check(d == 16'hA05A, "FRAMING from parity");
+        frame(8'h33, 1, 0, 11, 0);                      // stop bit at 0
+        rd(1, d); check(d[15] && d[13] && d[7:0] == 8'h33, "FRAMING from the stop bit");
 
-        frame(8'h11, 1, 1, 11, 0);                      // dos sin leer: OVERRUN
+        frame(8'h11, 1, 1, 11, 0);                      // two unread: OVERRUN
         frame(8'h22, 1, 1, 11, 0);
-        rd(1, d); check(d == 16'hC022, "OVERRUN y el último byte");
+        rd(1, d); check(d == 16'hC022, "OVERRUN and the last byte");
 
-        frame(8'h77, 1, 1, 5, 0);                       // trama cortada a medias
-        #300000;                                        // más que el plazo de 200 us
+        frame(8'h77, 1, 1, 5, 0);                       // frame cut halfway
+        #300000;                                        // longer than the 200 us timeout
         frame(8'h45, 1, 1, 11, 0);
-        rd(1, d); check(d == 16'h0045, "trama a medias descartada por el plazo");
+        rd(1, d); check(d == 16'h0045, "partial frame dropped (timeout)");
 
-        // Interrupción
+        // Interrupt
         wr(0, 16'o000100);
-        check(!irq, "IE sin DONE no pide");
+        check(!irq, "IE without DONE: no request");
         frame(8'h29, 1, 1, 11, 0);
-        @(posedge clk) #1; check(irq, "un byte con IE pide");
+        @(posedge clk) #1; check(irq, "a byte with IE requests");
         rd(1, d); @(posedge clk) #1;
-        check(!irq, "leer BUF retira la petición");
+        check(!irq, "reading BUF withdraws request");
         wr(0, 16'o000000);
         frame(8'h2A, 1, 1, 11, 0);
-        check(!irq, "sin IE no pide");
+        check(!irq, "no request without IE");
         wr(0, 16'o000100);
-        @(posedge clk) #1; check(irq, "IE con DONE a 1 pide");
+        @(posedge clk) #1; check(irq, "IE with DONE at 1 requests");
         @(posedge clk) #1 irq_ack = 1; @(posedge clk) #1 irq_ack = 0;
-        @(posedge clk) #1; check(!irq, "el ack retira la petición");
-        rd(1, d); check(d == 16'h002A, "el byte 2A");
+        @(posedge clk) #1; check(!irq, "ack withdraws the request");
+        rd(1, d); check(d == 16'h002A, "the byte 2A");
 
-        check(err == 0 && stall == 0, "err y stall a 0");
+        check(err == 0 && stall == 0, "err and stall at 0");
         if (errors == 0) $display("PASS: PS/2");
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

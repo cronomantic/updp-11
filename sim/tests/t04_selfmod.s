@@ -1,22 +1,22 @@
-; Código automodificable
+; Self-modifying code
 ;
-; EXPECT res1 1        ; la instrucción siguiente se reescribió (INC R1)
-; EXPECT res2 2        ; una instrucción unas palabras más adelante
-; EXPECT res3 17       ; un bucle que reescribe su propio inmediato: 5+4+3+2+1
-; EXPECT res4 7        ; una instrucción lejos (fuera de la ventana de 16 palabras)
+; EXPECT res1 1        ; the next instruction was rewritten (INC R1)
+; EXPECT res2 2        ; an instruction a few words ahead
+; EXPECT res3 17       ; a loop that rewrites its own immediate: 5+4+3+2+1
+; EXPECT res4 7        ; a far instruction (outside the 16-word window)
 
         . = 1000
 start:  mov #stack, sp
 
-; 1) La instrucción justo detrás del store
+; 1) The instruction right after the store
         clr r1
         mov #005201, @#p1       ; INC R1
 p1:     nop
         mov r1, @#res1
 
-; 2) Unas palabras más adelante
+; 2) A few words ahead
         clr r2
-        mov #005202, p2         ; INC R2 (relativo al PC)
+        mov #005202, p2         ; INC R2 (PC-relative)
         nop
         nop
         nop
@@ -24,7 +24,7 @@ p2:     nop
         inc r2
         mov r2, @#res2
 
-; 3) Bucle que reescribe el inmediato de su propio ADD
+; 3) Loop that rewrites the immediate of its own ADD
         clr r3
         mov #5, r0
 l3:     mov r0, @#l3add+2
@@ -32,10 +32,10 @@ l3add:  add #0, r3
         sob r0, l3
         mov r3, @#res3
 
-; 4) Una instrucción lejana, aún no leída (fuera de la ventana de 16 palabras).
-;    Se llega a ella de forma lineal, a través de 40 NOP.
+; 4) A far instruction, not fetched yet (outside the 16-word window).
+;    It is reached linearly, through 40 NOPs.
         clr r4
-        mov #012704, @#p4       ; MOV #7, R4 (la palabra siguiente ya es 7)
+        mov #012704, @#p4       ; MOV #7, R4 (the next word is already 7)
         .word 240, 240, 240, 240, 240, 240, 240, 240
         .word 240, 240, 240, 240, 240, 240, 240, 240
         .word 240, 240, 240, 240, 240, 240, 240, 240

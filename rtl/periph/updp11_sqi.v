@@ -1,49 +1,47 @@
-// updp11_sqi.v - Controlador de la SRAM serie 23AA02M en modo SQI (4 bits)
+// updp11_sqi.v - Controller for the 23AA02M serial SRAM in SQI mode (4 bits)
 //
-// Ver docs/soc.md §6. Transfiere ráfagas de WORDS palabras (una línea de la
-// caché) en modo secuencial: READ (03h: orden, dirección de 24 bits, un byte
-// de espera, datos) y WRITE (02h: orden, dirección, datos). Modo 0: SCK en
-// reposo a 0; la FPGA cambia sus salidas al bajar SCK y la SRAM muestrea al
-// subirlo; la SRAM saca sus datos tras la bajada y la FPGA los captura al
-// subir SCK, medio periodo después.
+// See docs/soc.md section 6. Transfers bursts of WORDS words (one cache line)
+// in sequential mode: READ (03h: command, 24-bit address, one dummy byte,
+// data) and WRITE (02h: command, address, data). Mode 0: SCK idles low; the
+// FPGA changes its outputs on the falling edge of SCK and the SRAM samples on
+// the rising edge; the SRAM drives its data after the falling edge and the
+// FPGA captures it on the rising edge, half a period later.
 //
-// Al arrancar espera INIT_CYC ciclos (alimentación estable: 100 us según la
-// hoja) y manda RSTIO (FFh con las cuatro líneas a 1: vuelve a SPI desde
-// cualquier modo, por si solo se reconfiguró la FPGA), EQIO (38h en SPI)
-// para pasar a SQI y WRSR (01h en SQI) con STATUS: modo secuencial y la fuerza
-// y la pendiente de las salidas de la SRAM. Con los cables de una placa de
-// prototipos, la pendiente más rápida (SR = 11) daba lecturas erróneas; por
-// defecto, la más lenta (SR = 00) y fuerza del 35 % (DRV = 010). ready sube
-// al acabar.
+// At start-up it waits INIT_CYC cycles (stable supply: 100 us per the
+// datasheet) and sends RSTIO (FFh with all four lines at 1: returns to SPI
+// from any mode, in case only the FPGA was reconfigured), EQIO (38h in SPI)
+// to switch to SQI, and WRSR (01h in SQI) with STATUS: sequential mode and the
+// drive strength and slew rate of the SRAM outputs. With breadboard wiring,
+// the fastest slew rate (SR = 11) gave bad reads; the default is the slowest
+// (SR = 00) and 35 % strength (DRV = 010). ready goes high when done.
 //
-// Las palabras PDP-11 son little-endian: la palabra de la dirección A son los
-// bytes A (bajo) y A+1 (alto), y la SRAM manda cada byte por nibbles, el alto
-// primero.
+// PDP-11 words are little-endian: the word at address A is bytes A (low) and
+// A+1 (high), and the SRAM sends each byte as nibbles, high nibble first.
 //
-// Escritura: wdata debe tener la palabra 0 al dar start; cada wnext pide la
-// siguiente (hay al menos 3 periodos de SCK para darla). Lectura: rvalid con
-// cada palabra en rdata.
+// Write: wdata must hold word 0 when start is given; each wnext asks for the
+// next one (there are at least 3 SCK periods to provide it). Read: rvalid
+// with each word in rdata.
 
 module updp11_sqi #(
-    parameter HALF     = 1,             // ciclos por medio periodo de SCK (SCK = clk / (2 HALF))
-    parameter INIT_CYC = 6250,          // espera inicial (200 us a 31,25 MHz)
-    parameter WORDS    = 8,             // palabras por ráfaga
-    parameter [15:0] STATUS = 16'h4002  // WRSR: secuencial (01), página 32, SR 00, DRV 010
+    parameter HALF     = 1,             // cycles per SCK half period (SCK = clk / (2 HALF))
+    parameter INIT_CYC = 6250,          // initial wait (200 us at 31.25 MHz)
+    parameter WORDS    = 8,             // words per burst
+    parameter [15:0] STATUS = 16'h4002  // WRSR: sequential (01), page 32, SR 00, DRV 010
 ) (
     input  wire        clk,
     input  wire        rst,
-    output reg         ready,           // inicialización hecha
+    output reg         ready,           // initialisation done
     output wire        busy,
 
-    input  wire        start,           // pulso: empezar una ráfaga (con !busy y ready)
-    input  wire        we,              // 1 escribir, 0 leer
-    input  wire [17:0] addr,            // dirección de byte (par)
+    input  wire        start,           // pulse: start a burst (with !busy and ready)
+    input  wire        we,              // 1 write, 0 read
+    input  wire [17:0] addr,            // byte address (even)
     input  wire [15:0] wdata,
-    output reg         wnext,           // pulso: wdata ya tomada, dar la siguiente
+    output reg         wnext,           // pulse: wdata taken, provide the next one
     output reg  [15:0] rdata,
-    output reg         rvalid,          // pulso: rdata válida
+    output reg         rvalid,          // pulse: rdata valid
 
-    // Pines
+    // Pins
     output reg         cs_n,
     output reg         sck,
     output reg  [3:0]  sio_o,
@@ -57,20 +55,20 @@ module updp11_sqi #(
 
     reg  [3:0]  st;
     reg  [15:0] wait_c;
-    reg  [7:0]  h;                      // ciclo dentro del periodo de SCK: 0 .. 2*HALF-1
-    reg  [7:0]  per;                    // periodos que quedan en el tramo
-    reg  [31:0] hdr;                    // orden y dirección
+    reg  [7:0]  h;                      // cycle within the SCK period: 0 .. 2*HALF-1
+    reg  [7:0]  per;                    // periods left in the segment
+    reg  [31:0] hdr;                    // command and address
     reg  [15:0] wsh, rsh;
-    reg  [1:0]  nib;                    // nibble dentro de la palabra
+    reg  [1:0]  nib;                    // nibble within the word
     reg         wr;
 
     assign busy = (st != S_IDLE);
 
     wire last_h  = (h == 2 * HALF - 1);
-    wire launch  = (h == 0);            // SCK baja: cambiar salidas
-    wire rise    = (h == HALF);         // SCK sube: capturar entradas
+    wire launch  = (h == 0);            // SCK falls: change outputs
+    wire rise    = (h == HALF);         // SCK rises: capture inputs
 
-    // Nibble que se pone en este periodo de datos (escritura)
+    // Nibble driven in this data period (write)
     wire [3:0] wnib = wsh[15:12];
 
     always @(posedge clk) begin
@@ -86,7 +84,7 @@ module updp11_sqi #(
             sio_oe <= 4'b0000;
             h      <= 8'd0;
         end else begin
-            // Reloj: dentro de un tramo activo, SCK baja en h=0 y sube en h=HALF
+            // Clock: within an active segment, SCK falls at h=0 and rises at h=HALF
             if (st == S_RST || st == S_EQIO || st == S_WRSR || st == S_HDR || st == S_DUMMY ||
                 st == S_DATA) begin
                 h <= last_h ? 8'd0 : h + 8'd1;
@@ -102,7 +100,7 @@ module updp11_sqi #(
                 end
             end
 
-            // RSTIO: ocho periodos con las cuatro líneas a 1
+            // RSTIO: eight periods with all four lines at 1
             S_RST: begin
                 if (launch) begin sio_o <= 4'b1111; sio_oe <= 4'b1111; end
                 if (last_h) begin
@@ -110,7 +108,7 @@ module updp11_sqi #(
                     if (per == 8'd1) st <= S_GAP1;
                 end
             end
-            // Entre órdenes: SCK a 0, después CS a 1 y un ciclo así
+            // Between commands: SCK to 0, then CS to 1 and one cycle like that
             S_GAP1: begin
                 sio_oe <= 4'b0000;
                 if (sck) sck <= 1'b0;
@@ -120,7 +118,7 @@ module updp11_sqi #(
                 end
             end
 
-            // EQIO en SPI: 38h por SIO0, HOLD (SIO3) y SIO2 a 1, SIO1 sin conducir
+            // EQIO in SPI: 38h on SIO0, HOLD (SIO3) and SIO2 at 1, SIO1 not driven
             S_EQIO: begin
                 if (launch) begin
                     sio_o  <= {1'b1, 1'b1, 1'b0, hdr[31]};
@@ -141,7 +139,7 @@ module updp11_sqi #(
                 end
             end
 
-            // WRSR en SQI: orden y los dos bytes del registro de estado
+            // WRSR in SQI: command and the two status register bytes
             S_WRSR: begin
                 if (launch) begin
                     sio_o  <= hdr[31:28];
@@ -172,7 +170,7 @@ module updp11_sqi #(
                 end
             end
 
-            // Orden y dirección: ocho nibbles
+            // Command and address: eight nibbles
             S_HDR: begin
                 if (launch) begin
                     sio_o  <= hdr[31:28];
@@ -189,7 +187,7 @@ module updp11_sqi #(
                 end
             end
 
-            // Byte de espera de READ: el bus queda libre
+            // READ dummy byte: the bus is released
             S_DUMMY: begin
                 if (launch) sio_oe <= 4'b0000;
                 if (last_h) begin
@@ -202,7 +200,7 @@ module updp11_sqi #(
                 if (wr) begin
                     if (launch) begin
                         if (nib == 2'd0) begin
-                            // nueva palabra: byte bajo primero, cada byte nibble alto primero
+                            // new word: low byte first, each byte high nibble first
                             sio_o <= wdata[7:4];
                             wsh   <= {wdata[3:0], wdata[15:8], 4'h0};
                             wnext <= 1'b1;
@@ -229,8 +227,8 @@ module updp11_sqi #(
                 end
             end
 
-            // Fin: SCK a 0 (tras el último flanco de subida), después CS a 1
-            // y al menos un ciclo así (tCSD = 20 ns)
+            // End: SCK to 0 (after the last rising edge), then CS to 1 and at
+            // least one cycle like that (tCSD = 20 ns)
             S_END: begin
                 sck    <= 1'b0;
                 sio_oe <= 4'b0000;

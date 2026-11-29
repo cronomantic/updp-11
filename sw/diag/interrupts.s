@@ -1,20 +1,20 @@
-; interrupciones.s - Diagnóstico de interrupciones del uPDP-11 (en el SoC)
+; interrupts.s - Interrupt diagnostic for the uPDP-11 (in the SoC)
 ;
-; Ver docs/diag.md. Usa el reloj de línea KW11-L (177546, vector 100, BR6) y
-; la transmisión de la consola DL11 (177564, vector 064, BR4). Cada prueba
-; escribe una línea; a la primera que falla: su número en R0 y en el registro
-; de visualización (177570) y HALT. Todo bien: R0 = 0 y HALT.
+; See docs/diag.md. Uses the KW11-L line clock (177546, vector 100, BR6) and
+; the DL11 console transmitter (177564, vector 064, BR4). Each test writes a
+; line; on the first one that fails: its number in R0 and in the display
+; register (177570) and HALT. All passed: R0 = 0 and HALT.
 ;
-;   1  el reloj hace tics (MONITOR)
-;   2  prioridad 7 y 6: el reloj (BR6) no interrumpe
-;   3  prioridad 5: interrumpe; PSW apilado, PSW del vector, RTI devuelve la prioridad
-;   4  WAIT despierta con la interrupción y apila la dirección siguiente
-;   5  consola (BR4): con prioridad 4 no interrumpe, con 3 sí
-;   6  reloj y consola pendientes a la vez: primero el reloj (BR6), luego la consola
-;   7  RESET quita los IE: ya no interrumpen
-;   8  RTI restaura los códigos de condición
-;   9  SPL cambia la prioridad
-;   10 no hubo traps ni interrupciones inesperados (vectores 004, 010, 060)
+;   1  the clock ticks (MONITOR)
+;   2  priority 7 and 6: the clock (BR6) does not interrupt
+;   3  priority 5: it interrupts; stacked PSW, vector PSW, RTI restores the priority
+;   4  WAIT wakes up with the interrupt and stacks the next address
+;   5  console (BR4): no interrupt at priority 4, interrupt at 3
+;   6  clock and console pending at once: the clock (BR6) first, then the console
+;   7  RESET clears the IE bits: no more interrupts
+;   8  RTI restores the condition codes
+;   9  SPL changes the priority
+;   10 no unexpected traps or interrupts (vectors 004, 010, 060)
 
 LKS  = 177546
 RCSR = 177560
@@ -26,10 +26,10 @@ PSW  = 177776
         . = 4
         .word bad, 340, bad, 340        ; 004, 010
         . = 60
-        .word bad, 340                  ; 060: recepción (no se usa)
-        .word ttint, 340                ; 064: transmisión
+        .word bad, 340                  ; 060: receiver (not used)
+        .word ttint, 340                ; 064: transmitter
         . = 100
-        .word clkint, 340               ; 100: reloj de línea
+        .word clkint, 340               ; 100: line clock
 
         . = 1000
 start:  mov #1000, sp
@@ -41,20 +41,20 @@ start:  mov #1000, sp
         mov #t_ini, r1
         jsr pc, puts
 
-; 1: tics
+; 1: ticks
         mov #1, @#test
         jsr pc, tick
         bcc .+6
         jmp @#fail
 
-; 2: prioridad 7 y 6 enmascaran el reloj
+; 2: priority 7 and 6 mask the clock
         inc @#test
         jsr pc, clear
         mov #100, @#LKS         ; IE
         jsr pc, tick
         bcc .+6
         jmp @#fail
-        mtps #300               ; prioridad 6
+        mtps #300               ; priority 6
         jsr pc, tick
         bcc .+6
         jmp @#fail
@@ -62,18 +62,18 @@ start:  mov #1000, sp
         beq .+6
         jmp @#fail
 
-; 3: prioridad 5: entra (estaba pendiente)
+; 3: priority 5: it is taken (it was pending)
         inc @#test
-        mtps #241               ; prioridad 5, C = 1: la petición pendiente entra
-        jsr pc, nops            ; como mucho 5 instrucciones después (isa.md §6.3)
-        mfps r4                 ; tras RTI: prioridad 5 otra vez y C = 1
+        mtps #241               ; priority 5, C = 1: the pending request is taken
+        jsr pc, nops            ; at most 5 instructions later (isa.md §6.3)
+        mfps r4                 ; after RTI: priority 5 again and C = 1
         cmp @#nclk, #1
         beq .+6
         jmp @#fail
-        cmp @#c_old, #241       ; PSW apilado
+        cmp @#c_old, #241       ; stacked PSW
         beq .+6
         jmp @#fail
-        cmp @#c_new, #340       ; PSW del vector
+        cmp @#c_new, #340       ; vector PSW
         beq .+6
         jmp @#fail
         bic #177400, r4
@@ -90,38 +90,38 @@ start:  mov #1000, sp
 w_next: tst @#nclk
         bne .+6
         jmp @#fail
-        cmp @#c_pc, #w_next     ; PC apilado: la instrucción siguiente a WAIT
+        cmp @#c_pc, #w_next     ; stacked PC: the instruction after WAIT
         beq .+6
         jmp @#fail
         mtps #340
 
-; 5: consola, BR4
+; 5: console, BR4
         inc @#test
         jsr pc, txwait
         jsr pc, clear
-        mtps #200               ; prioridad 4
-        bis #100, @#XCSR        ; IE con READY: pide interrupción
+        mtps #200               ; priority 4
+        bis #100, @#XCSR        ; IE with READY: requests an interrupt
         mov #100, r2
 t5_d:   sob r2, t5_d
         tst @#ntt
         beq .+6
         jmp @#fail
-        mtps #140               ; prioridad 3
+        mtps #140               ; priority 3
         jsr pc, nops
         cmp @#ntt, #1
         beq .+6
         jmp @#fail
         mtps #340
 
-; 6: reloj y consola pendientes: primero el reloj
+; 6: clock and console pending: the clock first
         inc @#test
         jsr pc, txwait
         jsr pc, clear
         mov #100, @#LKS
-        jsr pc, tick            ; el reloj queda pendiente
+        jsr pc, tick            ; the clock is left pending
         bcc .+6
         jmp @#fail
-        bis #100, @#XCSR        ; la consola también
+        bis #100, @#XCSR        ; and the console too
         mtps #0
         mov #1000, r2
 t6_w:   cmp @#nlog, #2
@@ -136,7 +136,7 @@ t6_ok:  mtps #340
         beq .+6
         jmp @#fail
 
-; 7: RESET quita los IE
+; 7: RESET clears the IE bits
         inc @#test
         jsr pc, txwait
         jsr pc, clear
@@ -144,7 +144,7 @@ t6_ok:  mtps #340
         bis #100, @#XCSR
         reset
         mtps #0
-        jsr pc, tick            ; (RESET también borra MONITOR y el contador)
+        jsr pc, tick            ; (RESET also clears MONITOR and the counter)
         bcc .+6
         jmp @#fail
         jsr pc, tick
@@ -158,9 +158,9 @@ t6_ok:  mtps #340
         beq .+6
         jmp @#fail
 
-; 8: RTI restaura NZVC (y la prioridad)
+; 8: RTI restores NZVC (and the priority)
         inc @#test
-        mov #213, -(sp)         ; prioridad 4, N = 1, V = 1, C = 1
+        mov #213, -(sp)         ; priority 4, N = 1, V = 1, C = 1
         mov #t8, -(sp)
         rti
 t8:     mfps r0
@@ -185,28 +185,28 @@ t8:     mfps r0
         jmp @#fail
         mtps #340
 
-; 10: nada inesperado
+; 10: nothing unexpected
         inc @#test
         tst @#nbad
         beq .+6
         jmp @#fail
 
-; Todo bien
-        mov #t_bien, r1
+; All passed
+        mov #t_ok, r1
         jsr pc, puts
         clr @#DISP
         clr r0
         halt
 
-; Fallo: número de prueba
+; Failure: test number
 fail:   mtps #340
         clr @#LKS
         clr @#XCSR
-        mov #t_fallo, r1
+        mov #t_fail, r1
         jsr pc, puts
         mov @#test, r1
         jsr pc, putoh
-        mov r4, -(sp)           ; valores: relojes, consolas, PSW apilado, PSW del vector, PC apilado, R4
+        mov r4, -(sp)           ; values: clocks, consoles, stacked PSW, vector PSW, stacked PC, R4
         mov #nclk, r2
         mov #t_vals, r3
         mov #6, r4
@@ -220,7 +220,7 @@ f_v:    mov r3, r1
 f_m:    mov (r2)+, r1
         cmp r2, #nbad+2
         bne f_p
-        mov (r2)+, r1           ; (salta nbad)
+        mov (r2)+, r1           ; (skips nbad)
 f_p:    jsr pc, putoh
         sob r4, f_v
         tst (sp)+
@@ -230,9 +230,9 @@ f_p:    jsr pc, putoh
         mov r0, @#DISP
         halt
 
-; ---------------------------------------------------------------- rutinas
-; tick: espera un tic del reloj (MONITOR). C = 1 si no llega (~0,2 s a 31 MHz)
-tick:   bic #200, @#LKS         ; borra MONITOR (IE se queda)
+; ---------------------------------------------------------------- routines
+; tick: waits for a clock tick (MONITOR). C = 1 if it does not come (~0.2 s at 31 MHz)
+tick:   bic #200, @#LKS         ; clears MONITOR (IE stays)
         mov #20., r3
 tk_o:   clr r2
 tk_i:   bit #200, @#LKS
@@ -244,8 +244,8 @@ tk_i:   bit #200, @#LKS
 tk_ok:  clc
         rts pc
 
-; nops: 8 instrucciones sin tocar los flags (la latencia de una interrupción
-; es de como mucho 5 instrucciones: docs/isa.md §6.3)
+; nops: 8 instructions that leave the flags alone (interrupt latency is at
+; most 5 instructions: docs/isa.md §6.3)
 nops:   nop
         nop
         nop
@@ -254,19 +254,19 @@ nops:   nop
         nop
         rts pc
 
-; clear: contadores y registro de orden a cero
+; clear: counters and order log to zero
 clear:  clr @#nclk
         clr @#ntt
         clr @#nlog
         clr @#log
         rts pc
 
-; txwait: espera a que la consola termine de enviar
+; txwait: waits for the console to finish sending
 txwait: tstb @#XCSR
         bpl txwait
         rts pc
 
-; Reloj: cuenta, guarda los PSW y el PC apilado, anota "C" y quita IE
+; Clock: counts, saves the PSWs and the stacked PC, logs "C" and clears IE
 clkint: mfps @#c_new
         mov 2(sp), @#c_old
         mov (sp), @#c_pc
@@ -278,7 +278,7 @@ clkint: mfps @#c_new
         mov (sp)+, r0
         rti
 
-; Consola: cuenta, anota "T" y quita IE
+; Console: counts, logs "T" and clears IE
 ttint:  inc @#ntt
         bic #100, @#XCSR
         mov r0, -(sp)
@@ -287,7 +287,7 @@ ttint:  inc @#ntt
         mov (sp)+, r0
         rti
 
-; Trap o interrupción inesperados
+; Unexpected trap or interrupt
 bad:    inc @#nbad
         rti
 
@@ -300,7 +300,7 @@ logc:   mov r1, -(sp)
 lg_e:   mov (sp)+, r1
         rts pc
 
-; putoh, putoct, puthex, puts, putc: como en motor.s
+; putoh, putoct, puthex, puts, putc: as in engine.s
 putoh:  mov r1, -(sp)
         jsr pc, putoct
         mov #40, r0
@@ -360,7 +360,7 @@ putc:   tstb @#XCSR
         movb r0, @#XBUF
         rts pc
 
-; ---------------------------------------------------------------- datos
+; ---------------------------------------------------------------- data
 test:   .word 0
 nclk:   .word 0
 ntt:    .word 0
@@ -371,11 +371,11 @@ c_pc:   .word 0
 nlog:   .word 0
 log:    .blkw 4
 t_ini:  .byte 15, 12
-        .asciz /diag interrupciones: 10 pruebas/
-t_bien: .byte 15, 12
-        .asciz /bien: 10 pruebas/
-t_fallo: .byte 15, 12
-        .asciz /FALLO en la prueba /
+        .asciz /diag interrupts: 10 tests/
+t_ok:   .byte 15, 12
+        .asciz /ok: 10 tests/
+t_fail: .byte 15, 12
+        .asciz /ERROR in test /
 t_vals: .asciz /  nc=/
         .asciz /  nt=/
         .asciz /  po=/

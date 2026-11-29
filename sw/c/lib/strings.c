@@ -1,4 +1,4 @@
-/* cadenas.c - string.h de la libc del uPDP-11 */
+/* strings.c - string.h of the uPDP-11 libc */
 #include <string.h>
 
 void *memcpy(void *d, const void *s, size_t n)

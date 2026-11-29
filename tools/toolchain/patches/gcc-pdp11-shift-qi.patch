@@ -1,11 +1,10 @@
-Corrige los desplazamientos de bytes (QImode) a la derecha con ASH (pdp11, uPDP-11).
+Fix the right shifts of bytes (QImode) with ASH (pdp11, uPDP-11).
 
-lshr con un byte lo extendía a 16 bits y lo desplazaba con ASH con la cuenta
-tal cual: ASH desplaza a la izquierda con cuenta positiva, así que
-(x & 0x40) >> 6 salía 0 y GCC borraba después el código que dependía de él.
-Ahora la cuenta va negada, como en ashr. Y ashr extendía el byte con ceros:
-con un byte negativo, los bits que entraban eran 0 en vez de 1; ahora se
-extiende con signo.
+lshr of a byte extended it to 16 bits and shifted it with ASH using the count
+as is: ASH shifts left with a positive count, so (x & 0x40) >> 6 gave 0 and
+GCC then deleted the code that depended on it. Now the count is negated, as in
+ashr. And ashr extended the byte with zeros: with a negative byte, the bits
+shifted in were 0 instead of 1; now it is sign-extended.
 
 --- a/gcc/config/pdp11/pdp11.md
 +++ b/gcc/config/pdp11/pdp11.md

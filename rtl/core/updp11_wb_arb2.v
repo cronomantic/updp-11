@@ -1,28 +1,27 @@
-// updp11_wb_arb2.v - Árbitro Wishbone B4 pipelined, 2 maestros a 1 esclavo
+// updp11_wb_arb2.v - Wishbone B4 pipelined arbiter, 2 masters to 1 slave
 //
-// Ver docs/core.md §3.2. Opcional en el core (bus unificado); el SoC lo
-// reutiliza para añadir más maestros.
+// See docs/core.md, section 3.2. Optional in the core (unified bus); the SoC
+// reuses it to add more masters.
 //
-//  - Arbitraje por transacción con prioridad fija m0 > m1. Una petición se
-//    acepta en el flanco con cyc && stb && !stall.
-//  - Mientras el esclavo hace stall, la selección queda bloqueada para que el
-//    esclavo vea una petición estable aunque aparezca el maestro prioritario.
-//  - Hasta MAX_OUT transacciones en vuelo. Una FIFO de identificadores
-//    encamina cada ack/err (que llegan en orden) a su maestro.
-//  - Aborto: si un maestro baja cyc, sus respuestas pendientes se marcan como
-//    muertas y se descartan, aunque el maestro vuelva a subir cyc. Hacia el
-//    esclavo el ciclo (s_cyc_o) se mantiene hasta vaciar lo pendiente. Si el
-//    maestro abortado tenía una petición parada por stall, esa petición se
-//    retira.
+//  - Per-transaction arbitration with fixed priority m0 > m1. A request is
+//    accepted on the clock edge with cyc && stb && !stall.
+//  - While the slave stalls, the selection stays locked so that the slave
+//    sees a stable request even if the priority master shows up.
+//  - Up to MAX_OUT transactions in flight. A FIFO of identifiers routes each
+//    ack/err (which arrive in order) to its master.
+//  - Abort: if a master drops cyc, its pending responses are marked dead and
+//    discarded, even if the master raises cyc again. Towards the slave the
+//    cycle (s_cyc_o) is held until everything pending has drained. If the
+//    aborted master had a request held by stall, that request is withdrawn.
 
 module updp11_wb_arb2 #(
-    parameter AW      = 16,     // ancho de la dirección de byte (adr es [AW-1:1])
+    parameter AW      = 16,     // byte address width (adr is [AW-1:1])
     parameter MAX_OUT = 2       // 1..4
 ) (
     input  wire          clk,
     input  wire          rst,
 
-    // Maestro 0 (prioritario)
+    // Master 0 (priority)
     input  wire          m0_cyc_i,
     input  wire          m0_stb_i,
     input  wire          m0_we_i,
@@ -34,7 +33,7 @@ module updp11_wb_arb2 #(
     output wire          m0_err_o,
     output wire          m0_stall_o,
 
-    // Maestro 1
+    // Master 1
     input  wire          m1_cyc_i,
     input  wire          m1_stb_i,
     input  wire          m1_we_i,
@@ -46,7 +45,7 @@ module updp11_wb_arb2 #(
     output wire          m1_err_o,
     output wire          m1_stall_o,
 
-    // Esclavo
+    // Slave
     output wire          s_cyc_o,
     output wire          s_stb_o,
     output wire          s_we_o,
@@ -60,9 +59,9 @@ module updp11_wb_arb2 #(
 );
 
     // -----------------------------------------------------------------------
-    // FIFO de transacciones en vuelo: id del maestro y si sigue viva
+    // FIFO of transactions in flight: master id and whether it is still live
     // -----------------------------------------------------------------------
-    reg [MAX_OUT-1:0] ids;      // [0] = la más antigua
+    reg [MAX_OUT-1:0] ids;      // [0] = the oldest
     reg [MAX_OUT-1:0] live;
     reg [2:0]         count;
 
@@ -71,12 +70,12 @@ module updp11_wb_arb2 #(
     wire head_live = live[0] & (count != 0);
 
     // -----------------------------------------------------------------------
-    // Selección con bloqueo
+    // Selection with locking
     // -----------------------------------------------------------------------
     wire req0 = m0_cyc_i & m0_stb_i;
     wire req1 = m1_cyc_i & m1_stb_i;
 
-    reg  locked;                // había una petición presentada sin aceptar
+    reg  locked;                // a request was presented but not accepted
     reg  lock_sel;
     wire sel = locked ? lock_sel : ~req0;       // 0 = m0, 1 = m1
     wire any = sel ? req1 : req0;
@@ -93,7 +92,7 @@ module updp11_wb_arb2 #(
     assign m1_stall_o = ~(accept &  sel);
 
     // -----------------------------------------------------------------------
-    // Respuestas
+    // Responses
     // -----------------------------------------------------------------------
     wire resp    = s_ack_i | s_err_i;
     wire to_m0   = resp & head_live & ~head_id & m0_cyc_i;
@@ -107,12 +106,12 @@ module updp11_wb_arb2 #(
     assign m1_dat_o = s_dat_i;
 
     // -----------------------------------------------------------------------
-    // Estado
+    // State
     // -----------------------------------------------------------------------
     wire pop  = resp & (count != 0);
     wire push = accept;
 
-    // Entradas cuyo maestro ha bajado cyc: mueren
+    // Entries whose master has dropped cyc die
     reg [MAX_OUT-1:0] alive;
     integer k;
     always @* begin
@@ -150,9 +149,9 @@ module updp11_wb_arb2 #(
 `ifdef SIMULATION
     always @(posedge clk) begin
         if (!rst && resp && count == 0)
-            $display("ERROR updp11_wb_arb2: ack/err sin transacciones pendientes (t=%0t)", $time);
+            $display("ERROR updp11_wb_arb2: ack/err with no pending transactions (t=%0t)", $time);
         if (!rst && s_ack_i && s_err_i)
-            $display("ERROR updp11_wb_arb2: ack y err a la vez (t=%0t)", $time);
+            $display("ERROR updp11_wb_arb2: ack and err at the same time (t=%0t)", $time);
     end
 `endif
 

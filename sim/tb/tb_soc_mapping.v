@@ -1,23 +1,23 @@
-// tb_soc_mapping.v - SoC generado con la SRAM serie y los registros de mapeo
-// (sim/socs/mapping.toml). El programa de prueba (sim/tests_soc/mapping.s) va en la
-// ROM; la RAM es el modelo de la 23AA02M (256 KB). La consola se guarda en
-// soc_output.txt (la comprueba run.py).
+// tb_soc_mapping.v - Generated SoC with the serial SRAM and the mapping
+// registers (sim/socs/mapping.toml). The test program (sim/tests_soc/mapping.s)
+// is in the ROM; the RAM is the 23AA02M model (256 KB). The console is saved
+// to soc_output.txt (checked by run.py).
 `timescale 1ns/1ps
 
 module tb_soc_mapping;
-    parameter CLK_HZ  = 1600;           // solo para la UART: con BAUD=100, 16 ciclos por bit
+    parameter CLK_HZ  = 1600;           // UART only: with BAUD=100, 16 cycles per bit
     parameter BAUD    = 100;
     parameter MAX_CYC = 2000000;
     localparam DIV = CLK_HZ / BAUD;
 
     reg clk = 0, rst = 1;
-    always #16 clk = ~clk;              // 31,25 MHz: SCK de la SRAM a 15,6 MHz
+    always #16 clk = ~clk;              // 31.25 MHz: SRAM SCK at 15.6 MHz
 
     wire       txd, halted, waiting, bus_init, dbg_active;
     wire       cs_n, sck;
     wire [3:0] sio_o, sio_oe, sio;
 
-    updp11_soc_mapeo #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
+    updp11_soc_mapping #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
                        .ROM_LO("mapping_lo.hex"), .ROM_HI("mapping_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
@@ -36,11 +36,11 @@ module tb_soc_mapping;
     integer cyc = 0, n_hi = 0;
     always @(posedge clk) begin
         cyc = cyc + 1;
-        // Líneas traídas o escritas por encima de los 56 KB
+        // Lines fetched or written back above 56 KB
         if (soc.g_sram.q_start && soc.g_sram.q_addr >= 18'o160000) n_hi = n_hi + 1;
     end
 
-    // Salida de la consola
+    // Console output
     integer fo, k;
     reg [7:0] rch;
     initial begin
@@ -64,11 +64,11 @@ module tb_soc_mapping;
         wait (halted || cyc >= MAX_CYC);
         repeat (20 * DIV) @(posedge clk);
         $fclose(fo);
-        $display("SOC: %0d ciclos, halted=%0d, R0=%0d, %0d accesos a la SRAM por encima de 56 KB",
+        $display("SOC: %0d cycles, halted=%0d, R0=%0d, %0d SRAM accesses above 56 KB",
                  cyc, halted, soc.cpu.core.rf.regs[0], n_hi);
-        if (!halted)    $display("FAIL: no llega al HALT");
-        if (n_hi < 20)  $display("FAIL: casi no se usa la SRAM por encima de 56 KB");
-        if (sram.errors != 0) $display("FAIL: %0d errores en el modelo de la SRAM", sram.errors);
+        if (!halted)    $display("FAIL: does not reach HALT");
+        if (n_hi < 20)  $display("FAIL: the SRAM above 56 KB is barely used");
+        if (sram.errors != 0) $display("FAIL: %0d errors in the SRAM model", sram.errors);
         $finish;
     end
 endmodule

@@ -1,11 +1,11 @@
-# sd.toml - SoC de prueba con un SPI para la tarjeta SD (pruebas "sd_hc", "sd_sc")
+# sd.toml - Test SoC with an SPI for the SD card (tests "sd_hc", "sd_sc")
 #
-# El reloj es el del banco de pruebas (100 MHz): de él salen las velocidades
-# del SPI en sd_init. La ROM solo salta al programa en C de la RAM.
+# The clock is the testbench one (100 MHz): the SPI speeds in sd_init are
+# derived from it. The ROM only jumps to the C program in RAM.
 
 [soc]
 module      = "updp11_soc_sd"
-description = "SoC de prueba con un SPI para la tarjeta SD"
+description = "Test SoC with an SPI for the SD card"
 clock_hz    = 100000000
 
 [rom]

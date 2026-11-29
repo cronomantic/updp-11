@@ -1,4 +1,4 @@
-/* string.h - Cadenas y memoria de la libc del uPDP-11 */
+/* string.h - Strings and memory of the uPDP-11 libc */
 #ifndef STRING_H
 #define STRING_H
 

@@ -1,34 +1,34 @@
-// updp11_uart.v - UART 8N1 sencilla (transmisor y receptor)
+// updp11_uart.v - Simple 8N1 UART (transmitter and receiver)
 //
-// DIV = ciclos de reloj por bit. El receptor sincroniza la entrada, detecta el
-// bit de arranque y muestrea en el centro de cada bit.
+// DIV = clock cycles per bit. The receiver synchronises the input, detects the
+// start bit and samples in the middle of each bit.
 
 module updp11_uart #(
-    parameter DIV = 289                 // p. ej. 33,33 MHz / 115200
+    parameter DIV = 289                 // e.g. 33.33 MHz / 115200
 ) (
     input  wire       clk,
     input  wire       rst,
 
-    // Transmisión
-    input  wire       tx_start,         // pulso: enviar tx_data
+    // Transmit
+    input  wire       tx_start,         // pulse: send tx_data
     input  wire [7:0] tx_data,
     output wire       tx_busy,
     output reg        txd,
 
-    // Recepción
+    // Receive
     input  wire       rxd,
-    output reg        rx_valid,         // pulso: rx_data válido
+    output reg        rx_valid,         // pulse: rx_data valid
     output reg  [7:0] rx_data,
-    output reg        rx_ferr           // error de trama del último carácter
+    output reg        rx_ferr           // framing error of the last character
 );
 
     localparam CW = $clog2(DIV + 1);
-    localparam [CW-1:0] DIVM = DIV - 1;     // recarga del contador
-    localparam [CW-1:0] HALF = DIV / 2;     // medio bit
+    localparam [CW-1:0] DIVM = DIV - 1;     // counter reload
+    localparam [CW-1:0] HALF = DIV / 2;     // half a bit
 
     // -------------------------------- TX
     reg [CW-1:0] tcnt;
-    reg [3:0]    tbit;                  // 0 = libre; 1..10 = bit en curso
+    reg [3:0]    tbit;                  // 0 = idle; 1..10 = current bit
     reg [9:0]    tsh;
 
     assign tx_busy = (tbit != 4'd0);
@@ -39,7 +39,7 @@ module updp11_uart #(
         end else if (tbit == 4'd0) begin
             txd <= 1'b1;
             if (tx_start) begin
-                tsh  <= {1'b1, tx_data, 1'b0};      // parada, datos, arranque
+                tsh  <= {1'b1, tx_data, 1'b0};      // stop, data, start
                 tbit <= 4'd1;
                 tcnt <= DIVM;
                 txd  <= 1'b0;
@@ -57,7 +57,7 @@ module updp11_uart #(
     // -------------------------------- RX
     reg [2:0]    rsync;
     reg [CW-1:0] rcnt;
-    reg [3:0]    rbit;                  // 0 = esperando arranque
+    reg [3:0]    rbit;                  // 0 = waiting for start
     reg [7:0]    rsh;
     wire         rin = rsync[2];
 
@@ -69,7 +69,7 @@ module updp11_uart #(
             rsync    <= {rsync[1:0], rxd};
             rx_valid <= 1'b0;
             if (rbit == 4'd0) begin
-                if (!rin) begin                         // arranque: ir al centro
+                if (!rin) begin                         // start: go to the middle
                     rbit <= 4'd1;
                     rcnt <= HALF;
                 end
@@ -78,11 +78,11 @@ module updp11_uart #(
             end else begin
                 rcnt <= DIVM;
                 if (rbit == 4'd1) begin
-                    rbit <= rin ? 4'd0 : 4'd2;          // arranque falso
+                    rbit <= rin ? 4'd0 : 4'd2;          // false start
                 end else if (rbit <= 4'd9) begin
                     rsh  <= {rin, rsh[7:1]};
                     rbit <= rbit + 4'd1;
-                end else begin                          // bit de parada
+                end else begin                          // stop bit
                     rx_data  <= rsh;
                     rx_valid <= 1'b1;
                     rx_ferr  <= !rin;

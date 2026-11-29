@@ -1,43 +1,43 @@
-// updp11_wb_dec.v - Decodificador de direcciones Wishbone B4 pipelined, 1 -> N
+// updp11_wb_dec.v - Wishbone B4 pipelined address decoder, 1 -> N
 //
-// Ver docs/soc.md §4. El mapa no está cableado: cada esclavo i ocupa las
-// direcciones de byte a con (a & MASK_i) == BASE_i; BASES y MASKS son
-// parámetros concatenados (esclavo 0 en los bits bajos). Si dos ventanas se
-// solapan gana la de índice menor. Una dirección sin esclavo termina con err.
+// See docs/soc.md section 4. The map is not hard-wired: slave i covers the
+// byte addresses a with (a & MASK_i) == BASE_i; BASES and MASKS are
+// concatenated parameters (slave 0 in the low bits). If two windows overlap
+// the lower index wins. An address with no slave ends with err.
 //
-// Las señales de petición (adr, we, sel, dat) se reparten a todos los
-// esclavos; cada uno recibe su propio stb.
+// The request signals (adr, we, sel, dat) are fanned out to all slaves;
+// each one gets its own stb.
 //
-// Dos clases de esclavo (VAR_LAT, un bit por esclavo):
-//  - Fijo (bit a 0): responde siempre al ciclo siguiente y nunca hace stall
-//    (RAM de bloque, registros de periféricos internos). Se le pueden mandar
-//    peticiones seguidas, una por ciclo.
-//  - Variable (bit a 1): cualquier latencia, puede hacer stall (memoria
-//    externa, puentes, controladores lentos). Se le manda una petición cada
-//    vez: mientras está pendiente no se acepta nada más, para ningún esclavo.
-// Así las respuestas llegan en orden sin comparar la dirección con lo
-// pendiente: el stall hacia el maestro sale de registros (salvo el stall
-// propio de un esclavo variable). Una petición a un esclavo variable sí puede
-// seguir a una a un fijo: la del fijo responde al ciclo siguiente, antes o a
-// la vez que cualquier respuesta posible del variable... y "a la vez" no
-// ocurre porque el variable responde como pronto al ciclo siguiente de
-// aceptarla. Como el decodificador nunca le manda una segunda petición a un
-// esclavo variable con otra pendiente, este puede no hacer stall nunca
-// (guardar la petición y responder cuando pueda), que es lo recomendable:
-// su stall pasa por la comparación de direcciones.
-// Las direcciones sin esclavo (err) se tratan como un esclavo fijo.
+// Two kinds of slave (VAR_LAT, one bit per slave):
+//  - Fixed (bit at 0): always answers on the next cycle and never stalls
+//    (block RAM, internal peripheral registers). Back-to-back requests can
+//    be sent to it, one per cycle.
+//  - Variable (bit at 1): any latency, may stall (external memory, bridges,
+//    slow controllers). It gets one request at a time: while one is pending
+//    nothing else is accepted, for any slave.
+// This way responses arrive in order without comparing the address against
+// what is pending: the stall towards the master comes from registers
+// (except a variable slave's own stall). A request to a variable slave may
+// follow one to a fixed slave: the fixed one answers on the next cycle,
+// before or together with any possible answer from the variable one... and
+// "together" cannot happen because the variable slave answers at the
+// earliest on the cycle after accepting it. Since the decoder never sends a
+// variable slave a second request while one is pending, the slave may never
+// stall at all (store the request and answer when it can), which is the
+// recommended approach: its stall goes through the address comparison.
+// Addresses with no slave (err) are treated as a fixed slave.
 
 module updp11_wb_dec #(
-    parameter               N       = 4,       // número de esclavos (1..8)
-    parameter               PAW     = 16,      // ancho de la dirección física de byte
+    parameter               N       = 4,       // number of slaves (1..8)
+    parameter               PAW     = 16,      // physical byte address width
     parameter [N*PAW-1:0]   BASES   = 0,
     parameter [N*PAW-1:0]   MASKS   = 0,
-    parameter [N-1:0]       VAR_LAT = {N{1'b1}} // esclavo i de latencia variable (por defecto, todos)
+    parameter [N-1:0]       VAR_LAT = {N{1'b1}} // slave i has variable latency (default: all)
 ) (
     input  wire             clk,
     input  wire             rst,
 
-    // Maestro
+    // Master
     input  wire             m_cyc_i,
     input  wire             m_stb_i,
     input  wire             m_we_i,
@@ -49,7 +49,7 @@ module updp11_wb_dec #(
     output wire             m_err_o,
     output wire             m_stall_o,
 
-    // Esclavos (petición común, stb y respuesta por esclavo)
+    // Slaves (shared request, per-slave stb and response)
     output wire             s_cyc_o,
     output wire [N-1:0]     s_stb_o,
     output wire             s_we_o,
@@ -63,11 +63,11 @@ module updp11_wb_dec #(
 );
 
     // -----------------------------------------------------------------------
-    // Selección
+    // Selection
     // -----------------------------------------------------------------------
     wire [PAW-1:0] addr = {m_adr_i, 1'b0};
 
-    reg  [N-1:0] hit;           // esclavo elegido (uno-caliente) o ninguno
+    reg  [N-1:0] hit;           // selected slave (one-hot) or none
     integer i;
     always @* begin
         hit = {N{1'b0}};
@@ -77,20 +77,20 @@ module updp11_wb_dec #(
     end
     wire none = (hit == {N{1'b0}});
 
-    // Destino de la última transacción aceptada: uno-caliente de esclavo o
-    // "err". Basta con una: las respuestas de los fijos llegan al ciclo
-    // siguiente y con un variable pendiente no se acepta nada más.
+    // Target of the last accepted transaction: one-hot slave or "err".
+    // One is enough: fixed slaves answer on the next cycle and nothing else
+    // is accepted while a variable one is pending.
     reg  [N-1:0] cur;
     reg          cur_err;
     reg  [2:0]   count;
-    reg          var_pend;      // transacción pendiente a un esclavo variable
+    reg          var_pend;      // transaction pending on a variable slave
 
-    // Respuesta del esclavo de errores: un ciclo después
+    // Response of the error slave: one cycle later
     reg          err_pend;
 
     wire req     = m_cyc_i & m_stb_i;
     wire hit_var = |(hit & VAR_LAT);
-    wire s_stall = |(hit & VAR_LAT & s_stall_i);        // los fijos no hacen stall
+    wire s_stall = |(hit & VAR_LAT & s_stall_i);        // fixed slaves do not stall
     wire full    = (count == 3'd4);
     wire go      = req & ~var_pend & ~full;
 
@@ -105,7 +105,7 @@ module updp11_wb_dec #(
     assign m_stall_o = ~accept;
 
     // -----------------------------------------------------------------------
-    // Respuestas
+    // Responses
     // -----------------------------------------------------------------------
     reg [15:0] rdat;
     always @* begin
@@ -135,23 +135,23 @@ module updp11_wb_dec #(
             end
             if (accept & hit_var)   var_pend <= 1'b1;
             else if (resp)          var_pend <= 1'b0;
-            // El esclavo de errores responde un ciclo después de cada aceptación
+            // The error slave answers one cycle after each acceptance
             err_pend <= accept & none;
         end
     end
 
 `ifdef SIMULATION
-    // Los esclavos fijos prometen latencia 1 y ningún stall: comprobarlo
+    // Fixed slaves promise latency 1 and no stall: check it
     reg acc_fix_q = 1'b0;
     always @(posedge clk) begin
         acc_fix_q <= !rst && accept && !hit_var;
         if (!rst) begin
             if (req && |(hit & ~VAR_LAT & s_stall_i))
-                $display("FAIL: updp11_wb_dec: un esclavo de latencia fija hace stall (t=%0t)", $time);
+                $display("FAIL: updp11_wb_dec: a fixed-latency slave stalls (t=%0t)", $time);
             if (acc_fix_q && !resp)
-                $display("FAIL: updp11_wb_dec: un esclavo de latencia fija no responde al ciclo siguiente (t=%0t)", $time);
+                $display("FAIL: updp11_wb_dec: a fixed-latency slave does not answer on the next cycle (t=%0t)", $time);
             if (|(~cur & (s_ack_i | s_err_i)))
-                $display("FAIL: updp11_wb_dec: respuesta de un esclavo sin transacción pendiente (t=%0t)", $time);
+                $display("FAIL: updp11_wb_dec: response from a slave with no pending transaction (t=%0t)", $time);
         end
     end
 `endif

@@ -1,10 +1,10 @@
-; PSW mapeado en 177776 (FFFE)
+; PSW mapped at 177776 (FFFE)
 ;
-; EXPECT res1 17       ; MOV #17 al PSW y lectura
-; EXPECT res2 340      ; MFPS tras MOVB #340 al byte bajo
-; EXPECT res3 740      ; MOVB al byte alto: los flags del MOVB quedan en el bajo
-; EXPECT res4 740      ; el bit T no se puede poner escribiendo el PSW
-; EXPECT res5 1        ; CLR del PSW y SEC
+; EXPECT res1 17       ; MOV #17 to the PSW and read back
+; EXPECT res2 340      ; MFPS after MOVB #340 to the low byte
+; EXPECT res3 740      ; MOVB to the high byte: MOVB's flags end up in the low one
+; EXPECT res4 740      ; the T bit cannot be set by writing the PSW
+; EXPECT res5 1        ; CLR of the PSW and SEC
 
 PSW = 177776
 

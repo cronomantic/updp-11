@@ -1,19 +1,19 @@
-"""Compila, carga y ejecuta programas en C para el uPDP-11 (GCC pdp11-aout).
+"""Compiles, loads and runs C programs for the uPDP-11 (GCC pdp11-aout).
 
-Uso:
-  python tools/cc.py compilar prog.c [otros.c otros.s ...] [-o prog] [--sin-eis] [--pila N] [-O2]
-  python tools/cc.py modelo prog.c|prog.srec [--entrada TEXTO]   en el modelo ISA, con consola
-  python tools/cc.py placa prog.c|prog.srec [-p COMn]            en la placa, por el depurador
+Usage:
+  python tools/cc.py compile prog.c [other.c other.s ...] [-o prog] [--no-eis] [--stack N] [-O2]
+  python tools/cc.py model prog.c|prog.srec [--input TEXT]       on the ISA model, with console
+  python tools/cc.py board prog.c|prog.srec [-p COMn]            on the board, through the debugger
 
-Ver docs/c.md. La toolchain (tools/toolchain/build.sh) está en WSL (Ubuntu)
-o, en Linux, en el sistema: PDP11_PREFIX (por defecto $HOME/opt/pdp11) y, en
-Windows, UPDP11_WSL (la distribución, por defecto Ubuntu). La libc del proyecto
-(sw/c) se compila sola la primera vez en sw/c/build/<variante>, con EIS (-m40)
-o sin EIS (-m10, --sin-eis). Siempre sin FPU (-msoft-float).
+See docs/c.md. The toolchain (tools/toolchain/build.sh) lives in WSL (Ubuntu)
+or, on Linux, in the system: PDP11_PREFIX (default $HOME/opt/pdp11) and, on
+Windows, UPDP11_WSL (the distribution, default Ubuntu). The project's libc
+(sw/c) is built automatically the first time in sw/c/build/<variant>, with
+EIS (-m40) or without EIS (-m10, --no-eis). Always without FPU (-msoft-float).
 
-compilar deja prog.aout (a.out) y prog.srec (S-records, con direcciones);
-modelo y placa compilan primero si se les da un .c. El programa empieza en
-001000; main() devuelve su código en R0 y la CPU se para (HALT).
+compile leaves prog.aout (a.out) and prog.srec (S-records, with addresses);
+model and board compile first when given a .c. The program starts at
+001000; main() returns its code in R0 and the CPU stops (HALT).
 """
 import argparse
 import glob
@@ -31,7 +31,7 @@ sys.path.insert(0, HERE)
 
 TARGET = "pdp11-aout"
 CFLAGS = ["-msoft-float", "-Os", "-Wall", "-ffreestanding", "-fno-builtin"]
-LIBFLAGS = ["-fno-tree-loop-distribute-patterns"]     # que memcpy no se llame a sí misma
+LIBFLAGS = ["-fno-tree-loop-distribute-patterns"]     # so that memcpy does not call itself
 START = 0o1000
 
 
@@ -40,7 +40,7 @@ class CcError(Exception):
 
 
 # --------------------------------------------------------------------------
-# La toolchain, en WSL o en el sistema
+# The toolchain, in WSL or in the system
 # --------------------------------------------------------------------------
 WINDOWS = os.name == "nt"
 DISTRO = os.environ.get("UPDP11_WSL", "Ubuntu")
@@ -48,7 +48,7 @@ _prefix = None
 
 
 def run_tool(args, check=True):
-    """Ejecuta una herramienta (lista de argumentos ya con rutas del lado de la toolchain)."""
+    """Run a tool (argument list with paths already as the toolchain sees them)."""
     cmd = (["wsl.exe", "-d", DISTRO, "--exec"] + args) if WINDOWS else args
     r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if check and r.returncode != 0:
@@ -57,7 +57,7 @@ def run_tool(args, check=True):
 
 
 def available():
-    """¿Está instalada la toolchain? (C es opcional: sin ella no hay pruebas de C)."""
+    """Is the toolchain installed? (C is optional: without it there are no C tests.)"""
     try:
         return run_tool(["test", "-x", tool("gcc")], check=False).returncode == 0
     except (OSError, CcError):
@@ -80,7 +80,7 @@ def tool(name):
 
 
 def tpath(p):
-    """Ruta de Windows -> ruta que ve la toolchain (WSL: /mnt/e/...)."""
+    """Windows path -> path as the toolchain sees it (WSL: /mnt/e/...)."""
     p = os.path.abspath(p)
     if not WINDOWS:
         return p
@@ -89,10 +89,10 @@ def tpath(p):
 
 
 # --------------------------------------------------------------------------
-# Biblioteca y compilación
+# Library and compilation
 # --------------------------------------------------------------------------
 def variant(eis):
-    return ("-m40", "eis") if eis else ("-m10", "sineis")
+    return ("-m40", "eis") if eis else ("-m10", "noeis")
 
 
 def newer(target, sources):
@@ -100,8 +100,8 @@ def newer(target, sources):
                                              for s in sources)
 
 
-# Directorios con el updp11_soc.h (y updp11_soc.inc) de otro SoC, delante del
-# del perfil clásico (sw/c/include): --soc
+# Directories with the updp11_soc.h (and updp11_soc.inc) of another SoC, ahead
+# of the classic profile's one (sw/c/include): --soc
 SOC_DIRS = []
 
 
@@ -119,7 +119,7 @@ def compile_one(src, obj, cpu, extra=(), soc=True):
 
 
 def library(eis):
-    """Compila crt0 y libc.a de la variante si hace falta. Devuelve (crt0.o, libc.a)."""
+    """Build the variant's crt0 and libc.a if needed. Return (crt0.o, libc.a)."""
     cpu, name = variant(eis)
     d = os.path.join(BUILD, name)
     os.makedirs(d, exist_ok=True)
@@ -133,7 +133,7 @@ def library(eis):
         objs = []
         for s in srcs:
             o = os.path.join(d, os.path.splitext(os.path.basename(s))[0] + ".o")
-            compile_one(s, o, cpu, LIBFLAGS, soc=False)     # la libc solo usa la consola
+            compile_one(s, o, cpu, LIBFLAGS, soc=False)     # the libc only uses the console
             objs.append(o)
         if os.path.isfile(lib):
             os.remove(lib)
@@ -142,7 +142,7 @@ def library(eis):
 
 
 def compile_program(sources, out, eis=True, stack=None, opt=None):
-    """Compila y enlaza; deja out.aout y out.srec. Devuelve la ruta del .srec."""
+    """Compile and link; leave out.aout and out.srec. Return the path of the .srec."""
     cpu, name = variant(eis)
     crt0, lib = library(eis)
     d = os.path.join(BUILD, "obj")
@@ -158,15 +158,15 @@ def compile_program(sources, out, eis=True, stack=None, opt=None):
     if stack is not None:
         ld.append(f"-Wl,--defsym,__stack={stack}")
     run_tool(ld)
-    # En a.out las secciones no guardan su dirección: objcopy las pone desde 0,
-    # seguidas (texto y datos), aunque el código esté enlazado para START
+    # In a.out the sections do not keep their address: objcopy places them from 0,
+    # one after the other (text and data), although the code is linked for START
     run_tool([tool("objcopy"), "-O", "srec", f"--change-addresses=0x{START:x}",
               tpath(aout), tpath(srec)])
     return srec
 
 
 def load_srec(path):
-    """{dirección: palabra} de un fichero S-record."""
+    """{address: word} from an S-record file."""
     data = {}
     for line in open(path):
         line = line.strip()
@@ -185,7 +185,7 @@ def load_srec(path):
 
 
 def program(path, eis=True, stack=None):
-    """Palabras de un programa: compila si es .c/.s, o lee un .srec."""
+    """Words of a program: compile it if it is .c/.s, or read a .srec."""
     if path.endswith(".srec"):
         return load_srec(path)
     out = os.path.join(BUILD, "obj", os.path.splitext(os.path.basename(path))[0])
@@ -193,7 +193,7 @@ def program(path, eis=True, stack=None):
 
 
 # --------------------------------------------------------------------------
-# Ejecución
+# Execution
 # --------------------------------------------------------------------------
 def run_model(words, text_in=b"", max_steps=50_000_000, eis=True):
     import pdp11_isa
@@ -253,9 +253,9 @@ def run_model(words, text_in=b"", max_steps=50_000_000, eis=True):
 
 
 def run_board(dbg, words, timeout=60.0, echo=True):
-    """Carga por el depurador, ejecuta con la consola libre hasta el HALT. Devuelve (R0, salida)."""
+    """Load through the debugger, run with the console released until HALT. Return (R0, output)."""
     dbg.halt()
-    for a in (0o177546, 0o177560, 0o177564):        # periféricos sin interrupciones
+    for a in (0o177546, 0o177560, 0o177564):        # peripherals without interrupts
         dbg.wmem(a, 0)
     dbg.wmem_block(sorted(words.items()))
     dbg.wreg(8, 0o340)
@@ -271,7 +271,7 @@ def run_board(dbg, words, timeout=60.0, echo=True):
             if echo:
                 sys.stdout.write(b.decode("latin-1").replace("\r", ""))
                 sys.stdout.flush()
-        if time.time() > check:                 # ¿ha parado?
+        if time.time() > check:                 # has it stopped?
             check = time.time() + 1
             dbg.enter()
             st = dbg.status()
@@ -284,17 +284,17 @@ def run_board(dbg, words, timeout=60.0, echo=True):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="C para el uPDP-11 (GCC pdp11-aout)")
+    ap = argparse.ArgumentParser(description="C for the uPDP-11 (GCC pdp11-aout)")
     ap.add_argument("command", choices=["compile", "model", "board"])
     ap.add_argument("sources", nargs="+")
     ap.add_argument("-o", "--output")
-    ap.add_argument("--no-eis", action="store_true", help="código sin MUL/DIV/ASH/ASHC (-m10)")
-    ap.add_argument("--stack", help="dirección inicial de la pila (octal; por defecto 160000)")
-    ap.add_argument("-O", dest="opt", help="optimización (-O0, -O2...; por defecto -Os)")
-    ap.add_argument("--input", default="", help="modelo: texto para la consola")
+    ap.add_argument("--no-eis", action="store_true", help="code without MUL/DIV/ASH/ASHC (-m10)")
+    ap.add_argument("--stack", help="initial stack address (octal; default 160000)")
+    ap.add_argument("-O", dest="opt", help="optimization (-O0, -O2...; default -Os)")
+    ap.add_argument("--input", default="", help="model: text for the console")
     ap.add_argument("-p", "--port")
     ap.add_argument("--soc", action="append", default=[],
-                    help="directorio con el updp11_soc.h de otro SoC (tools/socgen.py)")
+                    help="directory with the updp11_soc.h of another SoC (tools/socgen.py)")
     a = ap.parse_args(argv)
     SOC_DIRS[:] = [os.path.abspath(d) for d in a.soc]
     eis = not a.no_eis
@@ -305,22 +305,22 @@ def main(argv=None):
             srec = compile_program(a.sources, out, eis, stack, f"-O{a.opt}" if a.opt else None)
             words = load_srec(srec)
             lo, hi = min(words), max(words)
-            print(f"{srec}: {len(words)} palabras, {lo:06o}-{hi:06o} ({lo:04X}-{hi:04X})")
+            print(f"{srec}: {len(words)} words, {lo:06o}-{hi:06o} ({lo:04X}-{hi:04X})")
             return 0
         if len(a.sources) != 1:
-            ap.error("modelo y placa: un solo fichero (.c, .s o .srec)")
+            ap.error("model and board: a single file (.c, .s or .srec)")
         words = program(a.sources[0], eis, stack)
         if a.command == "model":
             r0, out, steps = run_model(words, a.input.encode("latin-1"), eis=eis)
             sys.stdout.write(out.replace("\r", ""))
-            print(f"\n[{steps} instrucciones; " +
-                  (f"exit {r0} ({r0:06o})]" if r0 is not None else "no llegó al HALT]"))
+            print(f"\n[{steps} instructions; " +
+                  (f"exit {r0} ({r0:06o})]" if r0 is not None else "did not reach HALT]"))
             return 0 if r0 == 0 else 1
         from updp11dbg import Debugger
         import load
         with Debugger(a.port or load.find_port()) as dbg:
             r0, _ = run_board(dbg, words)
-        print(f"\n[" + (f"exit {r0} ({r0:06o})]" if r0 is not None else "no llegó al HALT]"))
+        print(f"\n[" + (f"exit {r0} ({r0:06o})]" if r0 is not None else "did not reach HALT]"))
         return 0 if r0 == 0 else 1
     except CcError as e:
         print(f"ERROR: {e}")

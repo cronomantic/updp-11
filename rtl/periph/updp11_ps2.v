@@ -1,20 +1,20 @@
-// updp11_ps2.v - Receptor de teclado PS/2, esclavo Wishbone
+// updp11_ps2.v - PS/2 keyboard receiver, Wishbone slave
 //
-// Ver docs/soc.md §8. Recibe los bytes que manda el teclado (los códigos de
-// exploración, normalmente del juego 2: la traducción, por software). Solo
-// escucha: nunca tira de las líneas (no hay órdenes al teclado, ni sus LEDs).
-// Registros (ventana de 8 bytes), como el receptor de la consola DL11:
-//   +0 CSR  bit 7 DONE: hay un byte en BUF (solo lectura; leer BUF lo borra)
-//           bit 6 IE: con IE, DONE pide una interrupción (también si ya
-//           estaba a 1 al poner IE)
-//   +2 BUF  bits 7-0 el byte; bit 15 ERROR (= 14 o 13); bit 14 OVERRUN: llegó
-//           con DONE todavía a 1 (el anterior se perdió); bit 13 FRAMING: bit
-//           de inicio, de paridad (impar) o de parada mal. Solo lectura
-//   +4, +6  se leen 0
-// Trama: inicio (0), 8 bits del bajo al alto, paridad impar y parada (1), cada
-// uno leído al bajar el reloj del teclado (10-17 kHz). Una trama a medias se
-// descarta si pasan 200 us sin un flanco. Las dos líneas se sincronizan y el
-// reloj se filtra (8 ciclos estable) contra los rebotes de cables largos.
+// See docs/soc.md section 8. Receives the bytes sent by the keyboard (scan
+// codes, normally set 2: translation is done in software). Listen only: it
+// never pulls the lines (no commands to the keyboard, no LEDs).
+// Registers (8-byte window), like the DL11 console receiver:
+//   +0 CSR  bit 7 DONE: a byte is in BUF (read only; reading BUF clears it)
+//           bit 6 IE: with IE, DONE requests an interrupt (also if it was
+//           already 1 when IE is set)
+//   +2 BUF  bits 7-0 the byte; bit 15 ERROR (= 14 or 13); bit 14 OVERRUN: it
+//           arrived with DONE still 1 (the previous one was lost); bit 13
+//           FRAMING: bad start, parity (odd) or stop bit. Read only
+//   +4, +6  read 0
+// Frame: start (0), 8 bits LSB first, odd parity and stop (1), each one
+// sampled on the falling edge of the keyboard clock (10-17 kHz). A partial
+// frame is dropped after 200 us without an edge. Both lines are synchronised
+// and the clock is filtered (8 cycles stable) against bounce on long cables.
 
 module updp11_ps2 #(
     parameter CLK_HZ = 31250000
@@ -43,11 +43,11 @@ module updp11_ps2 #(
     localparam integer TMO = (CLK_HZ / 5000 > 1) ? CLK_HZ / 5000 : 1;    // 200 us
     localparam integer TW  = $clog2(TMO + 1);
 
-    // Sincronización y filtro del reloj
+    // Synchroniser and clock filter
     reg [2:0] cs, ds;
-    reg [2:0] cnt;                      // ciclos que lleva el reloj distinto de cf
-    reg       cf;                       // reloj filtrado
-    reg       fall;                     // flanco de bajada del filtrado
+    reg [2:0] cnt;                      // cycles the clock has differed from cf
+    reg       cf;                       // filtered clock
+    reg       fall;                     // falling edge of the filtered clock
     always @(posedge clk) begin
         cs   <= {cs[1:0], ps2_clk};
         ds   <= {ds[1:0], ps2_dat};
@@ -58,19 +58,19 @@ module updp11_ps2 #(
             cnt <= 3'd0;
         else if (cnt == 3'd7) begin
             cf <= cs[2]; cnt <= 3'd0;
-            fall <= cf;                 // pasaba de 1 a 0
+            fall <= cf;                 // it went from 1 to 0
         end else
             cnt <= cnt + 3'd1;
     end
 
-    // Trama
-    reg [3:0]    nb;                    // bits recibidos (0-10)
-    reg [9:0]    sh;                    // tras 9 bits: [8:1] el byte (del bajo al alto), [9] la paridad
+    // Frame
+    reg [3:0]    nb;                    // bits received (0-10)
+    reg [9:0]    sh;                    // after 9 bits: [8:1] the byte (LSB first), [9] the parity
     reg          start_ok;
     reg [TW-1:0] tmo;
     reg [7:0]    buf_d;
     reg          done, ie, ovr, frm;
-    wire         got  = fall && nb == 4'd10;            // undécimo bit: la parada
+    wire         got  = fall && nb == 4'd10;            // eleventh bit: the stop bit
 
     wire acc   = cyc_i & stb_i;
     wire rbuf  = acc & !we_i & (adr_i == 2'd1);
@@ -95,7 +95,7 @@ module updp11_ps2 #(
                 else            sh <= {ds[2], sh[9:1]};
                 nb <= (nb == 4'd10) ? 4'd0 : nb + 4'd1;
             end else if (nb != 4'd0) begin
-                if (tmo == TMO[TW-1:0]) nb <= 4'd0;     // trama a medias: fuera
+                if (tmo == TMO[TW-1:0]) nb <= 4'd0;     // partial frame: drop it
                 else                    tmo <= tmo + 1'b1;
             end
             if (got) begin
@@ -105,8 +105,8 @@ module updp11_ps2 #(
             end
             ie   <= ie_n;
             done <= done_n;
-            // Petición: con cada byte con IE, o al poner IE con DONE a 1; se
-            // retira con el ack, al quitar IE o al leer BUF
+            // Request: on every byte with IE, or when IE is set with DONE at
+            // 1; withdrawn by the ack, by clearing IE or by reading BUF
             if ((got && ie_n) || (ie_n && !ie && done))  irq <= 1'b1;
             else if (irq_ack || !ie_n || !done_n)        irq <= 1'b0;
         end

@@ -1,20 +1,20 @@
-// updp11_alu.v - ALU combinacional del core uPDP-11
+// updp11_alu.v - Combinational ALU of the uPDP-11 core
 //
-// Convención de operandos: a = fuente, b = destino (ver docs/core.md §5).
-// Semántica de flags idéntica a SIMH (pdp11_cpu.c).
+// Operand convention: a = source, b = destination (see docs/core.md, section 5).
+// Flag semantics identical to SIMH (pdp11_cpu.c).
 //
-// En modo byte el bit de signo es el 7 y el resultado conserva b[15:8],
-// salvo MOV, que extiende el signo del byte (MOVB a registro).
-// SWAB, SXT y CCOP ignoran 'byte_op'.
+// In byte mode the sign bit is bit 7 and the result keeps b[15:8], except
+// MOV, which sign-extends the byte (MOVB to a register).
+// SWAB, SXT and CCOP ignore 'byte_op'.
 //
-// cc_out ya viene mezclado: los flags que la operación no modifica
-// salen iguales a cc_in. cc_we indica cuáles modifica.
+// cc_out is already merged: flags the operation does not modify come out
+// equal to cc_in. cc_we tells which ones it modifies.
 //
-// Para el camino crítico de EX, los flags también salen separados en dos
-// ramas: cc_add (operaciones del sumador, is_add = 1) y cc_log (el resto).
-// cc_out = is_add ? cc_add : cc_log. Así quien los registra puede elegir la
-// rama del sumador en su último multiplexor. Z de la suma se calcula sin
-// esperar al sumador.
+// For the EX critical path, the flags also come out split into two branches:
+// cc_add (adder operations, is_add = 1) and cc_log (the rest).
+// cc_out = is_add ? cc_add : cc_log. That way whoever registers them can pick
+// the adder branch in its last multiplexer. Z of the sum is computed without
+// waiting for the adder.
 
 `include "updp11_defs.vh"
 
@@ -27,19 +27,19 @@ module updp11_alu (
     output reg  [15:0] y,
     output wire [3:0]  cc_out,
     output reg  [3:0]  cc_we,
-    output wire        is_add,   // operación del sumador: flags en cc_add
-    output wire [3:0]  cc_add,   // flags ya mezclados si is_add
-    output wire [3:0]  cc_log    // flags ya mezclados si !is_add
+    output wire        is_add,   // adder operation: flags in cc_add
+    output wire [3:0]  cc_add,   // flags already merged if is_add
+    output wire [3:0]  cc_log    // flags already merged if !is_add
 );
 
     wire cin = cc_in[`CC_C];
     wire nin = cc_in[`CC_N];
 
-    // Las operaciones de palabra fija no tienen forma byte
+    // Word-only operations have no byte form
     wire bm = byte_op & (op != `ALU_SWAB) & (op != `ALU_SXT) & (op != `ALU_CCOP);
 
     // -----------------------------------------------------------------------
-    // Sumador compartido: s = x + z + c, con acarreo de byte y de palabra
+    // Shared adder: s = x + z + c, with byte and word carry
     // -----------------------------------------------------------------------
     reg  [15:0] add_x, add_z;
     reg         add_c;
@@ -64,19 +64,19 @@ module updp11_alu (
     assign is_add = (op == `ALU_ADD) | (op == `ALU_SUB) | (op == `ALU_CMP) | (op == `ALU_INC) |
                     (op == `ALU_DEC) | (op == `ALU_NEG) | (op == `ALU_ADC) | (op == `ALU_SBC);
 
-    // Un solo sumador de 17 bits (una cadena de acarreo continua); el acarreo
-    // del byte bajo se deduce del bit 8: s[8] = x[8] ^ z[8] ^ c8
+    // A single 17-bit adder (one continuous carry chain); the low-byte carry
+    // is derived from bit 8: s[8] = x[8] ^ z[8] ^ c8
     wire [16:0] s17   = {1'b0, add_x} + {1'b0, add_z} + {16'd0, add_c};
     wire [15:0] sum   = s17[15:0];
     wire        c8    = sum[8] ^ add_x[8] ^ add_z[8];
     wire        carry = bm ? c8 : s17[16];
 
-    // Bits de signo de los operandos del sumador (para el desbordamiento)
+    // Sign bits of the adder operands (for overflow)
     wire sx = bm ? add_x[7] : add_x[15];
     wire sz = bm ? add_z[7] : add_z[15];
 
-    // Z de la suma sin propagar acarreos: x + z + c = 0 si cada bit recibe
-    // justo el acarreo que lo anula: (x0 ^ z0) = c, (xi ^ zi) = (xi-1 | zi-1)
+    // Z of the sum without carry propagation: x + z + c = 0 if each bit gets
+    // exactly the carry that cancels it: (x0 ^ z0) = c, (xi ^ zi) = (xi-1 | zi-1)
     wire [15:0] zt;
     assign zt[0] = ~(add_x[0] ^ add_z[0] ^ add_c);
     genvar gi;
@@ -89,10 +89,10 @@ module updp11_alu (
     wire sn  = bm ? sum[7] : sum[15];
 
     // -----------------------------------------------------------------------
-    // Flags de las operaciones del sumador
+    // Flags of the adder operations
     // -----------------------------------------------------------------------
-    // V y C de INC, DEC, NEG, ADC y SBC se deducen del operando b (en paralelo
-    // con el sumador): b = 7FFF, 8000, FFFF o 0 (o su versión de byte)
+    // V and C of INC, DEC, NEG, ADC and SBC are derived from operand b (in
+    // parallel with the adder): b = 7FFF, 8000, FFFF or 0 (or the byte version)
     wire b_7f  = bm ? (b[7:0] == 8'h7F) : (b == 16'h7FFF);
     wire b_80  = bm ? (b[7:0] == 8'h80) : (b == 16'h8000);
     wire b_ff  = bm ? (b[7:0] == 8'hFF) : (b == 16'hFFFF);
@@ -102,7 +102,7 @@ module updp11_alu (
     reg  va, ca;
     always @* begin
         va = 1'b0;
-        ca = cin;                                       // INC, DEC: C intacto
+        ca = cin;                                       // INC, DEC: C unchanged
         case (op)
             `ALU_ADD: begin va = add_v;      ca =  carry; end
             `ALU_SUB,
@@ -118,7 +118,7 @@ module updp11_alu (
     assign cc_add = {sn, sz0, va, ca};
 
     // -----------------------------------------------------------------------
-    // Resto de operaciones: resultado (r_log) y flags
+    // Other operations: result (r_log) and flags
     // -----------------------------------------------------------------------
     reg  [15:0] r_log;
     reg  [3:0]  we_log;
@@ -170,7 +170,7 @@ module updp11_alu (
     assign cc_log = (cl & we_log) | (cc_in & ~we_log);
 
     // -----------------------------------------------------------------------
-    // Resultado final
+    // Final result
     // -----------------------------------------------------------------------
     assign cc_out = is_add ? cc_add : cc_log;
 

@@ -1,38 +1,38 @@
-# pdp11_classic.toml - SoC mínimo, perfil «PDP-11 clásico» (el de la Xyloni)
+# pdp11_classic.toml - Minimal SoC, "classic PDP-11" profile (the Xyloni one)
 #
 #   python tools/socgen.py socs/pdp11_classic.toml
 #
-# Formato: docs/socgen.md. Números en octal con 0o delante, como en TOML.
+# Format: docs/socgen.md. Octal numbers with a leading 0o, as in TOML.
 
 [soc]
 module      = "updp11_soc_pdp11"
-description = "SoC mínimo, perfil «PDP-11 clásico»"
-clock_hz    = 33333333          # CLK_HZ por defecto (la placa lo cambia)
+description = "Minimal SoC, \"classic PDP-11\" profile"
+clock_hz    = 33333333          # default CLK_HZ (the board changes it)
 
 [cpu]
 eis      = true
-reset_pc = 0o174000             # el monitor de la ROM
+reset_pc = 0o174000             # the ROM monitor
 
 [memory]
-sram     = false                # HAS_SRAM por defecto (la Xyloni pone 1)
-ram_kb   = 8                    # RAM de bloques sin SRAM
+sram     = false                # default HAS_SRAM (the Xyloni sets 1)
+ram_kb   = 8                    # block RAM without SRAM
 cache_kb = 8
 
 [rom]
 base    = 0o174000
 kb      = 1
-file    = "monitor"             # monitor_lo.hex y monitor_hi.hex
+file    = "monitor"             # monitor_lo.hex and monitor_hi.hex
 
 [console]
 baud      = 115200
 debugger  = true
 
 [[device]]
-type = "kw11l"                  # reloj de línea: 177546, vector 100, BR6
+type = "kw11l"                  # line clock: 177546, vector 100, BR6
 hz   = 50
 
 [[device]]
-type = "swr"                    # interruptores / visualización: 177570
+type = "swr"                    # switches / display: 177570
 
 [output]
 verilog = "rtl/soc/updp11_soc_pdp11.v"

@@ -1,18 +1,18 @@
-# Interfaz de la Xyloni para sramtest (la misma que updp11_xyloni)
+# Xyloni interface for sramtest (the same as updp11_xyloni)
 #
-# Pines según xyloni-devkit-ug-v1.4 y los esquemas v1.1. tools/efx_build.py
-# convierte este fichero en updp11_xyloni.peri.xml.
+# Pins per xyloni-devkit-ug-v1.4 and the v1.1 schematics. tools/efx_build.py
+# turns this file into sramtest.peri.xml.
 
-# Bancos de E/S (2A y 2B se pueden cambiar en la placa; aquí, 3,3 V)
+# I/O banks (2A and 2B can be changed on the board; here, 3.3 V)
 design.set_device_property("1A","VOLTAGE","3.3","IOBANK")
 design.set_device_property("1B","VOLTAGE","3.3","IOBANK")
 design.set_device_property("1C","VOLTAGE","1.1","IOBANK")
 design.set_device_property("2A","VOLTAGE","3.3","IOBANK")
 design.set_device_property("2B","VOLTAGE","3.3","IOBANK")
 
-# PLL: 33,33 MHz (GPIOL_20_PLLIN, bola C3) -> 31,25 MHz
-#   PFD = 33,33 / N = 33,33;  VCO = PFD * M = 1000;  salida = VCO / (O * DIV) = 31,25
-#   (50 MHz sería M=24, DIV=16, cuando el diseño cierre tiempos a esa frecuencia)
+# PLL: 33.33 MHz (GPIOL_20_PLLIN, ball C3) -> 31.25 MHz
+#   PFD = 33.33 / N = 33.33;  VCO = PFD * M = 1000;  output = VCO / (O * DIV) = 31.25
+#   (50 MHz would be M=24, DIV=16, once the design meets timing at that frequency)
 design.create_pll_input_clock_gpio("clk33")
 design.create_block("pll0","PLL")
 design.set_property("pll0","REFCLK_FREQ","33.33","PLL")
@@ -28,33 +28,33 @@ design.set_property("pll0","LOCKED_PIN","pll_locked","PLL")
 design.set_property("pll0","RSTN_PIN","","PLL")
 
 # GPIO
-design.create_input_gpio("btn1_n")              # BTN1: pull-up externo de 10K
+design.create_input_gpio("btn1_n")              # BTN1: external 10K pull-up
 design.create_input_gpio("uart_rx")
 design.set_property("uart_rx","PULL_OPTION","WEAK_PULLUP")
 design.create_output_gpio("uart_tx")
 design.create_output_gpio("led",3,0)
 
-# SRAM serie 23AA02M en el Pmod J3 (ver updp11_xyloni.v)
+# 23AA02M serial SRAM on Pmod J3 (see updp11_xyloni.v)
 design.create_output_gpio("sram_cs_n")
 design.create_output_gpio("sram_sck")
 design.create_inout_gpio("sram_sio",3,0)
 design.set_property("sram_sio","IN_PIN","sram_sio_i")
 design.set_property("sram_sio","OUT_PIN","sram_sio_o")
 design.set_property("sram_sio","OE_PIN","sram_sio_oe")
-design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) a 1 sin configurar
+design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) at 1 before configuration
 
-# Asignación de pines
+# Pin assignment
 design.assign_pkg_pin("clk33","C3")             # GPIOL_20_PLLIN
 design.assign_resource("pll0","PLL_0","PLL")
 design.assign_pkg_pin("btn1_n","C5")            # GPIOR_02 (BTN1)
-design.assign_pkg_pin("uart_rx","H2")           # GPIOL_10 <- FT4232H canal C
-design.assign_pkg_pin("uart_tx","F3")           # GPIOL_11 -> FT4232H canal C
+design.assign_pkg_pin("uart_rx","H2")           # GPIOL_10 <- FT4232H channel C
+design.assign_pkg_pin("uart_tx","F3")           # GPIOL_11 -> FT4232H channel C
 design.assign_pkg_pin("led[0]","B3")            # GPIOL_21 (LED1)
 design.assign_pkg_pin("led[1]","J6")            # GPIOR_37 (LED2)
 design.assign_pkg_pin("led[2]","D7")            # GPIOR_16 (LED3)
 design.assign_pkg_pin("led[3]","D8")            # GPIOR_17 (LED4)
 design.assign_pkg_pin("sram_cs_n","E3")         # GPIOL_18, J3 pin 10 (IO7) -> CS (1)
-design.assign_pkg_pin("sram_sck","C2")          # GPIOL_16, J3 pin 7 (IO4)  -> SCK (6), 47 R en serie
+design.assign_pkg_pin("sram_sck","C2")          # GPIOL_16, J3 pin 7 (IO4)  -> SCK (6), 47 R in series
 design.assign_pkg_pin("sram_sio[0]","E2")       # GPIOL_14, J3 pin 5 (IO2)  -> SIO0 (5)
 design.assign_pkg_pin("sram_sio[1]","D2")       # GPIOL_17, J3 pin 8 (IO5)  -> SIO1 (2)
 design.assign_pkg_pin("sram_sio[2]","E1")       # GPIOL_15, J3 pin 6 (IO3)  -> SIO2 (3)

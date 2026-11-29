@@ -1,11 +1,11 @@
-// updp11_ilen.vh - Longitud de una instrucción PDP-11 (1..3 palabras) a partir
-// de su primera palabra. Se incluye dentro de un módulo.
+// updp11_ilen.vh - Length of a PDP-11 instruction (1..3 words) from its first
+// word. Included inside a module.
 //
-// La usa el fetch para guardar la longitud junto a cada palabra que entra en
-// la cola: así ID la tiene registrada al empezar la instrucción (camino
-// crítico: consumir de la cola). El decodificador comprueba en simulación que
-// coincide con su propio análisis de operandos (updp11_decode.v); hay que
-// mantener las dos cosas iguales al añadir instrucciones (EIS...).
+// Used by the fetch unit to store the length with each word entering the
+// queue: that way ID has it registered when the instruction starts (critical
+// path: consuming from the queue). In simulation, the decoder checks that it
+// matches its own operand analysis (updp11_decode.v); both must be kept in
+// sync when adding instructions (EIS...).
 
 function [1:0] updp11_ilen;
     input [15:0] w;
@@ -24,7 +24,7 @@ function [1:0] updp11_ilen;
         is_mtps =  b15 && g0 && (op6 == 6'o64);
         is_mfps =  b15 && g0 && (op6 == 6'o67);
         is_xor  = !b15 && (op3 == 3'd7) && (sm == 3'd4);
-        is_eis  = !b15 && (op3 == 3'd7) && (sm < 3'd4);    // formato EIS (con o sin HAS_EIS)
+        is_eis  = !b15 && (op3 == 3'd7) && (sm < 3'd4);    // EIS format (with or without HAS_EIS)
         is_swab = (w[15:6] == 10'o0003);
         is_sgl  = g0 && ((op6 >= 6'o50 && op6 <= 6'o63) || (!b15 && op6 == 6'o67)) || is_swab;
         is_jmp  = (w[15:6] == 10'o0001);
@@ -33,7 +33,7 @@ function [1:0] updp11_ilen;
         d_en    = is_dop | is_sgl | is_xor | is_mfps | is_jmp | is_jsr;
         am      = (is_mtps | is_eis) ? dm : is_xor ? 3'd0 : sm;
         ar      = (is_mtps | is_eis) ? dr : sr;
-        // Palabra de extensión: X(Rn), @X(Rn), y #n / @#a (modos 2 y 3 con PC)
+        // Extension word: X(Rn), @X(Rn), and #n / @#a (modes 2 and 3 with PC)
         a_x     = a_en && ((am == 3'd6) || (am == 3'd7) ||
                            ((ar == 3'd7) && (am == 3'd2 || am == 3'd3)));
         d_x     = d_en && ((dm == 3'd6) || (dm == 3'd7) ||

@@ -1,5 +1,5 @@
-; Programa para tb_updp11_core_dbg.v (puerto de depuración del core).
-; Las direcciones son fijas: el testbench las usa.
+; Program for tb_updp11_core_dbg.v (core debug port).
+; The addresses are fixed: the testbench uses them.
 
         . = 1000
 start:  clr r0                  ; 001000
@@ -13,20 +13,20 @@ hlt:    mov #5, r1              ; 001100
 hl:     br hl                   ; 001112
 
         . = 1200
-irqp:   mov #1000, sp           ; 001200: pila
-        mtps #0                 ; 001204: acepta interrupciones
+irqp:   mov #1000, sp           ; 001200: stack
+        mtps #0                 ; 001204: accept interrupts
         clr r2                  ; 001210
 il:     br il                   ; 001212
 
         . = 1400
-sp1:    inc r0                  ; 001400: HALT especulativo tras un salto hacia
-        bne sp2                 ; 001402  delante (predicho no tomado, se toma)
+sp1:    inc r0                  ; 001400: speculative HALT after a forward
+        bne sp2                 ; 001402  branch (predicted not taken, taken)
         halt                    ; 001404
 sp2:    br sp1                  ; 001406
 
         . = 1300
-isr:    inc r2                  ; 001300: manejador de la interrupción
+isr:    inc r2                  ; 001300: interrupt handler
         rti
 
         . = 100
-        .word isr, 340          ; vector 100 (40): manejador, prioridad 7
+        .word isr, 340          ; vector 100 (40): handler, priority 7

@@ -1,8 +1,8 @@
-// tb_updp11_sqi.v - Controlador SQI contra el modelo de la 23AA02M
+// tb_updp11_sqi.v - SQI controller against the 23AA02M model
 //
-// Inicialización (RSTIO + EQIO), ráfagas de escritura y de lectura de 8
-// palabras en direcciones aleatorias, con un espejo para comprobar; además
-// comprueba en la memoria del modelo el orden de bytes (little-endian).
+// Initialization (RSTIO + EQIO), 8-word write and read bursts at random
+// addresses, with a mirror to check against; it also checks the byte order
+// (little-endian) in the model's memory.
 `timescale 1ns/1ps
 
 module tb_updp11_sqi;
@@ -10,7 +10,7 @@ module tb_updp11_sqi;
     parameter N    = 300;
 
     reg clk = 0, rst = 1;
-    always #16 clk = ~clk;              // 31,25 MHz
+    always #16 clk = ~clk;              // 31.25 MHz
 
     reg         start = 0, we = 0;
     reg  [17:0] addr = 0;
@@ -27,7 +27,7 @@ module tb_updp11_sqi;
         .cs_n(cs_n), .sck(sck), .sio_o(sio_o), .sio_oe(sio_oe), .sio_i(sio)
     );
 
-    // Pines bidireccionales, con un poco de retardo de cable
+    // Bidirectional pins, with a little wire delay
     assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
     assign #1 sio[1] = sio_oe[1] ? sio_o[1] : 1'bz;
     assign #1 sio[2] = sio_oe[2] ? sio_o[2] : 1'bz;
@@ -69,42 +69,42 @@ module tb_updp11_sqi;
                 if (rvalid) begin
                     if (rdata !== mirror[(ad >> 1) + ri]) begin
                         errors = errors + 1;
-                        if (errors <= 10) $display("ERROR lectura %o palabra %0d: %h, esperado %h",
+                        if (errors <= 10) $display("ERROR read %o word %0d: %h, expected %h",
                                                    ad, ri, rdata, mirror[(ad >> 1) + ri]);
                     end
                     ri = ri + 1;
                 end
             end
             tr = ($time - t0) / 32;
-            if (ri != 8) begin errors = errors + 1; $display("ERROR: %0d palabras leídas", ri); end
+            if (ri != 8) begin errors = errors + 1; $display("ERROR: %0d words read", ri); end
         end
     endtask
 
     initial begin
         repeat (3) @(posedge clk);
-        @(negedge clk) rst = 0;           // lejos del flanco activo (netlist)
+        @(negedge clk) rst = 0;           // away from the active edge (netlist)
         wait (ready);
         if (mem.wsr !== 16'h4002) begin
-            errors = errors + 1; $display("ERROR: registro de estado de la SRAM %h, esperado 4002", mem.wsr);
+            errors = errors + 1; $display("ERROR: SRAM status register %h, expected 4002", mem.wsr);
         end
-        // Orden de bytes: palabra 1234h en 0x100 -> byte 0x100 = 34h, 0x101 = 12h
+        // Byte order: word 1234h at 0x100 -> byte 0x100 = 34h, 0x101 = 12h
         line[0] = 0;
         burst_write(18'h00100);
         mirror[18'h00100 >> 1] = mirror[18'h00100 >> 1];
         if (mem.mem[18'h100] !== mirror[18'h80][7:0] || mem.mem[18'h101] !== mirror[18'h80][15:8]) begin
-            errors = errors + 1; $display("ERROR: orden de bytes en la SRAM");
+            errors = errors + 1; $display("ERROR: byte order in the SRAM");
         end
         for (i = 0; i < N; i = i + 1) begin
-            a = {$random} & 18'h3FFF0;              // línea de 16 bytes
+            a = {$random} & 18'h3FFF0;              // 16-byte line
             if (i % 3 == 0) burst_write(a);
             else begin
                 if (mirror[a >> 1] === 16'hxxxx) burst_write(a);
                 burst_read(a);
             end
         end
-        $display("HALF=%0d: %0d ráfagas; escritura %0d ciclos, lectura %0d ciclos", HALF, N, tw, tr);
+        $display("HALF=%0d: %0d bursts; write %0d cycles, read %0d cycles", HALF, N, tw, tr);
         if (errors == 0 && mem.errors == 0) $display("PASS");
-        else $display("FAIL: %0d errores (modelo: %0d)", errors, mem.errors);
+        else $display("FAIL: %0d errors (model: %0d)", errors, mem.errors);
         $finish;
     end
 endmodule

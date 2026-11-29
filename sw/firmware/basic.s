@@ -1,21 +1,20 @@
-; basic.s - BASIC de la Xyloni: bucle, líneas, errores y control
+; basic.s - Xyloni BASIC: main loop, lines, errors and control flow
 ;
-; Enteros de 16 bits con signo, cadenas dinámicas, nombres largos (8 letras),
-; palabras clave en inglés (docs/basic.md). Registros: R5 apunta al texto que se
-; interpreta (siempre); el resultado de una expresión va en R0 con TIPO = 0
-; (entero) o TIPO = 1 (R0 = dirección de un descriptor de cadena: longitud,
-; dirección).
+; Signed 16-bit integers, dynamic strings, long names (8 letters), English
+; keywords (docs/basic.md). Registers: R5 points to the text being interpreted
+; (always); the result of an expression goes in R0 with ETYPE = 0 (integer) or
+; ETYPE = 1 (R0 = address of a string descriptor: length, address).
 ;
-; Memoria: el programa desde txtini (líneas [enlace][número][texto tokenizado][0],
-; en palabras; acaba con un enlace a 0), luego las variables simples (vartab),
-; las matrices (arytab-aryend) y el hueco; las cadenas bajan desde STRTOP
-; (frestr); la pila de la CPU (con los marcos de FOR y GOSUB), de PILA a STRTOP.
+; Memory: the program from txtbeg (lines [link][number][tokenized text][0],
+; word aligned; ends with a 0 link), then the simple variables (vartab), the
+; arrays (arytab-aryend) and the free gap; strings grow down from STRTOP
+; (frestr); the CPU stack (with the FOR and GOSUB frames), from STACK to STRTOP.
 
-PILA   = 160000                 ; SP al empezar (la pantalla está encima)
-STRTOP = 156000                 ; techo de las cadenas: 1 KB de pila debajo de PILA
-STKMIN = STRTOP+200             ; menos pila que esto: "Sin memoria"
+STACK   = 160000                 ; SP at start (the screen is above)
+STRTOP = 156000                 ; top of the strings: 1 KB of stack below STACK
+STKMIN = STRTOP+200             ; less stack than this: "OUT OF MEMORY"
 
-; Palabras clave (tokens). Las de 200 a 244 son órdenes.
+; Keywords (tokens). Those from 200 to 244 are statements.
 T_END=200
 T_FOR=201
 T_NEXT=202
@@ -154,52 +153,52 @@ stmtab: .word s_end, s_for, s_next, s_data, s_input, s_dim, s_read, s_let
         .word s_char, s_sound, s_beep, s_poke, s_doke, s_sys, s_save, s_load
         .word s_dir, s_kill, s_get, s_keyb, s_else
 
-; ------------------------------------------------------------- arranque
-basic:  mov #PILA, sp
-        mov #4, r0              ; errores de bus e instrucciones ilegales
+; ------------------------------------------------------------- startup
+basic:  mov #STACK, sp
+        mov #4, r0              ; bus errors and illegal instructions
         mov #t_bus, (r0)+
         mov #340, (r0)+
-        mov #t_ilegal, @#10
+        mov #t_illegal, @#10
         mov #340, @#12
-        mov @#VGA_FRM, semilla
-        bis #1, semilla
-        clr @#txtini            ; programa vacío
-        mov #txtini, txtfin
-        jsr pc, limpia
-        mov #m_bienv, r0
+        mov @#VGA_FRM, seed
+        bis #1, seed
+        clr @#txtbeg            ; empty program
+        mov #txtbeg, txtend
+        jsr pc, clear_vars
+        mov #m_welcome, r0
         jsr pc, puts
         mov frestr, r0
         sub aryend, r0
         jsr pc, pnum_u
-        mov #m_libres, r0
+        mov #m_free, r0
         jsr pc, puts
 
-; ------------------------------------------------------------- "Listo."
-listo:  mov #PILA, sp
+; ------------------------------------------------------------- "READY."
+ready:  mov #STACK, sp
         clr curlin
         clr tmpsp
-        jsr pc, nueva_lin
-        mov #m_listo, r0
+        jsr pc, fresh_line
+        mov #m_ready, r0
         jsr pc, puts
-leer:   mov #PILA, sp
+cmdloop: mov #STACK, sp
         clr curlin
         clr tmpsp
         mov #linbuf, r0
         clr r1
-        jsr pc, linea_desde
-        clr kb_parar            ; Esc mientras se escribe no cuenta
-        jsr pc, crunch          ; r0 = número de línea, o -1
+        jsr pc, edline_from
+        clr kb_break            ; Esc while typing does not count
+        jsr pc, crunch          ; r0 = line number, or -1
         cmp r0, #-1
         beq 2$
-        jsr pc, ins_linea
-        br  leer
+        jsr pc, ins_line
+        br  cmdloop
 2$:     tstb tokbuf
-        beq leer
-        mov #tokbuf, r5         ; modo directo
-        jmp sig_stmt
+        beq cmdloop
+        mov #tokbuf, r5         ; direct mode
+        jmp next_stmt
 
-; Pasa a una línea nueva si el cursor no está en la columna 0
-nueva_lin:
+; Move to a new line if the cursor is not in column 0
+fresh_line:
         tst ccol
         beq 1$
         mov r0, -(sp)
@@ -208,100 +207,100 @@ nueva_lin:
         mov (sp)+, r0
 1$:     rts pc
 
-; -------------------------------------------------------------- errores
-e_sint: mov #1, r0
+; --------------------------------------------------------------- errors
+e_syntax: mov #1, r0
         br  error
 e_mem:  mov #2, r0
         br  error
-e_lin:  mov #3, r0
+e_undef: mov #3, r0
         br  error
 e_ret:  mov #4, r0
         br  error
 e_next: mov #5, r0
         br  error
-e_datos: mov #6, r0
+e_data: mov #6, r0
         br  error
-e_valor: mov #7, r0
+e_value: mov #7, r0
         br  error
-e_desb: mov #8., r0
+e_ovfl: mov #8., r0
         br  error
 e_div0: mov #9., r0
         br  error
-e_tipo: mov #10., r0
+e_type: mov #10., r0
         br  error
-e_ind:  mov #11., r0
+e_subscr: mov #11., r0
         br  error
 e_dim:  mov #12., r0
         br  error
-e_larga: mov #13., r0
+e_long: mov #13., r0
         br  error
 e_cont: mov #14., r0
         br  error
-e_nodisp: mov #15., r0
+e_unavail: mov #15., r0
         br  error
-e_nombre: mov #16., r0
+e_name: mov #16., r0
         br  error
-e_fich: mov #19., r0
+e_file: mov #19., r0
         br  error
 
 t_bus:  mov #17., r0
         br  error
-t_ilegal: mov #18., r0
+t_illegal: mov #18., r0
 
-; Error r0: mensaje (y la línea, si corre un programa) y "Listo."
-error:  mov #PILA, sp
+; Error r0: message (and the line, if a program is running) and "READY."
+error:  mov #STACK, sp
         mtps #0
         clr @#SOUND_VOL
         clr tmpsp
-        clr cont_lin
+        clr cont_line
         mov r0, r1
-        jsr pc, nueva_lin
+        jsr pc, fresh_line
         mov #'?, r0
         jsr pc, p_putc
-        mov #m_err, r0          ; el mensaje r1 (de 1 en adelante)
+        mov #m_err, r0          ; message r1 (from 1 on)
 1$:     dec r1
         beq 3$
 2$:     tstb (r0)+
         bne 2$
         br  1$
 3$:     jsr pc, puts
-        jsr pc, en_linea
-        jmp listo
+        jsr pc, in_line
+        jmp ready
 
-; " en N" si se ejecuta una línea del programa
-en_linea:
+; " IN N" if a program line is being executed
+in_line:
         tst curlin
         beq 1$
-        mov #m_en, r0
+        mov #m_in, r0
         jsr pc, puts
         mov curlin, r0
         mov 2(r0), r0
         jsr pc, pnum_u
 1$:     rts pc
 
-; Esc durante un programa, o STOP: "Parado en N"; CONT sigue
-parado: mov curlin, cont_lin
+; Esc during a program, or STOP: "BREAK IN N"; CONT resumes
+stopped: mov curlin, cont_line
         mov r5, cont_txt
-        clr kb_parar
-        jsr pc, nueva_lin
-        mov #m_parado, r0
+        clr kb_break
+        jsr pc, fresh_line
+        mov #m_break, r0
         jsr pc, puts
-        jsr pc, en_linea
-        jmp listo
+        jsr pc, in_line
+        jmp ready
 
-; ---------------------------------------------------------- ejecución
-; sig_stmt: ejecuta la orden de R5; fin_stmt: tras una orden; fin_linea: la
-; siguiente línea del programa (o "Listo." en modo directo)
-sig_stmt:
-        tst kb_parar
-        bne parado
+; ------------------------------------------------------------ execution
+; next_stmt: execute the statement at R5; end_stmt: after a statement;
+; end_line: the next program line (or "READY." in direct mode)
+next_stmt:
+        tst kb_break
+        bne stopped
         clr tmpsp
-        jsr pc, salta_esp
-        beq fin_linea
+        jsr pc, skip_sp
+        beq end_line
         cmp r0, #':
         bne 1$
         inc r5
-        br  sig_stmt
+        br  next_stmt
 1$:     cmp r0, #T_END
         blo 2$
         cmp r0, #T_ELSE
@@ -310,77 +309,77 @@ sig_stmt:
         sub #T_END, r0
         asl r0
         jmp @stmtab(r0)
-2$:     jsr pc, es_letra        ; LET implícito
+2$:     jsr pc, is_letter       ; implicit LET
         bcs 3$
         jmp s_let
-3$:     jmp e_sint
+3$:     jmp e_syntax
 
-fin_stmt:
-        jsr pc, salta_esp
-        beq fin_linea
+end_stmt:
+        jsr pc, skip_sp
+        beq end_line
         cmp r0, #':
         bne 1$
         inc r5
-        br  sig_stmt
-1$:     cmp r0, #T_ELSE         ; tras la parte THEN de un IF: lo demás no
-        beq fin_linea
-        jmp e_sint
+        br  next_stmt
+1$:     cmp r0, #T_ELSE         ; after the THEN part of an IF: skip the rest
+        beq end_line
+        jmp e_syntax
 
-fin_linea:
+end_line:
         mov curlin, r0
-        beq 2$                  ; modo directo
-        mov (r0), r0            ; la siguiente
+        beq 2$                  ; direct mode
+        mov (r0), r0            ; the next one
         tst (r0)
-        beq 1$                  ; fin del programa
+        beq 1$                  ; end of the program
         mov r0, curlin
         mov r0, r5
         add #4, r5
-        br  sig_stmt
-1$:     clr cont_lin
-2$:     jmp listo
+        br  next_stmt
+1$:     clr cont_line
+2$:     jmp ready
 
-; ---------------------------------------------------- texto: utilidades
-; Salta los espacios de R5; R0 = el byte (sin signo), Z = 1 si es el final
-salta_esp:
+; ------------------------------------------------------ text: utilities
+; Skip the spaces at R5; R0 = the byte (unsigned), Z = 1 at the end
+skip_sp:
         cmpb (r5), #40
         bne 1$
         inc r5
-        br  salta_esp
+        br  skip_sp
 1$:     movb (r5), r0
         bic #177400, r0
         rts pc
 
-; Espera el carácter R1 (tras los espacios) y lo salta; si no, error. Conserva R0
-espera_c:
+; Expect the character R1 (after spaces) and skip it; otherwise error. Keeps R0
+expect_c:
         mov r0, -(sp)
-        jsr pc, salta_esp
+        jsr pc, skip_sp
         cmp r0, r1
         bne 1$
         inc r5
         mov (sp)+, r0
         rts pc
-1$:     jmp e_sint
+1$:     jmp e_syntax
 
-coma:   mov r1, -(sp)
+comma:  mov r1, -(sp)
         mov #',, r1
-        jsr pc, espera_c
+        jsr pc, expect_c
         mov (sp)+, r1
         rts pc
 
-abre:   mov r1, -(sp)
+lparen: mov r1, -(sp)
         mov #'(, r1
-        jsr pc, espera_c
+        jsr pc, expect_c
         mov (sp)+, r1
         rts pc
 
-cierra: mov r1, -(sp)
+rparen: mov r1, -(sp)
         mov #'), r1
-        jsr pc, espera_c
+        jsr pc, expect_c
         mov (sp)+, r1
         rts pc
 
-; C = 0 si R0 es una letra A-Z
-es_letra:
+; C = 0 if R0 is a letter A-Z
+is_letter:
         cmp r0, #'A
         blo 1$
         cmp r0, #'Z
@@ -390,8 +389,8 @@ es_letra:
 1$:     sec
         rts pc
 
-; C = 0 si R0 es una cifra
-es_cifra:
+; C = 0 if R0 is a digit
+is_digit:
         cmp r0, #'0
         blo 1$
         cmp r0, #'9
@@ -401,16 +400,16 @@ es_cifra:
 1$:     sec
         rts pc
 
-; Número de línea en R5 (decimal, sin signo) -> R0; C = 1 si no hay
-num_lin:
-        jsr pc, salta_esp
-        jsr pc, es_cifra
+; Line number at R5 (decimal, unsigned) -> R0; C = 1 if there is none
+get_lnum:
+        jsr pc, skip_sp
+        jsr pc, is_digit
         bcs 9$
         mov r1, -(sp)
         clr r1
 1$:     movb (r5), r0
         bic #177400, r0
-        jsr pc, es_cifra
+        jsr pc, is_digit
         bcs 2$
         inc r5
         sub #'0, r0
@@ -423,22 +422,22 @@ num_lin:
         mov (sp)+, r1
         clc
 9$:     rts pc
-3$:     jmp e_desb
+3$:     jmp e_ovfl
 
-; Busca la línea R0 -> R0 = su dirección; si no está, error
-busca_lin:
-        jsr pc, busca_pos
+; Find line R0 -> R0 = its address; error if it does not exist
+find_line:
+        jsr pc, find_pos
         tst (r1)
         beq 1$
         cmp 2(r1), r0
         bne 1$
         mov r1, r0
         rts pc
-1$:     jmp e_lin
+1$:     jmp e_undef
 
-; R1 = la primera línea con número >= R0 (o el final del programa)
-busca_pos:
-        mov #txtini, r1
+; R1 = the first line with number >= R0 (or the end of the program)
+find_pos:
+        mov #txtbeg, r1
 1$:     tst (r1)
         beq 2$
         cmp 2(r1), r0
@@ -447,28 +446,28 @@ busca_pos:
         br  1$
 2$:     rts pc
 
-; ------------------------------------------------------------ tokenizar
-; crunch: linbuf -> tokbuf. R0 = número de línea, o -1 si no lleva
+; ------------------------------------------------------------- tokenize
+; crunch: linbuf -> tokbuf. R0 = line number, or -1 if there is none
 crunch: mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
         mov r4, -(sp)
         mov r5, -(sp)
         mov #linbuf, r5
-        mov #-1, numlin
-        jsr pc, salta_esp
-        jsr pc, es_cifra
+        mov #-1, lnum
+        jsr pc, skip_sp
+        jsr pc, is_digit
         bcs 1$
-        jsr pc, num_lin
-        mov r0, numlin
-        jsr pc, salta_esp
+        jsr pc, get_lnum
+        mov r0, lnum
+        jsr pc, skip_sp
 1$:     mov #tokbuf, r2
 2$:     movb (r5), r0
         bic #177400, r0
         beq 20$
         cmp r0, #'"
         bne 4$
-        movb (r5)+, (r2)+       ; cadena: tal cual hasta las otras comillas
+        movb (r5)+, (r2)+       ; string: copied as is up to the closing quote
 3$:     movb (r5), r0
         beq 2$
         movb (r5)+, (r2)+
@@ -480,32 +479,32 @@ crunch: mov r1, -(sp)
         inc r5
         movb #T_PRINT, (r2)+
         br  2$
-5$:     cmp r0, #'a             ; minúsculas a mayúsculas
+5$:     cmp r0, #'a             ; lower case to upper case
         blo 6$
         cmp r0, #'z
         bhi 6$
         sub #40, r0
         movb r0, (r5)
-6$:     jsr pc, es_letra
+6$:     jsr pc, is_letter
         bcc 7$
-        movb (r5)+, (r2)+       ; otro carácter: tal cual
+        movb (r5)+, (r2)+       ; other character: copied as is
         br  2$
-7$:     jsr pc, palabra         ; R3 = fin de la palabra
-        jsr pc, busca_kw        ; R0 = token o 0
+7$:     jsr pc, getword         ; R3 = end of the word
+        jsr pc, find_kw         ; R0 = token or 0
         tst r0
         bne 8$
-11$:    movb (r5)+, (r2)+       ; no es palabra clave: la copia
+11$:    movb (r5)+, (r2)+       ; not a keyword: copy it
         cmp r5, r3
         blo 11$
         br  2$
 8$:     movb r0, (r2)+
         mov r3, r5
-        cmp r0, #T_REM          ; REM: lo demás, tal cual
+        cmp r0, #T_REM          ; REM: the rest, as is
         bne 9$
 12$:    movb (r5)+, (r2)+
         bne 12$
         br  21$
-9$:     cmp r0, #T_DATA         ; DATA: tal cual hasta ':' fuera de comillas
+9$:     cmp r0, #T_DATA         ; DATA: as is up to ':' outside quotes
         bne 2$
         clr r4
 13$:    movb (r5), r0
@@ -520,7 +519,7 @@ crunch: mov r1, -(sp)
 15$:    movb (r5)+, (r2)+
         br  13$
 20$:    clrb (r2)+
-21$:    mov numlin, r0
+21$:    mov lnum, r0
         mov (sp)+, r5
         mov (sp)+, r4
         mov (sp)+, r3
@@ -528,8 +527,8 @@ crunch: mov r1, -(sp)
         mov (sp)+, r1
         rts pc
 
-; Palabra en R5: letras y cifras (a mayúsculas) y un $ opcional -> R3 = su fin
-palabra:
+; Word at R5: letters and digits (to upper case) and an optional $ -> R3 = its end
+getword:
         mov r5, r3
 1$:     movb (r3), r0
         bic #177400, r0
@@ -539,9 +538,9 @@ palabra:
         bhi 2$
         sub #40, r0
         movb r0, (r3)
-2$:     jsr pc, es_letra
+2$:     jsr pc, is_letter
         bcc 3$
-        jsr pc, es_cifra
+        jsr pc, is_digit
         bcs 4$
 3$:     inc r3
         br  1$
@@ -550,93 +549,93 @@ palabra:
         inc r3
 5$:     rts pc
 
-; ¿Es la palabra R5..R3 una palabra clave? R0 = token, o 0. Las que acaban en
-; '(' (TAB(, SPC() piden ese carácter tras la palabra (y R3 lo incluye)
-busca_kw:
+; Is the word R5..R3 a keyword? R0 = token, or 0. Those ending in '(' (TAB(,
+; SPC() require that character after the word (and R3 includes it)
+find_kw:
         mov r1, -(sp)
         mov r4, -(sp)
         mov #kwtab, r1
         mov #T_END, r0
 1$:     tstb (r1)
-        beq 8$                  ; fin de la tabla
+        beq 8$                  ; end of the table
         mov r5, r4
 2$:     cmp r4, r3
-        beq 4$                  ; palabra entera comparada
+        beq 4$                  ; whole word compared
         cmpb (r1)+, (r4)+
         beq 2$
-3$:     tstb (r1)+              ; a la siguiente
+3$:     tstb (r1)+              ; to the next one
         bne 3$
         inc r0
         br  1$
 4$:     tstb (r1)
-        beq 9$                  ; igual y de la misma longitud
+        beq 9$                  ; equal and of the same length
         cmpb (r1), #'(
         bne 3$
         tstb 1(r1)
         bne 3$
         cmpb (r3), #'(
         bne 3$
-        inc r3                  ; TAB( y SPC(: con el paréntesis
+        inc r3                  ; TAB( and SPC(: with the parenthesis
         br  9$
 8$:     clr r0
 9$:     mov (sp)+, r4
         mov (sp)+, r1
         rts pc
 
-; ------------------------------------------------------ líneas: guardar
-; ins_linea: la línea R0 con el texto de tokbuf (vacío: se borra)
-ins_linea:
-        mov r0, r4              ; número
-        clr cont_lin
-        jsr pc, busca_pos       ; R1 = posición
+; ------------------------------------------------------- lines: storing
+; ins_line: line R0 with the text in tokbuf (empty: delete it)
+ins_line:
+        mov r0, r4              ; number
+        clr cont_line
+        jsr pc, find_pos        ; R1 = position
         tst (r1)
         beq 2$
         cmp 2(r1), r4
         bne 2$
-        mov (r1), r2            ; ya existe: se borra
+        mov (r1), r2            ; already exists: delete it
         mov r1, r3
-        mov txtfin, r0
-        add #2, r0              ; fin de lo que se mueve
+        mov txtend, r0
+        add #2, r0              ; end of what is moved
 1$:     mov (r2)+, (r3)+
         cmp r2, r0
         blo 1$
-        jsr pc, encadena
+        jsr pc, relink
 2$:     tstb tokbuf
-        beq 9$                  ; solo el número: borrar
-        mov #tokbuf, r2         ; longitud de la línea nueva: 4 + texto + 0, par
+        beq 9$                  ; only the number: delete
+        mov #tokbuf, r2         ; length of the new line: 4 + text + 0, even
 3$:     tstb (r2)+
         bne 3$
         sub #tokbuf, r2
         inc r2
         bic #1, r2
         add #4, r2
-        mov txtfin, r0          ; ¿cabe?
+        mov txtend, r0          ; does it fit?
         add r2, r0
         cmp r0, #STRTOP-400
         bhis 8$
-        mov txtfin, r3          ; mueve hacia arriba [R1, txtfin+2)
+        mov txtend, r3          ; move [R1, txtend+2) up
         add #2, r3
         mov r3, r0
         add r2, r0
 4$:     mov -(r3), -(r0)
         cmp r3, r1
         bhi 4$
-        mov #1, (r1)+           ; enlace provisional (no 0)
+        mov #1, (r1)+           ; provisional link (not 0)
         mov r4, (r1)+
         mov #tokbuf, r0
 5$:     movb (r0)+, (r1)+
         bne 5$
-        jsr pc, encadena
-9$:     jsr pc, limpia
+        jsr pc, relink
+9$:     jsr pc, clear_vars
         rts pc
-8$:     jsr pc, encadena
+8$:     jsr pc, relink
         jmp e_mem
 
-; Rehace los enlaces de las líneas y txtfin
-encadena:
+; Rebuild the line links and txtend
+relink:
         mov r0, -(sp)
         mov r1, -(sp)
-        mov #txtini, r1
+        mov #txtbeg, r1
 1$:     tst (r1)
         beq 3$
         mov r1, r0
@@ -648,128 +647,128 @@ encadena:
         mov r0, (r1)
         mov r0, r1
         br  1$
-3$:     mov r1, txtfin
+3$:     mov r1, txtend
         mov (sp)+, r1
         mov (sp)+, r0
         rts pc
 
-; Borra las variables, las matrices, las cadenas y los datos
-limpia: mov txtfin, r0
+; Clear the variables, arrays, strings and DATA pointer
+clear_vars: mov txtend, r0
         add #2, r0
         mov r0, vartab
         mov r0, arytab
         mov r0, aryend
         mov #STRTOP, frestr
         clr tmpsp
-        mov #txtini, datlin
-        mov #txtini+4, datptr
+        mov #txtbeg, datlin
+        mov #txtbeg+4, datptr
         clr datmode
         rts pc
 
-; --------------------------------------------------------------- órdenes
-s_end:  clr cont_lin
-        jmp listo
+; ----------------------------------------------------------- statements
+s_end:  clr cont_line
+        jmp ready
 
-s_stop: jmp parado
+s_stop: jmp stopped
 
 s_rem:
-s_else: jmp fin_linea
+s_else: jmp end_line
 
-s_new:  clr @#txtini
-        mov #txtini, txtfin
-        jsr pc, limpia
-        clr cont_lin
-        jmp listo
+s_new:  clr @#txtbeg
+        mov #txtbeg, txtend
+        jsr pc, clear_vars
+        clr cont_line
+        jmp ready
 
-s_cont: mov cont_lin, r0
+s_cont: mov cont_line, r0
         beq 1$
         mov r0, curlin
         mov cont_txt, r5
-        jmp sig_stmt
+        jmp next_stmt
 1$:     jmp e_cont
 
 ; RUN [n]
-s_run:  jsr pc, limpia
-        clr cont_lin
-        mov #PILA, sp
-        jsr pc, num_lin
+s_run:  jsr pc, clear_vars
+        clr cont_line
+        mov #STACK, sp
+        jsr pc, get_lnum
         bcs 1$
-        jsr pc, busca_lin
+        jsr pc, find_line
         br  2$
-1$:     mov #txtini, r0
+1$:     mov #txtbeg, r0
         tst (r0)
         bne 2$
-        jmp listo
+        jmp ready
 2$:     mov r0, curlin
         mov r0, r5
         add #4, r5
-        jmp sig_stmt
+        jmp next_stmt
 
 ; GOTO n
-s_goto: jsr pc, num_lin
-        bcc va_a
-        jmp e_sint
-va_a:   jsr pc, busca_lin
+s_goto: jsr pc, get_lnum
+        bcc goto_line
+        jmp e_syntax
+goto_line: jsr pc, find_line
         mov r0, curlin
         mov r0, r5
         add #4, r5
-        jmp sig_stmt
+        jmp next_stmt
 
-; GOSUB n: marco [texto tras la orden][línea][1]
+; GOSUB n: frame [text after the statement][line][1]
 s_gosub:
-        jsr pc, num_lin
+        jsr pc, get_lnum
         bcs 1$
-        jsr pc, pila_ok
+        jsr pc, stack_ok
         mov r5, -(sp)
         mov curlin, -(sp)
         mov #1, -(sp)
-        br  va_a
-1$:     jmp e_sint
+        br  goto_line
+1$:     jmp e_syntax
 
-pila_ok:
+stack_ok:
         cmp sp, #STKMIN
         blos 1$
         rts pc
 1$:     jmp e_mem
 
-; RETURN: quita marcos hasta el de GOSUB
+; RETURN: pop frames up to the GOSUB one
 s_return:
-1$:     cmp sp, #PILA
+1$:     cmp sp, #STACK
         bhis 3$
         cmp (sp), #1
         beq 2$
-        add #12., sp            ; un marco de FOR
+        add #12., sp            ; a FOR frame
         br  1$
 2$:     tst (sp)+
         mov (sp)+, curlin
         mov (sp)+, r5
-        jmp fin_stmt
+        jmp end_stmt
 3$:     jmp e_ret
 
-; FOR v = a TO b [STEP s]: marco [texto][línea][paso][límite][variable][2]
-s_for:  jsr pc, var_crea        ; R0 = la variable
-        tst tipo
+; FOR v = a TO b [STEP s]: frame [text][line][step][limit][variable][2]
+s_for:  jsr pc, var_make        ; R0 = the variable
+        tst etype
         bne 9$
         mov r0, r4
         mov #'=, r1
-        jsr pc, espera_c
+        jsr pc, expect_c
         jsr pc, expr_int
         mov r0, (r4)
-        jsr pc, salta_esp
+        jsr pc, skip_sp
         cmp r0, #T_TO
         bne 8$
         inc r5
         jsr pc, expr_int
-        mov r0, r2              ; límite
-        mov #1, r3              ; paso
-        jsr pc, salta_esp
+        mov r0, r2              ; limit
+        mov #1, r3              ; step
+        jsr pc, skip_sp
         cmp r0, #T_STEP
         bne 1$
         inc r5
         jsr pc, expr_int
         mov r0, r3
-1$:     mov sp, r1              ; ¿hay un FOR de la misma variable? se quita
-2$:     cmp r1, #PILA
+1$:     mov sp, r1              ; is there a FOR on the same variable? drop it
+2$:     cmp r1, #STACK
         bhis 5$
         cmp (r1), #1
         beq 5$
@@ -779,28 +778,28 @@ s_for:  jsr pc, var_crea        ; R0 = la variable
         br  2$
 3$:     add #12., r1
         mov r1, sp
-5$:     jsr pc, pila_ok
-        jsr pc, salta_esp       ; el marco apunta al final de la orden
+5$:     jsr pc, stack_ok
+        jsr pc, skip_sp         ; the frame points to the end of the statement
         mov r5, -(sp)
         mov curlin, -(sp)
         mov r3, -(sp)
         mov r2, -(sp)
         mov r4, -(sp)
         mov #2, -(sp)
-        jmp fin_stmt
-8$:     jmp e_sint
-9$:     jmp e_tipo
+        jmp end_stmt
+8$:     jmp e_syntax
+9$:     jmp e_type
 
 ; NEXT [v[,w...]]
-s_next: clr r4                  ; variable (0: la del último FOR)
-        jsr pc, salta_esp
-        jsr pc, es_letra
+s_next: clr r4                  ; variable (0: that of the last FOR)
+        jsr pc, skip_sp
+        jsr pc, is_letter
         bcs 1$
-        jsr pc, var_crea
-        tst tipo
+        jsr pc, var_make
+        tst etype
         bne 9$
         mov r0, r4
-1$:     cmp sp, #PILA           ; busca el marco
+1$:     cmp sp, #STACK           ; find the frame
         bhis 8$
         cmp (sp), #2
         bne 8$
@@ -808,12 +807,12 @@ s_next: clr r4                  ; variable (0: la del último FOR)
         beq 2$
         cmp 2(sp), r4
         beq 2$
-        add #12., sp            ; un FOR de otra variable: se cierra
+        add #12., sp            ; a FOR on another variable: close it
         br  1$
-2$:     mov 2(sp), r0           ; la variable
-        mov 6(sp), r1           ; paso
+2$:     mov 2(sp), r0           ; the variable
+        mov 6(sp), r1           ; step
         add r1, (r0)
-        bvs 4$                  ; se sale de los enteros: acaba
+        bvs 4$                  ; leaves the integer range: done
         mov (r0), r0
         tst r1
         bmi 3$
@@ -822,24 +821,24 @@ s_next: clr r4                  ; variable (0: la del último FOR)
         br  5$
 3$:     cmp r0, 4(sp)
         blt 4$
-5$:     mov 10(sp), curlin      ; otra vuelta
+5$:     mov 10(sp), curlin      ; another iteration
         mov 12(sp), r5
-        jmp fin_stmt
-4$:     add #12., sp            ; acaba
-        jsr pc, salta_esp
+        jmp end_stmt
+4$:     add #12., sp            ; done
+        jsr pc, skip_sp
         cmp r0, #',
         bne 6$
         inc r5
-        jsr pc, salta_esp
+        jsr pc, skip_sp
         br  s_next
-6$:     jmp fin_stmt
+6$:     jmp end_stmt
 8$:     jmp e_next
-9$:     jmp e_tipo
+9$:     jmp e_type
 
 ; IF e THEN ... [ELSE ...]
 s_if:   jsr pc, expr_int
         mov r0, r4
-        jsr pc, salta_esp
+        jsr pc, skip_sp
         cmp r0, #T_THEN
         beq 1$
         cmp r0, #T_GOTO
@@ -851,12 +850,12 @@ s_if:   jsr pc, expr_int
 1$:     inc r5
         tst r4
         beq 3$
-2$:     jsr pc, salta_esp       ; cierta: un número es GOTO; si no, órdenes
-        jsr pc, es_cifra
+2$:     jsr pc, skip_sp         ; true: a number is GOTO; otherwise statements
+        jsr pc, is_digit
         bcs 21$
         jmp s_goto
-21$:    jmp sig_stmt
-3$:     movb (r5), r0           ; falsa: busca ELSE en la línea
+21$:    jmp next_stmt
+3$:     movb (r5), r0           ; false: look for ELSE in the line
         bic #177400, r0
         beq 6$
         inc r5
@@ -871,62 +870,62 @@ s_if:   jsr pc, expr_int
 4$:     cmp r0, #T_ELSE
         bne 3$
         br  2$
-6$:     jmp fin_linea
-8$:     jmp e_sint
+6$:     jmp end_line
+8$:     jmp e_syntax
 
 ; ON e GOTO|GOSUB n1, n2...
 s_on:   jsr pc, expr_int
         mov r0, r4
-        jsr pc, salta_esp
-        mov r0, r3              ; GOTO o GOSUB
+        jsr pc, skip_sp
+        mov r0, r3              ; GOTO or GOSUB
         cmp r0, #T_GOTO
         beq 1$
         cmp r0, #T_GOSUB
         bne 8$
 1$:     inc r5
-        clr r2                  ; el número elegido (0: ninguno)
-2$:     jsr pc, num_lin
+        clr r2                  ; the chosen number (0: none)
+2$:     jsr pc, get_lnum
         bcs 8$
         dec r4
         bne 3$
         mov r0, r2
-3$:     jsr pc, salta_esp
+3$:     jsr pc, skip_sp
         cmp r0, #',
         bne 4$
         inc r5
         br  2$
-4$:     tst r2                  ; fuera de rango: sigue
+4$:     tst r2                  ; out of range: continue
         bne 5$
-        jmp fin_stmt
+        jmp end_stmt
 5$:     mov r2, r0
         cmp r3, #T_GOSUB
         bne 6$
-        jsr pc, pila_ok
+        jsr pc, stack_ok
         mov r5, -(sp)
         mov curlin, -(sp)
         mov #1, -(sp)
-6$:     jmp va_a
-8$:     jmp e_sint
+6$:     jmp goto_line
+8$:     jmp e_syntax
 
 ; LIST [a][-[b]]
-s_list: clr r3                  ; desde
-        mov #-1, r4             ; hasta
-        jsr pc, num_lin
+s_list: clr r3                  ; from
+        mov #-1, r4             ; to
+        jsr pc, get_lnum
         bcs 1$
         mov r0, r3
         mov r0, r4
-1$:     jsr pc, salta_esp
+1$:     jsr pc, skip_sp
         cmp r0, #'-
         bne 3$
         inc r5
         mov #-1, r4
-        jsr pc, num_lin
+        jsr pc, get_lnum
         bcs 3$
         mov r0, r4
-3$:     mov #txtini, r2
+3$:     mov #txtbeg, r2
 4$:     tst (r2)
         beq 9$
-        tst kb_parar
+        tst kb_break
         bne 9$
         cmp 2(r2), r3
         blo 7$
@@ -938,17 +937,17 @@ s_list: clr r3                  ; desde
         jsr pc, p_putc
         mov r2, r1
         add #4, r1
-        jsr pc, destok
+        jsr pc, detok
         mov #12, r0
         jsr pc, p_putc
 7$:     mov (r2), r2
         br  4$
-9$:     clr kb_parar
-        jmp listo
+9$:     clr kb_break
+        jmp ready
 
-; Escribe el texto tokenizado de R1 (hasta el 0)
-destok: mov r2, -(sp)
-        clr r2                  ; 1: dentro de comillas; 2: tras REM
+; Print the tokenized text at R1 (up to the 0)
+detok:  mov r2, -(sp)
+        clr r2                  ; 1: inside quotes; 2: after REM
 1$:     movb (r1)+, r0
         bic #177400, r0
         beq 9$
@@ -959,7 +958,7 @@ destok: mov r2, -(sp)
         cmp r0, #T_REM
         bne 2$
         mov #2, r2
-2$:     mov r1, -(sp)           ; palabra clave
+2$:     mov r1, -(sp)           ; keyword
         mov #kwtab, r1
         sub #T_END, r0
 3$:     dec r0
@@ -975,7 +974,7 @@ destok: mov r2, -(sp)
         bne 6$
         cmp r2, #2
         beq 6$
-        com r2                  ; entra o sale de las comillas
+        com r2                  ; enter or leave the quotes
         bic #177776, r2
 6$:     cmp r0, #20             ; 00-0F: literal
         bhis 7$
@@ -988,7 +987,7 @@ destok: mov r2, -(sp)
 9$:     mov (sp)+, r2
         rts pc
 
-; DATA: se salta hasta el final de la orden
+; DATA: skip to the end of the statement
 s_data: clr r1
 1$:     movb (r5), r0
         beq 3$
@@ -1001,37 +1000,37 @@ s_data: clr r1
         beq 3$
 21$:    inc r5
         br  1$
-3$:     jmp fin_stmt
+3$:     jmp end_stmt
 
 ; RESTORE [n]
 s_restore:
-        jsr pc, num_lin
+        jsr pc, get_lnum
         bcs 1$
-        jsr pc, busca_lin
+        jsr pc, find_line
         br  2$
-1$:     mov #txtini, r0
+1$:     mov #txtbeg, r0
 2$:     mov r0, datlin
         add #4, r0
         mov r0, datptr
         clr datmode
-        jmp fin_stmt
+        jmp end_stmt
 
 ; READ v[, w...]
-s_read: jsr pc, var_crea
-        mov r0, r4              ; destino
-        mov tipo, r3
-        mov r5, -(sp)           ; el texto del programa, mientras se lee el dato
-        jsr pc, dato            ; R5 = el dato
+s_read: jsr pc, var_make
+        mov r0, r4              ; destination
+        mov etype, r3
+        mov r5, -(sp)           ; the program text, while the DATA item is read
+        jsr pc, next_datum      ; R5 = the DATA item
         tst r3
         bne 2$
-        jsr pc, val_num         ; entero (con signo)
+        jsr pc, val_num         ; integer (signed)
         bcs 7$
         mov r0, (r4)
         br  3$
-2$:     jsr pc, dato_cad        ; R0 = descriptor
+2$:     jsr pc, data_str        ; R0 = descriptor
         mov r4, r2
-        jsr pc, asigna_cad
-3$:     jsr pc, salta_esp       ; tras el dato: ',' sigue; si no, otra DATA
+        jsr pc, assign_str
+3$:     jsr pc, skip_sp         ; after the item: ',' continues; otherwise another DATA
         cmp r0, #',
         bne 4$
         inc r5
@@ -1041,23 +1040,23 @@ s_read: jsr pc, var_crea
 4$:     mov r5, datptr
         clr datmode
 5$:     mov (sp)+, r5
-        jsr pc, salta_esp
+        jsr pc, skip_sp
         cmp r0, #',
         bne 6$
         inc r5
         br  s_read
-6$:     jmp fin_stmt
-7$:     mov datlin, curlin      ; el error, en la línea del DATA
-        jmp e_sint
+6$:     jmp end_stmt
+7$:     mov datlin, curlin      ; the error, in the DATA line
+        jmp e_syntax
 
-; R5 = el siguiente dato (buscando DATA si hace falta)
-dato:   mov datptr, r5
+; R5 = the next DATA item (searching for DATA if needed)
+next_datum: mov datptr, r5
         tst datmode
         bne 9$
-1$:     movb (r5), r0           ; busca un DATA
+1$:     movb (r5), r0           ; look for a DATA
         bic #177400, r0
         bne 2$
-        mov datlin, r0          ; fin de línea: la siguiente
+        mov datlin, r0          ; end of line: the next one
         mov (r0), r0
         tst (r0)
         beq 8$
@@ -1074,7 +1073,7 @@ dato:   mov datptr, r5
         cmp r0, #'"
         bne 21$
         br  1$
-3$:     cmp r0, #T_REM          ; REM: el resto de la línea no cuenta
+3$:     cmp r0, #T_REM          ; REM: the rest of the line does not count
         bne 4$
 31$:    tstb (r5)+
         bne 31$
@@ -1084,54 +1083,54 @@ dato:   mov datptr, r5
         bne 1$
         mov #1, datmode
 9$:     rts pc
-8$:     jmp e_datos
+8$:     jmp e_data
 
 ; DIM a(n[,m...])[, b$(...)...]
-s_dim:  jsr pc, salta_esp
-        jsr pc, es_letra
+s_dim:  jsr pc, skip_sp
+        jsr pc, is_letter
         bcs 8$
-        jsr pc, nombre          ; vnom
-        jsr pc, salta_esp
+        jsr pc, getname         ; vname
+        jsr pc, skip_sp
         cmp r0, #'(
         bne 8$
-        jsr pc, busca_mat
-        bcc 7$                  ; ya existe
-        jsr pc, indices         ; R1 = cuántos; los valores, en idx
-        mov #1, r2              ; DIM n: de 0 a n
-        jsr pc, crea_mat
-        jsr pc, salta_esp
+        jsr pc, find_arr
+        bcc 7$                  ; already exists
+        jsr pc, indices         ; R1 = how many; the values, in idx
+        mov #1, r2              ; DIM n: from 0 to n
+        jsr pc, make_arr
+        jsr pc, skip_sp
         cmp r0, #',
         bne 1$
         inc r5
         br  s_dim
-1$:     jmp fin_stmt
+1$:     jmp end_stmt
 7$:     jmp e_dim
-8$:     jmp e_sint
+8$:     jmp e_syntax
 
-; ---------------------------------------------------------------- datos
-txtfin: .word 0                 ; el enlace 0 del final del programa
+; ----------------------------------------------------------------- data
+txtend: .word 0                 ; the 0 link at the end of the program
 vartab: .word 0
 arytab: .word 0
 aryend: .word 0
-frestr: .word 0                 ; la cadena más baja
-curlin: .word 0                 ; línea que se ejecuta (0: modo directo)
-cont_lin: .word 0               ; para CONT (0: no se puede)
+frestr: .word 0                 ; the lowest string
+curlin: .word 0                 ; line being executed (0: direct mode)
+cont_line: .word 0              ; for CONT (0: not possible)
 cont_txt: .word 0
-datlin: .word 0                 ; READ: línea y posición
+datlin: .word 0                 ; READ: line and position
 datptr: .word 0
-datmode: .word 0                ; 1: datptr está en un dato
-numlin: .word 0
-semilla: .word 1                ; RND
+datmode: .word 0                ; 1: datptr is on an item
+lnum:   .word 0
+seed: .word 1                   ; RND
 
-m_bienv: .byte 14, 6, 036
+m_welcome: .byte 14, 6, 036
         .ascii /uPDP-11 BASIC/
         .byte 6, 037, 12, 0
-m_libres: .ascii / BYTES FREE/
+m_free: .ascii / BYTES FREE/
         .byte 12, 0
-m_listo: .ascii /READY./
+m_ready: .ascii /READY./
         .byte 12, 0
-m_en:   .asciz / IN /
-m_parado: .asciz /BREAK/
+m_in:   .asciz / IN /
+m_break: .asciz /BREAK/
 m_err:  .asciz /SYNTAX ERROR/
         .asciz /OUT OF MEMORY/
         .asciz /UNDEFINED LINE/

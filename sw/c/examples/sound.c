@@ -1,77 +1,77 @@
-/* sonido.c - El periférico de sonido de la Xyloni: una voz con volumen
+/* sound.c - The Xyloni sound peripheral: one voice with volume
  *
- *   python tools/cc.py placa sw/c/examples/sound.c --soc sw/socs/xyloni
+ *   python tools/cc.py board sw/c/examples/sound.c --soc sw/socs/xyloni
  *
- * El sonido sale por J3 pin 3 (IO0) como PWM: con una resistencia y un
- * condensador (p. ej. 1 kOhm y 10 nF a GND) se quita el PWM y queda la onda,
- * para un amplificador o un altavoz pequeño (con un transistor). La nota de f Hz
- * es FRQ = reloj / (16 x f) - 1; el volumen, de 0 a 15. Las duraciones se
- * cuentan con el reloj de línea (50 tics por segundo).
+ * The sound comes out on J3 pin 3 (IO0) as PWM: a resistor and a capacitor
+ * (e.g. 1 kOhm and 10 nF to GND) remove the PWM and leave the waveform, for an
+ * amplifier or a small speaker (with a transistor). The note of f Hz is
+ * FRQ = clock / (16 x f) - 1; the volume, from 0 to 15. Durations are counted
+ * with the line clock (50 ticks per second).
  *
- * Toca una escala, «Frère Jacques» (tradicional) y una nota que crece y se
- * apaga.
+ * Plays a scale, "Frère Jacques" (traditional) and a note that swells and
+ * fades.
  */
 #include <stdio.h>
 #include <updp11.h>
 
-/* Do4 ... Si4 y Do5, en Hz */
-enum { DO = 262, RE = 294, MI = 330, FA = 349, SOL = 392, LA = 440, SI = 494, DO5 = 523 };
+/* C4 ... B4 and C5, in Hz */
+enum { C4 = 262, D4 = 294, E4 = 330, F4 = 349, G4 = 392, A4 = 440, B4 = 494, C5 = 523 };
 
-static void espera(unsigned tics)               /* 50 tics por segundo */
+static void delay(unsigned ticks)               /* 50 ticks per second */
 {
-    while (tics--) {
-        LKS = 0;                                /* borra MONITOR */
+    while (ticks--) {
+        LKS = 0;                                /* clears MONITOR */
         while (!(LKS & 0200))
             ;
     }
 }
 
-static void tono(unsigned hz)
+static void tone(unsigned hz)
 {
     SOUND_FRQ = (uint16_t)(UPDP11_CLK_HZ / 16 / hz - 1);
 }
 
-static void nota(unsigned hz, unsigned tics)
+static void note(unsigned hz, unsigned ticks)
 {
-    tono(hz);
+    tone(hz);
     SOUND_VOL = 12;
-    espera(tics);
-    SOUND_VOL = 0;                             /* silencio entre notas */
-    espera(1);
+    delay(ticks);
+    SOUND_VOL = 0;                             /* silence between notes */
+    delay(1);
 }
 
-static const unsigned cancion[][2] = {
-    {DO, 12}, {RE, 12}, {MI, 12}, {DO, 12},  {DO, 12}, {RE, 12}, {MI, 12}, {DO, 12},
-    {MI, 12}, {FA, 12}, {SOL, 24},           {MI, 12}, {FA, 12}, {SOL, 24},
-    {SOL, 6}, {LA, 6}, {SOL, 6}, {FA, 6}, {MI, 12}, {DO, 12},
-    {SOL, 6}, {LA, 6}, {SOL, 6}, {FA, 6}, {MI, 12}, {DO, 12},
-    {DO, 12}, {SOL / 2, 12}, {DO, 24},       {DO, 12}, {SOL / 2, 12}, {DO, 24},
+static const unsigned song[][2] = {
+    {C4, 12}, {D4, 12}, {E4, 12}, {C4, 12},  {C4, 12}, {D4, 12}, {E4, 12}, {C4, 12},
+    {E4, 12}, {F4, 12}, {G4, 24},            {E4, 12}, {F4, 12}, {G4, 24},
+    {G4, 6}, {A4, 6}, {G4, 6}, {F4, 6}, {E4, 12}, {C4, 12},
+    {G4, 6}, {A4, 6}, {G4, 6}, {F4, 6}, {E4, 12}, {C4, 12},
+    {C4, 12}, {G4 / 2, 12}, {C4, 24},        {C4, 12}, {G4 / 2, 12}, {C4, 24},
 };
 
 int main(void)
 {
-    static const unsigned escala[] = {DO, RE, MI, FA, SOL, LA, SI, DO5};
+    static const unsigned scale[] = {C4, D4, E4, F4, G4, A4, B4, C5};
     unsigned i, v;
 
-    printf("Escala\n");
+    printf("Scale\n");
     for (i = 0; i < 8; i++)
-        nota(escala[i], 10);
-    espera(25);
+        note(scale[i], 10);
+    delay(25);
     printf("Frère Jacques\n");
-    for (i = 0; i < sizeof cancion / sizeof cancion[0]; i++)
-        nota(cancion[i][0], cancion[i][1]);
-    espera(25);
-    printf("Volumen: crece y se apaga\n");
-    tono(LA);
+    for (i = 0; i < sizeof song / sizeof song[0]; i++)
+        note(song[i][0], song[i][1]);
+    delay(25);
+    printf("Volume: swell and fade\n");
+    tone(A4);
     for (v = 0; v <= 15; v++) {
         SOUND_VOL = v;
-        espera(4);
+        delay(4);
     }
     for (v = 15; v-- > 0; ) {
         SOUND_VOL = v;
-        espera(4);
+        delay(4);
     }
     printf("FRQ = %u, VOL = %u\n", SOUND_FRQ, SOUND_VOL);
-    printf("fin\n");
+    printf("end\n");
     return 0;
 }

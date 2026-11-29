@@ -1,10 +1,10 @@
-Corrige mulhisi3 en el destino pdp11 (uPDP-11).
+Fix mulhisi3 on the pdp11 target (uPDP-11).
 
-MUL src,R con R par multiplica el contenido de R y deja el producto en R:R+1.
-El patrón ataba el multiplicando (HImode) a la salida SImode y el reparto de
-registros lo dejaba en la palabra baja (R+1): el producto salía mal, por
-ejemplo en (long)a * b o en a * 3 con a de 32 bits. Ahora el multiplicando es
-una entrada normal que se copia a R antes de MUL, y la salida es earlyclobber.
+MUL src,R with R even multiplies the contents of R and leaves the product in
+R:R+1. The pattern tied the multiplicand (HImode) to the SImode output and
+register allocation put it in the low word (R+1): the product was wrong, for
+example in (long)a * b or in a * 3 with a 32-bit a. Now the multiplicand is a
+normal input copied into R before MUL, and the output is earlyclobber.
 
 --- a/gcc/config/pdp11/pdp11.md
 +++ b/gcc/config/pdp11/pdp11.md

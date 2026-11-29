@@ -1,8 +1,8 @@
-// updp11_core_unified.v - CPU uPDP-11 con un único puerto de bus
+// updp11_core_unified.v - uPDP-11 CPU with a single bus port
 //
-// Ver docs/core.md §3.2. Es updp11_core más el árbitro updp11_wb_arb2:
-// datos (dbus, m0) tienen prioridad sobre el fetch (ibus, m1). El puerto
-// bus_* es un maestro Wishbone B4 pipelined con las mismas señales que dbus.
+// See docs/core.md, section 3.2. It is updp11_core plus the updp11_wb_arb2
+// arbiter: data (dbus, m0) has priority over fetch (ibus, m1). The bus_* port
+// is a Wishbone B4 pipelined master with the same signals as dbus.
 
 module updp11_core_unified #(
     parameter [15:0] RESET_PC     = 16'o000000,
@@ -13,12 +13,12 @@ module updp11_core_unified #(
     parameter        EIS_MUL_HW   = 1,
     parameter        EIS_DIV_BITS = 1,
     parameter        EIS_SHIFT_BARREL = 0,
-    parameter        MAX_OUT      = 2           // transacciones en vuelo en el bus (1..4)
+    parameter        MAX_OUT      = 2           // bus transactions in flight (1..4)
 ) (
     input  wire        clk,
     input  wire        rst,
 
-    // Bus unificado (Wishbone B4 pipelined)
+    // Unified bus (Wishbone B4 pipelined)
     output wire        bus_cyc_o,
     output wire        bus_stb_o,
     output wire        bus_we_o,
@@ -30,28 +30,28 @@ module updp11_core_unified #(
     input  wire        bus_err_i,
     input  wire        bus_stall_i,
 
-    // Interrupciones
+    // Interrupts
     input  wire        irq_req,
     input  wire [2:0]  irq_pri,
     input  wire [8:2]  irq_vec,
     output wire        irq_ack,
 
-    // Estado
-    output wire        halted,          // parado (modo consola): pipeline vacío
+    // Status
+    output wire        halted,          // halted (console mode): pipeline empty
     output wire        waiting,
-    output wire        bus_init_o,      // pulso de un ciclo: instrucción RESET
+    output wire        bus_init_o,      // one-cycle pulse: RESET instruction
 
-    // Puerto de depuración (ver docs/core.md §3.5). Sin depurador: todo a 0.
-    input  wire        dbg_halt_i,      // pulso: parar
-    input  wire        dbg_run_i,       // pulso: continuar
-    input  wire        dbg_step_i,      // pulso: ejecutar una instrucción y parar
-    output wire [1:0]  dbg_cause_o,     // por qué paró: 0 depurador, 1 HALT, 2 ruptura, 3 paso
-    input  wire [1:0]  dbg_bp_en_i,     // puntos de ruptura de PC
+    // Debug port (see docs/core.md, section 3.5). Without a debugger: all 0.
+    input  wire        dbg_halt_i,      // pulse: halt
+    input  wire        dbg_run_i,       // pulse: continue
+    input  wire        dbg_step_i,      // pulse: execute one instruction and halt
+    output wire [1:0]  dbg_cause_o,     // why it halted: 0 debugger, 1 HALT, 2 breakpoint, 3 step
+    input  wire [1:0]  dbg_bp_en_i,     // PC breakpoints
     input  wire [15:0] dbg_bp0_i,
     input  wire [15:0] dbg_bp1_i,
     input  wire [3:0]  dbg_reg_i,       // 0-7 R0-R7 (7 = PC), 8 = PSW
-    output wire [15:0] dbg_rdat_o,      // valor del registro (válido con halted)
-    input  wire        dbg_we_i,        // escribir dbg_wdat_i en el registro (solo parado)
+    output wire [15:0] dbg_rdat_o,      // register value (valid while halted)
+    input  wire        dbg_we_i,        // write dbg_wdat_i to the register (halted only)
     input  wire [15:0] dbg_wdat_i
 );
 
@@ -85,15 +85,15 @@ module updp11_core_unified #(
 
     updp11_wb_arb2 #(.AW(16), .MAX_OUT(MAX_OUT)) arb (
         .clk(clk), .rst(rst),
-        // m0: datos
+        // m0: data
         .m0_cyc_i(d_cyc), .m0_stb_i(d_stb), .m0_we_i(d_we), .m0_adr_i(d_adr),
         .m0_sel_i(d_sel), .m0_dat_i(d_wdat), .m0_dat_o(d_rdat),
         .m0_ack_o(d_ack), .m0_err_o(d_err), .m0_stall_o(d_stall),
-        // m1: instrucciones (solo lectura, palabra completa)
+        // m1: instructions (read only, full word)
         .m1_cyc_i(i_cyc), .m1_stb_i(i_stb), .m1_we_i(1'b0), .m1_adr_i(i_adr),
         .m1_sel_i(2'b11), .m1_dat_i(16'h0000), .m1_dat_o(i_dat),
         .m1_ack_o(i_ack), .m1_err_o(i_err), .m1_stall_o(i_stall),
-        // bus unificado
+        // unified bus
         .s_cyc_o(bus_cyc_o), .s_stb_o(bus_stb_o), .s_we_o(bus_we_o), .s_adr_o(bus_adr_o),
         .s_sel_o(bus_sel_o), .s_dat_o(bus_dat_o), .s_dat_i(bus_dat_i),
         .s_ack_i(bus_ack_i), .s_err_i(bus_err_i), .s_stall_i(bus_stall_i)

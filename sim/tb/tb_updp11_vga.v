@@ -1,13 +1,13 @@
-// tb_updp11_vga.v - Pantalla de texto VGA: escribe la pantalla por el bus (palabras
-// y bytes), la relee, prueba CSR, FRM e interrupción, y vuelca la salida VGA de
-// dos cuadros (vga_muestras.txt) con el contenido esperado (vga_pantalla.txt)
-// para sim/vga_check.py, que reconstruye la imagen desde las sincronías y la
-// compara píxel a píxel.
+// tb_updp11_vga.v - VGA text screen: writes the screen through the bus (words
+// and bytes), reads it back, tests CSR, FRM and the interrupt, and dumps the
+// VGA output of two frames (vga_samples.txt) with the expected contents
+// (vga_screen.txt) for sim/vga_check.py, which rebuilds the image from the
+// syncs and compares it pixel by pixel.
 `timescale 1ns/1ps
 
 module tb_updp11_vga;
     reg clk = 0, rst = 1;
-    always #20 clk = ~clk;              // 25 MHz: sistema y píxel
+    always #20 clk = ~clk;              // 25 MHz: system and pixel clock
 
     reg         cyc = 0, sstb = 0, rstb = 0, we = 0;
     reg  [11:1] adr = 0;
@@ -42,12 +42,12 @@ module tb_updp11_vga;
     endtask
 
     reg [15:0] mem [0:2047];
-    reg [7:0]  pc, pk;                  // color y carácter del patrón
-    reg [7:0]  um [0:511];              // caracteres de usuario
+    reg [7:0]  pc, pk;                  // pattern color and character
+    reg [7:0]  um [0:511];              // user-defined characters
     reg [15:0] q;
     integer i, f, n, fr0;
 
-    // Volcado de la salida: {hs, vs, r, g, b} por píxel
+    // Output dump: {hs, vs, r, g, b} per pixel
     reg dump = 0;
     integer fd;
     integer ndump = 0;
@@ -61,87 +61,87 @@ module tb_updp11_vga;
         repeat (4) @(posedge clk);
         @(negedge clk) rst = 0;
 
-        // Pantalla: palabras con un patrón y después bytes sueltos
+        // Screen: words with a pattern, then single bytes
         for (i = 0; i < 2048; i = i + 1) begin
             pc = i * 13 + 7;
             pk = i * 7 + 3;
             mem[i] = {pc, pk};
             bus(1, 1, i, 2'b11, mem[i], q);
         end
-        bus(1, 1, 11'd5, 2'b01, 16'h00C1, q); mem[5][7:0] = 8'hC1;     // solo el carácter
-        bus(1, 1, 11'd6, 2'b10, 16'h1E00, q); mem[6][15:8] = 8'h1E;    // solo el color
+        bus(1, 1, 11'd5, 2'b01, 16'h00C1, q); mem[5][7:0] = 8'hC1;     // character only
+        bus(1, 1, 11'd6, 2'b10, 16'h1E00, q); mem[6][15:8] = 8'h1E;    // color only
         bus(1, 1, 11'd1199, 2'b11, 16'hF441, q); mem[1199] = 16'hF441;
         for (i = 0; i < 2048; i = i + 97) begin
             bus(1, 0, i, 2'b11, 0, q);
-            check(q == mem[i], "relectura de la pantalla");
+            check(q == mem[i], "screen read back");
         end
-        bus(1, 0, 11'd5, 2'b11, 0, q); check(q == mem[5], "byte bajo");
-        bus(1, 0, 11'd6, 2'b11, 0, q); check(q == mem[6], "byte alto");
-        f = $fopen("vga_pantalla.txt", "w");
+        bus(1, 0, 11'd5, 2'b11, 0, q); check(q == mem[5], "low byte");
+        bus(1, 0, 11'd6, 2'b11, 0, q); check(q == mem[6], "high byte");
+        f = $fopen("vga_screen.txt", "w");
         for (i = 0; i < 1200; i = i + 1) $fwrite(f, "%04x\n", mem[i]);
         $fclose(f);
 
-        // Registros: VBL tras un cuadro; FRM cuenta
+        // Registers: VBL after a frame; FRM counts
         bus(0, 0, 11'd1, 2'b11, 0, q); fr0 = q;
-        bus(0, 0, 11'd0, 2'b11, 0, q); check(q == 16'o000000 || q == 16'o000200, "CSR tras el reset");
-        bus(0, 1, 11'd0, 2'b01, 16'd0, q);                     // borra VBL
+        bus(0, 0, 11'd0, 2'b11, 0, q); check(q == 16'o000000 || q == 16'o000200, "CSR after reset");
+        bus(0, 1, 11'd0, 2'b01, 16'd0, q);                     // clears VBL
         wait (dut.vbl);
         repeat (4) @(posedge clk);
-        bus(0, 0, 11'd0, 2'b11, 0, q); check(q == 16'o000200, "VBL tras el retrazo");
-        bus(0, 0, 11'd1, 2'b11, 0, q); check(q != fr0, "FRM cuenta");
-        bus(0, 0, 11'd2, 2'b11, 0, q); check(q == 0, "+4 se lee 0");
-        check(!irq, "sin IE no pide");
-        bus(0, 1, 11'd0, 2'b01, 16'o000300, q);                // IE con VBL a 1: pide
-        @(posedge clk) #1; check(irq, "IE con VBL a 1 pide");
+        bus(0, 0, 11'd0, 2'b11, 0, q); check(q == 16'o000200, "VBL after the retrace");
+        bus(0, 0, 11'd1, 2'b11, 0, q); check(q != fr0, "FRM counts");
+        bus(0, 0, 11'd2, 2'b11, 0, q); check(q == 0, "+4 reads 0");
+        check(!irq, "no request without IE");
+        bus(0, 1, 11'd0, 2'b01, 16'o000300, q);                // IE with VBL at 1: requests
+        @(posedge clk) #1; check(irq, "IE with VBL at 1 requests");
         @(posedge clk) #1 irq_ack = 1; @(posedge clk) #1 irq_ack = 0;
-        @(posedge clk) #1; check(!irq, "el ack retira la petición");
-        bus(0, 1, 11'd0, 2'b01, 16'o000100, q);                // borra VBL
+        @(posedge clk) #1; check(!irq, "ack withdraws the request");
+        bus(0, 1, 11'd0, 2'b01, 16'o000100, q);                // clears VBL
         wait (irq);
-        check(dut.flag, "VBL pide con IE");
+        check(dut.flag, "VBL requests with IE");
         bus(0, 1, 11'd0, 2'b01, 16'o000000, q);
-        @(posedge clk) #1; check(!irq, "quitar IE retira la petición");
+        @(posedge clk) #1; check(!irq, "clearing IE withdraws request");
 
-        // Caracteres de usuario: los 64 por UDAT (UADR avanza solo), relectura
+        // User-defined characters: all 64 through UDAT (UADR auto-increments), read back
         bus(0, 1, 11'd2, 2'b11, 16'd0, q);
         for (i = 0; i < 512; i = i + 1) begin
             um[i] = i * 37 + 5;
             bus(0, 1, 11'd3, 2'b01, {8'd0, um[i]}, q);
         end
-        bus(0, 0, 11'd2, 2'b11, 0, q); check(q == 16'd0, "UADR da la vuelta (9 bits)");
+        bus(0, 0, 11'd2, 2'b11, 0, q); check(q == 16'd0, "UADR wraps around (9 bits)");
         for (i = 0; i < 512; i = i + 1) begin
             bus(0, 0, 11'd3, 2'b11, 0, q);
             if (q !== {8'd0, um[i]}) begin
                 errors = errors + 1;
-                if (errors < 5) $display("ERROR: UDAT %0d = %h, esperado %h", i, q, um[i]);
+                if (errors < 5) $display("ERROR: UDAT %0d = %h, expected %h", i, q, um[i]);
             end
         end
-        bus(0, 1, 11'd2, 2'b11, 16'd26, q);             // carácter 3 (C3), fila 2
-        bus(0, 0, 11'd3, 2'b11, 0, q); check(q == {8'd0, um[26]}, "UDAT en UADR = 26");
-        bus(0, 0, 11'd2, 2'b11, 0, q); check(q == 16'd27, "UADR avanza al leer UDAT");
-        bus(0, 1, 11'd0, 2'b01, 16'o000001, q);         // UCH: C0-FF de la RAM
-        bus(0, 0, 11'd0, 2'b11, 0, q); check(q[0], "UCH se lee");
-        f = $fopen("vga_usuario.txt", "w");
+        bus(0, 1, 11'd2, 2'b11, 16'd26, q);             // character 3 (C3), row 2
+        bus(0, 0, 11'd3, 2'b11, 0, q); check(q == {8'd0, um[26]}, "UDAT at UADR = 26");
+        bus(0, 0, 11'd2, 2'b11, 0, q); check(q == 16'd27, "UADR advances on UDAT read");
+        bus(0, 1, 11'd0, 2'b01, 16'o000001, q);         // UCH: C0-FF from RAM
+        bus(0, 0, 11'd0, 2'b11, 0, q); check(q[0], "UCH reads back");
+        f = $fopen("vga_user.txt", "w");
         for (i = 0; i < 512; i = i + 1) $fwrite(f, "%02x\n", um[i]);
         $fclose(f);
 
-        // Dos cuadros de la salida VGA, desde el principio de uno
-        fd = $fopen("vga_muestras.txt", "w");
-        // Mientras, la CPU lee la pantalla sin parar (comparte la puerta de lectura)
+        // Two frames of VGA output, from the start of one
+        fd = $fopen("vga_samples.txt", "w");
+        // Meanwhile, the CPU reads the screen nonstop (it shares the read port)
         wait (dut.hc == 0 && dut.vc == 0);
         @(negedge clk) dump = 1;
-        while (ndump < 2 * 800 * 525 + 800) begin      // y una línea más (la tubería)
+        while (ndump < 2 * 800 * 525 + 800) begin      // plus one more line (the pipeline)
             i = {$random} % 1200;
             bus(1, 0, i, 2'b11, 0, q);
             if (q !== mem[i]) begin
                 errors = errors + 1;
-                if (errors < 5) $display("ERROR: lectura de la pantalla con la VGA en marcha");
+                if (errors < 5) $display("ERROR: screen read with the VGA running");
             end
         end
         @(negedge clk) dump = 0;
         $fclose(fd);
 
-        if (errors == 0) $display("PASS: bus y registros de la VGA");
-        else             $display("FAIL: %0d errores", errors);
+        if (errors == 0) $display("PASS: VGA bus and registers");
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

@@ -1,10 +1,10 @@
-"""Modelo de referencia de la ALU del uPDP-11.
+"""Reference model of the uPDP-11 ALU.
 
-Escrito de forma independiente al RTL, siguiendo las expresiones de SIMH
-(PDP11/pdp11_cpu.c). La convención de operandos es la del RTL:
-a = fuente (src), b = destino (src2 en SIMH).
+Written independently of the RTL, following the SIMH expressions
+(PDP11/pdp11_cpu.c). The operand convention is the RTL's:
+a = source (src), b = destination (src2 in SIMH).
 
-alu(op, byte, a, b, cc) -> (y, cc_out, cc_we), con cc = (N<<3)|(Z<<2)|(V<<1)|C.
+alu(op, byte, a, b, cc) -> (y, cc_out, cc_we), with cc = (N<<3)|(Z<<2)|(V<<1)|C.
 """
 
 OPS = [
@@ -22,8 +22,8 @@ def alu(op, byte, a, b, cc):
         byte = 0
     m = 0o377 if byte else 0o177777
     sign = 0o200 if byte else 0o100000
-    mn = 0o200 if byte else 0o100000    # valor mínimo negativo
-    mx = 0o177 if byte else 0o77777     # valor máximo positivo
+    mn = 0o200 if byte else 0o100000    # most negative value
+    mx = 0o177 if byte else 0o77777     # most positive value
 
     N = (cc >> 3) & 1
     Z = (cc >> 2) & 1
@@ -138,7 +138,7 @@ def alu(op, byte, a, b, cc):
     else:
         raise ValueError(name)
 
-    # Mezcla del resultado en modo byte (convención del RTL)
+    # Merge the result in byte mode (RTL convention)
     if byte:
         if name == "MOV":
             y = (0o177400 | dst) if dst & 0o200 else dst

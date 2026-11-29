@@ -1,4 +1,4 @@
-// tb_alu.v - Compara la ALU contra los vectores del modelo de referencia
+// tb_alu.v - Checks the ALU against the reference model's vectors
 `timescale 1ns/1ps
 `include "updp11_defs.vh"
 
@@ -26,7 +26,7 @@ module tb_alu;
             path = "alu_vectors.hex";
         fd = $fopen(path, "r");
         if (fd == 0) begin
-            $display("FAIL: no se puede abrir %0s", path);
+            $display("FAIL: cannot open %0s", path);
             $finish;
         end
         n = 0;
@@ -45,7 +45,7 @@ module tb_alu;
             if (y !== exp_y || cc_out !== exp_cc || cc_we !== exp_we) begin
                 errors = errors + 1;
                 if (errors <= 20)
-                    $display("ERROR op=%0d byte=%0d a=%06o b=%06o cc=%b : y=%06o cc=%b we=%b, esperado y=%06o cc=%b we=%b",
+                    $display("ERROR op=%0d byte=%0d a=%06o b=%06o cc=%b : y=%06o cc=%b we=%b, expected y=%06o cc=%b we=%b",
                              op, byte_op, a, b, cc_in, y, cc_out, cc_we, exp_y, exp_cc, exp_we);
             end
             n = n + 1;
@@ -53,11 +53,11 @@ module tb_alu;
         end
         $fclose(fd);
         if (n == 0)
-            $display("FAIL: no se leyeron vectores");
+            $display("FAIL: no vectors read");
         else if (errors == 0)
-            $display("PASS: %0d vectores", n);
+            $display("PASS: %0d vectors", n);
         else
-            $display("FAIL: %0d errores en %0d vectores", errors, n);
+            $display("FAIL: %0d errors in %0d vectors", errors, n);
         $finish;
     end
 endmodule

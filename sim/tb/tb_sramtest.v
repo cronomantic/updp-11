@@ -1,8 +1,8 @@
-// tb_sramtest.v - boards/xyloni_sramtest/sramtest.v contra el modelo de la 23AA02M
+// tb_sramtest.v - boards/xyloni_sramtest/sramtest.v against the 23AA02M model
 //
-// Decodifica la salida serie (115200 a 31,25 MHz) y la escribe; con
-// -DSIN_SCK el SCK no llega a la SRAM (como un cable suelto) para ver el
-// mensaje de fallo.
+// Decodes the serial output (115200 at 31.25 MHz) and prints it; with
+// -DSIN_SCK ("no SCK") SCK does not reach the SRAM (like a loose wire), to
+// see the failure message.
 `timescale 1ns/1ps
 
 module tb_sramtest;
@@ -19,7 +19,7 @@ module tb_sramtest;
         .sram_sio_i(sio)
     );
 
-    // Pines con pull-up débil, como en la FPGA
+    // Pins with weak pull-ups, as in the FPGA
     assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
     assign #1 sio[1] = sio_oe[1] ? sio_o[1] : 1'bz;
     assign #1 sio[2] = sio_oe[2] ? sio_o[2] : 1'bz;
@@ -43,7 +43,7 @@ module tb_sramtest;
     end
 
     initial begin
-        #70_000_000;                    // 70 ms: una vuelta
+        #70_000_000;                    // 70 ms: one pass
         $display("LED = %b", led);
         $finish;
     end

@@ -1,24 +1,24 @@
-// updp11_timer.v - Temporizador programable (KW11-P simplificado), esclavo Wishbone
+// updp11_timer.v - Programmable timer (simplified KW11-P), Wishbone slave
 //
-// Contador descendente de 16 bits con prescaler. Registros (ventana de 8 bytes):
-//   +0 CSR  bit 0    RUN: contando. Al ponerlo (de 0 a 1) se carga la cuenta
-//                    desde CSB y el prescaler vuelve a empezar
-//           bit 1    REP: al terminar, recarga desde CSB y sigue; sin REP, para
-//                    (RUN a 0) con la cuenta a 0
-//           bits 3:2 prescaler: un paso cada 1, 8, 64 o 1024 ciclos de reloj
-//           bit 5    OUT: salida de onda; cambia en cada fin de cuenta (se
-//                    puede escribir para fijar el nivel)
-//           bit 6    IE: con IE, el fin de cuenta pide una interrupción
-//                    (también si DONE ya estaba a 1 al poner IE)
-//           bit 7    DONE: fin de cuenta; se borra escribiendo 0
-//           bit 15   OVF: fin de cuenta con DONE todavía a 1 (una
-//                    interrupción perdida); se borra escribiendo 0
-//   +2 CSB  valor de recarga (se lee lo escrito); escribirlo carga también
-//           la cuenta
-//   +4 CTR  cuenta actual (solo lectura)
-//   +6      se lee 0
-// Periodo: CSB pasos (CSB = 0: 65536). Fin de cuenta al pasar de 1 a 0 (o de
-// 1 a CSB con REP).
+// 16-bit down counter with prescaler. Registers (8-byte window):
+//   +0 CSR  bit 0    RUN: counting. Setting it (0 to 1) loads the count
+//                    from CSB and restarts the prescaler
+//           bit 1    REP: on terminal count, reload from CSB and keep going;
+//                    without REP, stop (RUN to 0) with the count at 0
+//           bits 3:2 prescaler: one step every 1, 8, 64 or 1024 clock cycles
+//           bit 5    OUT: wave output; toggles on every terminal count (can
+//                    be written to set the level)
+//           bit 6    IE: with IE, terminal count requests an interrupt
+//                    (also if DONE was already 1 when IE is set)
+//           bit 7    DONE: terminal count; cleared by writing 0
+//           bit 15   OVF: terminal count with DONE still 1 (a lost
+//                    interrupt); cleared by writing 0
+//   +2 CSB  reload value (reads back what was written); writing it also
+//           loads the count
+//   +4 CTR  current count (read only)
+//   +6      reads 0
+// Period: CSB steps (CSB = 0: 65536). Terminal count when going from 1 to 0
+// (or from 1 to CSB with REP).
 
 module updp11_timer (
     input  wire        clk,
@@ -38,7 +38,7 @@ module updp11_timer (
     output reg         irq,
     input  wire        irq_ack,
 
-    output wire        tout              // salida de onda (bit OUT)
+    output wire        tout              // wave output (OUT bit)
 );
 
     reg  [15:0] csb, ctr;
@@ -59,7 +59,7 @@ module updp11_timer (
                                (ps == 2'd1 && pre[2:0] == 3'h7) ||
                                (ps == 2'd2 && pre[5:0] == 6'h3F) ||
                                (ps == 2'd3 && pre == 10'h3FF));
-    wire        ev   = step && (ctr == 16'd1);         // fin de cuenta
+    wire        ev   = step && (ctr == 16'd1);         // terminal count
 
     wire        ie_n   = (wlo && wcsr) ? dat_i[6] : ie;
     wire        done_n = ev | ((wlo && wcsr) ? (done & dat_i[7]) : done);
@@ -91,7 +91,7 @@ module updp11_timer (
             end
             if (ev && done) ovf <= 1'b1;
 
-            // Escrituras (después: ganan a la cuenta)
+            // Writes (last: they win over counting)
             if (wcsb && (wlo || whi)) begin
                 csb <= csb_n;
                 ctr <= csb_n;
@@ -101,7 +101,7 @@ module updp11_timer (
                 rep <= dat_i[1];
                 ps  <= dat_i[3:2];
                 out <= dat_i[5];
-                if (dat_i[0] && !run) begin            // arranque
+                if (dat_i[0] && !run) begin            // start
                     ctr <= csb;
                     pre <= 10'd0;
                 end
@@ -110,8 +110,8 @@ module updp11_timer (
             ie   <= ie_n;
             done <= done_n;
 
-            // Petición: en cada fin de cuenta con IE, o al poner IE con DONE a
-            // 1; se retira con el ack, al quitar IE o al borrar DONE
+            // Request: on every terminal count with IE, or when IE is set with
+            // DONE at 1; withdrawn by the ack, by clearing IE or by clearing DONE
             if ((ev && ie_n) || (ie_n && !ie && done))  irq <= 1'b1;
             else if (irq_ack || !ie_n || !done_n)       irq <= 1'b0;
         end

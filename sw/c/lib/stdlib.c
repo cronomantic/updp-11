@@ -1,4 +1,4 @@
-/* stdlib.c - Utilidades de la libc del uPDP-11 */
+/* stdlib.c - Utilities of the uPDP-11 libc */
 #include <stdlib.h>
 
 int abs(int x) { return x < 0 ? -x : x; }

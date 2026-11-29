@@ -1,6 +1,6 @@
-"""Genera los vectores de prueba de la ALU a partir del modelo de referencia.
+"""Generate the ALU test vectors from the reference model.
 
-Formato de cada línea (hex, 72 bits):
+Format of each line (hex, 72 bits):
   op[7:0] byte[3:0] a[15:0] b[15:0] cc_in[3:0] y[15:0] cc_out[3:0] cc_we[3:0]
 """
 import os
@@ -44,7 +44,7 @@ def main(path):
             y, cco, we = alu(op, byte, a, b, cc)
             f.write(f"{op:02x}{byte:01x}{a:04x}{b:04x}{cc:01x}{y:04x}{cco:01x}{we:01x}\n")
             count += 1
-    print(f"{count} vectores -> {path}")
+    print(f"{count} vectors -> {path}")
     return count
 
 

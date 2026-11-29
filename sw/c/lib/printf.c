@@ -1,12 +1,12 @@
-/* printf.c - printf pequeño de la libc del uPDP-11
+/* printf.c - Small printf of the uPDP-11 libc
  *
- * Conversiones: %d %i %u %o %x %X %c %s %p %%, con "l" (long), ancho, "-"
- * (a la izquierda) y "0" (relleno con ceros). Sin coma flotante.
+ * Conversions: %d %i %u %o %x %X %c %s %p %%, with "l" (long), width, "-"
+ * (left-justified) and "0" (zero padding). No floating point.
  */
 #include <stdio.h>
 
 struct out {
-    char *buf;                          /* 0: a la consola */
+    char *buf;                          /* 0: to the console */
     size_t size, len;
 };
 
@@ -112,7 +112,7 @@ static int format(struct out *o, const char *fmt, va_list ap)
         case 0:
             fmt--;
             continue;
-        default:                        /* %% y desconocidas: tal cual */
+        default:                        /* %% and unknown ones: as is */
             tmp[0] = c;
             n = 1;
             break;

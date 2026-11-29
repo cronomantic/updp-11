@@ -1,16 +1,16 @@
-"""Construye el bitstream de una placa con Efinity (flujo completo).
+"""Build a board's bitstream with Efinity (full flow).
 
-Uso:
+Usage:
   python tools/efx_build.py [xyloni]
 
-Pasos, en boards/<placa>/:
-  1. Ensambla el monitor y genera monitor_lo.hex / monitor_hi.hex (ROM), y la
-     fuente de la pantalla (font.hex, tools/font.py).
-  2. Crea <proyecto>.peri.xml a partir de <proyecto>.isf (API de Efinity).
-  3. Ejecuta efx_run --flow compile (síntesis, colocación y rutado, bitstream).
-  4. Resume recursos y tiempos (outflow/).
+Steps, in boards/<board>/:
+  1. Assemble the monitor and generate monitor_lo.hex / monitor_hi.hex (ROM),
+     and the screen font (font.hex, tools/font.py).
+  2. Create <project>.peri.xml from <project>.isf (Efinity API).
+  3. Run efx_run --flow compile (synthesis, place and route, bitstream).
+  4. Summarise resources and timing (outflow/).
 
-Busca Efinity en EFINITY_HOME o en la versión más reciente de C:\\Efinity.
+Looks for Efinity in EFINITY_HOME or in the most recent version in C:\\Efinity.
 """
 
 import os
@@ -27,7 +27,7 @@ BOARDS = {
     "xyloni": {"project": "updp11_xyloni", "device": "T8F81",
                "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/xyloni"]),
                "font": True},
-    # Prueba aislada de la SRAM serie (sin CPU): docs/soc.md §6.5
+    # Standalone serial SRAM test (no CPU): docs/soc.md §6.5
     "xyloni_sramtest": {"project": "sramtest", "device": "T8F81", "rom": None},
 }
 
@@ -40,13 +40,13 @@ design = DesignAPI(True)
 design.create(proj, device, outdir)
 ok, issues = design.import_design(isf)
 if not ok:
-    print("ERROR importando", isf)
+    print("ERROR importing", isf)
     for i in issues:
         print("  ", {k: str(v) for k, v in vars(i).items()})
     sys.exit(1)
 design.generate(enable_bitstream=False)
 design.save()
-print("peri.xml generado")
+print("peri.xml generated")
 '''
 
 
@@ -82,7 +82,7 @@ def summary(bdir, proj):
     fmax = None
     if os.path.isfile(timing):
         t = open(timing, encoding="utf-8", errors="replace").read()
-        # "Setup (Max) Clock Relationship": reloj, reloj, restricción, margen
+        # "Setup (Max) Clock Relationship": clock, clock, constraint, slack
         m = re.search(r"Setup \(Max\) Clock Relationship.*?^\s*clk\s+clk\s+([\d.]+)\s+(-?[\d.]+)",
                       t, re.S | re.M)
         if m:
@@ -105,12 +105,12 @@ def main():
         src, base, words, prefix, inc = cfg["rom"]
         used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix),
                               [os.path.join(ROOT, d) for d in inc])
-        print(f"ROM: {src}: {used} de {words} palabras")
-    if cfg.get("font"):                   # fuente de la pantalla de texto (updp11_vga)
+        print(f"ROM: {src}: {used} of {words} words")
+    if cfg.get("font"):                   # text screen font (updp11_vga)
         import font
-        data, names = font.leer()
-        font.escribir_hex(os.path.join(bdir, "font.hex"), data)
-        print(f"Fuente: {len(names)} caracteres")
+        data, names = font.read()
+        font.write_hex(os.path.join(bdir, "font.hex"), data)
+        print(f"Font: {len(names)} characters")
 
     # 2. peri.xml
     script = os.path.join(bdir, "outflow_peri.py")
@@ -121,27 +121,27 @@ def main():
               os.path.join(bdir, proj + ".isf").replace("\\", "/")], bdir, env, log)
     os.remove(script)
     if rc != 0:
-        print(f"ERROR creando el peri.xml (ver {log}):\n{tail(log)}")
+        print(f"ERROR creating the peri.xml (see {log}):\n{tail(log)}")
         return 1
-    print("Interfaz: " + proj + ".peri.xml")
+    print("Interface: " + proj + ".peri.xml")
 
-    # 3. Compilación
+    # 3. Compilation
     log = os.path.join(bdir, "outflow", "build.log")
-    print("Compilando con Efinity (puede tardar unos minutos)...")
+    print("Compiling with Efinity (this may take a few minutes)...")
     rc = run([py, home + "/scripts/efx_run.py", proj + ".xml", "--flow", "compile"], bdir, env, log)
     if rc != 0:
-        print(f"ERROR en la compilación (ver {log}):\n{tail(log)}")
+        print(f"ERROR in the compilation (see {log}):\n{tail(log)}")
         return 1
 
-    # 4. Resumen
+    # 4. Summary
     res, fmax = summary(bdir, proj)
-    print("Recursos:", ", ".join(f"{k}={v}" for k, v in res.items()))
+    print("Resources:", ", ".join(f"{k}={v}" for k, v in res.items()))
     if fmax:
-        estado = "cumple" if fmax[2] >= 0 else "NO cumple"
-        print(f"Reloj clk: objetivo {fmax[0]:.2f} MHz, máximo {fmax[1]:.2f} MHz "
-              f"(margen {fmax[2]:+.3f} ns, {estado})")
+        state = "met" if fmax[2] >= 0 else "NOT met"
+        print(f"Clock clk: target {fmax[0]:.2f} MHz, maximum {fmax[1]:.2f} MHz "
+              f"(slack {fmax[2]:+.3f} ns, {state})")
     else:
-        print("No encuentro el fmax en outflow/*.timing.rpt")
+        print("fmax not found in outflow/*.timing.rpt")
     for ext in (".bit", ".hex"):
         p = os.path.join(bdir, "outflow", proj + ext)
         if os.path.isfile(p):

@@ -1,12 +1,12 @@
-"""Síntesis por bloques con Efinity (solo la etapa de mapeo) para medir recursos.
+"""Per-block synthesis with Efinity (mapping stage only) to measure resources.
 
-Uso:
-  python tools/efx_synth.py              # todos los bloques
-  python tools/efx_synth.py alu decode   # solo esos
+Usage:
+  python tools/efx_synth.py              # all blocks
+  python tools/efx_synth.py alu decode   # only those
 
-Busca Efinity en EFINITY_HOME o, si no está definida, la versión más reciente
-de C:\\Efinity\\<versión>. Los resultados quedan en sim/build/efx/<bloque>/.
-El dispositivo es el de la Xyloni: Trion T8F81 (grado C2).
+Looks for Efinity in EFINITY_HOME or, if it is not set, the most recent version
+in C:\\Efinity\\<version>. The results are left in sim/build/efx/<block>/.
+The device is the Xyloni's: Trion T8F81 (C2 grade).
 """
 import glob
 import os
@@ -23,7 +23,7 @@ FAMILY = "Trion"
 DEVICE = "T8F81"
 DEVICE_LES = 7384
 
-# bloque -> (módulo top, ficheros)
+# block -> (top module, files)
 BLOCKS = {
     "alu":     ("updp11_alu",     ["rtl/core/updp11_alu.v"]),
     "regfile": ("updp11_regfile", ["rtl/core/updp11_regfile.v"]),
@@ -31,7 +31,7 @@ BLOCKS = {
     "fetch":   ("updp11_fetch",   ["rtl/core/updp11_fetch.v"]),
     "ea":      ("updp11_ea",      ["rtl/core/updp11_ea.v"]),
     "decode":  ("updp11_decode",  ["rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v"]),
-    # Unidad EIS: (MUL_HW, DIV_BITS, SHIFT_BARREL)
+    # EIS unit: (MUL_HW, DIV_BITS, SHIFT_BARREL)
     "eis":         ("updp11_eis", ["rtl/core/updp11_eis.v"]),
     "eis_iter":    ("updp11_eis", ["rtl/core/updp11_eis.v"], (0, 1, 0)),
     "eis_fast":    ("updp11_eis", ["rtl/core/updp11_eis.v"], (1, 2, 1)),
@@ -43,7 +43,7 @@ BLOCKS = {
                       "rtl/core/updp11_fetch.v", "rtl/core/updp11_ea.v",
                       "rtl/core/updp11_decode.v", "rtl/core/updp11_eis.v", "rtl/core/updp11_core.v",
                       "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v"]),
-    # SoC: caché de la SRAM serie
+    # SoC: serial SRAM cache
     "cache":   ("updp11_cache",   ["rtl/soc/updp11_cache.v"]),
     "cache_1k":  ("updp11_cache", ["rtl/soc/updp11_cache.v"], {"KB": 1}),
     "cache_2k":  ("updp11_cache", ["rtl/soc/updp11_cache.v"], {"KB": 2}),
@@ -68,7 +68,7 @@ def efinity_home():
     cands = sorted(glob.glob(r"C:\Efinity\*"))
     cands = [c for c in cands if os.path.isfile(os.path.join(c, "bin", "efx_map.exe"))]
     if not cands:
-        sys.exit("No se encuentra Efinity: define EFINITY_HOME")
+        sys.exit("Efinity not found: set EFINITY_HOME")
     return cands[-1].replace("\\", "/")
 
 
@@ -131,7 +131,7 @@ CACHE_WRAP = """module updp11_cache_w (
 endmodule
 """
 
-# módulo con parámetros -> (plantilla del envoltorio, top del envoltorio)
+# module with parameters -> (wrapper template, wrapper top)
 WRAPS = {"updp11_eis": (EIS_WRAP, "updp11_eis_w"), "updp11_cache": (CACHE_WRAP, "updp11_cache_w")}
 
 
@@ -140,10 +140,10 @@ def synth(name, home):
     wd = os.path.join(OUT, name)
     shutil.rmtree(wd, ignore_errors=True)
     os.makedirs(os.path.join(wd, "outflow"))
-    if top == "updp11_vga":                 # la fuente de la pantalla, junto al proyecto
+    if top == "updp11_vga":                 # the screen font, next to the project
         import font
-        font.escribir_hex(os.path.join(wd, "font.hex"), font.leer()[0])
-    if len(BLOCKS[name]) > 2:               # variante con parámetros: envoltorio
+        font.write_hex(os.path.join(wd, "font.hex"), font.read()[0])
+    if len(BLOCKS[name]) > 2:               # variant with parameters: wrapper
         tmpl, wtop = WRAPS[top]
         wrap = os.path.join(wd, "wrap.v")
         with open(wrap, "w") as f:
@@ -158,7 +158,7 @@ def synth(name, home):
     if r.returncode != 0 or not os.path.isfile(rpt):
         log = os.path.join(wd, "outflow", top + ".err.log")
         err = open(log, errors="replace").read() if os.path.isfile(log) else r.stdout[-2000:]
-        print(f"{name}: ERROR de síntesis\n{err}")
+        print(f"{name}: synthesis ERROR\n{err}")
         return None
     return parse_report(rpt)
 
@@ -166,12 +166,12 @@ def synth(name, home):
 def main():
     names = sys.argv[1:] or list(BLOCKS)
     home = efinity_home()
-    print(f"Efinity: {home}  dispositivo: {FAMILY} {DEVICE} ({DEVICE_LES} LEs)\n")
-    print(f"{'bloque':10} {'LUT4':>6} {'ADD':>5} {'FF':>5} {'RAM5K':>6} {'MULT':>5}")
+    print(f"Efinity: {home}  device: {FAMILY} {DEVICE} ({DEVICE_LES} LEs)\n")
+    print(f"{'block':10} {'LUT4':>6} {'ADD':>5} {'FF':>5} {'RAM5K':>6} {'MULT':>5}")
     tot = {}
     for n in names:
         if n not in BLOCKS:
-            sys.exit(f"Bloque desconocido: {n} (hay: {', '.join(BLOCKS)})")
+            sys.exit(f"Unknown block: {n} (available: {', '.join(BLOCKS)})")
         res = synth(n, home)
         if res is None:
             continue

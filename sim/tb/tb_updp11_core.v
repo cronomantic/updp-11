@@ -1,35 +1,35 @@
-// tb_updp11_core.v - Ejecuta programas en updp11_core y vuelca su traza
+// tb_updp11_core.v - Runs programs on updp11_core and dumps their trace
 //
-// Memoria de 64 KB con dos puertos esclavo Wishbone B4 pipelined (ibus y
-// dbus) sobre el mismo contenido, cada uno con stall y latencia aleatorios
-// (respuestas en orden). Para cada programa k:
-//   - carga prog_<k>.hex y prog_<k>.init (R0..R6, PSW) por la puerta trasera,
-//   - ejecuta hasta HALT (o tiempo agotado),
-//   - escribe trace_<k>.txt:
-//       "T pc r0..r6 psw"  por instrucción retirada (o secuencia de trap)
-//       "R"                al subir la petición de interrupción
-//       "I vec pri"        al aceptar el core una interrupción
-//       "S ..."            estado final, pulsos de RESET y rendimiento
-//   - escribe mem_<k>.out con la memoria final.
-// La comparación con el modelo la hacen core_check.py y directed_check.py.
+// 64 KB memory with two pipelined Wishbone B4 slave ports (ibus and dbus)
+// over the same contents, each with random stall and latency (responses in
+// order). For each program k:
+//   - loads prog_<k>.hex and prog_<k>.init (R0..R6, PSW) through the back door,
+//   - runs until HALT (or timeout),
+//   - writes trace_<k>.txt:
+//       "T pc r0..r6 psw"  per retired instruction (or trap sequence)
+//       "R"                when the interrupt request rises
+//       "I vec pri"        when the core accepts an interrupt
+//       "S ..."            final state, RESET pulses and performance
+//   - writes mem_<k>.out with the final memory.
+// core_check.py and directed_check.py compare against the model.
 //
-// Con -DUNIFIED se prueba updp11_core_unified: su único puerto va al esclavo
-// de datos (que ve todo: instrucciones y datos).
+// With -DUNIFIED it tests updp11_core_unified: its single port goes to the
+// data slave (which sees everything: instructions and data).
 //
-// Con +devices=1 hay además dispositivos de prueba:
-//   - 177000-177377 (FE00-FEFF): memoria inexistente, responde con err
-//     (también en ibus).
-//   - 177400 (FF00): generador de interrupciones. Escribir una palabra v
-//     programa una petición dentro de v[15:4] ciclos con prioridad v[2:0];
-//     el vector es la palabra de 177402 (FF02). La petición se mantiene hasta
-//     que el core la acepta. Ambas direcciones se escriben también en memoria.
+// With +devices=1 there are also test devices:
+//   - 177000-177377 (FE00-FEFF): nonexistent memory, responds with err
+//     (also on ibus).
+//   - 177400 (FF00): interrupt generator. Writing a word v schedules a
+//     request within v[15:4] cycles with priority v[2:0]; the vector is the
+//     word at 177402 (FF02). The request is held until the core accepts it.
+//     Both addresses are also written to memory.
 `timescale 1ns/1ps
 
 module tb_updp11_core;
     parameter N_PROGS   = 40;
-    parameter FAST      = 0;        // 1 = sin stall y latencia 1 (rendimiento)
+    parameter FAST      = 0;        // 1 = no stall and latency 1 (performance)
     parameter MAX_CYC   = 200000;
-    parameter START_PC  = 16'o001000;   // dirección de arranque de los programas
+    parameter START_PC  = 16'o001000;   // start address of the programs
     localparam QN = 16;
 
     reg clk = 0, rst = 1;
@@ -47,7 +47,7 @@ module tb_updp11_core;
     wire        irq_ack, halted, waiting, bus_init;
 
 `ifdef UNIFIED
-    // Un único puerto: va al esclavo de datos; el de instrucciones queda sin uso
+    // A single port: it goes to the data slave; the instruction slave is unused
     `define CORE dut.core
     assign i_cyc = 1'b0;
     assign i_stb = 1'b0;
@@ -82,14 +82,14 @@ module tb_updp11_core;
 
     reg [15:0] mem [0:32767];
     integer    devices, cyc;
-    integer    nxm_lo, nxm_hi;          // +nxm_lo/+nxm_hi: otra zona sin memoria (bytes, octal)
+    integer    nxm_lo, nxm_hi;          // +nxm_lo/+nxm_hi: another area without memory (bytes, octal)
 
     function nxm(input [15:1] a);
         nxm = ((devices != 0) && (a >= 15'h7F00) && (a < 15'h7F80)) ||
               ({a, 1'b0} >= nxm_lo && {a, 1'b0} < nxm_hi);
     endfunction
 
-    // ---------------- Esclavo ibus ----------------
+    // ---------------- ibus slave ----------------
     reg [15:0] iq_d [0:QN-1];
     reg        iq_e [0:QN-1];
     integer    iq_r [0:QN-1];
@@ -115,12 +115,12 @@ module tb_updp11_core;
         end
     end
 
-    // ---------------- Esclavo dbus ----------------
+    // ---------------- dbus slave ----------------
     reg [15:0] dq_d [0:QN-1];
     reg        dq_e [0:QN-1];
     integer    dq_r [0:QN-1];
     integer    dq_h, dq_t;
-    integer    irq_cnt;                 // ciclos hasta la petición (-1 = nada)
+    integer    irq_cnt;                 // cycles until the request (-1 = none)
     always @(posedge clk) begin
         if (rst) begin
             dq_h = 0; dq_t = 0; d_ack <= 0; d_err <= 0; d_stall <= 0;
@@ -152,7 +152,7 @@ module tb_updp11_core;
             end
             d_stall <= FAST ? 1'b0 : (({$random} % 4) == 0);
 
-            // Generador de interrupciones
+            // Interrupt generator
             if (irq_ack) irq_req <= 0;
             if (irq_cnt == 0) begin
                 irq_req <= 1;
@@ -163,7 +163,7 @@ module tb_updp11_core;
         end
     end
 
-    // ---------------- Programas ----------------
+    // ---------------- Programs ----------------
     integer k, fd, fo, i, retired, uops, r, n_progs, resets, irqs;
     reg [1023:0] dir, fname;
     reg [15:0] init [0:7];
@@ -189,7 +189,7 @@ module tb_updp11_core;
             $sformat(fname, "%0s/trace_%0d.txt", dir, k);
             fo = $fopen(fname, "w");
 
-            // Reset, y estado inicial por la puerta trasera
+            // Reset, and initial state through the back door
             rst = 1;
             repeat (3) @(posedge clk);
             #1;
@@ -209,7 +209,7 @@ module tb_updp11_core;
                              `CORE.x_pc, `CORE.x_kind, `CORE.x_op, `CORE.x_rd, `CORE.x_rs1, `CORE.x_rs2, `CORE.x_a_imm,
                              `CORE.x_b_imm, `CORE.fa, `CORE.fb, `CORE.x_hold, `CORE.ld_haz);
                 if (`CORE.dec.start && `CORE.dec.fetch_bad)
-                    $display("  ID trap de fetch: q_pc=%h q_err=%b q_valid=%b", `CORE.q_pc, `CORE.q_err, `CORE.q_valid);
+                    $display("  ID fetch trap: q_pc=%h q_err=%b q_valid=%b", `CORE.q_pc, `CORE.q_err, `CORE.q_valid);
                 if (`CORE.fl_q)
                     $display("  FL redir=%b trap=%b pc=%h tpc=%h tipc=%h", `CORE.fl_redir, `CORE.fl_trap, `CORE.fl_pc, `CORE.fl_tpc, `CORE.fl_tipc);
                 if (`CORE.w_fire)
@@ -224,7 +224,7 @@ module tb_updp11_core;
                     irqs = irqs + 1;
                 end
                 if (`CORE.w_fire && `CORE.w_last_q) begin
-                    rpc = `CORE.w_pc;             // antes de que W avance
+                    rpc = `CORE.w_pc;             // before W advances
                     #1;
                     $fdisplay(fo, "T %h %h %h %h %h %h %h %h %h", rpc,
                               `CORE.rf.regs[0], `CORE.rf.regs[1], `CORE.rf.regs[2],
@@ -234,15 +234,15 @@ module tb_updp11_core;
                 end
                 if (halted) done = 1;
             end
-            // Vaciar respuestas pendientes de los esclavos
+            // Drain the slaves' pending responses
             repeat (8) @(posedge clk);
-            $fdisplay(fo, "S halted=%0d ciclos=%0d instrucciones=%0d uops=%0d resets=%0d irqs=%0d",
+            $fdisplay(fo, "S halted=%0d cycles=%0d instructions=%0d uops=%0d resets=%0d irqs=%0d",
                       halted, i, retired, uops, resets, irqs);
             $fclose(fo);
             $sformat(fname, "%0s/mem_%0d.out", dir, k);
             $writememh(fname, mem);
             if (k == 0 || k == n_progs - 1)
-                $display("programa %0d: %0d ciclos, %0d instrucciones, %0d uops, halted=%0d",
+                $display("program %0d: %0d cycles, %0d instructions, %0d uops, halted=%0d",
                          k, i, retired, uops, halted);
         end
         $display("DONE");

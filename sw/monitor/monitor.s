@@ -1,22 +1,22 @@
-; monitor.s - Monitor mínimo de la ROM del uPDP-11 (perfil PDP-11 clásico)
+; monitor.s - Minimal ROM monitor of the uPDP-11 (classic PDP-11 profile)
 ;
-; ROM en 174000-175777 (F800-FBFF). Usa la consola DL11 por sondeo (sin
-; interrupciones) y la zona alta de la RAM 017400-017777 (1F00-1FFF) para su
-; pila y su búfer de línea.
+; ROM at 174000-175777 (F800-FBFF). Uses the DL11 console by polling (no
+; interrupts) and the top of RAM 017400-017777 (1F00-1FFF) for its stack and
+; its line buffer.
 ;
-; El monitor está en core.s; aquí, las entradas.
+; The monitor lives in core.s; here, the entry points.
 ;
-; Entradas:
-;   174000 (F800)  arranque en frío (tras reset)
-;   174002 (F802)  vuelta al monitor sin mensaje de bienvenida: un programa
-;                  puede acabar con  JMP @#174002
+; Entry points:
+;   174000 (F800)  cold start (after reset)
+;   174002 (F802)  return to the monitor without the banner: a program can
+;                  end with  JMP @#174002
 ;
-; Órdenes (una por línea; mayúsculas o minúsculas):
-;   E dir [n]          examina n palabras (1 por defecto)
-;   D dir v1 v2 ...    deposita palabras consecutivas
-;   G dir              ejecuta en dir (SP = 017400)
-; Los números son octales; con prefijo 0x, hexadecimales. Cada palabra se
-; muestra en octal y en hexadecimal:  001000: 012700 15C0
+; Commands (one per line; upper or lower case):
+;   E addr [n]         examine n words (1 by default)
+;   D addr v1 v2 ...   deposit consecutive words
+;   G addr             run at addr (SP = 017400)
+; Numbers are octal; with a 0x prefix, hexadecimal. Each word is shown in
+; octal and in hexadecimal:  001000: 012700 15C0
 
 RCSR = 177560
 RBUF = 177562

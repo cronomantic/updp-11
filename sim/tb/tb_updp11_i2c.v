@@ -1,12 +1,12 @@
-// tb_updp11_i2c.v - Maestro I²C contra un esclavo tipo EEPROM (dirección 50,
-// puntero de un byte) modelado aparte, en un bus de colector abierto.
-// Escritura de varios bytes, lectura con reinicio (START repetido), NACK de una
-// dirección que no existe, número de START y STOP, tiempo de SCL a 1, el
-// esclavo alargando el reloj (STRETCH) e interrupción.
+// tb_updp11_i2c.v - I2C master against an EEPROM-like slave (address 50,
+// one-byte pointer) modelled separately, on an open-collector bus.
+// Multi-byte write, read with restart (repeated START), NACK from an address
+// that does not exist, number of STARTs and STOPs, SCL high time, the slave
+// stretching the clock (STRETCH) and interrupt.
 `timescale 1ns/1ps
 
 module tb_updp11_i2c;
-    parameter STRETCH = 0;              // ns que el esclavo retiene SCL tras cada bit
+    parameter STRETCH = 0;              // ns the slave holds SCL low after each bit
     parameter DIV     = 3;
 
     reg clk = 0, rst = 1;
@@ -74,13 +74,13 @@ module tb_updp11_i2c;
         end
     endtask
 
-    // ---- Esclavo: EEPROM de 256 bytes en la dirección 50 (i2c_eeprom.v)
+    // ---- Slave: 256-byte EEPROM at address 50 (i2c_eeprom.v)
     wire s_scl_w, s_sda_w;
     i2c_eeprom #(.ADDR(7'h50), .STRETCH(STRETCH)) eep (
         .scl(scl), .sda(sda), .scl_low(s_scl_w), .sda_low(s_sda_w));
     always @* begin s_scl_low = s_scl_w; s_sda_low = s_sda_w; end
 
-    // SCL a 1: al menos dos cuartos de periodo
+    // SCL high: at least two quarter periods
     integer cyc_n = 0, t_hi = 0, short_hi = 0;
     always @(posedge clk) cyc_n <= cyc_n + 1;
     always @(posedge scl) t_hi = cyc_n;
@@ -94,74 +94,74 @@ module tb_updp11_i2c;
         repeat (3) @(posedge clk);
         @(negedge clk) rst = 0;
 
-        rd(0, d); check(d == {8'd0, DONE}, "CSR tras el reset");
-        rd(2, d); check(d == 16'h00FF, "DIV tras el reset");
-        check(scl && sda, "bus libre tras el reset");
+        rd(0, d); check(d == {8'd0, DONE}, "CSR after reset");
+        rd(2, d); check(d == 16'h00FF, "DIV after reset");
+        check(scl && sda, "bus free after reset");
         wr(2, 2'b01, DIV);
 
-        // Escribir 5 bytes desde la dirección 20
-        send(8'hA0, START);  check(!(csr & RXNAK), "ACK a la dirección");
-        send(8'h20, 0);      check(!(csr & RXNAK), "ACK al puntero");
+        // Write 5 bytes from address 20
+        send(8'hA0, START);  check(!(csr & RXNAK), "ACK to the address");
+        send(8'h20, 0);      check(!(csr & RXNAK), "ACK to the pointer");
         for (i = 0; i < 5; i = i + 1) begin
             send(8'h31 + i * 8'h11, (i == 4) ? STOP : 8'd0);
-            check(!(csr & RXNAK), "ACK a un dato");
+            check(!(csr & RXNAK), "ACK to a data byte");
         end
-        check(scl && sda, "bus libre tras STOP");
+        check(scl && sda, "bus free after STOP");
         for (i = 0; i < 5; i = i + 1)
-            check(eep.mem[8'h20 + i] == 8'h31 + i * 8'h11, "dato escrito en la EEPROM");
-        check(eep.mem[8'h25] == 8'hEE && eep.mem[8'h1F] == 8'hEE, "solo esos bytes");
+            check(eep.mem[8'h20 + i] == 8'h31 + i * 8'h11, "data written to the EEPROM");
+        check(eep.mem[8'h25] == 8'hEE && eep.mem[8'h1F] == 8'hEE, "only those bytes");
 
-        // Leer 5 bytes desde 20 (puntero y START repetido)
+        // Read 5 bytes from 20 (pointer and repeated START)
         for (i = 0; i < 5; i = i + 1) eep.mem[8'h20 + i] = 8'h80 ^ (i * 8'h35);
         ns0 = eep.nstart; np0 = eep.nstop;
         send(8'hA0, START);
         send(8'h20, 0);
-        send(8'hA1, START);  check(!(csr & RXNAK), "ACK a la dirección de lectura");
+        send(8'hA1, START);  check(!(csr & RXNAK), "ACK to the read address");
         for (i = 0; i < 5; i = i + 1) begin
             cmd((i == 4) ? (READ | NAK | STOP) : READ);
             rd(1, d);
             b = 8'h80 ^ (i * 8'h35);
             if (d[7:0] !== b) begin
                 errors = errors + 1;
-                $display("ERROR: leído %h en %h, esperado %h", d[7:0], 8'h20 + i, b);
+                $display("ERROR: read %h at %h, expected %h", d[7:0], 8'h20 + i, b);
             end
         end
-        check(eep.nstart == ns0 + 2 && eep.nstop == np0 + 1, "un START, un reinicio y un STOP");
-        check(scl && sda, "bus libre tras la lectura");
+        check(eep.nstart == ns0 + 2 && eep.nstop == np0 + 1, "one START, one restart, one STOP");
+        check(scl && sda, "bus free after the read");
 
-        // Dirección que no existe: NACK
+        // Address that does not exist: NACK
         send(8'hB0, START | STOP);
-        check((csr & RXNAK) != 0, "NACK de una dirección que no existe");
+        check((csr & RXNAK) != 0, "NACK from a missing address");
         send(8'hA0, START | STOP);
-        check(!(csr & RXNAK), "RXNAK se actualiza en cada WRITE");
+        check(!(csr & RXNAK), "RXNAK updated on every WRITE");
 
-        // DATA con DONE a 0 no se escribe; solo START, y STOP solo
+        // DATA is not written with DONE at 0; START alone, and STOP alone
         wr(1, 2'b01, 16'h00A0);
         wr(0, 2'b01, {8'd0, START | WRITE});
         wr(1, 2'b01, 16'h0055);
         rd(0, csr); while (!csr[7]) rd(0, csr);
-        rd(1, d); check(d[7:0] == 8'hA0, "DATA durante una orden no se escribe");
+        rd(1, d); check(d[7:0] == 8'hA0, "DATA not written during a command");
         cmd(STOP);
-        check(scl && sda, "STOP solo");
+        check(scl && sda, "STOP alone");
 
-        check(short_hi == 0, "SCL a 1 al menos dos cuartos de periodo");
+        check(short_hi == 0, "SCL high >= two quarter periods");
 
-        // Interrupción
+        // Interrupt
         wr(0, 2'b01, {8'd0, IE});
-        @(posedge clk) #1; check(irq, "IE con DONE a 1 pide");
+        @(posedge clk) #1; check(irq, "IE with DONE at 1 requests");
         @(posedge clk) #1 irq_ack = 1; @(posedge clk) #1 irq_ack = 0;
-        @(posedge clk) #1; check(!irq, "el ack retira la petición");
+        @(posedge clk) #1; check(!irq, "ack withdraws the request");
         wr(1, 2'b01, 16'h00A0);
         wr(0, 2'b01, {8'd0, IE | START | WRITE | STOP});
-        @(posedge clk) #1; check(!irq, "durante la orden no pide");
+        @(posedge clk) #1; check(!irq, "no request during the command");
         wait (irq);
-        check(dut.done, "pide al terminar");
+        check(dut.done, "requests when finished");
         wr(0, 2'b01, 16'd0);
-        @(posedge clk) #1; check(!irq, "quitar IE retira la petición");
+        @(posedge clk) #1; check(!irq, "clearing IE withdraws request");
 
-        check(err == 0 && stall == 0, "err y stall a 0");
+        check(err == 0 && stall == 0, "err and stall at 0");
         if (errors == 0) $display("PASS: I2C DIV=%0d STRETCH=%0d", DIV, STRETCH);
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

@@ -1,21 +1,21 @@
-; core.s - Núcleo del monitor de la ROM: órdenes E, D y G por la consola DL11
+; core.s - Core of the ROM monitor: E, D and G commands over the DL11 console
 ;
-; Lo incluyen monitor.s (perfil clásico) y xyloni.s (la Xyloni, que antes busca el
-; firmware en la flash). Quien lo incluye define RCSR, RBUF, XCSR y XBUF, pone
-; las entradas en 174000 (frío) y 174002 (vuelta: br prompt) y salta a init en
-; el arranque en frío. Usa la zona alta de la RAM 017400-017777 (1F00-1FFF)
-; para su pila y su búfer de línea.
+; Included by monitor.s (classic profile) and xyloni.s (the Xyloni, which first
+; looks for the firmware in the flash). The includer defines RCSR, RBUF, XCSR and
+; XBUF, puts the entry points at 174000 (cold) and 174002 (return: br prompt) and
+; jumps to init on a cold start. Uses the top of RAM 017400-017777 (1F00-1FFF)
+; for its stack and its line buffer.
 
-MSTK = 020000                   ; tope de la pila del monitor
-BUF  = 017400                   ; búfer de línea (64 bytes)
-BUFL = 62.                      ; caracteres útiles
-USTK = 017400                   ; SP para los programas (G)
+MSTK = 020000                   ; top of the monitor stack
+BUF  = 017400                   ; line buffer (64 bytes)
+BUFL = 62.                      ; usable characters
+USTK = 017400                   ; SP for programs (G)
 
 init:   mov #MSTK, sp
         mov #banner, r0
         jsr pc, puts
 
-; ---------------------------------------------------------------- bucle
+; ----------------------------------------------------------------- loop
 prompt: mov #MSTK, sp
         mov #prstr, r0
         jsr pc, puts
@@ -34,7 +34,7 @@ error:  mov #qstr, r0
         jsr pc, puts
         br  prompt
 
-; E dir [n]
+; E addr [n]
 cmd_e:  jsr pc, getnum
         bcs error
         bic #1, r1
@@ -58,7 +58,7 @@ e_loop: jsr pc, crlf
         sob r3, e_loop
         br  prompt
 
-; D dir v1 v2 ...
+; D addr v1 v2 ...
 cmd_d:  jsr pc, getnum
         bcs error
         bic #1, r1
@@ -71,7 +71,7 @@ d_end:  jsr pc, endline
         bcs error
         br  prompt
 
-; G dir
+; G addr
 cmd_g:  jsr pc, getnum
         bcs error
         jsr pc, endline
@@ -79,9 +79,9 @@ cmd_g:  jsr pc, getnum
         mov #USTK, sp
         jmp (r1)
 
-; ------------------------------------------------------- entrada de línea
-; Lee una línea en BUF (terminada en 0), con eco, en mayúsculas.
-; Retroceso (010) y DEL (177) borran.
+; ------------------------------------------------------------ line input
+; Read a line into BUF (zero-terminated), with echo, in upper case.
+; Backspace (010) and DEL (177) erase.
 getline:
         mov #BUF, r2
 gl_c:   jsr pc, getc
@@ -110,14 +110,14 @@ gl_bs:  cmp r2, #BUF
 gl_end: clrb (r2)
         rts pc
 
-; Salta espacios en (r5)
-skipsp: cmpb (r5), #40                 ; espacio
+; Skip spaces at (r5)
+skipsp: cmpb (r5), #40                 ; space
         bne sk_end
         inc r5
         br  skipsp
 sk_end: rts pc
 
-; Comprueba que solo quedan espacios: C=1 si hay algo más
+; Check that only spaces are left: C=1 if there is anything else
 endline:
         jsr pc, skipsp
         tstb (r5)
@@ -127,8 +127,8 @@ endline:
 el_bad: sec
         rts pc
 
-; Lee un número en (r5) -> r1. C=1 si no hay número válido.
-; Octal por defecto; con 0x, hexadecimal.
+; Read a number at (r5) -> r1. C=1 if there is no valid number.
+; Octal by default; with 0x, hexadecimal.
 getnum: jsr pc, skipsp
         clr r1
         cmpb (r5), #'0
@@ -146,7 +146,7 @@ gn_hex: movb (r5), r0
         bis r0, r1
         inc r5
         br  gn_hex
-gn_oct: movb (r5), r0           ; al menos una cifra
+gn_oct: movb (r5), r0           ; at least one digit
         sub #'0, r0
         cmp r0, #7
         bhi gn_bad
@@ -160,16 +160,16 @@ gn_o1:  movb (r5), r0
         bis r0, r1
         inc r5
         br  gn_o1
-gn_end: tstb (r5)               ; tras el número: fin o espacio
+gn_end: tstb (r5)               ; after the number: end or space
         beq gn_ok
-        cmpb (r5), #40                 ; espacio
+        cmpb (r5), #40                 ; space
         beq gn_ok
 gn_bad: sec
         rts pc
 gn_ok:  clc
         rts pc
 
-; Cifra hexadecimal en r0 (carácter) -> r0 (valor). C=1 si no lo es.
+; Hex digit in r0 (character) -> r0 (value). C=1 if it is not one.
 hexdig: sub #'0, r0
         cmp r0, #9.
         blos hd_ok
@@ -183,15 +183,15 @@ hd_ok:  clc
 hd_bad: sec
         rts pc
 
-; ------------------------------------------------------------- salida
-; r1 en octal (6 cifras), un espacio y en hexadecimal (4 cifras)
+; ---------------------------------------------------------------- output
+; r1 in octal (6 digits), a space and in hexadecimal (4 digits)
 putwrd: jsr pc, putoct
         mov #' , r0
         jsr pc, putc
         jsr pc, puthex
         rts pc
 
-; r1 en octal, 6 cifras (r1 se conserva)
+; r1 in octal, 6 digits (r1 is preserved)
 putoct: mov r1, -(sp)
         mov r2, -(sp)
         mov r1, r2
@@ -215,7 +215,7 @@ po_d:   clr r0
         mov (sp)+, r1
         rts pc
 
-; r1 en hexadecimal, 4 cifras (r1 se conserva)
+; r1 in hexadecimal, 4 digits (r1 is preserved)
 puthex: mov r1, -(sp)
         mov r2, -(sp)
         mov r1, r2
@@ -240,7 +240,7 @@ ph_p:   jsr pc, putc
         rts pc
 
 crlf:   mov #crstr, r0
-; Escribe la cadena terminada en 0 de r0
+; Write the zero-terminated string at r0
 puts:   mov r1, -(sp)
         mov r0, r1
 ps_c:   movb (r1)+, r0
@@ -250,7 +250,7 @@ ps_c:   movb (r1)+, r0
 ps_end: mov (sp)+, r1
         rts pc
 
-; ---------------------------------------------------------- consola DL11
+; ---------------------------------------------------------- DL11 console
 getc:   tstb @#RCSR
         bpl getc
         movb @#RBUF, r0
@@ -262,11 +262,11 @@ putc:   tstb @#XCSR
         movb r0, @#XBUF
         rts pc
 
-; ------------------------------------------------------------- textos
+; ----------------------------------------------------------------- texts
 banner: .byte 15, 12
         .ascii /uPDP-11 monitor/
         .byte 15, 12
-        .asciz /E dir [n] | D dir v... | G dir  (octal; 0x = hex)/
+        .asciz /E addr [n] | D addr v... | G addr  (octal; 0x = hex)/
 prstr:  .byte 15, 12
         .asciz /@ /
 qstr:   .asciz / ?/

@@ -1,8 +1,11 @@
-"""Ejecutor de pruebas del uPDP-11 (Icarus Verilog).
+"""uPDP-11 test runner (Icarus Verilog).
 
-Uso:
-  python sim/run.py            # todas
-  python sim/run.py alu        # solo las indicadas
+Usage:
+  python sim/run.py            # all of them
+  python sim/run.py alu        # only the given ones
+  python sim/run.py -j 3       # three at a time, each in sim/build/j/<test>
+
+A name also selects every test it is a prefix of: "wb" runs wb_arb2_1, wb_arb2_2...
 """
 import os
 import subprocess
@@ -12,7 +15,6 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SIM = os.path.join(ROOT, "sim")
 BUILD = os.path.join(SIM, "build")
 CORE = os.path.join(ROOT, "rtl", "core")
-# Prueba por prefijo: "wb" ejecuta wb_arb2_1, wb_arb2_2...
 
 sys.path.insert(0, SIM)
 
@@ -87,7 +89,7 @@ def post_directed():
 
 def prep_soc():
     import soc_check
-    soc_check.gen(BUILD)                # ROM y órdenes, en el directorio de vvp
+    soc_check.gen(BUILD)                # ROM and commands, in the vvp directory
     return []
 
 
@@ -108,7 +110,7 @@ SOC_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp1
 def prep_soc_dbg():
     import dbg_check
     import soc_check
-    soc_check.gen(BUILD)                # ROM del monitor
+    soc_check.gen(BUILD)                # monitor ROM
     dbg_check.gen(os.path.join(BUILD, "dbg_input.txt"))
     return []
 
@@ -193,12 +195,12 @@ def post_firmware():
     return firmware_check.check(BUILD)
 
 
-def prep_mapeo():
+def prep_mapping():
     import socgen_check
     return socgen_check.map_gen(BUILD)
 
 
-def post_mapeo():
+def post_mapping():
     import socgen_check
     return socgen_check.map_check(BUILD)
 
@@ -218,7 +220,7 @@ def post_basic():
     return basic_check.check()
 
 
-def post_cargar():
+def post_load():
     import load_check
     return load_check.check()
 
@@ -244,7 +246,7 @@ SDSPI = ["rtl/periph/updp11_sdspi.v", "sim/tb/sdcard_model.v", "sim/tb/tb_updp11
 EIS = ["rtl/core/updp11_eis.v", "sim/tb/tb_updp11_eis.v"]
 EIS_TOP = "tb_updp11_eis"
 
-# nombre -> (top, fuentes, preparación opcional, argumentos extra de iverilog)
+# name -> (top, sources, optional preparation, extra iverilog arguments[, post check])
 TESTS = {
     "alu": ("tb_alu", ["rtl/core/updp11_alu.v", "sim/tb/tb_alu.v"], prep_alu, []),
     "regfile": ("tb_regfile", ["rtl/core/updp11_regfile.v", "sim/tb/tb_regfile.v"], None, []),
@@ -270,8 +272,8 @@ TESTS = {
     "cache_2k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=2"]),
     "cache_32k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=32"]),
     "cache_18": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.PAW=18"]),
-    # Controlador SPI de tarjeta SD (bloque aparte, aún no está en el SoC)
-    # Periféricos genéricos (fase 8)
+    # SD card SPI controller (separate block, not in the SoC yet)
+    # Generic peripherals (phase 8)
     "gpio_8": ("tb_updp11_gpio", ["rtl/periph/updp11_gpio.v", "sim/tb/tb_updp11_gpio.v"], None,
                ["-Ptb_updp11_gpio.W=8"]),
     "gpio_16": ("tb_updp11_gpio", ["rtl/periph/updp11_gpio.v", "sim/tb/tb_updp11_gpio.v"], None,
@@ -295,7 +297,7 @@ TESTS = {
     "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),
     "wb_dec_fixed": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=0"]),
     "wb_dec_allvar": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1", f"-P{DEC_TOP}.VAR_ALL=1"]),
-    # Con comprobación posterior en Python
+    # With a post check in Python
     "decode": ("tb_updp11_decode", DECODE, prep_decode, [], post_decode),
     "decode_noeis": ("tb_updp11_decode", DECODE, prep_decode_noeis, ["-Ptb_updp11_decode.HAS_EIS=0"],
                      post_decode),
@@ -305,38 +307,38 @@ TESTS = {
     "directed_fast": ("tb_updp11_core", CORE_SRC, prep_directed, ["-Ptb_updp11_core.FAST=1"],
                       post_directed),
     "soc": ("tb_soc_pdp11", SOC_SRC, prep_soc, [], post_soc),
-    # Diagnósticos propios (tools/diag.py) en el core, en lockstep con el modelo
+    # Our own diagnostics (tools/diag.py) on the core, in lockstep with the model
     "diag": ("tb_updp11_core", CORE_U_SRC, prep_diag,
              ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=3000000"], post_diag),
     "diag_irq": ("tb_soc_pdp11", SOC_SRC, prep_intr, [], post_intr),
-    # Programas en C (GCC pdp11-aout, tools/cc.py) en el modelo y en el core, con y sin EIS
+    # C programs (GCC pdp11-aout, tools/cc.py) on the model and on the core, with and without EIS
     "gcc": ("tb_updp11_core", CORE_U_SRC, prep_c,
             ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=2000000"], post_c),
     "soc_dbg": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg, [], post_soc_dbg),
-    # SoC con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché
+    # SoC with the RAM in the serial SRAM (23AA02M model) and the cache
     "soc_sram": ("tb_soc_pdp11", SOC_SRC, prep_soc, ["-Ptb_soc_pdp11.HAS_SRAM=1"], post_soc),
     "soc_dbg_sram": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg,
                      ["-Ptb_soc_dbg.HAS_SRAM=1"], post_soc_dbg),
-    # La misma con una caché de 1 KB (más fallos)
+    # The same with a 1 KB cache (more misses)
     "soc_sram_1k": ("tb_soc_pdp11", SOC_SRC, prep_soc,
                     ["-Ptb_soc_pdp11.HAS_SRAM=1", "-Ptb_soc_pdp11.CACHE_KB=1"], post_soc),
-    # Generador de SoCs: lo generado está al día y un SoC con todos los periféricos
-    # (sim/socs/full.toml) pasa sim/tests_soc/peripherals.s
+    # SoC generator: the generated output is up to date and a SoC with all the
+    # peripherals (sim/socs/full.toml) passes sim/tests_soc/peripherals.s
     "socgen": ("tb_soc_perif", None, prep_socgen, [], post_socgen),
-    # Registros de mapeo (updp11_map) con la SRAM serie: 18 bits, 248 KB de RAM
-    "mapping": ("tb_soc_mapping", "mapping", prep_mapeo, [], post_mapeo),
-    # SD por software (sw/c/lib/sd.c) por el SPI de un SoC generado (necesita la toolchain de C)
+    # Mapping registers (updp11_map) with the serial SRAM: 18 bits, 248 KB of RAM
+    "mapping": ("tb_soc_mapping", "mapping", prep_mapping, [], post_mapping),
+    # Software SD (sw/c/lib/sd.c) through the SPI of a generated SoC (needs the C toolchain)
     "sd_hc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=1"], post_sd_hc),
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
-    # Arranque de la Xyloni desde la flash de configuración (ROM sw/monitor/xyloni.s)
+    # Xyloni boot from the configuration flash (ROM sw/monitor/xyloni.s)
     "flash": ("tb_soc_flash", "flash", prep_flash, [], post_flash),
-    # Firmware de la Xyloni (sw/firmware/): consola en la pantalla y el teclado
+    # Xyloni firmware (sw/firmware/): console on the screen and the keyboard
     "firmware": ("tb_firmware", "firmware", prep_firmware, [], post_firmware),
-    # Solo Python: tools/load.py contra el monitor en el modelo ISA
-    "load": (None, [], None, [], post_cargar),
-    # Solo Python: el BASIC del firmware en el modelo de la Xyloni (sim/xyloni_model.py)
+    # Python only: tools/load.py against the monitor on the ISA model
+    "load": (None, [], None, [], post_load),
+    # Python only: the firmware BASIC on the Xyloni model (sim/xyloni_model.py)
     "basic": (None, [], None, [], post_basic),
-    # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
+    # Same tests with updp11_core_unified (a single bus port)
     "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
     "unified_core_fast": ("tb_updp11_core", CORE_U_SRC, prep_core,
                           ["-DUNIFIED", "-Ptb_updp11_core.FAST=1"], post_core),
@@ -345,13 +347,13 @@ TESTS = {
                               ["-DUNIFIED", "-Ptb_updp11_core.FAST=1"], post_directed),
 }
 
-# Pruebas locales no publicadas: private/tests.py (ignorado por git) puede
-# definir tests(entorno) -> {nombre: (top, fuentes, preparación, argumentos, comprobación)},
-# con este módulo como entorno (BUILD, CORE_U_SRC...).
+# Unpublished local tests: private/tests.py (ignored by git) may define
+# tests(env) -> {name: (top, sources, preparation, arguments, check)},
+# with this module as env (BUILD, CORE_U_SRC...).
 _LOCAL = os.path.join(ROOT, "private", "tests.py")
 if os.path.isfile(_LOCAL):
     import importlib.util
-    _spec = importlib.util.spec_from_file_location("pruebas_locales", _LOCAL)
+    _spec = importlib.util.spec_from_file_location("local_tests", _LOCAL)
     _mod = importlib.util.module_from_spec(_spec)
     _spec.loader.exec_module(_mod)
     TESTS.update(_mod.tests(sys.modules[__name__]))
@@ -361,16 +363,16 @@ def run(name):
     top, srcs, prep, extra = TESTS[name][:4]
     post = TESTS[name][4] if len(TESTS[name]) > 4 else None
     os.makedirs(BUILD, exist_ok=True)
-    if top is None:                     # prueba solo en Python
+    if top is None:                     # Python-only test
         return post()
-    # La preparación va antes de compilar: puede generar fuentes (socgen)
+    # The preparation runs before compiling: it may generate sources (socgen)
     args = prep() if prep else []
     if args is None:
         return False
     out = os.path.join(BUILD, name + ".vvp")
     cmd = ["iverilog", "-g2005", "-Wall", "-Wno-timescale", "-DSIMULATION",
            "-I", CORE, "-s", top, "-o", out] + extra
-    if srcs is None:                    # fuentes de un SoC generado en la preparación
+    if srcs is None:                    # sources of a SoC generated by the preparation
         import socgen_check
         srcs = socgen_check.sources()
     elif srcs == "mapping":
@@ -402,7 +404,7 @@ def run(name):
     return "PASS" in text
 
 
-# Pruebas que necesitan la toolchain de C (opcional, docs/c.md): sin ella se omiten
+# Tests that need the C toolchain (optional, docs/c.md): skipped without it
 NEEDS_CC = {"gcc", "sd_hc", "sd_sc"}
 _cc_ok = None
 
@@ -416,14 +418,14 @@ def cc_available():
     return _cc_ok
 
 
-# Pruebas largas primero, para repartir mejor el trabajo en paralelo
+# Long tests first, to spread the parallel work better
 SLOW = ["diag", "gcc", "firmware", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic"]
 
 
 def run_parallel(names, jobs):
-    """Cada prueba en su propio proceso y directorio (sim/build/j/<prueba>)."""
+    """Each test in its own process and directory (sim/build/j/<test>)."""
     import subprocess
     import time
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -434,34 +436,35 @@ def run_parallel(names, jobs):
         p = subprocess.run([sys.executable, os.path.abspath(__file__), "--build", d, n],
                            capture_output=True, text=True, cwd=ROOT)
         out = p.stdout + p.stderr
-        ok = None if f"OMITE {n}" in out else p.returncode == 0
+        ok = None if f"SKIP {n}" in out else p.returncode == 0
         return n, ok, out, time.time() - t0
 
     order = [n for n in SLOW if n in names] + [n for n in names if n not in SLOW]
     results, times = {}, {}
-    print(f"{len(order)} pruebas, {jobs} a la vez")
+    print(f"{len(order)} tests, {jobs} at a time")
     with ThreadPoolExecutor(max_workers=jobs) as ex:
         futs = [ex.submit(child, n) for n in order]
         for f in as_completed(futs):
             n, ok, out, dt = f.result()
             results[n], times[n] = ok, dt
-            body = out.split("\n\n" + ("OMITE" if ok is None else "OK  " if ok else "FALLA"))[0]
+            label = "SKIP" if ok is None else "OK  " if ok else "FAIL"
+            body = out.split(f"\n\n{label} {n}")[0]       # without the child's summary
             print(body.rstrip())
-            print(f"-- {n}: {'OMITE' if ok is None else 'OK' if ok else 'FALLA'} ({dt:.0f} s)",
+            print(f"-- {n}: {label.strip()} ({dt:.0f} s)",
                   flush=True)
     print()
     for n in names:
         ok = results[n]
-        print(f"{'OMITE' if ok is None else 'OK  ' if ok else 'FALLA'} {n} ({times[n]:.0f} s)")
+        print(f"{'SKIP' if ok is None else 'OK  ' if ok else 'FAIL'} {n} ({times[n]:.0f} s)")
     return 0 if all(ok is not False for ok in results.values()) else 1
 
 
 def main():
-    """run.py [-j N] [prueba...]: sin -j, una prueba por núcleo a la vez (-j 1, en serie)."""
+    """run.py [-j N] [test...]: without -j, as many tests at a time as cores (-j 1: serially)."""
     global BUILD
     args = sys.argv[1:]
     jobs = os.cpu_count() or 1
-    if args[:1] == ["--build"]:             # proceso hijo de run_parallel
+    if args[:1] == ["--build"]:             # child process of run_parallel
         BUILD = os.path.abspath(args[1])
         args = args[2:]
         jobs = 1
@@ -474,7 +477,7 @@ def main():
     for arg in args or list(TESTS):
         match = [t for t in TESTS if t == arg or t.startswith(arg)]
         if not match:
-            print(f"Prueba desconocida: {arg} (hay: {', '.join(TESTS)})")
+            print(f"Unknown test: {arg} (available: {', '.join(TESTS)})")
             return 2
         names += [m for m in match if m not in names]
     if jobs > 1 and len(names) > 1:
@@ -483,13 +486,13 @@ def main():
     for n in names:
         print(f"== {n}", flush=True)
         if n in NEEDS_CC and not cc_available():
-            print("sin la toolchain de C (opcional; docs/c.md §2): se omite")
+            print("no C toolchain (optional; docs/c.md section 2): skipped")
             results[n] = None
             continue
         results[n] = run(n)
     print()
     for n, ok in results.items():
-        print(f"{'OMITE' if ok is None else 'OK  ' if ok else 'FALLA'} {n}")
+        print(f"{'SKIP' if ok is None else 'OK  ' if ok else 'FAIL'} {n}")
     return 0 if all(ok is not False for ok in results.values()) else 1
 
 

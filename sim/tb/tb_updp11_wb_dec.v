@@ -1,14 +1,14 @@
-// tb_updp11_wb_dec.v - Prueba aleatoria del decodificador de direcciones
+// tb_updp11_wb_dec.v - Random test of the address decoder
 //
-// Un maestro Wishbone B4 pipelined lanza lecturas y escrituras aleatorias a:
-//   0000-3FFF  esclavo 0, latencia fija (ack al ciclo siguiente, sin stall)
-//   4000-7FFF  esclavo 1, latencia fija
-//   8000-BFFF  esclavo 2, variable si VAR2 = 1 (stall y latencia 1..4 aleatorios)
-//   C000-FFFF  sin esclavo: err
-// Cada esclavo devuelve un dato que identifica esclavo y dirección. El maestro
-// guarda lo que espera de cada petición aceptada y comprueba que las
-// respuestas llegan en orden, del esclavo correcto y con el dato correcto.
-// VAR_ALL = 1 declara variables también los esclavos fijos (debe funcionar).
+// A pipelined Wishbone B4 master issues random reads and writes to:
+//   0000-3FFF  slave 0, fixed latency (ack on the next cycle, no stall)
+//   4000-7FFF  slave 1, fixed latency
+//   8000-BFFF  slave 2, variable if VAR2 = 1 (random stall and latency 1..4)
+//   C000-FFFF  no slave: err
+// Each slave returns data that identifies the slave and the address. The
+// master records what it expects from each accepted request and checks that
+// the responses arrive in order, from the right slave and with the right data.
+// VAR_ALL = 1 also declares the fixed slaves as variable (it must work).
 `timescale 1ns/1ps
 
 module tb_updp11_wb_dec;
@@ -22,14 +22,14 @@ module tb_updp11_wb_dec;
     reg clk = 0, rst = 1;
     always #5 clk = ~clk;
 
-    // Maestro
+    // Master
     reg         m_cyc = 0, m_stb = 0, m_we = 0;
     reg  [15:1] m_adr = 0;
     reg  [15:0] m_dat = 0;
     wire [15:0] m_rdat;
     wire        m_ack, m_err, m_stall;
 
-    // Esclavos
+    // Slaves
     wire        s_cyc, s_we;
     wire [N-1:0] s_stb;
     wire [15:1] s_adr;
@@ -51,7 +51,7 @@ module tb_updp11_wb_dec;
         .s_dat_o(s_wdat), .s_dat_i(s_rdat), .s_ack_i(s_ack), .s_err_i(s_err), .s_stall_i(s_stall)
     );
 
-    // Dato de respuesta: identifica esclavo, dirección y (en escrituras) el dato
+    // Response data: identifies the slave, the address and (on writes) the data
     function [15:0] resp_of;
         input [1:0]  id;
         input [15:1] a;
@@ -60,7 +60,7 @@ module tb_updp11_wb_dec;
         resp_of = {a, 1'b0} ^ ({14'd0, id} * 16'h5A5A) ^ (we ? d : 16'h0000);
     endfunction
 
-    // ---- Esclavos fijos 0 y 1
+    // ---- Fixed slaves 0 and 1
     genvar g;
     generate
         for (g = 0; g < 2; g = g + 1) begin : fixed
@@ -77,7 +77,7 @@ module tb_updp11_wb_dec;
         end
     endgenerate
 
-    // ---- Esclavo 2: variable (cola de 4, stall y latencia aleatorios) o fijo
+    // ---- Slave 2: variable (4-deep queue, random stall and latency) or fixed
     reg  [15:0] q2 [0:3];
     reg  [2:0]  q2n = 0;
     reg  [2:0]  wait2 = 0;
@@ -92,7 +92,7 @@ module tb_updp11_wb_dec;
             ack2 <= s_cyc && s_stb[2];
             if (s_cyc && s_stb[2]) dat2 <= resp_of(2, s_adr, s_we, s_wdat);
         end else begin
-            // Respuesta de la más antigua cuando vence su espera
+            // Respond to the oldest one when its wait expires
             begin : r
                 reg [2:0] n;
                 n = q2n;
@@ -118,8 +118,8 @@ module tb_updp11_wb_dec;
     assign s_stall[2] = VAR2 ? stall2 : 1'b0;
     assign s_rdat[2*16 +: 16] = ack2 ? dat2 : 16'hxxxx;
 
-    // ---- Maestro: peticiones aleatorias, respuestas esperadas en una FIFO
-    reg  [16:0] expq [0:15];        // {err, dato}
+    // ---- Master: random requests, expected responses in a FIFO
+    reg  [16:0] expq [0:15];        // {err, data}
     reg  [3:0]  eh = 0, et = 0;
     reg  [4:0]  en = 0;
     integer     cyc = 0, nreq = 0, nresp = 0, errors = 0, n_var = 0, n_err = 0;
@@ -127,23 +127,23 @@ module tb_updp11_wb_dec;
     task fail(input [8*60-1:0] msg);
         begin
             errors = errors + 1;
-            if (errors <= 10) $display("ERROR ciclo %0d: %0s", cyc, msg);
+            if (errors <= 10) $display("ERROR cycle %0d: %0s", cyc, msg);
         end
     endtask
 
     always @(posedge clk) begin
         if (!rst) begin
             cyc = cyc + 1;
-            // Respuesta
+            // Response
             if (m_ack || m_err) begin
-                if (en == 0) fail("respuesta sin peticion pendiente");
+                if (en == 0) fail("response without a pending request");
                 else begin
-                    if (m_err !== expq[eh][16]) fail("err donde no tocaba o falta err");
-                    else if (m_ack && m_rdat !== expq[eh][15:0]) fail("dato o esclavo equivocado");
+                    if (m_err !== expq[eh][16]) fail("unexpected err or missing err");
+                    else if (m_ack && m_rdat !== expq[eh][15:0]) fail("wrong data or slave");
                     eh = eh + 1; en = en - 1; nresp = nresp + 1;
                 end
             end
-            // Aceptación
+            // Acceptance
             if (m_cyc && m_stb && !m_stall) begin
                 expq[et] = {(m_adr[15:14] == 2'b11), resp_of(m_adr[15:14], m_adr, m_we, m_dat)};
                 et = et + 1; en = en + 1; nreq = nreq + 1;
@@ -151,7 +151,7 @@ module tb_updp11_wb_dec;
                 if (m_adr[15:14] == 2'b11) n_err = n_err + 1;
                 m_stb <= 1'b0;
             end
-            // Nueva petición (la parada se mantiene igual: regla Wishbone)
+            // New request (a stalled one is held unchanged: Wishbone rule)
             if (!(m_stb && m_stall) && en < 12 && cyc < CYCLES && ($random & 3) != 0) begin
                 m_stb <= 1'b1;
                 m_we  <= $random;
@@ -166,12 +166,12 @@ module tb_updp11_wb_dec;
         repeat (3) @(posedge clk);
         rst = 0;
         repeat (CYCLES + 100) @(posedge clk);
-        if (en != 0) fail("quedan respuestas pendientes");
-        if (n_var < 1000 || n_err < 1000) fail("poca cobertura");
-        $display("VAR2=%0d VAR_ALL=%0d: %0d peticiones (%0d al esclavo 2, %0d sin esclavo), %0d respuestas",
+        if (en != 0) fail("responses still pending");
+        if (n_var < 1000 || n_err < 1000) fail("too little coverage");
+        $display("VAR2=%0d VAR_ALL=%0d: %0d requests (%0d to slave 2, %0d with no slave), %0d responses",
                  VAR2, VAR_ALL, nreq, n_var, n_err, nresp);
         if (errors == 0) $display("PASS");
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

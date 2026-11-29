@@ -1,57 +1,57 @@
-; nombre.s - Lee una línea del teclado con eco y contesta
+; name.s - Read a line from the keyboard with echo and answer
 ;
-;   python tools/load.py nombre.s
+;   python tools/load.py name.s
 ;
-; Retroceso (010) y DEL (177) borran. Una línea vacía vuelve al monitor.
+; Backspace (010) and DEL (177) erase. An empty line returns to the monitor.
 
-RCSR = 177560                   ; consola: estado de recepción (bit 7 DONE)
-RBUF = 177562                   ; consola: carácter recibido
+RCSR = 177560                   ; console: receiver status (bit 7 DONE)
+RBUF = 177562                   ; console: received character
 XCSR = 177564
 XBUF = 177566
-LMAX = 40.                      ; caracteres como mucho
+LMAX = 40.                      ; maximum characters
 
         . = 1000
-inicio: mov #preg, r0
+start:  mov #prompt, r0
         jsr pc, puts
-        mov #buf, r3            ; r3 = siguiente posición libre
-leer:   jsr pc, getc
-        cmpb r0, #15            ; CR: fin de línea
-        beq fin
-        cmpb r0, #10            ; retroceso
-        beq borra
+        mov #buf, r3            ; r3 = next free position
+rdloop: jsr pc, getc
+        cmpb r0, #15            ; CR: end of line
+        beq eol
+        cmpb r0, #10            ; backspace
+        beq rubout
         cmpb r0, #177           ; DEL
-        beq borra
-        cmp r3, #buf+LMAX       ; búfer lleno: se ignora
-        bhis leer
+        beq rubout
+        cmp r3, #buf+LMAX       ; buffer full: ignored
+        bhis rdloop
         movb r0, (r3)+
-        jsr pc, putc            ; eco
-        br  leer
-borra:  cmp r3, #buf            ; nada que borrar
-        blos leer
+        jsr pc, putc            ; echo
+        br  rdloop
+rubout: cmp r3, #buf            ; nothing to erase
+        blos rdloop
         dec r3
-        mov #bs, r0             ; retroceso, espacio, retroceso
+        mov #bs, r0             ; backspace, space, backspace
         jsr pc, puts
-        br  leer
-fin:    cmp r3, #buf            ; línea vacía: salir
-        beq salir
-        clrb (r3)               ; termina la cadena
-        mov #hola, r0
+        br  rdloop
+eol:    cmp r3, #buf            ; empty line: quit
+        beq quit
+        clrb (r3)               ; terminate the string
+        mov #hello, r0
         jsr pc, puts
         mov #buf, r0
         jsr pc, puts
-        mov #cierre, r0
+        mov #bang, r0
         jsr pc, puts
-        br  inicio
-salir:  jmp @#174002
+        br  start
+quit:   jmp @#174002
 
-; getc: espera un carácter y lo deja en r0 (7 bits).
+; getc: wait for a character and leave it in r0 (7 bits).
 getc:   tstb @#RCSR             ; N = bit 7 = DONE
         bpl getc
-        movb @#RBUF, r0         ; leer RBUF borra DONE
-        bic #177600, r0         ; quita la extensión de signo y el bit 7
+        movb @#RBUF, r0         ; reading RBUF clears DONE
+        bic #177600, r0         ; drop the sign extension and bit 7
         rts pc
 
-; puts y putc como en cuadrados.s
+; puts and putc as in squares.s
 puts:   mov r0, r2
 ps_1:   movb (r2)+, r0
         beq ps_2
@@ -64,13 +64,13 @@ putc:   tstb @#XCSR
         movb r0, @#XBUF
         rts pc
 
-preg:   .byte 15, 12
-        .asciz /Como te llamas? /
-hola:   .byte 15, 12
-        .asciz /Hola, /
-cierre: .asciz /!/
+prompt: .byte 15, 12
+        .asciz /What is your name? /
+hello:  .byte 15, 12
+        .asciz /Hello, /
+bang:   .asciz /!/
 bs:     .byte 10, 40, 10, 0
 buf:    .blkb LMAX+1
         .even
 
-        .end inicio
+        .end start

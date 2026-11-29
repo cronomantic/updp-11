@@ -1,10 +1,10 @@
-"""Diagnósticos propios (tools/diag.py) en el core, en lockstep con el modelo.
+"""The project's own diagnostics (tools/diag.py) on the core, in lockstep with the model.
 
-gen(dir): un programa por grupo (prog_<k>.hex, prog_<k>.init) para
-tb_updp11_core.v, con la zona 170000-171777 sin memoria (error de bus) y el
-estado de la consola (177564) a "listo": en el testbench la consola es
-memoria normal. check(dir): cada traza coincide instrucción a instrucción con
-el modelo, el programa acaba en HALT y deja R0 = 0 (todos los casos bien).
+gen(dir): one program per group (prog_<k>.hex, prog_<k>.init) for
+tb_updp11_core.v, with the range 170000-171777 unmapped (bus error) and the
+console status (177564) set to "ready": in the testbench the console is plain
+memory. check(dir): each trace matches the model instruction by instruction,
+the program ends in HALT and leaves R0 = 0 (all cases passed).
 """
 import os
 import sys
@@ -38,7 +38,7 @@ def gen(d):
                 f.write(f"{mem[a] | (mem[a + 1] << 8):04x}\n")
         with open(os.path.join(d, f"prog_{k}.init"), "w") as f:
             f.write(" ".join(["0000"] * 6 + ["0600", "00e0"]) + "\n")    # SP = 003000
-    print(f"{len(diag.GROUPS)} grupos de diagnóstico -> {d}")
+    print(f"{len(diag.GROUPS)} diagnostic groups -> {d}")
     return ["+dir=" + d.replace("\\", "/"), f"+n={len(diag.GROUPS)}",
             f"+nxm_lo={diag.NXM[0]:o}", f"+nxm_hi={diag.NXM[1]:o}"]
 
@@ -52,16 +52,16 @@ def check(d):
         cpu.r[6], cpu.r[7], cpu.psw = 0o3000, START, 0o340
         msg, steps = compare(cpu, os.path.join(d, f"trace_{k}.txt"), max_steps=5_000_000)
         if msg is None and not cpu.halted:
-            msg = "no llega al HALT"
+            msg = "does not reach HALT"
         if msg is None and cpu.r[0] != 0:
-            msg = f"falla el caso {cpu.r[0]}"
+            msg = f"case {cpu.r[0]} fails"
         if msg:
             bad += 1
             print(f"ERROR {name}: {msg}")
         else:
-            print(f"ok    {name}: {n} casos, {steps} instrucciones en lockstep")
+            print(f"ok    {name}: {n} cases, {steps} instructions in lockstep")
     if bad:
-        print(f"FAIL: {bad} de {len(diag.GROUPS)} grupos")
+        print(f"FAIL: {bad} of {len(diag.GROUPS)} groups")
         return False
-    print(f"PASS: {len(diag.GROUPS)} grupos de diagnóstico en el core")
+    print(f"PASS: {len(diag.GROUPS)} diagnostic groups on the core")
     return True

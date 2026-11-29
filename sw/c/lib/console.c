@@ -1,4 +1,4 @@
-/* consola.c - Entrada y salida por la consola DL11, por sondeo */
+/* console.c - Input and output on the DL11 console, by polling */
 #include <stdio.h>
 #include <updp11.h>
 
@@ -50,7 +50,7 @@ char *gets_s(char *buf, size_t n)
             putchar('\n');
             break;
         }
-        if (c == 010 || c == 0177) {            /* retroceso, DEL */
+        if (c == 010 || c == 0177) {            /* backspace, DEL */
             if (k > 0) {
                 k--;
                 fputs_con("\b \b");

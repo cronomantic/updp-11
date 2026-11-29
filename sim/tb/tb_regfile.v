@@ -1,4 +1,4 @@
-// tb_regfile.v - Prueba aleatoria del banco de registros contra un modelo
+// tb_regfile.v - Random test of the register file against a model
 `timescale 1ns/1ps
 
 module tb_regfile;
@@ -28,7 +28,7 @@ module tb_regfile;
         for (i = 0; i < 16; i = i + 1) model[i] = 0;
         we = 0; wa = 0; wd = 0; ra1 = 0; ra2 = 0;
         @(posedge clk); #1 rst = 0;
-        // Los registros no tienen reset: se inicializan escribiéndolos
+        // The registers have no reset: initialize them by writing them
         for (i = 0; i < 12; i = i + 1) begin
             we = 1; wa = i; wd = 0;
             @(posedge clk); #1;
@@ -49,8 +49,8 @@ module tb_regfile;
             #1;
         end
 
-        if (errors == 0) $display("PASS: 5000 ciclos");
-        else             $display("FAIL: %0d errores", errors);
+        if (errors == 0) $display("PASS: 5000 cycles");
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

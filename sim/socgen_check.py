@@ -1,12 +1,12 @@
-"""Prueba del generador de SoCs (tools/socgen.py).
+"""Test of the SoC generator (tools/socgen.py).
 
 gen(dir):
-  - las salidas de cada descripción de socs/ están al día (socgen --comprobar);
-  - genera el SoC de prueba sim/socs/full.toml (todos los periféricos) y
-    su variante sin depurador sim/socs/nodbg.toml (solo tiene que compilar);
-  - ensambla sim/tests_soc/peripherals.s con el mapa generado y lo pone en la
-    ROM (perif_lo.hex, perif_hi.hex).
-check(dir): la consola dice "bien".
+  - the outputs of every description in socs/ are up to date (socgen --check);
+  - generates the test SoC sim/socs/full.toml (all peripherals) and its
+    variant without debugger sim/socs/nodbg.toml (it only has to compile);
+  - assembles sim/tests_soc/peripherals.s with the generated map and puts it
+    in the ROM (perif_lo.hex, perif_hi.hex).
+check(dir): the console says "ok".
 """
 import glob
 import os
@@ -34,45 +34,45 @@ def gen(d):
     ok = True
     for t in sorted(glob.glob(os.path.join(ROOT, "socs", "*.toml"))):
         if socgen.main([t, "--check"]) != 0:
-            print(f"FAIL: lo generado desde {os.path.relpath(t, ROOT)} no está al día")
+            print(f"FAIL: the output generated from {os.path.relpath(t, ROOT)} is not up to date")
             ok = False
     for t in (TEST_SOC, NODBG_SOC):
         if socgen.main([t]) != 0:
-            print(f"FAIL: no se genera {os.path.relpath(t, ROOT)}")
+            print(f"FAIL: {os.path.relpath(t, ROOT)} is not generated")
             return None
-    # La variante sin depurador solo tiene que compilar
+    # The variant without debugger only has to compile
     s = socgen.Soc(NODBG_SOC)
     r = subprocess.run(["iverilog", "-g2005", "-Wall", "-Wno-timescale", "-I",
-                        os.path.join(ROOT, "rtl", "core"), "-s", s.modulo, "-o",
-                        os.path.join(d, "socgen_sindbg.vvp")] +
+                        os.path.join(ROOT, "rtl", "core"), "-s", s.module, "-o",
+                        os.path.join(d, "socgen_nodbg.vvp")] +
                        [os.path.join(ROOT, f) for f in s.rtl_files()],
                        capture_output=True, text=True)
     if r.returncode != 0:
         print(r.stdout + r.stderr)
-        print("FAIL: el SoC sin depurador no compila")
+        print("FAIL: the SoC without debugger does not compile")
         ok = False
     import font
-    data, _ = font.leer()
-    font.escribir_hex(os.path.join(d, "font.hex"), data)      # para la VGA
+    data, _ = font.read()
+    font.write_hex(os.path.join(d, "font.hex"), data)      # for the VGA
     soc = socgen.Soc(TEST_SOC)
     inc = os.path.dirname(soc.outputs()["asm11"])
     used, _ = mkrom.build(PROG, 0o174000, 512, os.path.join(d, "perif"), [inc])
-    print(f"perifericos.s: {used} de 512 palabras en la ROM")
+    print(f"peripherals.s: {used} of 512 words in the ROM")
     return [] if ok else None
 
 
 def check(d):
     path = os.path.join(d, "soc_output.txt")
     out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""
-    if out.strip() == "bien":
-        print("PASS: periféricos en el SoC generado")
+    if out.strip() == "ok":
+        print("PASS: peripherals in the generated SoC")
         return True
-    print(f"FAIL: periféricos en el SoC generado: {out.strip()!r}")
+    print(f"FAIL: peripherals in the generated SoC: {out.strip()!r}")
     return False
 
 
 # ---------------------------------------------------------------------------
-# Registros de mapeo (prueba "mapeo"): sim/socs/mapping.toml con la SRAM serie
+# Mapping registers (test "mapping"): sim/socs/mapping.toml with the serial SRAM
 MAP_SOC = os.path.join(ROOT, "sim", "socs", "mapping.toml")
 MAP_PROG = os.path.join(ROOT, "sim", "tests_soc", "mapping.s")
 
@@ -84,19 +84,19 @@ def map_sources():
 def map_gen(d):
     os.makedirs(d, exist_ok=True)
     if socgen.main([MAP_SOC]) != 0:
-        print("FAIL: no se genera sim/socs/mapping.toml")
+        print("FAIL: sim/socs/mapping.toml is not generated")
         return None
     inc = os.path.dirname(socgen.Soc(MAP_SOC).outputs()["asm11"])
     used, _ = mkrom.build(MAP_PROG, 0o174000, 512, os.path.join(d, "mapping"), [inc])
-    print(f"mapeo.s: {used} de 512 palabras en la ROM")
+    print(f"mapping.s: {used} of 512 words in the ROM")
     return []
 
 
 def map_check(d):
     path = os.path.join(d, "soc_output.txt")
     out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""
-    if out.strip() == "bien":
-        print("PASS: registros de mapeo")
+    if out.strip() == "ok":
+        print("PASS: mapping registers")
         return True
-    print(f"FAIL: registros de mapeo: {out.strip()!r}")
+    print(f"FAIL: mapping registers: {out.strip()!r}")
     return False

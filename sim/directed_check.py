@@ -1,17 +1,17 @@
-"""Pruebas dirigidas del core: programas en ensamblador (sim/tests/*.s).
+"""Directed core tests: assembler programs (sim/tests/*.s).
 
-Cada programa empieza en 001000 (0200), con R0..R6 y PSW a cero, y acaba en
-HALT. Se ejecuta en el core (tb_updp11_core.v con +devices=1) y se compara en
-lockstep con el modelo ISA (lockstep.py), incluida la memoria final.
+Each program starts at 001000 (0200), with R0..R6 and PSW cleared, and ends
+in HALT. It runs on the core (tb_updp11_core.v with +devices=1) and is
+compared in lockstep with the ISA model (lockstep.py), final memory included.
 
-Además, cada programa declara resultados esperados que se comprueban contra
-el modelo (y por tanto contra el core):
-  ; EXPECT <dirección o símbolo> <valor>
-Números en octal, o en hexadecimal con 0x. Así un error que compartieran el
-core y el modelo tampoco pasaría.
+Each program also declares expected results, checked against the model (and
+therefore against the core):
+  ; EXPECT <address or symbol> <value>
+Numbers in octal, or in hexadecimal with 0x. This way a bug shared by the
+core and the model would not pass either.
 
-Dispositivos del testbench (ver tb_updp11_core.v): memoria inexistente en
-177000-177377 (FE00-FEFF) y generador de interrupciones en 177400 (FF00).
+Testbench devices (see tb_updp11_core.v): non-existent memory at
+177000-177377 (FE00-FEFF) and an interrupt generator at 177400 (FF00).
 """
 import glob
 import os
@@ -65,7 +65,7 @@ def gen(d):
                 f.write(f"{mem[a] | (mem[a + 1] << 8):04x}\n")
         with open(os.path.join(d, f"prog_{k}.init"), "w") as f:
             f.write(" ".join(["0000"] * 8) + "\n")
-    print(f"{len(tests())} programas dirigidos -> {d}")
+    print(f"{len(tests())} directed programs -> {d}")
 
 
 def check(d):
@@ -83,7 +83,7 @@ def check(d):
                 got = cpu.mem[addr] | (cpu.mem[addr + 1] << 8)
                 if got != value:
                     msg = (f"EXPECT {label} ({addr:04X}): {got:04X} ({got:06o}), "
-                           f"esperado {value:04X} ({value:06o})")
+                           f"expected {value:04X} ({value:06o})")
                     break
         status = ""
         for line in open(tpath):
@@ -93,11 +93,11 @@ def check(d):
             bad += 1
             print(f"ERROR {name}: {msg}")
         else:
-            print(f"ok    {name}: {n} eventos, {len(expects)} EXPECT; {status}")
+            print(f"ok    {name}: {n} events, {len(expects)} EXPECT; {status}")
     if bad:
-        print(f"FAIL: {bad} de {len(tests())} programas")
+        print(f"FAIL: {bad} of {len(tests())} programs")
         return False
-    print(f"PASS: {len(tests())} programas dirigidos")
+    print(f"PASS: {len(tests())} directed programs")
     return True
 
 

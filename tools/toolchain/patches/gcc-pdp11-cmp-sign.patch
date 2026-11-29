@@ -1,11 +1,11 @@
-Corrige las comparaciones con signo de 32 y 64 bits (pdp11, uPDP-11).
+Fix the 32 and 64-bit signed comparisons (pdp11, uPDP-11).
 
-cmpsi y cmpdi comparan la palabra alta y, si es igual, las siguientes; pero
-dejaban N y V de una comparación con signo de una palabra baja, y un salto con
-signo (blt, bge, bgt, ble) salía mal cuando las palabras altas eran iguales:
-por ejemplo 0x00008000 < 1, o x < 0 con la palabra alta a 0 y la baja >= 0x8000
-(la división de 32 bits de libgcc fallaba). Ahora, tras las palabras bajas, N y V
-se ajustan para que N ^ V sea el resultado sin signo (C), sin tocar Z ni C.
+cmpsi and cmpdi compare the high word and, if it is equal, the following ones;
+but they left N and V from a signed compare of a low word, and a signed branch
+(blt, bge, bgt, ble) went wrong when the high words were equal: for example
+0x00008000 < 1, or x < 0 with the high word 0 and the low one >= 0x8000 (the
+32-bit division in libgcc failed). Now, after the low words, N and V are
+adjusted so that N ^ V is the unsigned result (C), without touching Z or C.
 
 --- a/gcc/config/pdp11/pdp11.md
 +++ b/gcc/config/pdp11/pdp11.md

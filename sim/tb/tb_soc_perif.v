@@ -1,16 +1,16 @@
-// tb_soc_perif.v - SoC generado con todos los periféricos (sim/socs/full.toml)
+// tb_soc_perif.v - Generated SoC with every peripheral (sim/socs/full.toml)
 //
-// El programa de prueba (sim/tests_soc/peripherals.s) va en la ROM. Alrededor:
-// gpio0 con sus salidas unidas a sus entradas y A en los 4 bits altos; botones[0]
-// cambia cada 3000 ciclos; MOSI unido a MISO; una EEPROM I²C en 50 con pull-up;
-// la VGA (con el reloj del banco: un cuadro en 4,2 ms) y un teclado PS/2 que
-// manda 5A una vez.
-// La salida de la consola se guarda en soc_output.txt (la comprueba run.py).
+// The test program (sim/tests_soc/peripherals.s) is in the ROM. Around it:
+// gpio0 with its outputs tied to its inputs and A on the top 4 bits;
+// buttons[0] (the buttons port) toggles every 3000 cycles; MOSI tied to MISO;
+// an I2C EEPROM at 50 with pull-ups; the VGA (with the bench clock: one frame
+// in 4.2 ms) and a PS/2 keyboard that sends 5A once.
+// The console output is saved to soc_output.txt (checked by run.py).
 `timescale 1ns/1ps
 
 module tb_soc_perif;
-    parameter CLK_HZ  = 100000000;      // el reloj real del banco (el PS/2 mide plazos con él)
-    parameter BAUD    = 6250000;        // 16 ciclos por bit
+    parameter CLK_HZ  = 100000000;      // the bench's real clock (the PS/2 measures timeouts with it)
+    parameter BAUD    = 6250000;        // 16 cycles per bit
     parameter MAX_CYC = 3000000;
     localparam DIV = CLK_HZ / BAUD;
 
@@ -39,7 +39,7 @@ module tb_soc_perif;
     end
     wire       vhs, vvs;
 
-    // Teclado: manda 5A (con su paridad impar) una vez, a los 50 us
+    // Keyboard: sends 5A (with odd parity) once, at 50 us
     reg kclk = 1, kdat = 1;
     integer kb;
     reg [10:0] kf;
@@ -52,14 +52,14 @@ module tb_soc_perif;
         kdat = 1;
     end
 
-    updp11_soc_completo #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .LINE_HZ(1),
+    updp11_soc_full #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .LINE_HZ(1),
                           .ROM_LO("perif_lo.hex"), .ROM_HI("perif_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
         .sram_cs_n(cs_n), .sram_sck(sck), .sram_sio_o(sio_o), .sram_sio_oe(sio_oe),
         .sram_sio_i(4'b0000),
         .gpio0_i((g_o & g_oe) | (8'hA0 & ~g_oe)), .gpio0_o(g_o), .gpio0_oe(g_oe),
-        .botones_i(btn), .botones_o(b_o), .botones_oe(b_oe),
+        .buttons_i(btn), .buttons_o(b_o), .buttons_oe(b_oe),
         .tim0_out(t_out),
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_miso(s_mosi), .spi0_cs_n(s_cs_n),
         .i2c0_scl_i(scl), .i2c0_scl_oe(scl_oe), .i2c0_sda_i(sda), .i2c0_sda_oe(sda_oe),
@@ -79,7 +79,7 @@ module tb_soc_perif;
         if (!rst && s_cs_n[1] !== 1'b1) n_spi_bad = n_spi_bad + 1;
     end
 
-    // Salida de la consola
+    // Console output
     integer fo, k;
     reg [7:0] rch;
     initial begin
@@ -101,14 +101,14 @@ module tb_soc_perif;
         wait (halted || cyc >= MAX_CYC);
         repeat (20 * DIV) @(posedge clk);
         $fclose(fo);
-        $display("SOC: %0d ciclos, halted=%0d, R0=%0d, %0d cambios de tim0_out", cyc, halted,
+        $display("SOC: %0d cycles, halted=%0d, R0=%0d, %0d tim0_out changes", cyc, halted,
                  soc.cpu.core.rf.regs[0], n_tout);
-        if (!halted)           $display("FAIL: no llega al HALT");
-        if (n_tout < 4)        $display("FAIL: la salida del temporizador no cambia");
-        if (n_snd < 10)        $display("FAIL: la salida de sonido no se mueve");
-        if (n_spi_bad != 0)    $display("FAIL: CS1 del SPI activa");
+        if (!halted)           $display("FAIL: does not reach HALT");
+        if (n_tout < 4)        $display("FAIL: the timer output does not change");
+        if (n_snd < 10)        $display("FAIL: the sound output does not move");
+        if (n_spi_bad != 0)    $display("FAIL: SPI CS1 active");
         if (eep.mem[8'o20] !== 8'o21 || eep.mem[8'o21] !== 8'o42 || eep.mem[8'o22] !== 8'o63)
-            $display("FAIL: la EEPROM no tiene lo escrito");
+            $display("FAIL: the EEPROM does not hold what was written");
         $finish;
     end
 endmodule

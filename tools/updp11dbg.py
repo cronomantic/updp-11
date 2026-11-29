@@ -1,22 +1,22 @@
-"""Depurador de uPDP-11 por la UART de la consola (ver docs/soc.md §7).
+"""uPDP-11 debugger over the console UART (see docs/soc.md section 7).
 
-Biblioteca y línea de órdenes. La placa entra en modo depuración con un BREAK
-seguido de la firma A5 5A C3 3C; después acepta órdenes de 6 bytes y contesta
-con 5, con CRC-8 (polinomio 07). Sale con EXIT o tras 3 s sin órdenes.
+Library and command line. The board enters debug mode on a BREAK followed by
+the signature A5 5A C3 3C; it then accepts 6-byte commands and answers with 5,
+with CRC-8 (polynomial 07). It leaves with EXIT or after 3 s without commands.
 
-Uso desde la línea de órdenes (números en octal; 0x... en hexadecimal):
+Command-line usage (numbers in octal; 0x... in hexadecimal):
 
-  python tools/updp11dbg.py [-p COMn] regs              registros y PSW
-  python tools/updp11dbg.py halt | run | step [n]       parar, continuar, paso a paso
-  python tools/updp11dbg.py mem DIR [N]                 examinar N palabras
-  python tools/updp11dbg.py dep DIR V1 V2 ...           depositar palabras
-  python tools/updp11dbg.py set R V                     registro (r0..r7, pc, sp, psw) = V
-  python tools/updp11dbg.py bp 0|1 DIR | off            punto de ruptura
-  python tools/updp11dbg.py sw V                        interruptores de la consola (177570)
-  python tools/updp11dbg.py disp                        registro de visualización (177570)
-  python tools/updp11dbg.py load prog.s [--run]         cargar (y ejecutar) un programa
+  python tools/updp11dbg.py [-p COMn] regs              registers and PSW
+  python tools/updp11dbg.py halt | run | step [n]       halt, continue, single step
+  python tools/updp11dbg.py mem ADDR [N]                examine N words
+  python tools/updp11dbg.py dep ADDR V1 V2 ...          deposit words
+  python tools/updp11dbg.py set R V                     register (r0..r7, pc, sp, psw) = V
+  python tools/updp11dbg.py bp 0|1 ADDR | off           breakpoint
+  python tools/updp11dbg.py sw V                        console switches (177570)
+  python tools/updp11dbg.py disp                        display register (177570)
+  python tools/updp11dbg.py load prog.s [--run]         load (and run) a program
 
-Como biblioteca:
+As a library:
 
   with Debugger("COM15") as d:
       d.halt(); print(d.regs())
@@ -31,9 +31,9 @@ SIGNATURE = bytes([0xA5, 0x5A, 0xC3, 0x3C])
 PING, STATUS, HALT, RUN, STEP, RREG, WREG, RMEM, WMEM, WMEMB, SETBP, EXIT, SETSW, GETDISP = \
     range(1, 15)
 ST_OK, ST_CRC, ST_CMD, ST_BUS, ST_RUNNING = range(5)
-STATUS_TEXT = {ST_OK: "bien", ST_CRC: "CRC mal", ST_CMD: "orden desconocida",
-               ST_BUS: "error de bus", ST_RUNNING: "la CPU no está parada"}
-CAUSES = ["depurador", "HALT", "punto de ruptura", "paso"]
+STATUS_TEXT = {ST_OK: "ok", ST_CRC: "bad CRC", ST_CMD: "unknown command",
+               ST_BUS: "bus error", ST_RUNNING: "the CPU is not halted"}
+CAUSES = ["debugger", "HALT", "breakpoint", "step"]
 REG_NAMES = ["R0", "R1", "R2", "R3", "R4", "R5", "SP", "PC", "PSW"]
 
 
@@ -46,19 +46,19 @@ def crc8(data, c=0):
 
 
 def packet(cmd, a=0, b=0):
-    """Orden de 6 bytes: cmd, a, b (16 bits, el byte bajo primero), CRC."""
+    """6-byte command: cmd, a, b (16 bits, low byte first), CRC."""
     p = bytes([cmd, a & 0xFF, (a >> 8) & 0xFF, b & 0xFF, (b >> 8) & 0xFF])
     return p + bytes([crc8(p)])
 
 
 class Reply:
-    """Respuesta de 5 bytes: estado, valor (16 bits), info, CRC."""
+    """5-byte reply: status, value (16 bits), info, CRC."""
 
     def __init__(self, raw):
         if len(raw) != 5:
-            raise DebugError(f"respuesta incompleta ({len(raw)} bytes)")
+            raise DebugError(f"incomplete reply ({len(raw)} bytes)")
         if crc8(raw[:4]) != raw[4]:
-            raise DebugError("respuesta con CRC mal")
+            raise DebugError("reply with bad CRC")
         self.status = raw[0]
         self.value = raw[1] | (raw[2] << 8)
         self.halted = bool(raw[3] & 1)
@@ -66,7 +66,7 @@ class Reply:
 
     def __repr__(self):
         return (f"Reply({STATUS_TEXT.get(self.status, self.status)}, {self.value:06o}, "
-                f"parada={self.halted}, causa={CAUSES[self.cause]})")
+                f"halted={self.halted}, cause={CAUSES[self.cause]})")
 
 
 class DebugError(Exception):
@@ -75,7 +75,7 @@ class DebugError(Exception):
 
 class Debugger:
     def __init__(self, port=None, baud=115200, retries=3, ser=None):
-        """port: nombre del puerto; o ser: un serial.Serial ya abierto (no se cierra)."""
+        """port: port name; or ser: an already open serial.Serial (not closed)."""
         if ser is None:
             import serial
             ser = serial.Serial(port, baud, timeout=0.2)
@@ -98,13 +98,13 @@ class Debugger:
             if self.own:
                 self.ser.close()
 
-    # ------------------------------------------------------------ enlace
+    # ------------------------------------------------------------ link
     def enter(self):
-        """BREAK + firma, hasta que PING contesta."""
+        """BREAK + signature, until PING answers."""
         for _ in range(3):
             self.ser.reset_input_buffer()
             self.ser.send_break(0.01)
-            time.sleep(0.003)           # la UART descarta la trama del BREAK
+            time.sleep(0.003)           # the UART discards the BREAK frame
             self.ser.write(SIGNATURE)
             self.ser.flush()
             time.sleep(0.01)
@@ -116,7 +116,7 @@ class Debugger:
                     return r
             except DebugError:
                 pass
-        raise DebugError("la placa no entra en modo depuración")
+        raise DebugError("the board does not enter debug mode")
 
     def command(self, cmd, a=0, b=0, retry=True):
         last = None
@@ -128,20 +128,20 @@ class Debugger:
             except DebugError as e:
                 last = e
                 self.ser.reset_input_buffer()
-                time.sleep(0.01)        # la placa descarta la orden a medias
+                time.sleep(0.01)        # the board discards the partial command
                 continue
             if r.status == ST_CRC:
-                last = DebugError("la placa recibió la orden con CRC mal")
+                last = DebugError("the board received the command with a bad CRC")
                 continue
             return r
-        raise last or DebugError("sin respuesta")
+        raise last or DebugError("no reply")
 
     def check(self, r, what):
         if r.status != ST_OK:
             raise DebugError(f"{what}: {STATUS_TEXT.get(r.status, r.status)}")
         return r
 
-    # ------------------------------------------------------------ órdenes
+    # ------------------------------------------------------------ commands
     def status(self):
         return self.command(STATUS)
 
@@ -156,7 +156,7 @@ class Debugger:
             if r.halted:
                 return r
             if time.time() - t > timeout:
-                raise DebugError("la CPU no se para")
+                raise DebugError("the CPU does not halt")
 
     def run(self):
         self.check(self.command(RUN), "RUN")
@@ -166,44 +166,44 @@ class Debugger:
         return self.wait_halted()
 
     def rreg(self, n):
-        return self.check(self.command(RREG, n), f"leer {REG_NAMES[n]}").value
+        return self.check(self.command(RREG, n), f"read {REG_NAMES[n]}").value
 
     def wreg(self, n, v):
-        self.check(self.command(WREG, n, v), f"escribir {REG_NAMES[n]}")
+        self.check(self.command(WREG, n, v), f"write {REG_NAMES[n]}")
 
     def regs(self):
         return [self.rreg(n) for n in range(9)]
 
     def rmem(self, addr):
-        return self.check(self.command(RMEM, addr), f"leer {addr:06o}").value
+        return self.check(self.command(RMEM, addr), f"read {addr:06o}").value
 
     def wmem(self, addr, v):
-        self.check(self.command(WMEM, addr, v), f"escribir {addr:06o}")
+        self.check(self.command(WMEM, addr, v), f"write {addr:06o}")
 
     def wmemb(self, addr, v):
-        self.check(self.command(WMEMB, addr, v & 0xFF), f"escribir byte {addr:06o}")
+        self.check(self.command(WMEMB, addr, v & 0xFF), f"write byte {addr:06o}")
 
     def setbp(self, n, addr=None):
         self.check(self.command(SETBP, addr or 0, (n & 1) | (0x100 if addr is not None else 0)),
-                   "punto de ruptura")
+                   "breakpoint")
 
     def exit(self):
         self.command(EXIT)
         self.active = False
 
     def setsw(self, v):
-        """Interruptores de la consola (lo que lee la CPU en 177570)."""
-        self.check(self.command(SETSW, v), "interruptores")
+        """Console switches (what the CPU reads at 177570)."""
+        self.check(self.command(SETSW, v), "switches")
 
     def getdisp(self):
-        """Registro de visualización (lo que la CPU escribe en 177570)."""
-        return self.check(self.command(GETDISP), "visualización").value
+        """Display register (what the CPU writes to 177570)."""
+        return self.check(self.command(GETDISP), "display").value
 
     def wmem_block(self, items, window=64):
-        """Escribe [(dirección, palabra), ...] en tandas de `window` órdenes sin
-        esperar cada respuesta (la latencia del USB domina si se espera una a
-        una). La placa lo aguanta: cada orden tarda 6 bytes en llegar y su
-        respuesta 5 en salir. Las que fallen o no contesten se repiten una a una."""
+        """Write [(address, word), ...] in batches of `window` commands without
+        waiting for each reply (USB latency dominates when waiting one by one).
+        The board copes: each command takes 6 bytes to arrive and its reply 5
+        to leave. Those that fail or do not answer are retried one by one."""
         items = list(items)
         for i in range(0, len(items), window):
             chunk = items[i:i + window]
@@ -225,12 +225,12 @@ class Debugger:
                     self.wmem(a, v)
 
     def load(self, words):
-        """Deposita {dirección: palabra}; devuelve cuántas."""
+        """Deposit {address: word}; return how many."""
         self.wmem_block(sorted(words.items()))
         return len(words)
 
 
-# ---------------------------------------------------------------- línea de órdenes
+# ---------------------------------------------------------------- command line
 def num(s):
     s = s.strip()
     if s.lower().startswith("0x"):
@@ -243,7 +243,7 @@ def reg_index(s):
     names = {n: i for i, n in enumerate(REG_NAMES)}
     names["R6"], names["R7"] = 6, 7
     if s not in names:
-        raise SystemExit(f"registro desconocido: {s}")
+        raise SystemExit(f"unknown register: {s}")
     return names[s]
 
 
@@ -253,32 +253,32 @@ def show_regs(d):
     print("  ".join(f"{REG_NAMES[i]}={v[i]:06o} ({v[i]:04X})" for i in range(8)))
     p = v[8]
     flags = "".join(c if p & m else "-" for c, m in zip("NZVC", (8, 4, 2, 1)))
-    print(f"PSW={p:06o} ({p:04X})  prioridad {(p >> 5) & 7}  {flags}  "
-          f"({'parada: ' + CAUSES[st.cause] if st.halted else 'en marcha'})")
+    print(f"PSW={p:06o} ({p:04X})  priority {(p >> 5) & 7}  {flags}  "
+          f"({'halted: ' + CAUSES[st.cause] if st.halted else 'running'})")
 
 
 def main():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    ap = argparse.ArgumentParser(description="Depurador de uPDP-11 por la consola serie")
-    ap.add_argument("-p", "--port", help="puerto serie (si no, se busca la Xyloni)")
+    ap = argparse.ArgumentParser(description="uPDP-11 debugger over the serial console")
+    ap.add_argument("-p", "--port", help="serial port (otherwise the Xyloni is looked for)")
     ap.add_argument("-b", "--baud", type=int, default=115200)
-    ap.add_argument("orden")
+    ap.add_argument("command")
     ap.add_argument("args", nargs="*")
-    ap.add_argument("--run", action="store_true", help="load: ejecutar al cargar")
+    ap.add_argument("--run", action="store_true", help="load: run after loading")
     o = ap.parse_args()
     port = o.port
     if not port:
         import load
         port = load.find_port()
     with Debugger(port, o.baud) as d:
-        c, a = o.orden.lower(), o.args
+        c, a = o.command.lower(), o.args
         if c == "regs":
             if not d.status().halted:
                 d.halt()
             show_regs(d)
         elif c == "halt":
             r = d.halt()
-            print(f"parada en {r.value:06o} ({r.value:04X})")
+            print(f"halted at {r.value:06o} ({r.value:04X})")
         elif c == "run":
             d.run()
         elif c == "step":
@@ -305,7 +305,7 @@ def main():
             d.setsw(num(a[0]))
         elif c == "disp":
             v = d.getdisp()
-            print(f"visualización: {v:06o} ({v:04X})")
+            print(f"display: {v:06o} ({v:04X})")
         elif c == "load":
             import asm11
             asm = asm11.Assembler()
@@ -313,14 +313,14 @@ def main():
             d.halt()
             t = time.time()
             n = d.load(asm.words)
-            print(f"{n} palabras en {time.time() - t:.1f} s")
+            print(f"{n} words in {time.time() - t:.1f} s")
             entry = asm.entry if asm.entry is not None else min(asm.words)
             d.wreg(7, entry)
             if o.run:
                 d.run()
-                print(f"en marcha desde {entry:06o} ({entry:04X})")
+                print(f"running from {entry:06o} ({entry:04X})")
         else:
-            raise SystemExit(f"orden desconocida: {c}")
+            raise SystemExit(f"unknown command: {c}")
 
 
 if __name__ == "__main__":

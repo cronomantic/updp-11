@@ -1,9 +1,9 @@
-"""El firmware de la Xyloni (sw/firmware/) en el SoC de la placa (sim/tb/tb_firmware.v).
+"""The Xyloni firmware (sw/firmware/) on the board SoC (sim/tb/tb_firmware.v).
 
-gen(dir): ensambla la ROM de la placa y el firmware (su imagen va a fw.hex, para
-la flash), y escribe en teclas.hex lo que se teclea: códigos de exploración del
-juego 2 con la distribución española. check(dir): lee pantalla.txt (el volcado
-de la pantalla) y compara las filas con lo esperado.
+gen(dir): assembles the board ROM and the firmware (its image goes to fw.hex, for
+the flash), and writes to keys.hex what is typed: scan codes from set 2 with
+the Spanish layout. check(dir): reads screen.txt (the screen dump) and compares
+the rows with the expected ones.
 """
 import os
 import sys
@@ -25,7 +25,7 @@ INC = os.path.join(ROOT, "sw", "socs", "xyloni")
 
 SHIFT, ALTGR_E0, CAPS = 0x12, 0x11, 0x58
 ENTER, BACKSPACE = 0x5A, 0x66
-LEFT, RIGHT, SUPR, INSERT = 0x6B, 0x74, 0x71, 0x70      # con E0
+LEFT, RIGHT, DELETE, INSERT = 0x6B, 0x74, 0x71, 0x70      # with E0
 
 
 def sources():
@@ -33,63 +33,63 @@ def sources():
                                           "sim/tb/tb_firmware.v"]
 
 
-# ------------------------------------------------------------ teclear
-def tecla(code, ext=False):
+# ------------------------------------------------------------ typing
+def key(code, ext=False):
     p = [0xE0] if ext else []
     return p + [code] + p + [0xF0, code]
 
 
-def con(mod, inner, ext=False):
+def with_mod(mod, inner, ext=False):
     p = [0xE0] if ext else []
     return p + [mod] + inner + p + [0xF0, mod]
 
 
-def texto(s):
-    """Bytes del teclado para escribir s con la distribución española."""
-    t = keyboard.tablas()
+def text(s):
+    """Keyboard bytes that type s with the Spanish layout."""
+    t = keyboard.tables()
     n, sh, ag = t["TK_ESN"], t["TK_ESS"], t["TK_ESA"]
-    agudas = {"á": "a", "é": "e", "í": "i", "ó": "o", "ú": "u"}
+    acute = {"á": "a", "é": "e", "í": "i", "ó": "o", "ú": "u"}
     out = []
     for ch in s:
-        if ch in agudas:
-            out += tecla(0x52) + texto(agudas[ch])
+        if ch in acute:
+            out += key(0x52) + text(acute[ch])
             continue
         c = keyboard.code(ch)
         if c in n:
-            out += tecla(n.index(c))
+            out += key(n.index(c))
         elif c in sh:
-            out += con(SHIFT, tecla(sh.index(c)))
+            out += with_mod(SHIFT, key(sh.index(c)))
         elif c in ag:
-            out += con(ALTGR_E0, tecla(ag.index(c)), ext=True)
+            out += with_mod(ALTGR_E0, key(ag.index(c)), ext=True)
         else:
-            raise ValueError(f"no sé teclear {ch!r}")
+            raise ValueError(f"cannot type {ch!r}")
     return out
 
 
-LARGA = "0123456789" * 4 + "abcde"
+LONG = "0123456789" * 4 + "abcde"
 P = 'PRINT "'
 
-GUION = (texto(P + 'hola"') + tecla(ENTER)
-         + texto(P + 'ñé!@"') + tecla(ENTER)
-         + texto(P + "abc") + tecla(LEFT, True) + tecla(LEFT, True) + tecla(SUPR, True)
-         + tecla(ENTER)
-         + texto(P + LARGA + '"') + tecla(ENTER)
-         + texto(P + 'Hola"') + tecla(ENTER)
-         + texto(P) + tecla(CAPS) + texto("abc") + tecla(CAPS) + texto('d"') + tecla(ENTER))
+SCRIPT = (text(P + 'hola"') + key(ENTER)
+          + text(P + 'ñé!@"') + key(ENTER)
+          + text(P + "abc") + key(LEFT, True) + key(LEFT, True) + key(DELETE, True)
+          + key(ENTER)
+          + text(P + LONG + '"') + key(ENTER)
+          + text(P + 'Hola"') + key(ENTER)
+          + text(P) + key(CAPS) + text("abc") + key(CAPS) + text('d"') + key(ENTER))
 
-LISTO = "READY."
-ESPERADO = ["uPDP-11 BASIC",
+READY = "READY."
+EXPECTED = ["uPDP-11 BASIC",
             None,                       # "NNNNN BYTES FREE"
-            LISTO,
-            P + 'hola"', "hola", LISTO,
-            P + 'ñé!@"', "ñé!@", LISTO,
-            P + "ac", "ac", LISTO,
-            (P + LARGA + '"')[:40], (P + LARGA + '"')[40:], LARGA[:40], LARGA[40:], LISTO,
-            P + 'Hola"', "Hola", LISTO,
-            P + 'ABCd"', "ABCd", LISTO]
+            READY,
+            P + 'hola"', "hola", READY,
+            P + 'ñé!@"', "ñé!@", READY,
+            P + "ac", "ac", READY,
+            (P + LONG + '"')[:40], (P + LONG + '"')[40:], LONG[:40], LONG[40:], READY,
+            P + 'Hola"', "Hola", READY,
+            P + 'ABCd"', "ABCd", READY]
 
-# (fila, columna, color)
-COLORES = [(0, 0, 0x1E), (4, 0, 0x1F)]
+# (row, column, color)
+COLORS = [(0, 0, 0x1E), (4, 0, 0x1F)]
 
 
 def gen(d):
@@ -97,58 +97,58 @@ def gen(d):
     mkrom.build(ROM, 0o174000, 512, os.path.join(d, "rom"), [INC])
     asm = Assembler([INC])
     words, _ = asm.run(open(FW, encoding="utf-8").read(), FW)
-    img = firmware.imagen(words, asm.entry)
+    img = firmware.image(words, asm.entry)
     with open(os.path.join(d, "fw.hex"), "w", newline="\n") as f:
         f.write("".join(f"{b:02x}\n" for b in img))
-    with open(os.path.join(d, "teclas.hex"), "w", newline="\n") as f:
-        f.write("".join(f"{b:02x}\n" for b in GUION))
-    data, _ = font.leer()
-    font.escribir_hex(os.path.join(d, "font.hex"), data)
-    print(f"firmware: {len(img) - 10} bytes; {len(GUION)} bytes de teclado")
+    with open(os.path.join(d, "keys.hex"), "w", newline="\n") as f:
+        f.write("".join(f"{b:02x}\n" for b in SCRIPT))
+    data, _ = font.read()
+    font.write_hex(os.path.join(d, "font.hex"), data)
+    print(f"firmware: {len(img) - 10} bytes; {len(SCRIPT)} keyboard bytes")
     return []
 
 
-def leer(d):
+def read_screen(d):
     ch = [[0] * 40 for _ in range(30)]
     co = [[0] * 40 for _ in range(30)]
-    for line in open(os.path.join(d, "pantalla.txt")):
+    for line in open(os.path.join(d, "screen.txt")):
         f, c, a, b = line.split()
         ch[int(f)][int(c)] = int(a, 16)
         co[int(f)][int(c)] = int(b, 16)
     return ch, co
 
 
-def fila_texto(row):
+def row_text(row):
     inv = {v: k for k, v in keyboard.ES.items()}
     s = "".join(inv.get(c, chr(c)) for c in row)
     return s.rstrip(" ")
 
 
 def check(d):
-    path = os.path.join(d, "pantalla.txt")
+    path = os.path.join(d, "screen.txt")
     if not os.path.isfile(path):
-        print("FAIL: no hay volcado de la pantalla")
+        print("FAIL: no screen dump")
         return False
-    ch, co = leer(d)
+    ch, co = read_screen(d)
     ok = True
-    for i, want in enumerate(ESPERADO):
-        got = fila_texto(ch[i])
+    for i, want in enumerate(EXPECTED):
+        got = row_text(ch[i])
         if want is None:
             if not got.endswith(" BYTES FREE"):
-                print(f"FAIL: fila {i}: {got!r}")
+                print(f"FAIL: row {i}: {got!r}")
                 ok = False
             continue
         if got != want:
-            print(f"FAIL: fila {i}: {got!r}, esperaba {want!r}")
+            print(f"FAIL: row {i}: {got!r}, expected {want!r}")
             ok = False
-    for i in range(len(ESPERADO) + 1, 30):
-        if fila_texto(ch[i]):
-            print(f"FAIL: fila {i} no está en blanco: {fila_texto(ch[i])!r}")
+    for i in range(len(EXPECTED) + 1, 30):
+        if row_text(ch[i]):
+            print(f"FAIL: row {i} is not blank: {row_text(ch[i])!r}")
             ok = False
-    for f, c, want in COLORES:
+    for f, c, want in COLORS:
         if co[f][c] != want:
-            print(f"FAIL: color de ({f}, {c}): {co[f][c]:02X}, esperaba {want:02X}")
+            print(f"FAIL: color at ({f}, {c}): {co[f][c]:02X}, expected {want:02X}")
             ok = False
     if ok:
-        print("PASS: firmware (consola y BASIC)")
+        print("PASS: firmware (console and BASIC)")
     return ok

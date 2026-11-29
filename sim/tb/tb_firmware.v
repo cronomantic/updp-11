@@ -1,20 +1,20 @@
-// tb_firmware.v - El firmware de la Xyloni en el SoC de la placa
+// tb_firmware.v - The Xyloni firmware on the board SoC
 //
-// La ROM (sw/monitor/xyloni.s) arranca el firmware desde el modelo de flash
-// (fw.hex en 0x200000); cuando el BASIC está listo (la "L" de "Listo." en la
-// fila 2) y ESPERA ciclos más, un teclado PS/2 modelado manda los
-// bytes de teclas.hex (códigos de exploración; el bit lento de la placa, más
-// rápido: 4 us por bit, PAUSA entre bytes). Al final vuelca la pantalla a
-// pantalla.txt: una línea por celda, "fila columna carácter color" en hex.
-// Lo comprueba sim/firmware_check.py.
+// The ROM (sw/monitor/xyloni.s) boots the firmware from the flash model
+// (fw.hex at 0x200000); once BASIC is up (an "R" at row 2, column 0) and
+// ESPERA (wait) more cycles have passed, a modelled PS/2 keyboard sends the
+// bytes of keys.hex (scan codes; the board's slow bit, but faster: 4 us
+// per bit, PAUSA (pause) cycles between bytes). At the end it dumps the
+// screen to screen.txt: one line per cell, "row column char colour" in hex.
+// Checked by sim/firmware_check.py.
 `timescale 1ns/1ps
 
 module tb_firmware;
-    parameter CLK_HZ  = 25000000;       // el real: el teclado lo usa para su plazo
+    parameter CLK_HZ  = 25000000;       // the real one: the keyboard uses it for its timeout
     parameter BAUD    = 115200;
-    parameter ESPERA  = 20000;          // ciclos tras la bienvenida antes de teclear
-    parameter PAUSA   = 3000;           // ciclos entre bytes del teclado
-    parameter FIN     = 200000;         // ciclos tras la última tecla
+    parameter ESPERA  = 20000;          // cycles after the welcome text before typing
+    parameter PAUSA   = 3000;           // cycles between keyboard bytes
+    parameter FIN     = 200000;         // cycles after the last key
     localparam FW = 24'h200000;
 
     reg clk = 0, rst = 1;
@@ -53,7 +53,7 @@ module tb_firmware;
     spi_flash_model #(.SIZE(4 * 1024 * 1024), .DPD(1)) fl (
         .cs_n(s_cs_n[1]), .sck(s_sck), .mosi(s_mosi), .miso(fl_miso));
 
-    // Imagen del firmware en la flash
+    // Firmware image in the flash
     reg [7:0] img [0:65535];
     integer   i, n;
     initial begin
@@ -62,7 +62,7 @@ module tb_firmware;
         for (i = 0; i < 65536 && img[i] !== 8'hxx; i = i + 1) fl.mem[FW + i] = img[i];
     end
 
-    // Teclado: un byte con su paridad impar
+    // Keyboard: one byte with odd parity
     task ps2(input [7:0] b);
         integer k;
         reg [10:0] f;
@@ -75,13 +75,13 @@ module tb_firmware;
         end
     endtask
 
-    reg [7:0] teclas [0:4095];
+    reg [7:0] keys [0:4095];
     integer   fo, f, c;
     initial begin
-        for (i = 0; i < 4096; i = i + 1) teclas[i] = 8'hxx;
-        $readmemh("teclas.hex", teclas);
+        for (i = 0; i < 4096; i = i + 1) keys[i] = 8'hxx;
+        $readmemh("keys.hex", keys);
         n = 0;
-        while (n < 4096 && teclas[n] !== 8'hxx) n = n + 1;
+        while (n < 4096 && keys[n] !== 8'hxx) n = n + 1;
         repeat (5) @(posedge clk);
         @(negedge clk) rst = 0;
         i = 0;
@@ -89,22 +89,22 @@ module tb_firmware;
             @(posedge clk);
             i = i + 1;
         end
-        $display("bienvenida a los %0d ciclos", i);
-        if (i >= 6000000) $display("FAIL: el firmware no arranca");
+        $display("welcome text after %0d cycles", i);
+        if (i >= 6000000) $display("FAIL: the firmware does not boot");
         repeat (ESPERA) @(posedge clk);
         for (i = 0; i < n; i = i + 1) begin
-            ps2(teclas[i]);
+            ps2(keys[i]);
             repeat (PAUSA) @(posedge clk);
         end
         repeat (FIN) @(posedge clk);
-        fo = $fopen("pantalla.txt", "w");
+        fo = $fopen("screen.txt", "w");
         for (f = 0; f < 30; f = f + 1)
             for (c = 0; c < 40; c = c + 1)
                 $fwrite(fo, "%0d %0d %h %h\n", f, c, soc.vga.ram_ch[f * 40 + c],
                         soc.vga.ram_co[f * 40 + c]);
         $fclose(fo);
-        $display("teclas: %0d bytes; halted=%0d PC=%o", n, halted, soc.cpu.core.w_pc);
-        if (fl.errors != 0) $display("FAIL: %0d errores en el modelo de la flash", fl.errors);
+        $display("keys: %0d bytes; halted=%0d PC=%o", n, halted, soc.cpu.core.w_pc);
+        if (fl.errors != 0) $display("FAIL: %0d errors in the flash model", fl.errors);
         $finish;
     end
 endmodule

@@ -1,4 +1,4 @@
-/* stdlib.h - Utilidades de la libc del uPDP-11 */
+/* stdlib.h - Utilities of the uPDP-11 libc */
 #ifndef STDLIB_H
 #define STDLIB_H
 
@@ -6,8 +6,8 @@
 
 #define RAND_MAX 077777
 
-void exit(int code) __attribute__((noreturn));      /* R0 = code y HALT */
-void abort(void) __attribute__((noreturn));          /* R0 = 177777 y HALT */
+void exit(int code) __attribute__((noreturn));      /* R0 = code and HALT */
+void abort(void) __attribute__((noreturn));          /* R0 = 177777 and HALT */
 int abs(int x);
 long labs(long x);
 int atoi(const char *s);

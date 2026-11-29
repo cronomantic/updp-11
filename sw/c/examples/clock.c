@@ -1,34 +1,34 @@
-/* reloj.c - Interrupción del reloj de línea en C (50 tics por segundo)
+/* clock.c - Line clock interrupt in C (50 ticks per second)
  *
- *   python tools/cc.py placa sw/c/examples/clock.c
+ *   python tools/cc.py board sw/c/examples/clock.c
  *
- * El manejador cuenta tics; main duerme con WAIT entre interrupciones y
- * escribe un punto cada segundo, durante 5 segundos.
+ * The handler counts ticks; main sleeps with WAIT between interrupts and
+ * prints a line every second, for 5 seconds.
  */
 #include <stdio.h>
 #include <updp11.h>
 
-volatile unsigned tics;
+volatile unsigned ticks;
 
-void tic(void)                          /* no static: solo la llama el ensamblador */
+void tick(void)                         /* not static: only the assembly calls it */
 {
-    tics++;
+    ticks++;
 }
 
-INTERRUPCION(reloj, tic)
+INTERRUPT(clock_isr, tick)
 
 int main(void)
 {
-    set_vector(VEC_CLOCK, reloj, 0340);
+    set_vector(VEC_CLOCK, clock_isr, 0340);
     LKS = CSR_IE;
     spl(0);
     for (unsigned s = 1; s <= 5; s++) {
-        while (tics < 50 * s)
+        while (ticks < 50 * s)
             cpu_wait();
         printf("%u s\n", s);
     }
     spl(7);
     LKS = 0;
-    printf("%u tics\n", tics);
+    printf("%u tics\n", ticks);
     return 0;
 }

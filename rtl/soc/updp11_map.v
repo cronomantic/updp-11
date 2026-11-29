@@ -1,30 +1,30 @@
-// updp11_map.v - Registros de mapeo: direcciones de 16 bits -> físicas de 18 bits
+// updp11_map.v - Mapping registers: 16-bit addresses -> 18-bit physical
 //
-// Ver docs/soc.md §4.2. Va entre el árbitro y la caché (o el decodificador).
-// Compatible con los registros de página del modo núcleo de la KT11 (KISAR0-7 y
-// el bit de habilitar de SR0), con páginas de 8 KB alineadas y sin protección:
+// See docs/soc.md section 4.2. Sits between the arbiter and the cache (or the
+// decoder). Compatible with the KT11 kernel-mode page registers (KISAR0-7 and
+// the enable bit of SR0), with aligned 8 KB pages and no protection:
 //
-//  - Las 8 páginas de 8 KB del espacio de 16 bits (bits 15-13 de la dirección).
-//  - KISARn (172340 + 2n): la página n va al marco de 8 KB de los bits 11-7 del
-//    registro (dirección física = registro x 64, como en la KT11, pero solo los
-//    bits 11-7 cuentan: los 6-0 se ignoran y se leen a 0). 7600 es la página de E/S.
-//  - SR0 (177572): bit 0, habilitar. Los demás bits se leen a 0.
-//  - Sin habilitar, las páginas 0-6 van a sí mismas y la 7 a la página de E/S
-//    (760000-777777), como en un PDP-11 con MMU y la MMU apagada.
+//  - The 8 pages of 8 KB of the 16-bit space (address bits 15-13).
+//  - KISARn (172340 + 2n): page n goes to the 8 KB frame in bits 11-7 of the
+//    register (physical address = register x 64, as on the KT11, but only
+//    bits 11-7 count: bits 6-0 are ignored and read as 0). 7600 is the I/O page.
+//  - SR0 (177572): bit 0, enable. The other bits read as 0.
+//  - When disabled, pages 0-6 map to themselves and page 7 to the I/O page
+//    (760000-777777), like a PDP-11 with the MMU turned off.
 //
-// INIT (la instrucción RESET) quita la habilitación; los KISAR se conservan.
-// Tras el reset del sistema, todos a 0.
+// INIT (the RESET instruction) clears the enable; the KISARs are kept.
+// After a system reset, all are 0.
 
 module updp11_map (
     input  wire        clk,
-    input  wire        rst,             // reset del sistema
-    input  wire        init,            // reset o instrucción RESET
+    input  wire        rst,             // system reset
+    input  wire        init,            // reset or RESET instruction
 
-    input  wire [15:1] va,              // dirección de 16 bits (del árbitro)
-    output wire [17:1] pa,              // dirección física
-    output wire        io,              // pa está en la página de E/S (760000-777777)
+    input  wire [15:1] va,              // 16-bit address (from the arbiter)
+    output wire [17:1] pa,              // physical address
+    output wire        io,              // pa is in the I/O page (760000-777777)
 
-    // Esclavo Wishbone: KISAR0-7 (par_stb) y SR0 (sr0_stb); ack al ciclo siguiente
+    // Wishbone slave: KISAR0-7 (par_stb) and SR0 (sr0_stb); ack on the next cycle
     input  wire        cyc_i,
     input  wire        par_stb,
     input  wire        sr0_stb,
@@ -39,17 +39,17 @@ module updp11_map (
 );
 
     reg  [4:0] frame [0:7];
-    reg  [7:0] fio;                     // el marco de la página n es el de E/S
+    reg  [7:0] fio;                     // the frame of page n is the I/O frame
     reg        en;
     integer    i;
 
     wire [2:0] page = va[15:13];
     assign pa[12:1]  = va[12:1];
     assign pa[17:13] = en ? frame[page] : (page == 3'd7 ? 5'b11111 : {2'b00, page});
-    // Para la caché, que decide con esto si un acceso va a la memoria: sale de
-    // registros, sin el multiplexor de los marcos ni la comparación (camino
-    // crítico). fio va un ciclo por detrás de un KISAR escrito; la caché no
-    // acepta otro acceso hasta el ack de esa escritura, un ciclo después.
+    // For the cache, which uses this to decide whether an access goes to
+    // memory: it comes from registers, without the frame mux or the compare
+    // (critical path). fio lags a written KISAR by one cycle; the cache does
+    // not accept another access until that write's ack, one cycle later.
     assign io = en ? fio[page] : (page == 3'd7);
 
     always @(posedge clk) begin

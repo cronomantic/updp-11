@@ -1,83 +1,83 @@
-; teclado.s - Teclado PS/2 de la consola de la Xyloni
+; keyboard.s - PS/2 keyboard of the Xyloni console
 ;
-; La interrupción del teclado (VEC_KBD) traduce los códigos de exploración
-; del juego 2 a caracteres de la consola con las tablas de keymaps.s, según la
-; distribución (kb_dist: 0 española, 1 estadounidense), y los deja en un búfer
-; de 16. Mayúsculas, Bloq Mayús (solo las letras), Ctrl y AltGr; en la española,
-; la tilde y la diéresis muertas (´ + vocal = á é í ó ú; ¨ + u = ü). Esc, o
-; Ctrl+C, no van al búfer: encienden kb_parar.
+; The keyboard interrupt (VEC_KBD) translates set 2 scan codes into console
+; characters with the tables in keymaps.s, according to the layout (kb_layout:
+; 0 Spanish, 1 US), and leaves them in a 16-byte buffer. Shift, Caps Lock
+; (letters only), Ctrl and AltGr; in the Spanish layout, dead acute accent and
+; dead diaeresis (´ + vowel = á é í ó ú; ¨ + u = ü). Esc, or Ctrl+C, do not go
+; to the buffer: they set kb_break.
 
-KB_N   = 16.                    ; tamaño del búfer
-MOD_SH = 1                      ; kb_mod: mayúsculas (cualquiera)
-MOD_SI = 2                      ;   mayúsculas izquierda
-MOD_SD = 4                      ;   mayúsculas derecha
+KB_N   = 16.                    ; buffer size
+MOD_SH = 1                      ; kb_mod: shift (either one)
+MOD_SL = 2                      ;   left shift
+MOD_SR = 4                      ;   right shift
 MOD_CT = 10                     ;   Ctrl
 MOD_AG = 20                     ;   AltGr
-MOD_BM = 40                     ;   Bloq Mayús
+MOD_CL = 40                     ;   Caps Lock
 
-k_init: clr kb_ini
-        clr kb_fin
+k_init: clr kb_head
+        clr kb_tail
         clr kb_mod
-        clr kb_pref
-        clr kb_salta
-        clr kb_muerta
-        clr kb_parar
-        tst @#KBD_BUF       ; descarta lo que hubiera
+        clr kb_prefix
+        clr kb_skip
+        clr kb_dead
+        clr kb_break
+        tst @#KBD_BUF       ; discard whatever was there
         mov #100, @#KBD_CSR ; IE
         rts pc
 
-; ------------------------------------------------------------ interrupción
+; ------------------------------------------------------------- interrupt
 kb_isr: mov r0, -(sp)
         mov r1, -(sp)
         mov @#KBD_BUF, r0
         bpl 1$
-        clr kb_pref             ; byte con error: se olvida el prefijo
+        clr kb_prefix           ; byte with an error: forget the prefix
         br  9$
 1$:     bic #177400, r0
-        tst kb_salta            ; resto de la secuencia de Pausa
+        tst kb_skip             ; rest of the Pause sequence
         beq 2$
-        dec kb_salta
+        dec kb_skip
         br  9$
 2$:     cmp r0, #0xE0
         bne 3$
-        bis #1, kb_pref
+        bis #1, kb_prefix
         br  9$
 3$:     cmp r0, #0xF0
         bne 4$
-        bis #2, kb_pref
+        bis #2, kb_prefix
         br  9$
-4$:     cmp r0, #0xE1           ; Pausa: E1 y 7 bytes más
+4$:     cmp r0, #0xE1           ; Pause: E1 and 7 more bytes
         bne 5$
-        mov #7, kb_salta
+        mov #7, kb_skip
         br  9$
-5$:     cmp r0, #0x84           ; respuestas del teclado (AA, FA...): nada
+5$:     cmp r0, #0x84           ; keyboard replies (AA, FA...): ignored
         bhis 8$
-        bit #1, kb_pref
+        bit #1, kb_prefix
         bne 6$
         jsr pc, kb_normal
         br  8$
 6$:     jsr pc, kb_extend
-8$:     clr kb_pref
+8$:     clr kb_prefix
 9$:     mov (sp)+, r1
         mov (sp)+, r0
         rti
 
-; Tecla sin prefijo E0: r0 = código (< 84); kb_pref bit 1 = soltada
+; Key without an E0 prefix: r0 = code (< 84); kb_prefix bit 1 = released
 kb_normal:
-        mov #MOD_SI, r1         ; mayúsculas
+        mov #MOD_SL, r1         ; shift
         cmp r0, #0x12
-        beq kb_modif
-        mov #MOD_SD, r1
+        beq kb_modkey
+        mov #MOD_SR, r1
         cmp r0, #0x59
-        beq kb_modif
+        beq kb_modkey
         mov #MOD_CT, r1
         cmp r0, #0x14
-        beq kb_modif
-        bit #2, kb_pref         ; lo demás, solo al pulsar
+        beq kb_modkey
+        bit #2, kb_prefix       ; everything else, only on press
         bne 9$
-        cmp r0, #0x58           ; Bloq Mayús
+        cmp r0, #0x58           ; Caps Lock
         bne 1$
-        mov #MOD_BM, r1
+        mov #MOD_CL, r1
         xor r1, kb_mod
         rts pc
 1$:     cmp r0, #0x76           ; Esc
@@ -88,40 +88,40 @@ kb_normal:
         beq 2$
         cmp r0, #0x21
         beq kb_esc
-        rts pc                  ; Ctrl con otra tecla: nada
-2$:     jsr pc, kb_traduce
+        rts pc                  ; Ctrl with another key: ignored
+2$:     jsr pc, kb_xlate
         tst r0
         beq 9$
-        jsr pc, kb_pon
+        jsr pc, kb_put
 9$:     rts pc
 
-kb_esc: mov #1, kb_parar
+kb_esc: mov #1, kb_break
         rts pc
 
-; Mayúsculas, Ctrl o AltGr (r1): pulsada o soltada
-kb_modif:
-        bit #2, kb_pref
+; Shift, Ctrl or AltGr (r1): pressed or released
+kb_modkey:
+        bit #2, kb_prefix
         bne 1$
         bis r1, kb_mod
         br  2$
 1$:     bic r1, kb_mod
-2$:     bic #MOD_SH, kb_mod     ; MOD_SH = alguna de las dos
-        bit #MOD_SI+MOD_SD, kb_mod
+2$:     bic #MOD_SH, kb_mod     ; MOD_SH = either of the two
+        bit #MOD_SL+MOD_SR, kb_mod
         beq 3$
         bis #MOD_SH, kb_mod
 3$:     rts pc
 
-; Tecla con prefijo E0: r0 = código
+; Key with an E0 prefix: r0 = code
 kb_extend:
-        mov #MOD_AG, r1         ; Alt derecha: AltGr
+        mov #MOD_AG, r1         ; right Alt: AltGr
         cmp r0, #0x11
-        beq kb_modif
+        beq kb_modkey
         mov #MOD_CT, r1
         cmp r0, #0x14
-        beq kb_modif
-        bit #2, kb_pref
+        beq kb_modkey
+        bit #2, kb_prefix
         bne 9$
-        mov #kb_ext, r1         ; pares código, carácter
+        mov #kb_ext, r1         ; code, character pairs
 1$:     tstb (r1)
         beq 9$
         cmpb r0, (r1)+
@@ -130,46 +130,46 @@ kb_extend:
         br  1$
 2$:     movb (r1), r0
         bic #177400, r0
-        cmp r0, #5              ; Mayúsculas + Inicio: borrar la pantalla
+        cmp r0, #5              ; Shift + Home: clear the screen
         bne 3$
         bit #MOD_SH, kb_mod
         beq 3$
         mov #14, r0
-3$:     jsr pc, kb_pon
+3$:     jsr pc, kb_put
 9$:     rts pc
 
-kb_ext: .byte 0x75, 1, 0x72, 2, 0x6B, 3, 0x74, 4        ; flechas
-        .byte 0x6C, 5, 0x70, 16, 0x71, 13               ; Inicio, Insert, Supr
-        .byte 0x5A, 15, 0x4A, '/, 0                     ; Intro y / del numérico
+kb_ext: .byte 0x75, 1, 0x72, 2, 0x6B, 3, 0x74, 4        ; arrows
+        .byte 0x6C, 5, 0x70, 16, 0x71, 13               ; Home, Insert, Delete
+        .byte 0x5A, 15, 0x4A, '/, 0                     ; keypad Enter and /
         .even
 
-; Carácter de la tecla r0 (< 80) -> r0 (0 = nada), con la distribución, los
-; modificadores y las teclas muertas
-kb_traduce:
-        tst kb_dist
+; Character of key r0 (< 80) -> r0 (0 = none), with the layout, the
+; modifiers and the dead keys
+kb_xlate:
+        tst kb_layout
         bne 5$
-        ; española
+        ; Spanish
         bit #MOD_AG, kb_mod
         beq 1$
         movb tk_esa(r0), r0
         br  2$
-1$:     jsr pc, kb_mayus        ; C = 1: mayúsculas
+1$:     jsr pc, kb_caps         ; C = 1: upper case
         bcs 11$
         movb tk_esn(r0), r0
         br  2$
 11$:    movb tk_ess(r0), r0
 2$:     bic #177400, r0
-        cmp r0, #0xFD           ; muertas
+        cmp r0, #0xFD           ; dead keys
         blo 3$
-        mov r0, kb_muerta
+        mov r0, kb_dead
         clr r0
         rts pc
-3$:     tst kb_muerta
+3$:     tst kb_dead
         beq 9$
-        jsr pc, kb_compone
+        jsr pc, kb_compose
 9$:     rts pc
-5$:     ; estadounidense
-        jsr pc, kb_mayus
+5$:     ; US
+        jsr pc, kb_caps
         bcs 6$
         movb tk_usn(r0), r0
         br  7$
@@ -177,30 +177,30 @@ kb_traduce:
 7$:     bic #177400, r0
         rts pc
 
-; C = 1 si la tecla r0 va en mayúsculas: Mayúsculas, o Bloq Mayús en una letra
-kb_mayus:
+; C = 1 if key r0 is upper case: Shift, or Caps Lock on a letter
+kb_caps:
         mov r1, -(sp)
-        clr r1                  ; r1 = 1: Mayúsculas
+        clr r1                  ; r1 = 1: Shift
         bit #MOD_SH, kb_mod
         beq 1$
         inc r1
-1$:     bit #MOD_BM, kb_mod
+1$:     bit #MOD_CL, kb_mod
         beq 2$
-        jsr pc, kb_letra
+        jsr pc, kb_letter
         bcc 2$
-        com r1                  ; Bloq Mayús invierte en las letras
+        com r1                  ; Caps Lock inverts it on letters
         bic #177776, r1
 2$:     ror r1                  ; C = r1
-        mov (sp)+, r1           ; (MOV no toca C)
+        mov (sp)+, r1           ; (MOV does not touch C)
         rts pc
 
-; C = 1 si la tecla r0 es de una letra (a-z; y ñ, ç en la española)
-kb_letra:
+; C = 1 if key r0 is a letter (a-z; plus ñ, ç in the Spanish layout)
+kb_letter:
         cmpb tk_usn(r0), #'a
         blo 1$
         cmpb tk_usn(r0), #'z
         blos 2$
-1$:     tst kb_dist
+1$:     tst kb_layout
         bne 3$
         cmp r0, #0x4C           ; ñ
         beq 2$
@@ -211,16 +211,16 @@ kb_letra:
 2$:     sec
         rts pc
 
-; Tecla muerta pendiente (kb_muerta) con el carácter r0 -> r0
-kb_compone:
+; Pending dead key (kb_dead) with the character r0 -> r0
+kb_compose:
         mov r1, -(sp)
-        mov #kb_agudas, r1
-        cmp kb_muerta, #0xFE
+        mov #kb_acute, r1
+        cmp kb_dead, #0xFE
         beq 1$
-        mov #kb_dieres, r1
-1$:     clr kb_muerta
+        mov #kb_umlaut, r1
+1$:     clr kb_dead
 2$:     tstb (r1)
-        beq 9$                  ; sin pareja: el carácter tal cual
+        beq 9$                  ; no match: the character as is
         cmpb r0, (r1)+
         beq 3$
         inc r1
@@ -230,36 +230,36 @@ kb_compone:
 9$:     mov (sp)+, r1
         rts pc
 
-kb_agudas:
+kb_acute:
         .byte 'a, 20, 'e, 21, 'i, 22, 'o, 23, 'u, 24, 40, 47, 0
-kb_dieres:
+kb_umlaut:
         .byte 'u, 27, 40, 42, 0
         .even
 
-; Pone r0 en el búfer (si cabe)
-kb_pon: mov r1, -(sp)
-        mov kb_fin, r1
+; Put r0 in the buffer (if there is room)
+kb_put: mov r1, -(sp)
+        mov kb_tail, r1
         movb r0, kb_buf(r1)
         inc r1
-        bic #177760, r1         ; módulo 16
-        cmp r1, kb_ini
-        beq 1$                  ; lleno: se pierde
-        mov r1, kb_fin
+        bic #177760, r1         ; modulo 16
+        cmp r1, kb_head
+        beq 1$                  ; full: the key is lost
+        mov r1, kb_tail
 1$:     mov (sp)+, r1
         rts pc
 
-; ------------------------------------------------------------- lectura
-; k_tecla: r0 = la siguiente tecla y C = 0; C = 1 si no hay ninguna
-k_tecla:
+; ---------------------------------------------------------------- reading
+; k_key: r0 = the next key and C = 0; C = 1 if there is none
+k_key:
         mov r1, -(sp)
-        mov kb_ini, r1
-        cmp r1, kb_fin
+        mov kb_head, r1
+        cmp r1, kb_tail
         beq 1$
         movb kb_buf(r1), r0
         bic #177400, r0
         inc r1
         bic #177760, r1
-        mov r1, kb_ini
+        mov r1, kb_head
         mov (sp)+, r1
         clc
         rts pc
@@ -267,21 +267,21 @@ k_tecla:
         sec
         rts pc
 
-; k_getc: espera una tecla, con el cursor parpadeando -> r0
-k_getc: jsr pc, k_tecla
+; k_getc: wait for a key, with the cursor blinking -> r0
+k_getc: jsr pc, k_key
         bcc 1$
-        jsr pc, cur_parpadeo
+        jsr pc, cur_blink
         br  k_getc
-1$:     jsr pc, cur_quitar
+1$:     jsr pc, cur_hide
         rts pc
 
-; ---------------------------------------------------------------- datos
+; ---------------------------------------------------------------- data
 kb_buf: .blkb KB_N
-kb_ini: .word 0                 ; lo lee la consola
-kb_fin: .word 0                 ; lo escribe la interrupción
+kb_head: .word 0                ; read by the console
+kb_tail: .word 0                ; written by the interrupt
 kb_mod: .word 0                 ; MOD_*
-kb_pref: .word 0                ; bit 0: E0; bit 1: F0 (soltada)
-kb_salta: .word 0               ; bytes de la Pausa que quedan
-kb_muerta: .word 0              ; FE tilde, FD diéresis, o 0
-kb_parar: .word 0               ; 1: se pulsó Esc o Ctrl+C
-kb_dist: .word 0                ; 0 española, 1 estadounidense
+kb_prefix: .word 0              ; bit 0: E0; bit 1: F0 (released)
+kb_skip: .word 0                ; Pause bytes still to come
+kb_dead: .word 0                ; FE acute, FD diaeresis, or 0
+kb_break: .word 0               ; 1: Esc or Ctrl+C was pressed
+kb_layout: .word 0                ; 0 Spanish, 1 US

@@ -1,8 +1,9 @@
-// tb_updp11_eis.v - Prueba de la unidad EIS con vectores del modelo
+// tb_updp11_eis.v - Test of the EIS unit with vectors from the model
 //
-// Para cada vector: LDP con el par, start con el operando (y b = R), espera a
-// done y compara res_hi, res_lo (salvo ASH) y cc. A veces aborta una
-// operación a medias y la repite. Mide los ciclos de cada operación.
+// For each vector: LDP with the pair, start with the operand (and b = R), wait
+// for done and compare res_hi, res_lo (except for ASH) and cc. Sometimes it
+// aborts an operation halfway and repeats it. Measures the cycles of each
+// operation.
 `timescale 1ns/1ps
 
 module tb_updp11_eis;
@@ -58,30 +59,30 @@ module tb_updp11_eis;
         for (i = 0; i < 4; i = i + 1) maxc[i] = 0;
         if (!$value$plusargs("vectors=%s", path)) path = "eis_vectors.txt";
         fi = $fopen(path, "r");
-        if (fi == 0) begin $display("FAIL: no se puede abrir %0s", path); $finish; end
+        if (fi == 0) begin $display("FAIL: cannot open %0s", path); $finish; end
         repeat (2) @(posedge clk);
         #1 rst = 0;
         r = $fscanf(fi, "%h %h %h %h %h %h %h\n", v_op, v_hi, v_lo, v_s2, v_rh, v_rl, v_cc);
         while (r == 7) begin
-            if (($random & 15) == 0) run_op(1);         // abortada: se repite
+            if (($random & 15) == 0) run_op(1);         // aborted: repeated
             run_op(0);
             if (!done) begin
                 errors = errors + 1;
-                if (errors <= 10) $display("ERROR: op %0d no termina", v_op);
+                if (errors <= 10) $display("ERROR: op %0d does not finish", v_op);
             end else if (res_hi !== v_rh || (v_op != 2 && res_lo !== v_rl) || cc !== v_cc) begin
                 errors = errors + 1;
                 if (errors <= 10)
-                    $display("ERROR op %0d R:R|1=%h:%h src=%h -> %h %h cc=%b (esperado %h %h %b)",
+                    $display("ERROR op %0d R:R|1=%h:%h src=%h -> %h %h cc=%b (expected %h %h %b)",
                              v_op, v_hi, v_lo, v_s2, res_hi, res_lo, cc, v_rh, v_rl, v_cc);
             end
             if (cyc > maxc[v_op]) maxc[v_op] = cyc;
             n = n + 1;
             r = $fscanf(fi, "%h %h %h %h %h %h %h\n", v_op, v_hi, v_lo, v_s2, v_rh, v_rl, v_cc);
         end
-        $display("MUL_HW=%0d DIV_BITS=%0d SHIFT_BARREL=%0d: %0d vectores; ciclos máx. MUL %0d, DIV %0d, ASH %0d, ASHC %0d",
+        $display("MUL_HW=%0d DIV_BITS=%0d SHIFT_BARREL=%0d: %0d vectors; max cycles MUL %0d, DIV %0d, ASH %0d, ASHC %0d",
                  MUL_HW, DIV_BITS, SHIFT_BARREL, n, maxc[0], maxc[1], maxc[2], maxc[3]);
         if (errors == 0) $display("PASS");
-        else             $display("FAIL: %0d errores", errors);
+        else             $display("FAIL: %0d errors", errors);
         $finish;
     end
 endmodule

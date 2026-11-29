@@ -1,9 +1,9 @@
-/* updp11.ld - Enlazado de programas en C para el SoC uPDP-11 (perfil PDP-11)
+/* updp11.ld - Linker script for C programs on the uPDP-11 SoC (PDP-11 profile)
  *
- * Ver docs/c.md. El programa empieza en 001000 (_start, en crt0.s); por debajo
- * quedan los vectores. La pila empieza en __stack (por defecto 160000, el final
- * de los 56 KB de RAM con la SRAM; tools/cc.py la cambia con --pila para la RAM de
- * bloques de 8 KB) y crece hacia abajo. crt0 borra la BSS (__bss_start..__bss_end).
+ * See docs/c.md. The program starts at 001000 (_start, in crt0.s); the vectors
+ * lie below it. The stack starts at __stack (by default 160000, the end of the
+ * 56 KB of RAM with the SRAM; tools/cc.py changes it with --stack for the 8 KB
+ * block RAM) and grows downwards. crt0 clears the BSS (__bss_start..__bss_end).
  */
 OUTPUT_FORMAT("a.out-pdp11")
 ENTRY(_start)

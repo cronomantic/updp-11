@@ -1,5 +1,5 @@
-; EMT, TRAP, BPT, IOT con manejadores que leen el código de la instrucción,
-; y RESET (el testbench cuenta los pulsos de bus_init_o)
+; EMT, TRAP, BPT, IOT with handlers that read the instruction's code,
+; and RESET (the testbench counts the bus_init_o pulses)
 ;
 ; EXPECT res1 33417    ; 5 + 12 + 7*400 + 10000 + 20000 (octal)
 
@@ -25,9 +25,9 @@ start:  mov #stack, sp
         reset
         halt
 
-emth:   mov (sp), r0            ; PC tras el EMT
-        mov -2(r0), r0          ; la propia instrucción
-        bic #177400, r0         ; su código
+emth:   mov (sp), r0            ; PC after the EMT
+        mov -2(r0), r0          ; the instruction itself
+        bic #177400, r0         ; its code
         add r0, @#acc
         rti
 
