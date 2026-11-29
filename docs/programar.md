@@ -328,7 +328,9 @@ nombre = expresión                      ; símbolo
 
 - Mayúsculas y minúsculas son iguales (en instrucciones, registros y símbolos).
 - Etiquetas y símbolos: letra, `_` o `$` al principio, y después letras, cifras, `_`, `$` o
-  `.`. Puede haber varias etiquetas en una línea. **No hay etiquetas locales** (`1$:`).
+  `.`. Puede haber varias etiquetas en una línea.
+- **Etiquetas locales**, como en MACRO-11: `1$:`, `2$:`… valen solo entre dos etiquetas
+  normales, y cada tramo puede repetirlas (`br 1$` salta a la `1$` del tramo).
 - Un símbolo se puede usar antes de definirlo (dos pasadas). Un símbolo que no se define da
   error. Los que fijan el origen o el tamaño de un `.blkw`/`.blkb` conviene definirlos antes
   de usarlos: si cambian de una pasada a otra, el ensamblador no lo detecta.
@@ -344,9 +346,10 @@ nombre = expresión                      ; símbolo
 | `'A` | Código del carácter (`'A` = 101). `' ` es el espacio; funciona también `';` |
 | `.` | Dirección actual |
 
-Expresiones: términos unidos por `+` y `-` (con `-` delante para negar): `buf+40.`,
-`fin-inicio`, `-2`, `'a-'A`. **No hay** `*`, `/`, `&`, `!` ni paréntesis `<>`. El resultado se
-toma en 16 bits.
+Expresiones: términos unidos por `+`, `-`, `*`, `/` (sin signo), `&` (y) y `!` (o), con `-`
+delante para negar: `buf+40.`, `fin-inicio`, `-2`, `'a-'A`, `fila*40.`. Como en MACRO-11, se
+evalúan **de izquierda a derecha, sin precedencia**: `2+3*4` vale 20. **No hay** paréntesis
+`<>`. El resultado se toma en 16 bits.
 
 ### 4.3 Directivas
 

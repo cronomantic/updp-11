@@ -23,8 +23,12 @@ Sintaxis
 
 Números: octal por defecto (como en DEC), decimal con punto final (10.),
 hexadecimal con prefijo 0x (0xFF00), carácter con apóstrofo ('A). Expresiones
-con + y - entre términos (números, caracteres, símbolos y "." = dirección
-actual).
+con + - * / & (y) ! (o) entre términos (números, caracteres, símbolos y "." =
+dirección actual), de izquierda a derecha y sin precedencia, como en MACRO-11:
+2+3*4 = 20.
+
+Etiquetas locales, como en MACRO-11: n$ (1$, 2$...) vale solo entre dos
+etiquetas normales; se pueden repetir en cada tramo.
 
 Operandos: R0..R7, SP, PC, (R), (R)+, @(R)+, -(R), @-(R), X(R), @X(R),
 #e, @#e, e (relativo al PC), @e (diferido relativo al PC).
@@ -102,6 +106,8 @@ class Assembler:
     def __init__(self, include_dirs=()):
         self.include_dirs = list(include_dirs) + [INCLUDE_DIR]
         self.sym = {}
+        self.locals = {}                # etiquetas locales: "n$@bloque" -> valor
+        self.block = 0
         self.bytes = {}
         self.entry = None           # dirección de .end, si la hay
         self.pc = 0
@@ -112,25 +118,33 @@ class Assembler:
         s = s.strip()
         if not s:
             raise AsmError("expresión vacía")
-        toks = re.findall(r"'.|0[xX][0-9a-fA-F]+|[0-9]+\.?|[A-Za-z_$.][A-Za-z0-9_$.]*|[+-]|\s+", s)
+        toks = re.findall(r"'.|0[xX][0-9a-fA-F]+|[0-9]+\$|[0-9]+\.?|[A-Za-z_$.][A-Za-z0-9_$.]*"
+                          r"|[-+*/&!]|\s+", s)
         if "".join(toks) != s:
             raise AsmError(f"expresión no válida: {s}")
         toks = [t for t in toks if not t.isspace() or t.startswith("'")]
         if not toks:
             raise AsmError(f"expresión no válida: {s}")
-        total, sign, expect_term = 0, 1, True
+        # De izquierda a derecha y sin precedencia, como MACRO-11
+        total, op, neg, expect_term = 0, "+", False, True
         for t in toks:
-            if t in "+-":
+            if t in ("+", "-", "*", "/", "&", "!"):
                 if expect_term:
-                    sign = -sign if t == "-" else sign
+                    if t == "-":
+                        neg = not neg
+                    elif t != "+":
+                        raise AsmError(f"expresión no válida: {s}")
                 else:
-                    sign = 1 if t == "+" else -1
-                    expect_term = True
+                    op, expect_term = t, True
                 continue
+            if not expect_term:
+                raise AsmError(f"expresión no válida: {s}")
             if t.startswith("'"):
                 v = ord(t[1])
             elif t == ".":
                 v = self.pc
+            elif t.endswith("$") and t[0].isdigit():
+                v = self.local_value(t)
             elif re.match(r"[0-9]", t):
                 v = parse_number(t)
             elif t.upper() in self.sym:
@@ -139,8 +153,29 @@ class Assembler:
                 raise AsmError(f"símbolo no definido: {t}")
             else:
                 v = 0
-            total += sign * v
-            sign, expect_term = 1, False
+            if neg:
+                v = -v
+            if op == "+":
+                total += v
+            elif op == "-":
+                total -= v
+            elif op == "*":
+                total *= v
+            elif op == "/":
+                if v == 0:
+                    if self.final:
+                        raise AsmError("división por cero")
+                    total = 0
+                else:
+                    total = int((total & 0xFFFF) / (v & 0xFFFF))
+            elif op == "&":
+                total &= v
+            else:
+                total |= v
+            total &= 0xFFFF
+            neg, expect_term = False, False
+        if expect_term:
+            raise AsmError(f"expresión no válida: {s}")
         return total & 0xFFFF
 
     # -------------------------------------------------------------- operandos
@@ -280,6 +315,7 @@ class Assembler:
             self.bytes = {}
             self.entry = None
             self.ended = False
+            self.block = 0              # bloque de las etiquetas locales (n$)
             for where, raw in lines:
                 line = strip_comment(raw).strip()
                 try:
@@ -290,12 +326,25 @@ class Assembler:
                     break
         return self.words, self.sym
 
+    def local_value(self, t):
+        key = f"{t}@{self.block}"
+        if key in self.locals:
+            return self.locals[key]
+        if self.final:
+            raise AsmError(f"etiqueta local no definida en este bloque: {t}")
+        return 0
+
     def line(self, line):
         while True:
-            m = re.match(r"([A-Za-z_$][A-Za-z0-9_$.]*)\s*:\s*(.*)", line)
+            m = re.match(r"([0-9]+\$|[A-Za-z_$][A-Za-z0-9_$.]*)\s*:\s*(.*)", line)
             if not m:
                 break
-            self.sym[m.group(1).upper()] = self.pc
+            name = m.group(1)
+            if name[0].isdigit():       # local: vale hasta la siguiente etiqueta normal
+                self.locals[f"{name}@{self.block}"] = self.pc
+            else:
+                self.block += 1
+                self.sym[name.upper()] = self.pc
             line = m.group(2)
         if not line:
             return

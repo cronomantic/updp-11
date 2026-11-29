@@ -183,6 +183,16 @@ def post_flash():
     return flash_check.check(BUILD)
 
 
+def prep_firmware():
+    import firmware_check
+    return firmware_check.gen(BUILD)
+
+
+def post_firmware():
+    import firmware_check
+    return firmware_check.check(BUILD)
+
+
 def prep_mapeo():
     import socgen_check
     return socgen_check.map_gen(BUILD)
@@ -315,6 +325,8 @@ TESTS = {
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
     # Arranque de la Xyloni desde la flash de configuración (ROM sw/monitor/xyloni.s)
     "flash": ("tb_soc_flash", "flash", prep_flash, [], post_flash),
+    # Firmware de la Xyloni (sw/firmware/): consola en la pantalla y el teclado
+    "firmware": ("tb_firmware", "firmware", prep_firmware, [], post_firmware),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
@@ -363,6 +375,9 @@ def run(name):
     elif srcs == "flash":
         import flash_check
         srcs = flash_check.sources()
+    elif srcs == "firmware":
+        import firmware_check
+        srcs = firmware_check.sources()
     cmd += [os.path.join(ROOT, s) for s in srcs]
     comp = subprocess.run(cmd, capture_output=True, text=True)
     if comp.returncode != 0:

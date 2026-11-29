@@ -1,0 +1,31 @@
+; firmware.mac - Servicios del firmware de la Xyloni (asm11)
+;
+; Uso: .include "firmware.mac" y  emt E_PUTC  (docs/firmware.md). Argumentos y
+; resultados en R0 y R1; C = 1 para "no" o error; lo demás se conserva.
+
+E_PUTC   = 0                    ; escribe el carácter R0 (00-0F son órdenes)
+E_GETC   = 1                    ; espera una tecla -> R0
+E_TECLA  = 2                    ; R0 = tecla, o C = 1 si no hay (no espera)
+E_LINEA  = 3                    ; edita hasta Intro: la línea a R0 (81 bytes) -> R0 = longitud
+E_PUTS   = 4                    ; escribe la cadena terminada en 0 de R0
+E_PARAR  = 5                    ; C = 1 si se pulsó Esc o Ctrl+C
+E_DISTR  = 6                    ; teclado: R0 = 0 español, 1 estadounidense
+E_CURSOR = 7                    ; cursor a la fila R0 (0-29), columna R1 (0-39)
+E_DONDE  = 10                   ; R0 = fila, R1 = columna del cursor
+
+; Órdenes de la consola (caracteres 00-0F)
+C_ARRIBA = 1                    ; cursor arriba
+C_ABAJO  = 2                    ; cursor abajo
+C_IZQ    = 3                    ; cursor a la izquierda
+C_DER    = 4                    ; cursor a la derecha
+C_INICIO = 5                    ; cursor arriba a la izquierda
+C_COLOR  = 6                    ; el byte siguiente es el color: fondo (7-4) y tinta (3-0)
+C_PITIDO = 7                    ; pitido
+C_RETRO  = 10                   ; retroceso
+C_TAB    = 11                   ; tabulador (columnas de 8)
+C_NUEVA  = 12                   ; nueva línea
+C_SUPR   = 13                   ; suprime en el cursor
+C_BORRAR = 14                   ; borra la pantalla
+C_RETORNO = 15                  ; columna 0
+C_INSERT = 16                   ; inserta un espacio en el cursor
+C_LITERAL = 17                  ; el byte siguiente se escribe tal cual

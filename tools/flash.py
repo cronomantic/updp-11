@@ -158,11 +158,9 @@ def main():
     ap.add_argument("--arrancar", action="store_true",
                     help="grabar: arrancar el firmware al terminar")
     o = ap.parse_args()
-    port = o.port
-    if not port:
-        import cargar
-        port = cargar.find_port()
+    import cargar
     try:
+        port = o.port or cargar.find_port()
         with Debugger(port) as d:
             f = Flash(d)
             if o.orden == "id":
@@ -199,7 +197,7 @@ def main():
                 data = open(o.args[1], "rb").read()
                 f.escribir(hexnum(o.args[0]), data)
                 print(f"{len(data)} bytes en 0x{hexnum(o.args[0]):06X}; verificado")
-    except (FlashError, DebugError) as e:
+    except (FlashError, DebugError, cargar.LoadError) as e:
         print(f"error: {e}")
         return 1
     return 0
