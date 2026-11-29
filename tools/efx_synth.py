@@ -53,6 +53,8 @@ BLOCKS = {
     "dbg":     ("updp11_dbg",     ["rtl/soc/updp11_dbg.v"]),
     "gpio":    ("updp11_gpio",    ["rtl/periph/updp11_gpio.v"]),
     "timer":   ("updp11_timer",   ["rtl/periph/updp11_timer.v"]),
+    "spi":     ("updp11_spi",     ["rtl/periph/updp11_spi.v"]),
+    "i2c":     ("updp11_i2c",     ["rtl/periph/updp11_i2c.v"]),
 }
 
 

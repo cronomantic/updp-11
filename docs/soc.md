@@ -484,15 +484,65 @@ PWM de un bit).
 Ojo: `MOV #RUN,CSR` también borra DONE y pone OUT a 0; para conservarlos,
 `BIS`/`BIC`. Síntesis: 109 LUT, 26 ADD, 68 FF. Prueba: `timer`.
 
-### 8.3 Previstos
+### 8.3 SPI (`updp11_spi`)
 
-- SPI, I²C.
-- **SD por bloques** (diseño propio, opcional). Ya existe el controlador SPI de la tarjeta,
+[rtl/periph/updp11_spi.v](../rtl/periph/updp11_spi.v). Maestro de 8 bits, los cuatro
+modos, sin FIFO; `NCS` líneas de selección (1 a 4) que maneja el programa.
+
+| Desplazamiento | Registro | |
+|---|---|---|
+| `+0` | CSR | bit 0 CPHA, bit 1 CPOL, bit 2 LSB (primero el bit bajo), bit 6 IE, bit 7 DONE (listo, solo lectura), bits 11–8 CS (1 = CSn a 0) |
+| `+2` | DATA | escribir lanza la transferencia del byte bajo (con DONE a 0 se ignora); leer da el último byte recibido |
+| `+4` | DIV | SCK = reloj / (2 (DIV + 1)), 8 bits; 255 tras el reset |
+| `+6` | — | se lee 0 |
+
+- **CPHA = 0**: se muestrea MISO en el primer flanco de cada bit (el que sale del reposo) y
+  el bit siguiente sale en el segundo; **CPHA = 1**, al revés. CPOL es el nivel de SCK en
+  reposo.
+- **DONE** es «listo», como XCSR en la consola: a 0 durante una transferencia (16
+  semiperiodos de SCK), a 1 al terminar. Con IE pide una interrupción al terminar.
+- A 31,25 MHz, con DIV = 0 SCK va a 15,6 MHz; para inicializar una tarjeta SD (100–400
+  kHz), DIV = 77 (200 kHz).
+
+Síntesis con 1 línea CS: 69 LUT, 9 ADD, 47 FF. Pruebas `spi_1`, `spi_4`: contra un
+esclavo modelado aparte, los cuatro modos con el bit alto o el bajo primero y tres DIV.
+
+### 8.4 I²C (`updp11_i2c`)
+
+[rtl/periph/updp11_i2c.v](../rtl/periph/updp11_i2c.v). Maestro por bytes, un solo
+maestro en el bus; admite que el esclavo alargue el reloj (*clock stretching*). Pines en
+colector abierto: `scl_oe`/`sda_oe` a 1 tiran la línea a 0; los pull-up son externos.
+
+| Desplazamiento | Registro | |
+|---|---|---|
+| `+0` | CSR | órdenes: bit 0 START, bit 1 STOP, bit 2 WRITE, bit 3 READ, bit 4 NAK; estado: bit 5 RXNAK, bit 6 IE, bit 7 DONE |
+| `+2` | DATA | byte que se envía / último byte recibido (con DONE a 0 no se escribe) |
+| `+4` | DIV | cuarto de periodo de SCL = DIV + 1 ciclos (SCL = reloj / (4 (DIV + 1))); 255 tras el reset |
+| `+6` | — | se lee 0 |
+
+- Escribir el CSR con algún bit de orden (0–3) y DONE a 1 lanza la orden; los bits se
+  ejecutan en el orden START, WRITE o READ, STOP, y se leen a 0. START con el bus ya
+  tomado es un START repetido.
+- **WRITE** envía DATA y deja en **RXNAK** si el esclavo no respondió ACK. **READ** recibe
+  un byte en DATA y responde ACK, o NACK con **NAK** (el último byte de una lectura).
+- Una lectura de un registro de una EEPROM en la dirección `120 (50)`: DATA = `240 (A0)` y START+WRITE, DATA =
+  registro y WRITE, DATA = `241 (A1)` y START+WRITE, READ (…) y READ+NAK+STOP.
+- Mientras el esclavo retiene SCL a 0 el reloj se detiene. A 31,25 MHz: 100 kHz con DIV =
+  77, 400 kHz con DIV = 19.
+
+Síntesis: 93 LUT, 9 ADD, 55 FF. Pruebas `i2c`, `i2c_div0`, `i2c_stretch`: contra un esclavo
+tipo EEPROM modelado aparte (escritura de varios bytes, lectura con START repetido, NACK
+de una dirección que no existe, el esclavo alargando el reloj).
+
+### 8.5 Previstos
+
+- **SD por bloques** sobre el SPI (§8.3), por software: inicialización y lectura y escritura
+  de bloques de 512 bytes como rutinas de la libc. Ya existe un controlador SPI de la tarjeta,
   [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v), fuera del SoC: inicialización
   (CMD0, CMD8, ACMD41, CMD58; SDHC/SDXC y SDSC) y lectura y escritura de bloques de 512
   bytes con control de flujo, probado contra un modelo de tarjeta
   ([sim/tb/sdcard_model.v](../sim/tb/sdcard_model.v); pruebas `sdspi_hc` y `sdspi_sc`).
-  Ocupa demasiado (unos 740 LUTs): hay que replantearlo antes de meterlo en el SoC. En la
+  Ocupa demasiado (unos 740 LUTs) y lo sustituirá la versión por software. En la
   Xyloni, el zócalo SD1 va a `GPIOL_00` (G5, CS), `GPIOL_03` (G4, DI), `GPIOL_09` (J2, SCLK) y
   `GPIOL_05` (J3, DO).
 - Puente a Wishbone classic para IP de terceros.
