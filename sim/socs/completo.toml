@@ -33,6 +33,12 @@ cs = 2
 [[dispositivo]]
 tipo = "i2c"
 
+[[dispositivo]]
+tipo = "vga"
+
+[[dispositivo]]
+tipo = "ps2"
+
 [salida]
 verilog = "sim/build/socgen/completo/updp11_soc_completo.v"
 c       = "sim/build/socgen/completo/updp11_soc.h"

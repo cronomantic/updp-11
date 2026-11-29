@@ -38,11 +38,24 @@ SPI0_DATA = 0176022             / escribir envía; leer da lo recibido
 SPI0_DIV = 0176024              / SCK = reloj / (2 (DIV + 1))
 VEC_SPI0 = 0310                 / vector, BR4
 
-/ Bits del GPIO
+/ pantalla de texto VGA «vga» en 176030 (FC18)
+VGA_CSR = 0176030               / 7 VBL (escribir 0 lo borra), 6 IE, 0 UCH
+VGA_FRM = 0176032               / cuadros desde el reset (solo lectura)
+VGA_UADR = 0176034              / caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT
+VGA_UDAT = 0176036              / fila de UADR (8 bits)
+VGA_PANT = 0160000              / pantalla: fila x 40 + columna; byte bajo carácter, alto color
+VEC_VGA = 0314                  / vector, BR4
+
+/ teclado PS/2 «teclado» en 176040 (FC20)
+TECLADO_CSR = 0176040           / 7 DONE (leer BUF lo borra), 6 IE
+TECLADO_BUF = 0176042           / 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING
+VEC_TECLADO = 0320              / vector, BR4
+
+/ Bits y valores: GPIO
 GPIO_CHG = 0200                 / alguna entrada ha cambiado (escribir 0 lo borra)
 GPIO_IE = 0100                  / interrupción por cambio
 
-/ Bits del temporizador
+/ Bits y valores: temporizador
 TIM_RUN = 01                    / contando
 TIM_REP = 02                    / repetir
 TIM_PS1 = 00                    / prescaler 1
@@ -54,7 +67,7 @@ TIM_IE = 0100                   / interrupción
 TIM_DONE = 0200                 / fin de cuenta (escribir 0 lo borra)
 TIM_OVF = 0100000               / fin de cuenta con DONE a 1
 
-/ Bits del SPI
+/ Bits y valores: SPI
 SPI_CPHA = 01                   / muestrear en el segundo flanco
 SPI_CPOL = 02                   / SCK a 1 en reposo
 SPI_LSB = 04                    / primero el bit bajo
@@ -64,6 +77,37 @@ SPI_CS0 = 0400                  / CS0 activa
 SPI_CS1 = 01000                 / CS1 activa
 SPI_CS2 = 02000                 / CS2 activa
 SPI_CS3 = 04000                 / CS3 activa
+
+/ Bits y valores: pantalla de texto VGA
+VGA_VBL = 0200                  / empezó el retrazo vertical (60 por segundo)
+VGA_IE = 0100                   / interrupción en cada retrazo
+VGA_UCH = 01                    / códigos C0-FF de los caracteres de usuario
+VGA_USUARIO = 0300              / primer código de los caracteres de usuario
+VGA_COLUMNAS = 050              / caracteres por fila
+VGA_FILAS = 036                 / filas
+COLOR_NEGRO = 00                / color 0
+COLOR_AZUL = 01                 / color 1
+COLOR_VERDE = 02                / color 2
+COLOR_CIAN = 03                 / color 3
+COLOR_ROJO = 04                 / color 4
+COLOR_MAGENTA = 05              / color 5
+COLOR_MARRON = 06               / color 6
+COLOR_GRIS_CLARO = 07           / color 7
+COLOR_GRIS_OSCURO = 010         / color 8
+COLOR_AZUL_CLARO = 011          / color 9
+COLOR_VERDE_CLARO = 012         / color 10
+COLOR_CIAN_CLARO = 013          / color 11
+COLOR_ROJO_CLARO = 014          / color 12
+COLOR_MAGENTA_CLARO = 015       / color 13
+COLOR_AMARILLO = 016            / color 14
+COLOR_BLANCO = 017              / color 15
+
+/ Bits y valores: teclado PS/2
+PS2_DONE = 0200                 / hay un byte en BUF
+PS2_IE = 0100                   / interrupción
+PS2_ERROR = 0100000             / OVERRUN o FRAMING
+PS2_OVERRUN = 040000            / se perdió el byte anterior
+PS2_FRAMING = 020000            / trama mal (inicio, paridad o parada)
 
 / registros de mapeo en 172340 (F4E0) y 177572 (FF7A)
 KISAR0 = 0172340                / página 0 (000000): marco de 8 KB en los bits 11-7

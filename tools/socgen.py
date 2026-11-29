@@ -90,7 +90,13 @@ class Device:
     def ports(self):
         return []
 
+    def extra(self):
+        """Ventanas de más, después de la de los registros: [(sufijo, base, tamaño, qué)]."""
+        return []
+
     def instance(self, k):
+        """k: índice en el decodificador de la ventana de los registros (las de
+        extra() van a continuación)."""
         raise NotImplementedError
 
     def header_regs(self):
@@ -295,7 +301,92 @@ class I2C(NewDevice):
                 f" .sda_oe({n}_sda_oe)\n    );\n")
 
 
-TYPES = {c.tipo: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C)}
+COLORES = ("NEGRO", "AZUL", "VERDE", "CIAN", "ROJO", "MAGENTA", "MARRON", "GRIS_CLARO",
+           "GRIS_OSCURO", "AZUL_CLARO", "VERDE_CLARO", "CIAN_CLARO", "ROJO_CLARO",
+           "MAGENTA_CLARO", "AMARILLO", "BLANCO")
+
+
+class VGA(NewDevice):
+    tipo = "vga"
+    regs = (("CSR", 0, "7 VBL (escribir 0 lo borra), 6 IE, 0 UCH"),
+            ("FRM", 2, "cuadros desde el reset (solo lectura)"),
+            ("UADR", 4, "caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT"),
+            ("UDAT", 6, "fila de UADR (8 bits)"))
+    bits = (("VGA_VBL", 0o200, "empezó el retrazo vertical (60 por segundo)"),
+            ("VGA_IE", 0o100, "interrupción en cada retrazo"),
+            ("VGA_UCH", 0o1, "códigos C0-FF de los caracteres de usuario"),
+            ("VGA_USUARIO", 0o300, "primer código de los caracteres de usuario"),
+            ("VGA_COLUMNAS", 40, "caracteres por fila"),
+            ("VGA_FILAS", 30, "filas")) + tuple(
+        (f"COLOR_{c}", i, f"color {i}") for i, c in enumerate(COLORES))
+    rtl = ("rtl/periph/updp11_vga.v",)
+    descr = "pantalla de texto VGA"
+
+    def default_name(self, idx):
+        return "vga" if idx == 0 else f"vga{idx}"
+
+    def params(self):
+        return {"pantalla": 0o160000, "fuente": "fuente.hex"}
+
+    def __init__(self, d, idx):
+        super().__init__(d, idx)
+        self.screen = d.get("pantalla", 0o160000)
+        if self.screen & 0o7777 or not 0o160000 <= self.screen < 0o170000:
+            raise SocError(f"{self.nombre}: la pantalla va en 160000 (4 KB alineados, página de E/S)")
+
+    def extra(self):
+        return [("_PANT", self.screen, 4096, "pantalla (40 x 30 palabras: carácter y color)")]
+
+    def header_regs(self):
+        return super().header_regs() + [(self.sym("PANT"), self.screen,
+                                         "pantalla: fila x 40 + columna; byte bajo carácter, alto color")]
+
+    def ports(self):
+        n = self.nombre
+        return [f"output wire [1:0] {n}_r", f"output wire [1:0] {n}_g",
+                f"output wire [1:0] {n}_b", f"output wire {n}_hs", f"output wire {n}_vs"]
+
+    def instance(self, k):
+        n = self.nombre
+        font = self.d.get("fuente", "fuente.hex")
+        return f"""    updp11_vga #(.FONT("{font}")) {n} (
+        .clk(clk), .rst(init),
+        .cyc_i(s_cyc), .scr_stb(s_stb[{k + 1}]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
+        .dat_i(s_wdat), .scr_dat_o(s_rdat[{k + 1}*16 +: 16]), .scr_ack(s_ack[{k + 1}]),
+        .reg_stb(s_stb[{k}]), .reg_dat_o(s_rdat[{k}*16 +: 16]), .reg_ack(s_ack[{k}]),
+        .irq({self.irqs[0][0]}), .irq_ack({self.irqs[0][1]}),
+        .vga_r({n}_r), .vga_g({n}_g), .vga_b({n}_b),
+        .vga_hs({n}_hs), .vga_vs({n}_vs)
+    );
+    assign s_err[{k}] = 1'b0, s_err[{k + 1}] = 1'b0, s_stall[{k}] = 1'b0, s_stall[{k + 1}] = 1'b0;
+"""
+
+
+class PS2(NewDevice):
+    tipo = "ps2"
+    regs = (("CSR", 0, "7 DONE (leer BUF lo borra), 6 IE"),
+            ("BUF", 2, "7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING"))
+    bits = (("PS2_DONE", 0o200, "hay un byte en BUF"), ("PS2_IE", 0o100, "interrupción"),
+            ("PS2_ERROR", 0o100000, "OVERRUN o FRAMING"),
+            ("PS2_OVERRUN", 0o40000, "se perdió el byte anterior"),
+            ("PS2_FRAMING", 0o20000, "trama mal (inicio, paridad o parada)"))
+    rtl = ("rtl/periph/updp11_ps2.v",)
+    descr = "teclado PS/2"
+
+    def default_name(self, idx):
+        return "teclado" if idx == 0 else f"teclado{idx}"
+
+    def ports(self):
+        n = self.nombre
+        return [f"input  wire {n}_clk", f"input  wire {n}_dat"]
+
+    def instance(self, k):
+        n = self.nombre
+        return (f"    updp11_ps2 #(.CLK_HZ(CLK_HZ)) {n} (\n" + self.wb(k) +
+                f"        .ps2_clk({n}_clk), .ps2_dat({n}_dat)\n    );\n")
+
+
+TYPES = {c.tipo: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2)}
 
 # Registros de mapeo (updp11_map), en las direcciones de la KT11
 MAP_PAR = 0o172340              # KISAR0-7
@@ -444,6 +535,10 @@ class Soc:
             raise SocError("la RAM de bloques no cabe por debajo de sram_hasta")
         for d in [self.con] + self.devs:
             wins.append((d.base, d.window, d.nombre))
+            for suf, b, w, _ in d.extra():
+                if b & (w - 1):
+                    raise SocError(f"{d.nombre}: {oh(b)} no está alineada a {w} bytes")
+                wins.append((b, w, d.nombre + suf.lower()))
         wins.sort()
         for (a0, l0, n0), (a1, l1, n1) in zip(wins, wins[1:]):
             if a1 < a0 + l0:
@@ -505,6 +600,8 @@ class Soc:
             pr = sorted({i[3] for i in d.irqs})
             extra = (f"  {v}, BR{pr[0]}" if d.irqs else "")
             rows.append((d.base, d.base + d.window - 1, f"{d.descr} «{d.nombre}»{extra}"))
+            for suf, b, w, what in d.extra():
+                rows.append((b, b + w - 1, f"{d.descr} «{d.nombre}»: {what}"))
         rows.append((0o177776, 0o177777, "PSW (dentro del core)"))
         return rows
 
@@ -532,7 +629,12 @@ def _decl(items):
 def gen_verilog(s):
     devs = s.devs
     # Esclavos del decodificador: 0 RAM, 1 ROM, 2 consola, luego los dispositivos
-    slaves = [("RAM", None), ("ROM", None), ("CON", s.con)] + [(d.up, d) for d in devs]
+    slaves = [("RAM", None), ("ROM", None), ("CON", s.con)]
+    first = {}                          # dispositivo -> índice de su primera ventana
+    for d in devs:
+        first[id(d)] = len(slaves)
+        slaves.append((d.up, d))
+        slaves += [(d.up + suf, (b, w)) for suf, b, w, _ in d.extra()]
     if s.mapeo:                         # registros de mapeo: los dos últimos
         slaves += [("KISAR", None), ("SR0", None)]
     ns = len(slaves)
@@ -612,7 +714,11 @@ def gen_verilog(s):
     for nm, d in slaves[2:]:
         if d is None:
             continue
-        lp(nm, phys(d.base, P), physmask(d.mask(), P), f"{d.window} bytes")
+        if isinstance(d, tuple):            # ventana de más de un dispositivo
+            b, w = d
+            lp(nm, phys(b, P), physmask(0xFFFF & ~(w - 1), P), f"{w} bytes")
+        else:
+            lp(nm, phys(d.base, P), physmask(d.mask(), P), f"{d.window} bytes")
     if s.mapeo:
         lp("KISAR", phys(MAP_PAR, P), physmask(0o177760, P), "registros de mapeo, 16 bytes")
         lp("SR0", phys(MAP_SR0, P), physmask(0o177776, P), "habilitar el mapeo, 2 bytes")
@@ -851,8 +957,8 @@ def gen_verilog(s):
 """)
     if not has_swr and s.dbg:
         a("    assign swr_disp = 16'd0;            // sin registro de interruptores\n\n")
-    for k, d in enumerate(devs, start=3):
-        a(d.instance(k))
+    for d in devs:
+        a(d.instance(first[id(d)]))
         a("\n")
 
     # Registros de mapeo: los dos últimos esclavos
@@ -901,7 +1007,7 @@ def symbols(s):
     for d in s.devs:
         if d.bits and d.tipo not in seen:
             seen.add(d.tipo)
-            groups.append((f"Bits del {d.descr}", list(d.bits), "bit"))
+            groups.append((f"Bits y valores: {d.descr}", list(d.bits), "bit"))
     if s.mapeo:
         rows = [(f"KISAR{n}", MAP_PAR + 2 * n,
                  f"página {n} ({n * 0o20000:06o}): marco de 8 KB en los bits 11-7")

@@ -16,7 +16,7 @@ entre paréntesis.
 |---|---|---|
 | Lógica | ~7.384 LEs (LUT4 + FF) | El core debe quedar por debajo de ~4.500 LEs para dejar sitio al SoC |
 | RAM interna | 24 bloques de 5 Kbit (~120 Kbit) | ~12 KB útiles a 16 bits; bloques de doble puerto real |
-| Reloj | Oscilador 33,33 MHz + PLL | Hoy 31,25 MHz |
+| Reloj | Oscilador 33,33 MHz + PLL (uno solo; divide por potencias de 2) | Hoy 25 MHz: también el píxel de la VGA (§5.2) |
 | Almacenamiento | Flash SPI 128 Mbit, microSD | ROM de arranque, cartuchos, imágenes de disco |
 | E/S | FT4232H (UART + JTAG), Pmod, LEDs, botones | Consola serie, ampliaciones por Pmod |
 | RAM externa | **No hay** | Más adelante: PSRAM QSPI por Pmod |
@@ -214,13 +214,14 @@ completo.
 La placa lleva el **SoC de ejemplo** [socs/xyloni.toml](../socs/xyloni.toml) (generado en
 `rtl/soc/updp11_soc_xyloni.v`; mapa en [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
 este perfil clásico más los registros de mapeo (§4.2: los 248 KB de RAM de la SRAM), un GPIO
-de 5 bits en `176000 (FC00)`, el temporizador en `176010 (FC08)` y el SPI en `176020 (FC10)`
+de 5 bits en `176000 (FC00)`, el temporizador en `176010 (FC08)`, el SPI en `176020 (FC10)`,
+la VGA en `176030 (FC18)` con su pantalla en `160000 (E000)` y el teclado en `176040 (FC20)`
 (§8). Las cabeceras para programarlo están en
 [sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pines:
 
 | Señal | Pin | Uso |
 |---|---|---|
-| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 31,25 MHz |
+| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 25 MHz (M=24, DIV=32) |
 | `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
 | `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
 | `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie; o GPIO bits 3–0 si el programa los pone como salida (DIR) |
@@ -228,15 +229,40 @@ de 5 bits en `176000 (FC00)`, el temporizador en `176010 (FC08)` y el SPI en `17
 | `sram_*` | Pmod J3 | SRAM serie 23AA02M (§6.3) |
 | `tim_out` | `GPIOL_12` (G1), J3 pin 3 (IO0) | onda del temporizador |
 | `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI |
+| `vga_*`, `kbd_*` | J2 | Adaptador VGA-PS/2 de Parallax (#28075), abajo |
 
-Con los registros de mapeo (§4.2) y los periféricos de ejemplo: 6.796 de 7.384 LEs (92 %),
-19 bloques de RAM, máximo 31,37 MHz (cumple, con solo 0,13 ns de margen). Sin el mapeo:
-6.596 LEs y 31,93 MHz. Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
+**Adaptador VGA-PS/2** (Parallax #28075, tira de 14 pines) en J2:
+
+| Adaptador | Señal | J2 | Bola |
+|---|---|---|---|
+| 1 | GND | 1 | — |
+| 2 | 5 V | 20 (VBUS) | — |
+| 3 | teclado CLK | 8, con 15 kΩ a GND | B9 (`GPIOR_14`) |
+| 4 | teclado DATA | 9, con 15 kΩ a GND | D6 (`GPIOR_13`) |
+| 5, 6 | ratón | sin conectar | — |
+| 7, 8 | R1, R0 | 12, 13 | A9, A8 |
+| 9, 10 | G1, G0 | 14, 15 | C7, C6 |
+| 11, 12 | B1, B0 | 16, 17 | B6, A6 |
+| 13, 14 | H, V | 18, 19 | B5, A5 |
+
+El adaptador sube las líneas PS/2 a 5 V con 10 kΩ (no lleva divisor) y las E/S de la Trion no
+toleran 5 V: las dos resistencias de 15 kΩ a GND dejan el nivel alto en unos 3 V. Las del ratón
+también suben a 5 V: no se conectan. La VGA es de 2 bits por color (470 y 240 Ω) y funciona
+con 3,3 V.
+
+**Hoy, a 25 MHz** (la VGA, §8.6, necesita ese reloj de píxel y el PLL, que solo divide por
+potencias de 2, no puede dar además los 31,25 MHz de antes), con los registros de mapeo, los
+periféricos de ejemplo, la VGA (con los caracteres de usuario) y el teclado y la caché de
+4 KB: 7.023 de 7.384 LEs (95 %), los 24 bloques de RAM (15 más 9 de doble puerto), máximo
+25,97 MHz (cumple). Antes, a
+31,25 MHz: con el mapeo, 6.796 LEs y 31,37 MHz; sin él, 6.596 LEs y 31,93 MHz. Las cifras de
+abajo son de antes. Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
 periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cumple** por poco
 (máximo 30,84 MHz); no es la configuración de la placa. **Probado en la placa**:
 [sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (barrido de los LEDs con interrupciones del
 temporizador, BTN2 con interrupción por cambio, y una microSD SDHC: inicialización, bloque 0
-y escritura, lectura y restauración de un bloque), [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c)
+y escritura, lectura y restauración de un bloque), [sw/c/ejemplos/pantalla.c](../sw/c/ejemplos/pantalla.c)
+(la pantalla y el teclado), [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c)
 (los 248 KB de RAM por los registros de mapeo), los diagnósticos y `reloj.c`. Las cifras
 de abajo son de antes de los periféricos de ejemplo.
 
@@ -260,7 +286,7 @@ habría que partir también EX.
 
 Con `HAS_SRAM = 1` (el valor de la placa Xyloni) toda la RAM, `000000`–`157777`
 (`0000`–`DFFF`, 56 KB), está en una SRAM serie Microchip **23AA02M** (256 KB, SPI y SQI,
-1,7–3,6 V) en un Pmod, y una caché de 8 KB (`CACHE_KB`) en bloques de RAM la hace casi tan rápida como la
+1,7–3,6 V) en un Pmod, y una caché (`CACHE_KB`: 4 KB en la Xyloni) en bloques de RAM la hace casi tan rápida como la
 RAM interna. Con los registros de mapeo (§4.2, la Xyloni) se usan 248 KB de los 256: la
 caché trabaja con direcciones físicas de 18 bits y los 56 KB que se ven a la vez se eligen
 por páginas de 8 KB. Con `HAS_SRAM = 0` vuelve a ser la RAM de bloques de 8 KB y los pines
@@ -293,7 +319,7 @@ así un acierto no paga además el paso por el decodificador. Las direcciones de
 - **Fallo**: si la petición siguiente ya se ha aceptado, queda guardada; el bus se para
   (stall, siempre desde un registro). Si la víctima está sucia se escribe en la SRAM, se trae
   la línea nueva (una escritura que falló se mezcla al traerla), se responde y se repite la
-  petición guardada. Con SCK a 15,6 MHz un fallo cuesta unos 100 ciclos (unos 190 si
+  petición guardada. Con SCK a la mitad del reloj un fallo cuesta unos 100 ciclos (unos 190 si
   la víctima está sucia).
 - **Sin caché** (ROM, E/S): unos 4 ciclos por acceso. El monitor de la ROM va más
   lento, pero es solo la consola.
@@ -331,8 +357,8 @@ modo secuencial:
 - Modo 0: SCK en reposo a 0; la FPGA cambia sus salidas al bajar SCK y la SRAM muestrea al
   subir; la SRAM saca sus datos tras la bajada (tV ≤ 8 ns) y la FPGA los captura al subir,
   medio periodo después (32 ns con `HALF = 1`).
-- `HALF`: ciclos por medio periodo; SCK = reloj / (2 `HALF`). Con 31,25 MHz, `HALF = 1` da
-  15,6 MHz (la lectura `03h` admite hasta 40 MHz). `SQI_HALF` en el SoC.
+- `HALF`: ciclos por medio periodo; SCK = reloj / (2 `HALF`). Con 25 MHz, `HALF = 1` da
+  12,5 MHz (la lectura `03h` admite hasta 40 MHz). `SQI_HALF` en el SoC.
 - **Arranque**: espera `SQI_INIT` ciclos (200 µs), manda **RSTIO** (`FFh` con las cuatro
   líneas a 1: devuelve la SRAM a SPI desde cualquier modo, por si solo se reconfiguró la FPGA),
   **EQIO** (`38h` en SPI, con HOLD a 1) para pasar a SQI y **WRSR** (`01h` en SQI) con el
@@ -544,8 +570,8 @@ modos, sin FIFO; `NCS` líneas de selección (1 a 4) que maneja el programa.
   reposo.
 - **DONE** es «listo», como XCSR en la consola: a 0 durante una transferencia (16
   semiperiodos de SCK), a 1 al terminar. Con IE pide una interrupción al terminar.
-- A 31,25 MHz, con DIV = 0 SCK va a 15,6 MHz; para inicializar una tarjeta SD (100–400
-  kHz), DIV = 77 (200 kHz).
+- A 25 MHz, con DIV = 0 SCK va a 12,5 MHz; para inicializar una tarjeta SD (100–400
+  kHz), DIV = 62 (198 kHz). `sd_init` lo calcula con `UPDP11_CLK_HZ`.
 
 Síntesis con 1 línea CS: 69 LUT, 9 ADD, 47 FF. Pruebas `spi_1`, `spi_4`: contra un
 esclavo modelado aparte, los cuatro modos con el bit alto o el bajo primero y tres DIV.
@@ -570,8 +596,8 @@ colector abierto: `scl_oe`/`sda_oe` a 1 tiran la línea a 0; los pull-up son ext
   un byte en DATA y responde ACK, o NACK con **NAK** (el último byte de una lectura).
 - Una lectura de un registro de una EEPROM en la dirección `120 (50)`: DATA = `240 (A0)` y START+WRITE, DATA =
   registro y WRITE, DATA = `241 (A1)` y START+WRITE, READ (…) y READ+NAK+STOP.
-- Mientras el esclavo retiene SCL a 0 el reloj se detiene. A 31,25 MHz: 100 kHz con DIV =
-  77, 400 kHz con DIV = 19.
+- Mientras el esclavo retiene SCL a 0 el reloj se detiene. A 25 MHz: 99 kHz con DIV =
+  62, 391 kHz con DIV = 15.
 
 Síntesis: 93 LUT, 9 ADD, 55 FF. Pruebas `i2c`, `i2c_div0`, `i2c_stretch`: contra un esclavo
 tipo EEPROM modelado aparte (escritura de varios bytes, lectura con START repetido, NACK
@@ -587,7 +613,65 @@ El controlador por hardware de antes, [rtl/periph/updp11_sdspi.v](../rtl/periph/
 (inicialización y bloques de 512 bytes; pruebas `sdspi_hc` y `sdspi_sc`), queda como
 referencia, fuera del SoC: ocupa unos 740 LUTs, frente a los 69 del SPI.
 
-### 8.6 Previstos
+### 8.6 Pantalla de texto VGA (`updp11_vga`)
+
+[rtl/periph/updp11_vga.v](../rtl/periph/updp11_vga.v). **40×30 caracteres** en 640×480 a 60 Hz
+(píxeles cuadrados), con caracteres de 8×8 puntos dibujados al doble (16×16 píxeles) y color
+de 2 bits por componente. El reloj del sistema es el de píxel: tiene que ir a 25 MHz (25,175
+nominal; los monitores aceptan 25,0).
+
+| Ventana | Registro | |
+|---|---|---|
+| `160000`–`167777` (4 KB) | pantalla | una palabra por carácter, `fila × 40 + columna` (1.200 usadas): bits 7–0 código, 11–8 tinta, 15–12 fondo |
+| `+0` (bloque de periféricos) | CSR | bit 7 VBL: empezó el retrazo vertical (60 por segundo; escribir 0 lo borra); bit 6 IE; bit 0 UCH: los códigos `C0`–`FF` salen de los caracteres de usuario |
+| `+2` | FRM | cuadros desde el reset (solo lectura) |
+| `+4` | UADR | dirección en los caracteres de usuario: (código − `C0`) × 8 + fila (9 bits); avanza sola con cada acceso a UDAT |
+| `+6` | UDAT | fila de UADR (8 bits; el punto de la izquierda es el bit 7): se lee o se escribe, y UADR avanza |
+
+- **Colores**: 16, paleta fija tipo CGA (0 negro, 1 azul, 2 verde, 3 cian, 4 rojo, 5 magenta,
+  6 marrón, 7 gris claro, 8 gris oscuro, 9–14 las versiones claras, 15 blanco).
+- **Fuente** propia, [sw/fuente/fuente8x8.txt](../sw/fuente/fuente8x8.txt): texto editable (cada
+  carácter, 8 filas de `#` y `.`), que [tools/fuente.py](../tools/fuente.py) convierte en la
+  ROM de 2 KB (`fuente.hex`; `efx_build.py` la genera) y en una muestra en PNG. `00` vacío;
+  `01`–`0F` flechas, palos y signos; `10`–`1F` á é í ó ú ñ Ñ ü ¿ ¡ ª º ç Ç € π; `20`–`7E` ASCII;
+  `7F` bloque; `80`–`8F` cuadrantes 2×2; `90`–`9F` líneas de marcos; `A0`–`AF` tramas, mitades
+  y barras horizontales; `B0`–`BF` barras verticales, triángulos y cuadros; `C0`–`FF`
+  sextantes 2×3.
+- **Caracteres de usuario**, como en el VIC-20 o el C64: la fuente de la ROM no se toca; 64
+  caracteres en RAM (al encender, a 0) sustituyen a los códigos `C0`–`FF` mientras UCH está a
+  1. Se definen escribiendo UADR y luego las filas seguidas en UDAT; apagar UCH devuelve la
+  fuente original.
+- **Memoria**: la pantalla y los caracteres de usuario, en bloques de doble puerto real
+  (`EFX_DPRAM_5K`): la CPU lee y escribe por un lado y la VGA lee por el otro. 8 bloques la
+  pantalla, 1 los caracteres de usuario y 4 la fuente.
+- **VGA**: 640×480 a 60 Hz, línea de 800 píxeles (640 + 16 + 96 + 48) y cuadro de 525
+  líneas (480 + 10 + 2 + 33); las dos sincronías, activas a 0.
+
+Síntesis: 98 LUT, 55 ADD y 91 FF; 4 bloques de RAM (la fuente) y 9 de doble puerto (la
+pantalla y los caracteres de usuario). Prueba `vga`: escribe una pantalla completa y los 64
+caracteres de usuario (y los relee), comprueba los registros y la interrupción, y con UCH a 1
+vuelca dos cuadros de la señal con la CPU leyendo
+la pantalla a la vez, y [sim/vga_check.py](../sim/vga_check.py) reconstruye la imagen desde
+las sincronías y la compara píxel a píxel (deja una captura en `sim/build/vga.png`).
+
+### 8.7 Teclado PS/2 (`updp11_ps2`)
+
+[rtl/periph/updp11_ps2.v](../rtl/periph/updp11_ps2.v). Receptor: los bytes que manda el
+teclado (códigos de exploración, normalmente del juego 2), sin traducir. Solo escucha: no
+manda órdenes al teclado (ni enciende sus LEDs).
+
+| Desplazamiento | Registro | |
+|---|---|---|
+| `+0` | CSR | bit 7 DONE (hay un byte; leer BUF lo borra), bit 6 IE |
+| `+2` | BUF | bits 7–0 el byte; 15 ERROR (14 o 13), 14 OVERRUN (llegó con DONE a 1), 13 FRAMING (inicio, paridad impar o parada mal) |
+
+Como el receptor de la consola DL11. Las líneas se sincronizan, el reloj se filtra (8 ciclos
+estable) y una trama a medias se descarta tras 200 µs sin flancos (`CLK_HZ`). Síntesis: 48 LUT,
+12 ADD y 63 FF. Prueba `ps2`:
+contra un teclado modelado, con bytes buenos, errores de paridad y de parada, dato perdido,
+trama cortada y rebotes en el reloj.
+
+### 8.8 Previstos
 
 - Puente a Wishbone classic para IP de terceros.
 - La consola (vídeo de tiles/sprites, sonido, mandos) irá en su propio proyecto.

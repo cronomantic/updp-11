@@ -4,7 +4,8 @@ Uso:
   python tools/efx_build.py [xyloni]
 
 Pasos, en boards/<placa>/:
-  1. Ensambla el monitor y genera monitor_lo.hex / monitor_hi.hex (ROM).
+  1. Ensambla el monitor y genera monitor_lo.hex / monitor_hi.hex (ROM), y la
+     fuente de la pantalla (fuente.hex, tools/fuente.py).
   2. Crea <proyecto>.peri.xml a partir de <proyecto>.isf (API de Efinity).
   3. Ejecuta efx_run --flow compile (síntesis, colocación y rutado, bitstream).
   4. Resume recursos y tiempos (outflow/).
@@ -24,7 +25,7 @@ from efx_synth import efinity_home, env_for  # noqa: E402
 
 BOARDS = {
     "xyloni": {"project": "updp11_xyloni", "device": "T8F81",
-               "rom": ("sw/monitor/monitor.s", 0o174000, 512, "monitor")},
+               "rom": ("sw/monitor/monitor.s", 0o174000, 512, "monitor"), "fuente": True},
     # Prueba aislada de la SRAM serie (sin CPU): docs/soc.md §6.5
     "xyloni_sramtest": {"project": "sramtest", "device": "T8F81", "rom": None},
 }
@@ -38,7 +39,9 @@ design = DesignAPI(True)
 design.create(proj, device, outdir)
 ok, issues = design.import_design(isf)
 if not ok:
-    print("ERROR importando", isf, issues)
+    print("ERROR importando", isf)
+    for i in issues:
+        print("  ", {k: str(v) for k, v in vars(i).items()})
     sys.exit(1)
 design.generate(enable_bitstream=False)
 design.save()
@@ -67,7 +70,7 @@ def summary(bdir, proj):
               os.path.join(out, proj + ".map.rpt")]:
         if os.path.isfile(p):
             txt += open(p, encoding="utf-8", errors="replace").read()
-    for key in ("EFX_LUT4", "EFX_FF", "EFX_ADD", "EFX_RAM_5K", "EFX_MULT"):
+    for key in ("EFX_LUT4", "EFX_FF", "EFX_ADD", "EFX_RAM_5K", "EFX_DPRAM_5K", "EFX_MULT"):
         m = re.search(rf"^{key}\s*:\s*(\d+)", txt, re.M)
         if m:
             res[key] = int(m.group(1))
@@ -101,6 +104,11 @@ def main():
         src, base, words, prefix = cfg["rom"]
         used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix))
         print(f"ROM: {src}: {used} de {words} palabras")
+    if cfg.get("fuente"):                   # fuente de la pantalla de texto (updp11_vga)
+        import fuente
+        data, names = fuente.leer()
+        fuente.escribir_hex(os.path.join(bdir, "fuente.hex"), data)
+        print(f"Fuente: {len(names)} caracteres")
 
     # 2. peri.xml
     script = os.path.join(bdir, "outflow_peri.py")

@@ -1,7 +1,7 @@
 """Diagnósticos propios (tools/diag.py) en el core, en lockstep con el modelo.
 
 gen(dir): un programa por grupo (prog_<k>.hex, prog_<k>.init) para
-tb_updp11_core.v, con la zona 160000-167777 sin memoria (error de bus) y el
+tb_updp11_core.v, con la zona 170000-171777 sin memoria (error de bus) y el
 estado de la consola (177564) a "listo": en el testbench la consola es
 memoria normal. check(dir): cada traza coincide instrucción a instrucción con
 el modelo, el programa acaba en HALT y deja R0 = 0 (todos los casos bien).

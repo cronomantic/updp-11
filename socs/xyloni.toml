@@ -8,11 +8,13 @@
 #   gpio0[4]    BTN2 (1 = pulsado)
 #   tim0_out    J3 IO0 (GPIOL_12, bola G1): onda del temporizador
 #   spi0        zócalo microSD SD1 (CS G5, DI G4, SCLK J2, DO J3)
+#   vga         adaptador VGA-PS/2 en J2 (40x30 caracteres, 640x480 a 60 Hz)
+#   teclado     PS/2, en el mismo adaptador
 
 [soc]
 modulo      = "updp11_soc_xyloni"
-descripcion = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador y SPI"
-reloj_hz    = 31250000          # PLL de la placa
+descripcion = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA y teclado"
+reloj_hz    = 25000000          # PLL de la placa (también el píxel de la VGA)
 
 [cpu]
 eis      = true
@@ -20,7 +22,7 @@ reset_pc = 0o174000
 
 [memoria]
 sram     = true                 # SRAM 23AA02M en el Pmod J3
-cache_kb = 8
+cache_kb = 4                    # 4 KB: los bloques de RAM que quedan, para la pantalla y la fuente
 mapeo    = true                 # registros de mapeo: los 256 KB de la SRAM (248 de RAM)
 
 [rom]
@@ -49,6 +51,12 @@ tipo = "timer"                  # 176010, vector 304, BR6
 [[dispositivo]]
 tipo = "spi"                    # 176020, vector 310
 cs   = 1
+
+[[dispositivo]]
+tipo = "vga"                    # registros en 176030, vector 314; pantalla en 160000
+
+[[dispositivo]]
+tipo = "ps2"                    # teclado: 176040, vector 320
 
 [salida]
 verilog = "rtl/soc/updp11_soc_xyloni.v"

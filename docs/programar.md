@@ -20,14 +20,17 @@ paréntesis: `177560 (FF70)`.
 | `001000`–`017377` (`0200`–`1EFF`) | RAM libre para programas | Los ejemplos empiezan en `001000 (0200)` |
 | `017400`–`017777` (`1F00`–`1FFF`) | RAM usada por el monitor | Búfer de línea en `017400`–`017477`; su pila, de `020000` hacia abajo. `G` da a los programas SP = `017400`, así que su pila crece por debajo |
 | `020000`–`157777` (`2000`–`DFFF`) | RAM libre, solo con la SRAM serie (`HAS_SRAM = 1`, la placa Xyloni) | Sin ella, sin memoria: un acceso da trap a `004` |
-| `160000`–`171777` (`E000`–`F3FF`) | — | Trap a `004` |
+| `160000`–`167777` (`E000`–`EFFF`) | Pantalla de la Xyloni: 40×30 palabras (carácter y color) | §2.8. En el perfil clásico, trap a `004` |
+| `170000`–`171777` (`F000`–`F3FF`) | — | Trap a `004` (lo usan los diagnósticos) |
 | `172340`–`172357` (`F4E0`–`F4EF`) | Registros de mapeo KISAR0–7 (Xyloni) | §2.7 |
 | `174000`–`175777` (`F800`–`FBFF`) | ROM del monitor, 1 KB | Arranque en `174000`. Las escrituras se ignoran (sin trap) |
 | `174000`–`175777` (`F800`–`FBFF`) | — | Trap a `004` |
 | `176000`–`176007` (`FC00`–`FC07`) | GPIO de la Xyloni: `GPIO0_CSR`, `_DIR`, `_OUT`, `_IN` | §2.6 |
 | `176010`–`176017` (`FC08`–`FC0F`) | Temporizador de la Xyloni: `TIM0_CSR`, `_CSB`, `_CTR` | §2.6 |
 | `176020`–`176027` (`FC10`–`FC17`) | SPI de la Xyloni (microSD): `SPI0_CSR`, `_DATA`, `_DIV` | §2.6 |
-| `176030`–`177545` (`FC18`–`FF65`) | — | Trap a `004` |
+| `176030`–`176037` (`FC18`–`FC1F`) | VGA de la Xyloni: `VGA_CSR`, `VGA_FRM` | §2.8 |
+| `176040`–`176047` (`FC20`–`FC27`) | Teclado PS/2 de la Xyloni: `TECLADO_CSR`, `TECLADO_BUF` | §2.8 |
+| `176050`–`177545` (`FC28`–`FF65`) | — | Trap a `004` |
 | `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11: `RCSR`, `RBUF`, `XCSR`, `XBUF` | §2.1 |
 | `177570` (`FF78`) | Interruptores / visualización de la consola | §2.5 |
@@ -101,7 +104,7 @@ Consecuencias:
 |---|---|---|
 | `177546 (FF66)` | `LKS` | 7 `MONITOR`: se pone a 1 en cada tic; escribir un 0 en él lo borra (escribir un 1 lo deja como está). 6 `IE`: cada tic pide una interrupción. El resto, 0 |
 
-- **50 tics por segundo**: un tic cada 625.000 ciclos del reloj de 31,25 MHz (20 ms). El
+- **50 tics por segundo**: un tic cada 500.000 ciclos del reloj de 25 MHz (20 ms). El
   divisor sale de los parámetros `CLK_HZ` y `LINE_HZ` del SoC.
 - Interrupción: vector `100 (40)`, prioridad 6. Con `IE`, cada tic levanta la petición; se
   retira cuando la CPU la acepta o al escribir `IE` = 0. Es un solo indicador: si la CPU no la
@@ -206,6 +209,37 @@ de página del modo núcleo de la KT11, simplificados:
 ```
 
 En C, `sw/c/ejemplos/mapeo.c` recorre así los 192 KB que no se ven sin mapeo.
+
+### 2.8 Pantalla VGA y teclado (Xyloni)
+
+Con el adaptador VGA-PS/2 en J2 ([soc.md](soc.md) §5.2, §8.6, §8.7):
+
+- **Pantalla** de 40×30 caracteres en 640×480 a 60 Hz. Cada carácter es una palabra en
+  `160000 + 2 × (fila × 40 + columna)`: el byte bajo es el código (la fuente propia: ASCII,
+  letras del español en `10`–`1F`, semigráficos en `80`–`FF`) y el alto el color (bits 11–8
+  tinta, 15–12 fondo, de 16: `COLOR_NEGRO` … `COLOR_BLANCO`). `MOVB` a la dirección par
+  cambia solo el carácter; a la impar, solo el color. Al encender, todo a 0 (negro).
+- **VGA_CSR** (`176030`): bit 7 VBL, que se pone a 1 al empezar cada retrazo vertical (60 por
+  segundo; se borra escribiendo 0), y bit 6 IE: interrupción por el vector `314 (CC)`.
+  **VGA_FRM** (`176032`) cuenta cuadros.
+- **Caracteres de usuario**, como en el VIC-20 o el C64: con el bit 0 de VGA_CSR (`VGA_UCH`) a
+  1, los códigos `C0`–`FF` salen de 64 caracteres en RAM en lugar de la fuente fija. Se
+  definen escribiendo en **VGA_UADR** (`176034`) la dirección, (código − `C0`) × 8 + fila, y
+  luego las filas seguidas en **VGA_UDAT** (`176036`), que avanza solo.
+- **Teclado**: como el receptor de la consola. **TECLADO_CSR** (`176040`): bit 7 DONE, bit 6 IE
+  (vector `320 (D0)`); **TECLADO_BUF** (`176042`): el byte que manda el teclado (códigos de
+  exploración del juego 2: pulsar `1C` es la A; soltarla, `F0 1C`) y, en los bits 15–13, los
+  errores. Leer BUF borra DONE. La traducción a ASCII la hace el programa.
+
+```
+        .include "updp11_soc.mac"       ; de sw/socs/xyloni
+        mov #7101, @#VGA_PANT           ; 'A' (101), tinta amarilla (16), fondo negro
+espera: tstb @#TECLADO_CSR              ; DONE es el bit 7
+        bpl espera
+        mov @#TECLADO_BUF, r0
+```
+
+En C, `sw/c/ejemplos/pantalla.c`.
 
 ---
 

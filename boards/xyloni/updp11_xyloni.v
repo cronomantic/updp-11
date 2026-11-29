@@ -1,7 +1,7 @@
 // updp11_xyloni.v - Top de la placa Efinix Xyloni (Trion T8F81C2)
 //
-// SoC de ejemplo (socs/xyloni.toml, generado en rtl/soc/updp11_soc_xyloni.v): el
-// perfil PDP-11 con GPIO, temporizador y SPI, a 31,25 MHz. El reloj sale del PLL
+// SoC de la placa (socs/xyloni.toml, generado en rtl/soc/updp11_soc_xyloni.v): el
+// perfil PDP-11 con mapeo, GPIO, temporizador, SPI, VGA y teclado, a 25 MHz. El reloj sale del PLL
 // (definido en updp11_xyloni.isf a partir del oscilador de 33,33 MHz en GPIOL_20).
 //
 //   BTN1 (GPIOR_02, activo a nivel bajo)  reset
@@ -15,9 +15,14 @@
 //     LED4  actividad en la consola serie
 //   J3 IO0 (GPIOL_12, G1, pin 3)  onda del temporizador (tim0_out)
 //   microSD SD1: CS GPIOL_00 (G5), DI GPIOL_03 (G4), SCLK GPIOL_09 (J2), DO GPIOL_05 (J3)
+//   Adaptador VGA-PS/2 de Parallax (#28075) en J2 (pines del adaptador -> de J2):
+//     1 GND -> 1, 2 5V -> 20 (VBUS), 3 KB CLK -> 8, 4 KB DATA -> 9 (las dos con
+//     15 kOhm a GND: el adaptador las sube a 5 V con 10 kOhm), 5-6 ratón: sin
+//     conectar, 7 R1 -> 12, 8 R0 -> 13, 9 G1 -> 14, 10 G0 -> 15, 11 B1 -> 16,
+//     12 B0 -> 17, 13 H -> 18, 14 V -> 19
 //
 // RAM: SRAM serie 23AA02M en el Pmod J3 (HAS_SRAM = 1, docs/soc.md §6), con
-// una caché de CACHE_KB (8 KB); con HAS_SRAM = 0, 8 KB de RAM de bloques y el Pmod libre.
+// una caché de CACHE_KB (4 KB); con HAS_SRAM = 0, 8 KB de RAM de bloques y el Pmod libre.
 //
 //   J3 visto de frente (2x7; la guía numera por columnas: impares arriba,
 //   pares abajo; la columna de VBUS/GPIOL_7, a la derecha, sin soldar):
@@ -31,7 +36,7 @@
 //   100 nF entre VCC y VSS, junto a la SRAM
 
 module updp11_xyloni (
-    input  wire       clk,              // salida del PLL, 31,25 MHz
+    input  wire       clk,              // salida del PLL, 25 MHz (también el píxel de la VGA)
     input  wire       pll_locked,
     input  wire       btn1_n,
     input  wire       btn2_n,
@@ -51,13 +56,22 @@ module updp11_xyloni (
     output wire       sd_cs_n,
     output wire       sd_sck,
     output wire       sd_mosi,
-    input  wire       sd_miso
+    input  wire       sd_miso,
+
+    // Adaptador VGA-PS/2 en J2
+    output wire [1:0] vga_r,
+    output wire [1:0] vga_g,
+    output wire [1:0] vga_b,
+    output wire       vga_hs,
+    output wire       vga_vs,
+    input  wire       kbd_clk,
+    input  wire       kbd_dat
 );
 
-    localparam CLK_HZ   = 31250000;     // 33,33 MHz * 30 / 32
+    localparam CLK_HZ   = 25000000;     // 33,33 MHz * 24 / 32 (también el píxel de la VGA)
     localparam HAS_SRAM = 1;            // RAM en la SRAM serie del Pmod J3
-    localparam CACHE_KB = 8;            // caché de la SRAM: 16 bloques de RAM
-    localparam SQI_HALF = 1;            // SCK = 15,6 MHz
+    localparam CACHE_KB = 4;            // caché de la SRAM: 9 bloques de RAM (con 8 KB no cabe la pantalla)
+    localparam SQI_HALF = 1;            // SCK = 12,5 MHz
 
     // Reset: hasta que el PLL engancha, con BTN1 pulsado, y después durante
     // 1024 ciclos (> tUSER = 12 us que pide Efinix tras la configuración)
@@ -92,7 +106,9 @@ module updp11_xyloni (
         .sram_sio_oe(sram_sio_oe), .sram_sio_i(sram_sio_i),
         .gpio0_i({~btn2_n, led}), .gpio0_o(g_o), .gpio0_oe(g_oe),
         .tim0_out(tim_out),
-        .spi0_sck(sd_sck), .spi0_mosi(sd_mosi), .spi0_miso(sd_miso), .spi0_cs_n(sd_cs_n)
+        .spi0_sck(sd_sck), .spi0_mosi(sd_mosi), .spi0_miso(sd_miso), .spi0_cs_n(sd_cs_n),
+        .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs(vga_hs),
+        .vga_vs(vga_vs), .teclado_clk(kbd_clk), .teclado_dat(kbd_dat)
     );
 
     // Latido: ~1,4 Hz

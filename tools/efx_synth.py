@@ -55,6 +55,8 @@ BLOCKS = {
     "timer":   ("updp11_timer",   ["rtl/periph/updp11_timer.v"]),
     "spi":     ("updp11_spi",     ["rtl/periph/updp11_spi.v"]),
     "i2c":     ("updp11_i2c",     ["rtl/periph/updp11_i2c.v"]),
+    "vga":     ("updp11_vga",     ["rtl/periph/updp11_vga.v"]),
+    "ps2":     ("updp11_ps2",     ["rtl/periph/updp11_ps2.v"]),
 }
 
 
@@ -137,6 +139,9 @@ def synth(name, home):
     wd = os.path.join(OUT, name)
     shutil.rmtree(wd, ignore_errors=True)
     os.makedirs(os.path.join(wd, "outflow"))
+    if top == "updp11_vga":                 # la fuente de la pantalla, junto al proyecto
+        import fuente
+        fuente.escribir_hex(os.path.join(wd, "fuente.hex"), fuente.leer()[0])
     if len(BLOCKS[name]) > 2:               # variante con parámetros: envoltorio
         tmpl, wtop = WRAPS[top]
         wrap = os.path.join(wd, "wrap.v")

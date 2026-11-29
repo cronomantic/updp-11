@@ -1,12 +1,12 @@
 # SoC `updp11_soc_xyloni`
 
-SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador y SPI. **Generado** por `tools/socgen.py` desde [socs/xyloni.toml](../../socs/xyloni.toml); ver [socgen.md](../socgen.md).
+SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA y teclado. **Generado** por `tools/socgen.py` desde [socs/xyloni.toml](../../socs/xyloni.toml); ver [socgen.md](../socgen.md).
 
 | | |
 |---|---|
-| Reloj | 31250000 Hz (parámetro `CLK_HZ`) |
+| Reloj | 25000000 Hz (parámetro `CLK_HZ`) |
 | CPU | updp11_core_unified, con EIS, arranque en `174000 (F800)` |
-| Memoria | SRAM serie con caché de 8 KB por defecto (`HAS_SRAM = 1`) |
+| Memoria | SRAM serie con caché de 4 KB por defecto (`HAS_SRAM = 1`) |
 | Consola | DL11 a 115200 baudios, con el depurador |
 
 ## Mapa
@@ -24,6 +24,9 @@ SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador y S
 | `176000`–`176007` | `FC00`–`FC07` | GPIO «gpio0»  vector 300 (C0), BR4 |
 | `176010`–`176017` | `FC08`–`FC0F` | temporizador «tim0»  vector 304 (C4), BR6 |
 | `176020`–`176027` | `FC10`–`FC17` | SPI «spi0»  vector 310 (C8), BR4 |
+| `176030`–`176037` | `FC18`–`FC1F` | pantalla de texto VGA «vga»  vector 314 (CC), BR4 |
+| `160000`–`167777` | `E000`–`EFFF` | pantalla de texto VGA «vga»: pantalla (40 x 30 palabras: carácter y color) |
+| `176040`–`176047` | `FC20`–`FC27` | teclado PS/2 «teclado»  vector 320 (D0), BR4 |
 | `177776`–`177777` | `FFFE`–`FFFF` | PSW (dentro del core) |
 
 ## Interrupciones
@@ -36,6 +39,8 @@ SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador y S
 | gpio0_irq | `000300 (00C0)` | BR4 |
 | tim0_irq | `000304 (00C4)` | BR6 |
 | spi0_irq | `000310 (00C8)` | BR4 |
+| vga_irq | `000314 (00CC)` | BR4 |
+| teclado_irq | `000320 (00D0)` | BR4 |
 
 A igual prioridad gana la que está antes en la tabla.
 
@@ -94,14 +99,33 @@ A igual prioridad gana la que está antes en la tabla.
 | `SPI0_DIV` | `176024 (FC14)` | SCK = reloj / (2 (DIV + 1)) |
 | `VEC_SPI0` | `000310 (00C8)` | vector, BR4 |
 
-**Bits del GPIO**
+**pantalla de texto VGA «vga» en 176030 (FC18)**
+
+| Símbolo | Valor | |
+|---|---|---|
+| `VGA_CSR` | `176030 (FC18)` | 7 VBL (escribir 0 lo borra), 6 IE, 0 UCH |
+| `VGA_FRM` | `176032 (FC1A)` | cuadros desde el reset (solo lectura) |
+| `VGA_UADR` | `176034 (FC1C)` | caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT |
+| `VGA_UDAT` | `176036 (FC1E)` | fila de UADR (8 bits) |
+| `VGA_PANT` | `160000 (E000)` | pantalla: fila x 40 + columna; byte bajo carácter, alto color |
+| `VEC_VGA` | `000314 (00CC)` | vector, BR4 |
+
+**teclado PS/2 «teclado» en 176040 (FC20)**
+
+| Símbolo | Valor | |
+|---|---|---|
+| `TECLADO_CSR` | `176040 (FC20)` | 7 DONE (leer BUF lo borra), 6 IE |
+| `TECLADO_BUF` | `176042 (FC22)` | 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING |
+| `VEC_TECLADO` | `000320 (00D0)` | vector, BR4 |
+
+**Bits y valores: GPIO**
 
 | Símbolo | Valor | |
 |---|---|---|
 | `GPIO_CHG` | `000200 (0080)` | alguna entrada ha cambiado (escribir 0 lo borra) |
 | `GPIO_IE` | `000100 (0040)` | interrupción por cambio |
 
-**Bits del temporizador**
+**Bits y valores: temporizador**
 
 | Símbolo | Valor | |
 |---|---|---|
@@ -116,7 +140,7 @@ A igual prioridad gana la que está antes en la tabla.
 | `TIM_DONE` | `000200 (0080)` | fin de cuenta (escribir 0 lo borra) |
 | `TIM_OVF` | `100000 (8000)` | fin de cuenta con DONE a 1 |
 
-**Bits del SPI**
+**Bits y valores: SPI**
 
 | Símbolo | Valor | |
 |---|---|---|
@@ -129,6 +153,43 @@ A igual prioridad gana la que está antes en la tabla.
 | `SPI_CS1` | `001000 (0200)` | CS1 activa |
 | `SPI_CS2` | `002000 (0400)` | CS2 activa |
 | `SPI_CS3` | `004000 (0800)` | CS3 activa |
+
+**Bits y valores: pantalla de texto VGA**
+
+| Símbolo | Valor | |
+|---|---|---|
+| `VGA_VBL` | `000200 (0080)` | empezó el retrazo vertical (60 por segundo) |
+| `VGA_IE` | `000100 (0040)` | interrupción en cada retrazo |
+| `VGA_UCH` | `000001 (0001)` | códigos C0-FF de los caracteres de usuario |
+| `VGA_USUARIO` | `000300 (00C0)` | primer código de los caracteres de usuario |
+| `VGA_COLUMNAS` | `000050 (0028)` | caracteres por fila |
+| `VGA_FILAS` | `000036 (001E)` | filas |
+| `COLOR_NEGRO` | `000000 (0000)` | color 0 |
+| `COLOR_AZUL` | `000001 (0001)` | color 1 |
+| `COLOR_VERDE` | `000002 (0002)` | color 2 |
+| `COLOR_CIAN` | `000003 (0003)` | color 3 |
+| `COLOR_ROJO` | `000004 (0004)` | color 4 |
+| `COLOR_MAGENTA` | `000005 (0005)` | color 5 |
+| `COLOR_MARRON` | `000006 (0006)` | color 6 |
+| `COLOR_GRIS_CLARO` | `000007 (0007)` | color 7 |
+| `COLOR_GRIS_OSCURO` | `000010 (0008)` | color 8 |
+| `COLOR_AZUL_CLARO` | `000011 (0009)` | color 9 |
+| `COLOR_VERDE_CLARO` | `000012 (000A)` | color 10 |
+| `COLOR_CIAN_CLARO` | `000013 (000B)` | color 11 |
+| `COLOR_ROJO_CLARO` | `000014 (000C)` | color 12 |
+| `COLOR_MAGENTA_CLARO` | `000015 (000D)` | color 13 |
+| `COLOR_AMARILLO` | `000016 (000E)` | color 14 |
+| `COLOR_BLANCO` | `000017 (000F)` | color 15 |
+
+**Bits y valores: teclado PS/2**
+
+| Símbolo | Valor | |
+|---|---|---|
+| `PS2_DONE` | `000200 (0080)` | hay un byte en BUF |
+| `PS2_IE` | `000100 (0040)` | interrupción |
+| `PS2_ERROR` | `100000 (8000)` | OVERRUN o FRAMING |
+| `PS2_OVERRUN` | `040000 (4000)` | se perdió el byte anterior |
+| `PS2_FRAMING` | `020000 (2000)` | trama mal (inicio, paridad o parada) |
 
 **registros de mapeo en 172340 (F4E0) y 177572 (FF7A)**
 
@@ -163,4 +224,11 @@ A igual prioridad gana la que está antes en la tabla.
 | spi0 | `output wire spi0_mosi` |
 | spi0 | `input  wire spi0_miso` |
 | spi0 | `output wire spi0_cs_n` |
+| vga | `output wire [1:0] vga_r` |
+| vga | `output wire [1:0] vga_g` |
+| vga | `output wire [1:0] vga_b` |
+| vga | `output wire vga_hs` |
+| vga | `output wire vga_vs` |
+| teclado | `input  wire teclado_clk` |
+| teclado | `input  wire teclado_dat` |
 

@@ -3,8 +3,8 @@
 ; Va en la ROM del SoC de prueba sim/socs/completo.toml (prueba "socgen") y usa
 ; el mapa generado (updp11_soc.mac). El banco de pruebas (tb_soc_perif.v) une
 ; las salidas del gpio0 a sus entradas y pone A en los 4 bits altos, cambia
-; botones[0] cada poco, une MOSI con MISO del SPI y cuelga una EEPROM I²C en
-; la dirección 50. Escribe "bien" o "mal N" (N = prueba) por la consola y HALT.
+; botones[0] cada poco, une MOSI con MISO del SPI, cuelga una EEPROM I²C en
+; la dirección 50 y manda un byte (5A) por el teclado PS/2. Escribe "bien" o "mal N" (N = prueba) por la consola y HALT.
 ;
 ;   1  GPIO: DIR, OUT y la lectura de los pines
 ;   2  GPIO: interrupción por cambio (botones, BR5); CHG se borra
@@ -12,7 +12,10 @@
 ;   4  SPI: bytes en eco en los modos 0 y 3; DONE
 ;   5  I²C: escribir 3 bytes en la EEPROM y leerlos con START repetido
 ;   6  I²C: NACK de una dirección sin esclavo
-;   7  no hubo traps ni interrupciones inesperados
+;   7  VGA: la pantalla se escribe y se lee (palabras y bytes); interrupción de VBL;
+;      FRM cuenta
+;   8  teclado PS/2: el byte que manda el banco (5A), con interrupción
+;   9  no hubo traps ni interrupciones inesperados
 
         .include "updp11_soc.mac"
 PSW     = 177776
@@ -29,6 +32,8 @@ start1:     mov #bad, (r0)+
         clr @#nbad
         clr @#nbtn
         clr @#ntim
+        clr @#nvbl
+        clr @#nkbd
 
 ; ---- 1 GPIO
         inc r5
@@ -165,7 +170,56 @@ start8:     bit #I2C_DONE, @#I2C0_CSR
         bne .+6
         jmp fallo
 
-; ---- 7 nada inesperado
+; ---- 7 VGA
+        inc r5
+        mov #vgaint, @#VEC_VGA
+        mov #340, @#VEC_VGA+2
+        mov #20101, @#VGA_PANT          ; 'A' (101), tinta 0, fondo 2
+        cmp @#VGA_PANT, #20101
+        beq .+6
+        jmp fallo
+        movb #102, @#VGA_PANT+2         ; celda 1: el carácter...
+        movb #37, @#VGA_PANT+3          ; ... y el color
+        cmp @#VGA_PANT+2, #17502
+        beq .+6
+        jmp fallo
+        mov #177777, @#VGA_PANT+4536    ; última celda (1199.)
+        cmp @#VGA_PANT+4536, #177777
+        beq .+6
+        jmp fallo
+        mov @#VGA_FRM, r2
+        clr @#VGA_CSR                   ; borra VBL
+        mov #VGA_IE, @#VGA_CSR
+        mtps #0
+        clr r1                          ; 65536 vueltas: más de un cuadro
+vga1:   tst @#nvbl
+        bne vga2
+        sob r1, vga1
+        jmp fallo
+vga2:   mtps #340
+        clr @#VGA_CSR
+        cmp @#VGA_FRM, r2               ; ha pasado un cuadro
+        bne .+6
+        jmp fallo
+
+; ---- 8 teclado
+        inc r5
+        mov #kbdint, @#VEC_TECLADO
+        mov #340, @#VEC_TECLADO+2
+        mov #PS2_IE, @#TECLADO_CSR      ; el byte puede haber llegado ya
+        mtps #0
+        clr r1
+kbd1:   tst @#nkbd
+        bne kbd2
+        sob r1, kbd1
+        jmp fallo
+kbd2:   mtps #340
+        clr @#TECLADO_CSR
+        cmp @#kbuf, #132                ; 5A, sin errores
+        beq .+6
+        jmp fallo
+
+; ---- 9 nada inesperado
         inc r5
         tst @#nbad
         beq .+6
@@ -225,6 +279,14 @@ timint: inc @#ntim
         bic #TIM_DONE, @#TIM0_CSR
         rti
 
+vgaint: inc @#nvbl
+        mov #VGA_IE, @#VGA_CSR          ; borra VBL
+        rti
+
+kbdint: mov @#TECLADO_BUF, @#kbuf       ; leer BUF borra DONE
+        inc @#nkbd
+        rti
+
 bad:    inc @#nbad
         rti
 
@@ -236,5 +298,8 @@ mal:    .asciz /mal /
 nbad    = 2000
 nbtn    = 2002
 ntim    = 2004
+nvbl    = 2006
+nkbd    = 2010
+kbuf    = 2012
 
         .end start

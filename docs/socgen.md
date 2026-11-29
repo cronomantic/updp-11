@@ -104,13 +104,17 @@ en la interfaz; con `HAS_SRAM = 0` quedan inactivos.
 | `timer` | temporizador (§8.2) | bloque | flotante, BR6 | — | `n_out` |
 | `spi` | SPI (§8.3) | bloque | flotante, BR4 | `cs` (1–4, 1) | `n_sck`, `n_mosi`, `n_miso`, `n_cs_n` |
 | `i2c` | I²C (§8.4) | bloque | flotante, BR4 | — | `n_scl_i`, `n_scl_oe`, `n_sda_i`, `n_sda_oe` |
+| `vga` | pantalla de texto 40×30 (§8.6); el reloj del sistema tiene que ir a 25 MHz | registros en el bloque; pantalla en `pantalla` (`160000`, 4 KB) | flotante, BR4 | `pantalla`, `fuente` (`"fuente.hex"`) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs` |
+| `ps2` | teclado PS/2 (§8.7) | bloque | flotante, BR4 | — | `n_clk`, `n_dat` |
 
 - **Direcciones**: los de DEC van en la suya; los propios, en el bloque desde `bloque_es`,
   8 bytes cada uno y en el orden de la descripción. Se puede fijar `base`.
 - **Vectores**: los propios, desde `vector_libre`, de 4 en 4, saltando los ocupados. Se
   puede fijar `vector`.
 - **Nombres por defecto**: `gpio0`, `gpio1`…, `tim0`…, `spi0`…, `i2c0`…; el KW11-L es
-  `lclk` y el registro de interruptores `swr`.
+  `lclk`, el registro de interruptores `swr`, la pantalla `vga` y el teclado `teclado`.
+- **Varias ventanas**: la VGA tiene dos (sus registros y la pantalla); el generador las pone
+  seguidas en el decodificador.
 - **Interrupciones**: a igual prioridad gana la que está antes (la consola primero, luego
   los dispositivos en orden).
 - El generador comprueba que no se solapan las ventanas (entre sí, con la ROM, la RAM y el
@@ -126,7 +130,9 @@ Los de DEC llevan sus nombres (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DI
 bits, por tipo: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS1024`,
 `TIM_OUT`, `TIM_IE`, `TIM_DONE`, `TIM_OVF`; `SPI_CPHA`, `SPI_CPOL`, `SPI_LSB`, `SPI_IE`,
 `SPI_DONE`, `SPI_CS0`…`SPI_CS3`; `I2C_START`, `I2C_STOP`, `I2C_WRITE`, `I2C_READ`,
-`I2C_NAK`, `I2C_RXNAK`, `I2C_IE`, `I2C_DONE`. Con mapeo: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
+`I2C_NAK`, `I2C_RXNAK`, `I2C_IE`, `I2C_DONE`; `VGA_CSR`, `VGA_FRM`, `VGA_UADR`, `VGA_UDAT`,
+`VGA_PANT`, `VGA_VBL`, `VGA_IE`, `VGA_UCH`, `VGA_USUARIO`, `VGA_COLUMNAS`, `VGA_FILAS`, `COLOR_NEGRO`…`COLOR_BLANCO`; `TECLADO_CSR`,
+`TECLADO_BUF`, `PS2_DONE`, `PS2_IE`, `PS2_ERROR`, `PS2_OVERRUN`, `PS2_FRAMING`. Con mapeo: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
 y `MAP_IO`.
 
 En C son macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` es el reloj de la descripción.

@@ -13,7 +13,7 @@
 #endif
 
 #define UPDP11_SOC "updp11_soc_xyloni"
-#define UPDP11_CLK_HZ 31250000UL   /* el de la descripción (CLK_HZ por defecto) */
+#define UPDP11_CLK_HZ 25000000UL   /* el de la descripción (CLK_HZ por defecto) */
 
 /* consola DL11 «con» en 177560 (FF70) */
 #define RCSR           UPDP11_REG(0177560)    /* 7 DONE, 6 IE */
@@ -50,11 +50,24 @@
 #define SPI0_DIV       UPDP11_REG(0176024)    /* SCK = reloj / (2 (DIV + 1)) */
 #define VEC_SPI0       0310                   /* vector, BR4 */
 
-/* Bits del GPIO */
+/* pantalla de texto VGA «vga» en 176030 (FC18) */
+#define VGA_CSR        UPDP11_REG(0176030)    /* 7 VBL (escribir 0 lo borra), 6 IE, 0 UCH */
+#define VGA_FRM        UPDP11_REG(0176032)    /* cuadros desde el reset (solo lectura) */
+#define VGA_UADR       UPDP11_REG(0176034)    /* caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT */
+#define VGA_UDAT       UPDP11_REG(0176036)    /* fila de UADR (8 bits) */
+#define VGA_PANT       UPDP11_REG(0160000)    /* pantalla: fila x 40 + columna; byte bajo carácter, alto color */
+#define VEC_VGA        0314                   /* vector, BR4 */
+
+/* teclado PS/2 «teclado» en 176040 (FC20) */
+#define TECLADO_CSR    UPDP11_REG(0176040)    /* 7 DONE (leer BUF lo borra), 6 IE */
+#define TECLADO_BUF    UPDP11_REG(0176042)    /* 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING */
+#define VEC_TECLADO    0320                   /* vector, BR4 */
+
+/* Bits y valores: GPIO */
 #define GPIO_CHG       0200                   /* alguna entrada ha cambiado (escribir 0 lo borra) */
 #define GPIO_IE        0100                   /* interrupción por cambio */
 
-/* Bits del temporizador */
+/* Bits y valores: temporizador */
 #define TIM_RUN        01                     /* contando */
 #define TIM_REP        02                     /* repetir */
 #define TIM_PS1        0                      /* prescaler 1 */
@@ -66,7 +79,7 @@
 #define TIM_DONE       0200                   /* fin de cuenta (escribir 0 lo borra) */
 #define TIM_OVF        0100000                /* fin de cuenta con DONE a 1 */
 
-/* Bits del SPI */
+/* Bits y valores: SPI */
 #define SPI_CPHA       01                     /* muestrear en el segundo flanco */
 #define SPI_CPOL       02                     /* SCK a 1 en reposo */
 #define SPI_LSB        04                     /* primero el bit bajo */
@@ -76,6 +89,37 @@
 #define SPI_CS1        01000                  /* CS1 activa */
 #define SPI_CS2        02000                  /* CS2 activa */
 #define SPI_CS3        04000                  /* CS3 activa */
+
+/* Bits y valores: pantalla de texto VGA */
+#define VGA_VBL        0200                   /* empezó el retrazo vertical (60 por segundo) */
+#define VGA_IE         0100                   /* interrupción en cada retrazo */
+#define VGA_UCH        01                     /* códigos C0-FF de los caracteres de usuario */
+#define VGA_USUARIO    0300                   /* primer código de los caracteres de usuario */
+#define VGA_COLUMNAS   050                    /* caracteres por fila */
+#define VGA_FILAS      036                    /* filas */
+#define COLOR_NEGRO    0                      /* color 0 */
+#define COLOR_AZUL     01                     /* color 1 */
+#define COLOR_VERDE    02                     /* color 2 */
+#define COLOR_CIAN     03                     /* color 3 */
+#define COLOR_ROJO     04                     /* color 4 */
+#define COLOR_MAGENTA  05                     /* color 5 */
+#define COLOR_MARRON   06                     /* color 6 */
+#define COLOR_GRIS_CLARO 07                     /* color 7 */
+#define COLOR_GRIS_OSCURO 010                    /* color 8 */
+#define COLOR_AZUL_CLARO 011                    /* color 9 */
+#define COLOR_VERDE_CLARO 012                    /* color 10 */
+#define COLOR_CIAN_CLARO 013                    /* color 11 */
+#define COLOR_ROJO_CLARO 014                    /* color 12 */
+#define COLOR_MAGENTA_CLARO 015                    /* color 13 */
+#define COLOR_AMARILLO 016                    /* color 14 */
+#define COLOR_BLANCO   017                    /* color 15 */
+
+/* Bits y valores: teclado PS/2 */
+#define PS2_DONE       0200                   /* hay un byte en BUF */
+#define PS2_IE         0100                   /* interrupción */
+#define PS2_ERROR      0100000                /* OVERRUN o FRAMING */
+#define PS2_OVERRUN    040000                 /* se perdió el byte anterior */
+#define PS2_FRAMING    020000                 /* trama mal (inicio, paridad o parada) */
 
 /* registros de mapeo en 172340 (F4E0) y 177572 (FF7A) */
 #define KISAR0         UPDP11_REG(0172340)    /* página 0 (000000): marco de 8 KB en los bits 11-7 */

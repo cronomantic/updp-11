@@ -51,6 +51,9 @@ def gen(d):
         print(r.stdout + r.stderr)
         print("FAIL: el SoC sin depurador no compila")
         ok = False
+    import fuente
+    data, _ = fuente.leer()
+    fuente.escribir_hex(os.path.join(d, "fuente.hex"), data)      # para la VGA
     soc = socgen.Soc(TEST_SOC)
     inc = os.path.dirname(soc.outputs()["asm11"])
     used, _ = mkrom.build(PROG, 0o174000, 512, os.path.join(d, "perif"), [inc])

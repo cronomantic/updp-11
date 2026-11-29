@@ -2,14 +2,16 @@
 //
 // El programa de prueba (sim/tests_soc/perifericos.s) va en la ROM. Alrededor:
 // gpio0 con sus salidas unidas a sus entradas y A en los 4 bits altos; botones[0]
-// cambia cada 3000 ciclos; MOSI unido a MISO; una EEPROM I²C en 50 con pull-up.
+// cambia cada 3000 ciclos; MOSI unido a MISO; una EEPROM I²C en 50 con pull-up;
+// la VGA (con el reloj del banco: un cuadro en 4,2 ms) y un teclado PS/2 que
+// manda 5A una vez.
 // La salida de la consola se guarda en soc_output.txt (la comprueba run.py).
 `timescale 1ns/1ps
 
 module tb_soc_perif;
-    parameter CLK_HZ  = 1600;           // con BAUD=100: 16 ciclos por bit
-    parameter BAUD    = 100;
-    parameter MAX_CYC = 400000;
+    parameter CLK_HZ  = 100000000;      // el reloj real del banco (el PS/2 mide plazos con él)
+    parameter BAUD    = 6250000;        // 16 ciclos por bit
+    parameter MAX_CYC = 3000000;
     localparam DIV = CLK_HZ / BAUD;
 
     reg clk = 0, rst = 1;
@@ -27,6 +29,22 @@ module tb_soc_perif;
     wire       scl = !(scl_oe || e_scl);
     wire       sda = !(sda_oe || e_sda);
 
+    wire [1:0] vr, vg, vb;
+    wire       vhs, vvs;
+
+    // Teclado: manda 5A (con su paridad impar) una vez, a los 50 us
+    reg kclk = 1, kdat = 1;
+    integer kb;
+    reg [10:0] kf;
+    initial begin
+        kf = {1'b1, ~^8'h5A, 8'h5A, 1'b0};
+        #50000;
+        for (kb = 0; kb < 11; kb = kb + 1) begin
+            kdat = kf[kb]; #15000 kclk = 0; #30000 kclk = 1; #15000;
+        end
+        kdat = 1;
+    end
+
     updp11_soc_completo #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .LINE_HZ(1),
                           .ROM_LO("perif_lo.hex"), .ROM_HI("perif_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
@@ -37,7 +55,9 @@ module tb_soc_perif;
         .botones_i(btn), .botones_o(b_o), .botones_oe(b_oe),
         .tim0_out(t_out),
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_miso(s_mosi), .spi0_cs_n(s_cs_n),
-        .i2c0_scl_i(scl), .i2c0_scl_oe(scl_oe), .i2c0_sda_i(sda), .i2c0_sda_oe(sda_oe)
+        .i2c0_scl_i(scl), .i2c0_scl_oe(scl_oe), .i2c0_sda_i(sda), .i2c0_sda_oe(sda_oe),
+        .vga_r(vr), .vga_g(vg), .vga_b(vb), .vga_hs(vhs), .vga_vs(vvs),
+        .teclado_clk(kclk), .teclado_dat(kdat)
     );
 
     i2c_eeprom #(.ADDR(7'h50)) eep (.scl(scl), .sda(sda), .scl_low(e_scl), .sda_low(e_sda));

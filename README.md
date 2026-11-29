@@ -61,7 +61,8 @@ está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyect
 | `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`; direcciones de 18 bits en `cache_18`), contra el modelo de la 23AA02M |
 | `mapeo` | Registros de mapeo (KISAR0-7, SR0) con la SRAM: los 248 KB, en un SoC generado |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
-| `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch` | GPIO, temporizador, SPI e I²C de la biblioteca de periféricos (docs/soc.md §8) |
+| `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2` | GPIO, temporizador, SPI, I²C y teclado PS/2 de la biblioteca de periféricos (docs/soc.md §8) |
+| `vga` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
@@ -89,7 +90,8 @@ python tools/efx_build.py           # bitstream de la Xyloni (boards/xyloni/outf
 
 La Xyloni lleva el SoC de ejemplo [socs/xyloni.toml](socs/xyloni.toml): el perfil clásico
 con la RAM en una SRAM serie del Pmod J3 (248 KB con los registros de mapeo), GPIO (LEDs y
-BTN2), temporizador y SPI a la microSD ([docs/soc.md](docs/soc.md) §5.2).
+BTN2), temporizador, SPI a la microSD, pantalla VGA de 40×30 y teclado PS/2 (un adaptador en
+J2), a 25 MHz ([docs/soc.md](docs/soc.md) §5.2).
 
 1. Construir: `python tools/efx_build.py`.
 2. Programar la FPGA por JTAG (se pierde al apagar) o la flash de configuración, con el

@@ -10,14 +10,15 @@ design.set_device_property("1C","VOLTAGE","1.1","IOBANK")
 design.set_device_property("2A","VOLTAGE","3.3","IOBANK")
 design.set_device_property("2B","VOLTAGE","3.3","IOBANK")
 
-# PLL: 33,33 MHz (GPIOL_20_PLLIN, bola C3) -> 31,25 MHz
-#   PFD = 33,33 / N = 33,33;  VCO = PFD * M = 1000;  salida = VCO / (O * DIV) = 31,25
-#   (50 MHz sería M=24, DIV=16, cuando el diseño cierre tiempos a esa frecuencia)
+# PLL: 33,33 MHz (GPIOL_20_PLLIN, bola C3) -> 25 MHz, el reloj del sistema y el de píxel de
+# la VGA (640x480 a 60 Hz). El PLL solo divide por potencias de 2 y la T8 tiene uno: no
+# puede dar a la vez los 31,25 MHz de antes y los 25 de la VGA.
+#   PFD = 33,33 / N = 33,33;  VCO = PFD * M = 800;  salida = VCO / (O * DIV) = 25
 design.create_pll_input_clock_gpio("clk33")
 design.create_block("pll0","PLL")
 design.set_property("pll0","REFCLK_FREQ","33.33","PLL")
 design.set_property("pll0","N","1","PLL")
-design.set_property("pll0","M","30","PLL")
+design.set_property("pll0","M","24","PLL")
 design.set_property("pll0","O","1","PLL")
 design.set_property("pll0","CLKOUT0_EN","1","PLL")
 design.set_property("pll0","CLKOUT0_DIV","32","PLL")
@@ -47,6 +48,16 @@ design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) a 1
 # Onda del temporizador en el Pmod J3 (IO0, libre: la SRAM usa IO2-IO7)
 design.create_output_gpio("tim_out")
 
+# Adaptador VGA-PS/2 de Parallax (#28075) en J2 (banco 2A, 3,3 V): VGA de 2 bits por
+# color; teclado con 15 kOhm a GND en CLK y DATA (sus pull-ups de 10 kOhm van a 5 V)
+design.create_output_gpio("vga_r",1,0)
+design.create_output_gpio("vga_g",1,0)
+design.create_output_gpio("vga_b",1,0)
+design.create_output_gpio("vga_hs")
+design.create_output_gpio("vga_vs")
+design.create_input_gpio("kbd_clk")
+design.create_input_gpio("kbd_dat")
+
 # microSD (SD1), en modo SPI
 design.create_output_gpio("sd_cs_n")
 design.create_output_gpio("sd_sck")
@@ -60,6 +71,16 @@ design.assign_resource("pll0","PLL_0","PLL")
 design.assign_pkg_pin("btn1_n","C5")            # GPIOR_02 (BTN1)
 design.assign_pkg_pin("btn2_n","C9")            # GPIOR_15_CBUS0 (BTN2)
 design.assign_pkg_pin("tim_out","G1")           # GPIOL_12, J3 pin 3 (IO0)
+design.assign_pkg_pin("kbd_clk","B9")           # GPIOR_14, J2 pin 8  <- adaptador 3 (KB CLK)
+design.assign_pkg_pin("kbd_dat","D6")           # GPIOR_13, J2 pin 9  <- adaptador 4 (KB DATA)
+design.assign_pkg_pin("vga_r[1]","A9")          # GPIOR_10, J2 pin 12 -> adaptador 7 (R1)
+design.assign_pkg_pin("vga_r[0]","A8")          # GPIOR_08, J2 pin 13 -> adaptador 8 (R0)
+design.assign_pkg_pin("vga_g[1]","C7")          # GPIOR_07, J2 pin 14 -> adaptador 9 (G1)
+design.assign_pkg_pin("vga_g[0]","C6")          # GPIOR_06, J2 pin 15 -> adaptador 10 (G0)
+design.assign_pkg_pin("vga_b[1]","B6")          # GPIOR_05, J2 pin 16 -> adaptador 11 (B1)
+design.assign_pkg_pin("vga_b[0]","A6")          # GPIOR_03, J2 pin 17 -> adaptador 12 (B0)
+design.assign_pkg_pin("vga_hs","B5")            # GPIOR_01, J2 pin 18 -> adaptador 13 (H)
+design.assign_pkg_pin("vga_vs","A5")            # GPIOR_00, J2 pin 19 -> adaptador 14 (V)
 design.assign_pkg_pin("sd_cs_n","G5")           # GPIOL_00 (SD1 CS)
 design.assign_pkg_pin("sd_mosi","G4")           # GPIOL_03 (SD1 DI)
 design.assign_pkg_pin("sd_sck","J2")            # GPIOL_09 (SD1 SCLK)

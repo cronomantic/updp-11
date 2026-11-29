@@ -69,7 +69,7 @@ El generador descarta los casos que en la placa no serían deterministas:
 
 La semilla es fija: los programas son siempre los mismos.
 
-**Error de bus:** los casos usan `160000`–`167777` (`E000`–`EFFF`), que en el SoC de la
+**Error de bus:** los casos usan `170000`–`171777` (`F000`–`F3FF`), que en el SoC de la
 Xyloni no tiene memoria ni periféricos. En el banco de pruebas del core se configura con
 `+nxm_lo` y `+nxm_hi`.
 
