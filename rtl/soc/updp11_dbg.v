@@ -68,18 +68,18 @@ module updp11_dbg #(
     output reg  [1:0]  dbg_bp_en,
     output reg  [15:0] dbg_bp0,
     output reg  [15:0] dbg_bp1,
-    output reg  [3:0]  dbg_reg,
+    output wire [3:0]  dbg_reg,
     input  wire [15:0] dbg_rdat,
     output reg         dbg_we,
-    output reg  [15:0] dbg_wdat,
+    output wire [15:0] dbg_wdat,
 
     // Maestro Wishbone B4 pipelined (memoria y E/S)
     output reg         m_cyc,
     output reg         m_stb,
-    output reg         m_we,
-    output reg  [15:1] m_adr,
-    output reg  [1:0]  m_sel,
-    output reg  [15:0] m_dat_o,
+    output wire        m_we,
+    output wire [15:1] m_adr,
+    output wire [1:0]  m_sel,
+    output wire [15:0] m_dat_o,
     input  wire [15:0] m_dat_i,
     input  wire        m_ack,
     input  wire        m_err,
@@ -91,11 +91,13 @@ module updp11_dbg #(
 );
 
     localparam [7:0] SIG0 = 8'hA5, SIG1 = 8'h5A, SIG2 = 8'hC3, SIG3 = 8'h3C;
-    // Plazos en tiempos de bit (a 115200 baudios, un bit son 8,7 us)
-    localparam integer BRK_CYC  = 12 * DIV;                 // BREAK: 12 bits a 0
-    localparam integer SIG_CYC  = 6000 * DIV;               // ~50 ms para la firma
-    localparam integer BYTE_CYC = 500 * DIV;                // ~4 ms entre bytes de una orden
-    localparam integer IDLE_CYC = 345600 * DIV;             // ~3 s sin órdenes válidas
+    // Plazos en tiempos de bit (a 115200 baudios, un bit son 8,7 us), contados
+    // con un divisor común para que los contadores sean pequeños
+    localparam integer BRK_BITS  = 12;          // BREAK: 12 bits a 0
+    localparam integer SIG_BITS  = 6000;        // ~50 ms para la firma
+    localparam integer BYTE_BITS = 500;         // ~4 ms entre bytes de una orden
+    localparam integer IDLE_BITS = 345600;      // ~3 s sin órdenes válidas
+    localparam integer PW = (DIV > 1) ? $clog2(DIV) : 1;
 
     localparam M_CON = 2'd0, M_SIG = 2'd1, M_DBG = 2'd2;
 
@@ -112,13 +114,15 @@ module updp11_dbg #(
         end
     endfunction
 
-    reg  [1:0]  mode;
-    reg  [27:0] tmo;                    // ciclos desde el último byte (o la última orden)
-    reg  [27:0] idle;
-    reg  [15:0] lowc;                   // ciclos con la línea a 0
-    reg  [15:0] hic;                    // ciclos con la línea a 1
-    reg         armed;                  // tras el BREAK, la línea ya estuvo 12 bits a 1
-    reg  [1:0]  sidx;
+    reg  [1:0]    mode;
+    reg  [PW-1:0] pre;                  // divisor: un tic por tiempo de bit
+    wire          tick = (pre == {PW{1'b0}});
+    reg  [12:0]   tmo;                  // bits desde el último byte (o desde que se armó)
+    reg  [18:0]   idle;                 // bits desde la última orden válida
+    reg  [3:0]    lowb;                 // bits con la línea a 0 (satura en 15)
+    reg  [3:0]    hib;                  // bits con la línea a 1 (satura en 15)
+    reg           armed;                // tras el BREAK, la línea ya estuvo 12 bits a 1
+    reg  [1:0]    sidx;
 
     assign active = (mode == M_DBG);
 
@@ -131,34 +135,53 @@ module updp11_dbg #(
     assign c_rx_ferr  = u_rx_ferr;
 
     // ------------------------------------------------------------------ TX
-    reg  [39:0] rsp;                    // respuesta: 5 bytes, el primero abajo
+    // Respuesta: estado, valor (bajo, alto), info y CRC. Se guardan estado,
+    // valor e info; el CRC se va calculando mientras salen los bytes.
+    reg  [2:0]  rstat;
+    reg  [15:0] rval;
+    reg  [2:0]  rinfo;                  // {causa, parada} al responder
     reg  [2:0]  rsp_n;                  // bytes que faltan por enviar
+    reg  [7:0]  tcrc;
+    reg  [7:0]  tbyte;
+    always @* begin
+        case (rsp_n)
+        3'd5:    tbyte = {5'd0, rstat};
+        3'd4:    tbyte = rval[7:0];
+        3'd3:    tbyte = rval[15:8];
+        3'd2:    tbyte = {5'd0, rinfo};
+        default: tbyte = tcrc;
+        endcase
+    end
     wire        rsp_go = (rsp_n != 3'd0) && !u_tx_busy;
     assign u_tx_start = con ? c_tx_start : rsp_go;
-    assign u_tx_data  = con ? c_tx_data  : rsp[7:0];
+    assign u_tx_data  = con ? c_tx_data  : tbyte;
     assign c_tx_busy  = con ? u_tx_busy  : 1'b1;
 
     // ------------------------------------------------------------- Órdenes
-    reg  [7:0]  pk [0:5];
+    // Se guardan los 5 primeros bytes (cmd, a, b); el sexto (CRC) solo se
+    // compara. Mientras se ejecuta una orden no se aceptan bytes, así que
+    // registro, dirección y dato salen directamente de aquí.
+    reg  [7:0]  cmd, pa_lo, pa_hi, pb_lo, pb_hi;
     reg  [2:0]  pidx;
     reg  [7:0]  pcrc;
     reg         exec;                   // orden completa y con CRC bien
-    reg         busy;                   // ejecutando (acceso al bus)
+    reg         busy;                   // ejecutando (lectura de registro o acceso al bus)
     reg         exit_pend;
-    wire [7:0]  cmd = pk[0];
-    wire [15:0] pa  = {pk[2], pk[1]};
-    wire [15:0] pb  = {pk[4], pk[3]};
+    wire [15:0] pa = {pa_hi, pa_lo};
+    wire [15:0] pb = {pb_hi, pb_lo};
 
-    task respond(input [7:0] st, input [15:0] val);
-        reg [7:0] c;
-        reg [7:0] info;
+    assign dbg_reg  = (cmd == 8'h02) ? 4'd7 : pa[3:0];     // STATUS lee el PC
+    assign dbg_wdat = pb;
+    assign m_we     = (cmd != 8'h08);
+    assign m_adr    = pa[15:1];
+    assign m_sel    = (cmd == 8'h0A) ? (pa[0] ? 2'b10 : 2'b01) : 2'b11;
+    assign m_dat_o  = (cmd == 8'h0A) ? {pb[7:0], pb[7:0]} : pb;
+
+    task respond(input [2:0] st, input [15:0] val);
         begin
-            info = {5'd0, cpu_cause, cpu_halted};
-            c = crc8(8'h00, st);
-            c = crc8(c, val[7:0]);
-            c = crc8(c, val[15:8]);
-            c = crc8(c, info);
-            rsp   <= {c, info, val[15:8], val[7:0], st};
+            rstat <= st;
+            rval  <= val;
+            rinfo <= {cpu_cause, cpu_halted};
             rsp_n <= 3'd5;
         end
     endtask
@@ -171,10 +194,11 @@ module updp11_dbg #(
         exec     <= 1'b0;
         if (rst) begin
             mode      <= M_CON;
-            tmo       <= 28'd0;
-            idle      <= 28'd0;
-            lowc      <= 16'd0;
-            hic       <= 16'd0;
+            pre       <= {PW{1'b0}};
+            tmo       <= 13'd0;
+            idle      <= 19'd0;
+            lowb      <= 4'd0;
+            hib       <= 4'd0;
             armed     <= 1'b0;
             sidx      <= 2'd0;
             pidx      <= 3'd0;
@@ -187,9 +211,9 @@ module updp11_dbg #(
             m_cyc     <= 1'b0;
             m_stb     <= 1'b0;
         end else begin
-            // Envío de la respuesta, byte a byte
+            // Envío de la respuesta, byte a byte, con el CRC de lo ya enviado
             if (!con && rsp_go) begin
-                rsp   <= {8'h00, rsp[39:8]};
+                tcrc  <= crc8((rsp_n == 3'd5) ? 8'h00 : tcrc, tbyte);
                 rsp_n <= rsp_n - 3'd1;
             end
             if (exit_pend && rsp_n == 3'd0 && !u_tx_busy) begin
@@ -197,23 +221,27 @@ module updp11_dbg #(
                 mode      <= M_CON;
             end
 
-            // BREAK: la línea a 0 durante BRK_CYC ciclos
-            if (rxd) lowc <= 16'd0;
-            else if (lowc != 16'hFFFF) lowc <= lowc + 16'd1;
-            if (!rxd) hic <= 16'd0;
-            else if (hic != 16'hFFFF) hic <= hic + 16'd1;
+            // Tiempos de bit
+            pre <= tick ? DIV - 1 : pre - 1'b1;
+            if (tick) begin
+                if (tmo  != 13'h1FFF)  tmo  <= tmo + 13'd1;
+                if (idle != 19'h7FFFF) idle <= idle + 19'd1;
+                if (lowb != 4'hF)      lowb <= lowb + 4'd1;
+                if (hib  != 4'hF)      hib  <= hib + 4'd1;
+            end
+            if (rxd)  lowb <= 4'd0;
+            if (!rxd) hib  <= 4'd0;
+
+            // BREAK: la línea a 0 durante BRK_BITS bits
             // (también en modo depuración: el PC se resincroniza con BREAK + firma)
-            if (!rxd && lowc == BRK_CYC[15:0]) begin
+            if (tick && !rxd && lowb == BRK_BITS - 1) begin
                 mode  <= M_SIG;
                 armed <= 1'b0;
                 sidx  <= 2'd0;
-                tmo   <= 28'd0;
-                pidx <= 3'd0;
-                pcrc <= 8'h00;
+                tmo   <= 13'd0;
+                pidx  <= 3'd0;
+                pcrc  <= 8'h00;
             end
-
-            if (tmo != 28'hFFFFFFF) tmo <= tmo + 28'd1;
-            if (idle != 28'hFFFFFFF) idle <= idle + 28'd1;
 
             case (mode)
             M_SIG: begin
@@ -221,10 +249,10 @@ module updp11_dbg #(
                 // así no cuentan los 00 del BREAK ni la trama que la UART
                 // completa al volver la línea a 1
                 if (!armed) begin
-                    tmo <= 28'd0;
-                    if (hic >= BRK_CYC[15:0]) armed <= 1'b1;
+                    tmo <= 13'd0;
+                    if (hib >= BRK_BITS) armed <= 1'b1;
                 end else if (u_rx_valid) begin
-                    tmo <= 28'd0;
+                    tmo <= 13'd0;
                     if (u_rx_data == (sidx == 2'd0 ? SIG0 : sidx == 2'd1 ? SIG1 :
                                       sidx == 2'd2 ? SIG2 : SIG3) && !u_rx_ferr) begin
                         sidx <= sidx + 2'd1;
@@ -232,38 +260,45 @@ module updp11_dbg #(
                             mode <= M_DBG;
                             pidx <= 3'd0;
                             pcrc <= 8'h00;
-                            idle <= 28'd0;
+                            idle <= 19'd0;
                         end
                     end else
                         mode <= M_CON;
-                end else if (tmo >= SIG_CYC[27:0])
+                end else if (tmo >= SIG_BITS)
                     mode <= M_CON;
             end
 
             M_DBG: begin
                 // Recepción de órdenes de 6 bytes
                 if (u_rx_valid && !(u_rx_ferr && u_rx_data == 8'h00)) begin
-                    tmo <= 28'd0;
+                    tmo <= 13'd0;
                     if (!busy) begin
-                        pk[pidx] <= u_rx_data;
+                        case (pidx)
+                        3'd0: cmd   <= u_rx_data;
+                        3'd1: pa_lo <= u_rx_data;
+                        3'd2: pa_hi <= u_rx_data;
+                        3'd3: pb_lo <= u_rx_data;
+                        3'd4: pb_hi <= u_rx_data;
+                        default: ;
+                        endcase
                         if (pidx == 3'd5) begin
                             pidx <= 3'd0;
                             pcrc <= 8'h00;
                             if (pcrc == u_rx_data) begin
                                 exec <= 1'b1;
-                                idle <= 28'd0;
+                                idle <= 19'd0;
                             end else
-                                respond(8'd1, 16'h0000);
+                                respond(3'd1, 16'h0000);
                         end else begin
                             pidx <= pidx + 3'd1;
                             pcrc <= crc8(pcrc, u_rx_data);
                         end
                     end
-                end else if (pidx != 3'd0 && tmo >= BYTE_CYC[27:0]) begin
+                end else if (pidx != 3'd0 && tmo >= BYTE_BITS) begin
                     pidx <= 3'd0;                       // orden a medias: se descarta
                     pcrc <= 8'h00;
                 end
-                if (idle >= IDLE_CYC[27:0] && !busy && rsp_n == 3'd0)
+                if (idle >= IDLE_BITS && !busy && rsp_n == 3'd0)
                     mode <= M_CON;
             end
 
@@ -273,54 +308,48 @@ module updp11_dbg #(
             // Ejecución
             if (exec) begin
                 case (cmd)
-                8'h01: respond(8'd0, 16'h5501);
+                8'h01: respond(3'd0, 16'h5501);
                 8'h02: begin
-                    if (!cpu_halted) respond(8'd0, 16'h0000);
-                    else begin dbg_reg <= 4'd7; busy <= 1'b1; end    // PC: se lee el ciclo siguiente
+                    if (!cpu_halted) respond(3'd0, 16'h0000);
+                    else busy <= 1'b1;                  // PC: se lee el ciclo siguiente
                 end
-                8'h03: begin dbg_halt <= 1'b1; respond(8'd0, 16'h0000); end
-                8'h04: begin dbg_run  <= 1'b1; respond(8'd0, 16'h0000); end
-                8'h05: begin dbg_step <= 1'b1; respond(8'd0, 16'h0000); end
+                8'h03: begin dbg_halt <= 1'b1; respond(3'd0, 16'h0000); end
+                8'h04: begin dbg_run  <= 1'b1; respond(3'd0, 16'h0000); end
+                8'h05: begin dbg_step <= 1'b1; respond(3'd0, 16'h0000); end
                 8'h06: begin
-                    if (!cpu_halted) respond(8'd4, 16'h0000);
-                    else begin dbg_reg <= pa[3:0]; busy <= 1'b1; end   // se lee el ciclo siguiente
+                    if (!cpu_halted) respond(3'd4, 16'h0000);
+                    else busy <= 1'b1;                  // se lee el ciclo siguiente
                 end
                 8'h07: begin
-                    if (!cpu_halted) respond(8'd4, 16'h0000);
-                    else begin
-                        dbg_reg <= pa[3:0]; dbg_wdat <= pb; dbg_we <= 1'b1;
-                        respond(8'd0, 16'h0000);
-                    end
+                    if (!cpu_halted) respond(3'd4, 16'h0000);
+                    else begin dbg_we <= 1'b1; respond(3'd0, 16'h0000); end
                 end
                 8'h08, 8'h09, 8'h0A: begin
-                    m_cyc <= 1'b1; m_stb <= 1'b1;
-                    m_we  <= (cmd != 8'h08);
-                    m_adr <= pa[15:1];
-                    m_sel <= (cmd == 8'h0A) ? (pa[0] ? 2'b10 : 2'b01) : 2'b11;
-                    m_dat_o <= (cmd == 8'h0A) ? {pb[7:0], pb[7:0]} : pb;
+                    m_cyc <= 1'b1;
+                    m_stb <= 1'b1;
                     busy  <= 1'b1;
                 end
                 8'h0B: begin
                     if (pb[0]) begin dbg_bp1 <= pa; dbg_bp_en[1] <= pb[8]; end
                     else       begin dbg_bp0 <= pa; dbg_bp_en[0] <= pb[8]; end
-                    respond(8'd0, 16'h0000);
+                    respond(3'd0, 16'h0000);
                 end
-                8'h0C: begin exit_pend <= 1'b1; respond(8'd0, 16'h0000); end
-                8'h0D: begin swr_sw <= pa; respond(8'd0, 16'h0000); end
-                8'h0E: respond(8'd0, swr_disp);
-                default: respond(8'd2, 16'h0000);
+                8'h0C: begin exit_pend <= 1'b1; respond(3'd0, 16'h0000); end
+                8'h0D: begin swr_sw <= pa; respond(3'd0, 16'h0000); end
+                8'h0E: respond(3'd0, swr_disp);
+                default: respond(3'd2, 16'h0000);
                 endcase
             end else if (busy) begin
                 if (cmd == 8'h02 || cmd == 8'h06) begin // STATUS, RREG: registro ya elegido
                     busy <= 1'b0;
-                    respond(8'd0, dbg_rdat);
+                    respond(3'd0, dbg_rdat);
                 end else begin                          // acceso al bus
                     if (m_stb && !m_stall) m_stb <= 1'b0;
                     if (m_ack || m_err) begin
                         m_cyc <= 1'b0;
                         m_stb <= 1'b0;
                         busy  <= 1'b0;
-                        respond(m_err ? 8'd3 : 8'd0, (m_err || m_we) ? 16'h0000 : m_dat_i);
+                        respond(m_err ? 3'd3 : 3'd0, (m_err || m_we) ? 16'h0000 : m_dat_i);
                     end
                 end
             end

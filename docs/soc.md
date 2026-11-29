@@ -206,7 +206,7 @@ decodificador y el SoC no llegaba ya a 33,33 MHz (máximo 31,85); se eligió baj
 antes que hacer esperar a la CPU entre accesos a datos (de 0 a +19 % de ciclos). Sin
 depuración: 33,33 MHz (máximo 33,56 con EIS, 34,80 sin EIS); ver [core.md](core.md) §4.11
 y §4.12.
-Con la SRAM serie y la caché (§6, `HAS_SRAM = 1`, el valor actual): 6.574 LEs (89 %), 19
+Con la SRAM serie y la caché (§6, `HAS_SRAM = 1`, el valor actual): 6.138 LEs (83 %), 19
 bloques de RAM (16 de datos y 1 de etiquetas de la caché, 2 de la ROM), máximo entre 31,40 y
 32,92 MHz según la colocación de cada compilación (cumple a 31,25 MHz; el camino crítico sigue
 en el árbitro, no en la caché). **Probado en la placa**: `memtest` y los diagnósticos ([diag.md](diag.md)) con la RAM en la
@@ -400,6 +400,12 @@ lee y escribe memoria y E/S con la CPU en marcha.
 
 Estados: 0 bien, 1 CRC mal (no se ejecuta), 2 orden desconocida, 3 error de bus, 4 la CPU no
 está parada.
+
+**Tamaño**: unos 410 LUT y 200 FF (síntesis del bloque solo, `python tools/efx_synth.py dbg`);
+en la Xyloni, unos 460 LEs. Para eso, los plazos se cuentan en tiempos de bit con un divisor
+común (contadores pequeños), la respuesta se envía byte a byte calculando el CRC sobre la
+marcha, y registro, dirección y dato salen directamente de la orden recibida, que no cambia
+mientras se ejecuta (los bytes que llegan entonces se ignoran).
 
 **En el PC**: [tools/updp11dbg.py](../tools/updp11dbg.py) es la biblioteca y una línea de
 órdenes (`regs`, `halt`, `run`, `step`, `mem`, `dep`, `set`, `bp`, `load`), y
