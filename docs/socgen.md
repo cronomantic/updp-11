@@ -1,146 +1,149 @@
-# uPDP-11 — Generador de SoCs
+# uPDP-11 — SoC generator
 
-[tools/socgen.py](../tools/socgen.py) monta un SoC a partir de una descripción en TOML.
-De una descripción salen:
+*[Español](es/socgen.md)*
 
-| Salida | Para qué |
+[tools/socgen.py](../tools/socgen.py) builds a SoC from a TOML description.
+A description produces:
+
+| Output | What for |
 |---|---|
-| Verilog del SoC | el módulo entero: CPU, depurador, memoria, decodificador, periféricos e interrupciones |
-| `updp11_soc.h` | registros, vectores y bits para C (lo incluye `updp11.h`) |
-| `updp11_soc.mac` | los mismos símbolos para asm11 (`.include "updp11_soc.mac"`) |
-| `updp11_soc.inc` | los mismos para GNU as (`.include "updp11_soc.inc"`) |
-| página Markdown | mapa de memoria, interrupciones, registros y pines |
+| SoC Verilog | the whole module: CPU, debugger, memory, decoder, peripherals and interrupts |
+| `updp11_soc.h` | registers, vectors and bits for C (included by `updp11.h`) |
+| `updp11_soc.mac` | the same symbols for asm11 (`.include "updp11_soc.mac"`) |
+| `updp11_soc.inc` | the same for GNU as (`.include "updp11_soc.inc"`) |
+| Markdown page | memory map, interrupts, registers and pins |
 
-El top de cada placa (PLL, reset, pines, LEDs) sigue escrito a mano: instancia el módulo
-generado y conecta sus puertos.
+The top level of each board (PLL, reset, pins, LEDs) is still written by hand: it
+instantiates the generated module and connects its ports.
 
-**Notación:** direcciones en octal, con el hexadecimal entre paréntesis.
+**Notation:** addresses in octal, with the hexadecimal in parentheses.
 
-## 1. Uso
+## 1. Usage
 
 ```
-python tools/socgen.py socs/pdp11_classic.toml              # genera todas las salidas
-python tools/socgen.py socs/pdp11_classic.toml --comprobar  # falla si lo generado no está al día
-python tools/socgen.py socs/pdp11_classic.toml --fuentes    # ficheros RTL que necesita el SoC
+python tools/socgen.py socs/pdp11_classic.toml              # generates all the outputs
+python tools/socgen.py socs/pdp11_classic.toml --check      # fails if the generated output is not up to date
+python tools/socgen.py socs/pdp11_classic.toml --sources    # RTL files the SoC needs
 ```
 
-Lo generado se guarda en el repositorio, para que la simulación y Efinity no dependan de
-ejecutar el generador; la prueba `socgen` comprueba que está al día. No se edita a mano:
-se cambia la descripción y se vuelve a generar.
+The generated output is kept in the repository, so that simulation and Efinity do not depend
+on running the generator; the `socgen` test checks that it is up to date. It is not edited by
+hand: the description is changed and the output generated again.
 
-El SoC de la Xyloni es [socs/xyloni.toml](../socs/xyloni.toml): el perfil clásico con GPIO,
-temporizador y SPI ([soc.md](soc.md) §5.2). El perfil clásico
-([socs/pdp11_classic.toml](../socs/pdp11_classic.toml)), el que usan las simulaciones del SoC,
-genera [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v), las cabeceras de
-[sw/c/include](../sw/c/include/) y [sw/include/updp11_soc.mac](../sw/include/updp11_soc.mac),
-y [docs/socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
+The Xyloni SoC is [socs/xyloni.toml](../socs/xyloni.toml): the classic profile with mapping
+registers, GPIO, timer, SPI, VGA, keyboard and sound ([soc.md](soc.md) §5.2). The classic
+profile ([socs/pdp11_classic.toml](../socs/pdp11_classic.toml)), the one used by the SoC
+simulations, generates [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v), the headers in
+[sw/c/include](../sw/c/include/) and [sw/include/updp11_soc.mac](../sw/include/updp11_soc.mac),
+and [docs/socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 
-## 2. La descripción
+## 2. The description
 
 ```toml
 [soc]
-modulo      = "mi_soc"          # nombre del módulo Verilog
-descripcion = "Mi SoC"
-reloj_hz    = 31250000          # CLK_HZ por defecto
-bloque_es   = 0o176000          # desde aquí, los periféricos sin dirección fija
-vector_libre = 0o300            # desde aquí, sus vectores
+module      = "my_soc"          # name of the Verilog module
+description = "My SoC"
+clock_hz    = 31250000          # default CLK_HZ
+io_block    = 0o176000          # from here on, the peripherals without a fixed address
+free_vector = 0o300             # from here on, their vectors
 
 [cpu]
 eis      = true                 # MUL, DIV, ASH, ASHC
-reset_pc = 0o174000             # dentro de la ROM
+reset_pc = 0o174000             # inside the ROM
 
-[memoria]
-sram       = true               # HAS_SRAM: RAM en la SRAM serie con caché
-ram_kb     = 8                  # RAM de bloques (sin SRAM)
-cache_kb   = 8                  # caché de la SRAM: 1 a 32 KB
-sram_hasta = 0o160000           # fin de la RAM con SRAM (el resto, E/S y ROM)
+[memory]
+sram       = true               # HAS_SRAM: RAM in the serial SRAM with cache
+ram_kb     = 8                  # block RAM (without SRAM)
+cache_kb   = 8                  # SRAM cache: 1 to 32 KB
+sram_top   = 0o160000           # end of the RAM with SRAM (the rest, I/O and ROM)
 sqi_half   = 1
-mapeo      = false              # registros de mapeo: direcciones físicas de 18 bits
+mapping    = false              # mapping registers: 18-bit physical addresses
 
 [rom]
 base    = 0o174000
 kb      = 1
-fichero = "monitor"             # monitor_lo.hex, monitor_hi.hex (tools/mkrom.py)
+file    = "monitor"             # monitor_lo.hex, monitor_hi.hex (tools/mkrom.py)
 
-[consola]
-baudios   = 115200
-depurador = true                # updp11_dbg y el árbitro; sin él, la UART va directa a la DL11
+[console]
+baud      = 115200
+debugger  = true                # updp11_dbg and the arbiter; without it, the UART goes straight to the DL11
 
-[[dispositivo]]                 # uno por periférico, en este orden
-tipo = "gpio"
-nombre = "botones"              # opcional: prefijo de los símbolos y de los puertos
+[[device]]                      # one per peripheral, in this order
+type = "gpio"
+name = "buttons"                # optional: prefix of the symbols and the ports
 bits = 2
-prioridad = 5                   # opcional: BR1 a BR7
-# base = 0o176100, vector = 0o340   # opcionales
+priority = 5                    # optional: BR1 to BR7
+# base = 0o176100, vector = 0o340   # optional
 
-[salida]                        # opcional: rutas desde la raíz del repositorio
-verilog = "rtl/soc/mi_soc.v"    # si faltan, junto a la descripción
+[output]                        # optional: paths from the repository root
+verilog = "rtl/soc/my_soc.v"    # if missing, next to the description
 c       = "..."
 gnu     = "..."
 asm11   = "..."
 doc     = "..."
 ```
 
-Los números van en octal con `0o` delante (sintaxis de TOML). Una clave que el generador no
-conoce es un error, para que una errata no pase desapercibida.
+Numbers are written in octal with a leading `0o` (TOML syntax). A key the generator does not
+know is an error, so that a typo does not go unnoticed.
 
-**Con `mapeo = true`** van los registros de mapeo ([soc.md](soc.md) §4.2) entre el árbitro y
-la caché: el decodificador y la caché trabajan con direcciones físicas de 18 bits, la página
-de E/S queda en `760000`–`777777` y la SRAM da 248 KB (`sram_hasta` es entonces `0o760000`,
-y no se puede cambiar). Las direcciones de la descripción son las de 16 bits.
+**With `mapping = true`** the mapping registers ([soc.md](soc.md) §4.2) go between the arbiter
+and the cache: the decoder and the cache work with 18-bit physical addresses, the I/O page
+sits at `760000`–`777777` and the SRAM gives 248 KB (`sram_top` is then `0o760000`, and
+cannot be changed). The addresses in the description are the 16-bit ones.
 
-**Siempre están** la CPU (`updp11_core_unified`), la RAM, la ROM y la consola DL11 en
-`177560 (FF70)`, con los vectores `060 (30)` y `064 (34)`, BR4. Con depurador, este comparte
-la UART de la consola y es un segundo maestro del bus. Los pines de la SRAM están siempre
-en la interfaz; con `HAS_SRAM = 0` quedan inactivos.
+**Always present** are the CPU (`updp11_core_unified`), the RAM, the ROM and the DL11 console
+at `177560 (FF70)`, with vectors `060 (30)` and `064 (34)`, BR4. With the debugger, it shares
+the console UART and is a second bus master. The SRAM pins are always in the interface; with
+`HAS_SRAM = 0` they stay inactive.
 
-## 3. Dispositivos
+## 3. Devices
 
-| `tipo` | Qué es | Dirección | Vector, prioridad | Parámetros | Puertos (`n` = nombre) |
+| `type` | What it is | Address | Vector, priority | Parameters | Ports (`n` = name) |
 |---|---|---|---|---|---|
-| `kw11l` | reloj de línea KW11-L | `177546 (FF66)` | `100 (40)`, BR6 | `hz` (50) | — |
-| `swr` | interruptores / visualización (los del panel virtual) | `177570 (FF78)` | — | — | — |
-| `gpio` | GPIO (soc.md §8.1) | bloque | flotante, BR4 | `bits` (1–16, 8) | `n_i`, `n_o`, `n_oe` |
-| `timer` | temporizador (§8.2) | bloque | flotante, BR6 | — | `n_out` |
-| `spi` | SPI (§8.3) | bloque | flotante, BR4 | `cs` (1–4, 1) | `n_sck`, `n_mosi`, `n_miso`, `n_cs_n` |
-| `i2c` | I²C (§8.4) | bloque | flotante, BR4 | — | `n_scl_i`, `n_scl_oe`, `n_sda_i`, `n_sda_oe` |
-| `vga` | pantalla de texto 40×30 (§8.6); el reloj del sistema tiene que ir a 25 MHz | registros en el bloque; pantalla en `pantalla` (`160000`, 4 KB) | flotante, BR4 | `pantalla`, `fuente` (`"fuente.hex"`) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs` |
-| `ps2` | teclado PS/2 (§8.7) | bloque | flotante, BR4 | — | `n_clk`, `n_dat` |
-| `sonido` | una voz de onda cuadrada con volumen (§8.8) | bloque | — | — | `n_out` |
+| `kw11l` | KW11-L line clock | `177546 (FF66)` | `100 (40)`, BR6 | `hz` (50) | — |
+| `swr` | switches / display (those of the virtual panel) | `177570 (FF78)` | — | — | — |
+| `gpio` | GPIO (soc.md §8.1) | block | floating, BR4 | `bits` (1–16, 8) | `n_i`, `n_o`, `n_oe` |
+| `timer` | timer (§8.2) | block | floating, BR6 | — | `n_out` |
+| `spi` | SPI (§8.3) | block | floating, BR4 | `cs` (1–4, 1) | `n_sck`, `n_mosi`, `n_miso`, `n_cs_n` |
+| `i2c` | I²C (§8.4) | block | floating, BR4 | — | `n_scl_i`, `n_scl_oe`, `n_sda_i`, `n_sda_oe` |
+| `vga` | 40×30 text screen (§8.6); the system clock must run at 25 MHz | registers in the block; screen at `screen` (`160000`, 4 KB) | floating, BR4 | `screen`, `font` (`"font.hex"`) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs` |
+| `ps2` | PS/2 keyboard (§8.7) | block | floating, BR4 | — | `n_clk`, `n_dat` |
+| `sound` | one square-wave voice with volume (§8.8) | block | — | — | `n_out` |
 
-- **Direcciones**: los de DEC van en la suya; los propios, en el bloque desde `bloque_es`,
-  8 bytes cada uno y en el orden de la descripción. Se puede fijar `base`.
-- **Vectores**: los propios, desde `vector_libre`, de 4 en 4, saltando los ocupados. Se
-  puede fijar `vector`.
-- **Nombres por defecto**: `gpio0`, `gpio1`…, `tim0`…, `spi0`…, `i2c0`…; el KW11-L es
-  `lclk`, el registro de interruptores `swr`, la pantalla `vga` y el teclado `teclado`.
-- **Varias ventanas**: la VGA tiene dos (sus registros y la pantalla); el generador las pone
-  seguidas en el decodificador.
-- **Interrupciones**: a igual prioridad gana la que está antes (la consola primero, luego
-  los dispositivos en orden).
-- El generador comprueba que no se solapan las ventanas (entre sí, con la ROM, la RAM y el
-  PSW en `177776`), que las direcciones están alineadas, que los vectores no se repiten y que
-  `reset_pc` está en la ROM.
+- **Addresses**: the DEC ones go at their own address; ours, in the block from `io_block`,
+  8 bytes each and in the order of the description. `base` can be set.
+- **Vectors**: ours, from `free_vector`, in steps of 4, skipping the ones in use. `vector`
+  can be set.
+- **Default names**: `gpio0`, `gpio1`…, `tim0`…, `spi0`…, `i2c0`…; the KW11-L is
+  `lclk`, the switch register `swr`, the screen `vga`, the keyboard `kbd` and the sound
+  `sound`.
+- **Several windows**: the VGA has two (its registers and the screen); the generator puts
+  them one after the other in the decoder.
+- **Interrupts**: at equal priority the earlier one wins (the console first, then the
+  devices in order).
+- The generator checks that the windows do not overlap (with each other, with the ROM, the
+  RAM and the PSW at `177776`), that the addresses are aligned, that no vector is repeated
+  and that `reset_pc` is in the ROM.
 
-## 4. Símbolos
+## 4. Symbols
 
-Los de DEC llevan sus nombres (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`,
-`VEC_RX`, `VEC_TX`, `VEC_CLOCK`). Los propios, el nombre del dispositivo en mayúsculas:
+The DEC ones keep their names (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`,
+`VEC_RX`, `VEC_TX`, `VEC_CLOCK`). Ours, the device name in upper case:
 `GPIO0_CSR`, `GPIO0_DIR`, `GPIO0_OUT`, `GPIO0_IN`, `VEC_GPIO0`; `TIM0_CSR`, `TIM0_CSB`,
-`TIM0_CTR`; `SPI0_CSR`, `SPI0_DATA`, `SPI0_DIV`; `I2C0_CSR`, `I2C0_DATA`, `I2C0_DIV`. Los
-bits, por tipo: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS1024`,
+`TIM0_CTR`; `SPI0_CSR`, `SPI0_DATA`, `SPI0_DIV`; `I2C0_CSR`, `I2C0_DATA`, `I2C0_DIV`. The
+bits, by type: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS1024`,
 `TIM_OUT`, `TIM_IE`, `TIM_DONE`, `TIM_OVF`; `SPI_CPHA`, `SPI_CPOL`, `SPI_LSB`, `SPI_IE`,
 `SPI_DONE`, `SPI_CS0`…`SPI_CS3`; `I2C_START`, `I2C_STOP`, `I2C_WRITE`, `I2C_READ`,
 `I2C_NAK`, `I2C_RXNAK`, `I2C_IE`, `I2C_DONE`; `VGA_CSR`, `VGA_FRM`, `VGA_UADR`, `VGA_UDAT`,
-`VGA_PANT`, `VGA_VBL`, `VGA_IE`, `VGA_UCH`, `VGA_USUARIO`, `VGA_COLUMNAS`, `VGA_FILAS`, `COLOR_NEGRO`…`COLOR_BLANCO`; `TECLADO_CSR`,
-`TECLADO_BUF`, `PS2_DONE`, `PS2_IE`, `PS2_ERROR`, `PS2_OVERRUN`, `PS2_FRAMING`;
-`SONIDO_FRQ`, `SONIDO_VOL`. Con mapeo: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
-y `MAP_IO`.
+`VGA_SCREEN`, `VGA_VBL`, `VGA_IE`, `VGA_UCH`, `VGA_USER`, `VGA_COLS`, `VGA_ROWS`, `COLOR_BLACK`…`COLOR_WHITE`; `KBD_CSR`,
+`KBD_BUF`, `PS2_DONE`, `PS2_IE`, `PS2_ERROR`, `PS2_OVERRUN`, `PS2_FRAMING`;
+`SOUND_FRQ`, `SOUND_VOL`. With mapping: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
+and `MAP_IO`.
 
-En C son macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` es el reloj de la descripción.
+In C they are macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` is the clock of the description.
 
 ```c
-#include <updp11.h>                     /* incluye updp11_soc.h */
+#include <updp11.h>                     /* includes updp11_soc.h */
 
 GPIO0_DIR = 017;
 GPIO0_OUT = 5;
@@ -148,25 +151,26 @@ TIM0_CSB = UPDP11_CLK_HZ / 1024 / 10;   /* 10 Hz */
 TIM0_CSR = TIM_RUN | TIM_REP | TIM_PS1024;
 ```
 
-Con otro SoC, `tools/cc.py --soc DIR` pone el directorio de su `updp11_soc.h` delante del
-del perfil clásico. La libc solo usa la consola, que es igual en todos.
+With another SoC, `tools/cc.py --soc DIR` puts the directory of its `updp11_soc.h` ahead of
+the classic profile's one. The libc only uses the console, which is the same in all of them.
 
-En asm11, `.include "updp11_soc.mac"` lo busca junto al fuente, en los directorios que se
-den (`Assembler(include_dirs)`, `mkrom.build(..., include_dirs)`) y en `sw/include` (el del
-perfil clásico).
+In asm11, `.include "updp11_soc.mac"` is looked for next to the source file, in the
+directories given (`Assembler(include_dirs)`, `mkrom.build(..., include_dirs)`) and in
+`sw/include` (the classic profile's one).
 
-## 5. Pruebas
+## 5. Tests
 
 `python sim/run.py socgen` ([sim/socgen_check.py](../sim/socgen_check.py)):
 
-- lo generado desde cada descripción de `socs/` está al día;
-- [sim/socs/full.toml](../sim/socs/full.toml): un SoC con todos los periféricos
-  (dos GPIO, uno de 2 bits a BR5, temporizador, SPI con 2 CS e I²C). El programa
-  [sim/tests_soc/peripherals.s](../sim/tests_soc/peripherals.s), en su ROM y con su mapa
-  generado, prueba el GPIO (y su interrupción por cambio), el temporizador (interrupciones,
-  repetición y parada), el SPI en eco en dos modos y una EEPROM I²C
-  ([sim/tb/i2c_eeprom.v](../sim/tb/i2c_eeprom.v)), y que no hubo interrupciones inesperadas;
-- [sim/socs/nodbg.toml](../sim/socs/nodbg.toml): el mismo sin depurador tiene que compilar.
+- the output generated from each description in `socs/` is up to date;
+- [sim/socs/full.toml](../sim/socs/full.toml): a SoC with all the peripherals
+  (two GPIOs, one of them 2 bits wide at BR5, timer, SPI with 2 CS, I²C, VGA, PS/2 keyboard
+  and sound). The program [sim/tests_soc/peripherals.s](../sim/tests_soc/peripherals.s), in
+  its ROM and with its generated map, tests the GPIO (and its interrupt on change), the timer
+  (interrupts, repeat and stop), the SPI echoed in two modes, an I²C EEPROM
+  ([sim/tb/i2c_eeprom.v](../sim/tb/i2c_eeprom.v)), the VGA screen, the keyboard and the
+  sound, and that there were no unexpected interrupts;
+- [sim/socs/nodbg.toml](../sim/socs/nodbg.toml): the same without the debugger has to compile.
 
-Las pruebas del SoC de siempre (`soc`, `soc_sram`, `soc_dbg`, `diag_irq`, `gcc`…) usan el SoC
-generado desde el perfil clásico.
+The usual SoC tests (`soc`, `soc_sram`, `soc_dbg`, `diag_irq`, `gcc`…) use the SoC
+generated from the classic profile.

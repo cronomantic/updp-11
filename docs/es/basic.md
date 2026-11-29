@@ -1,0 +1,127 @@
+# uPDP-11 — El BASIC de la Xyloni
+
+*[English](../basic.md)*
+
+El micro de la Xyloni arranca en un BASIC propio, en el firmware de la flash
+([firmware.md](firmware.md)), escrito en ensamblador ([sw/firmware/](../../sw/firmware/):
+`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`). Se parece al de los micros de los 80 (el PET, el
+C64): líneas numeradas, palabras clave en inglés y edición a pantalla completa; los mensajes,
+también en inglés.
+
+```
+uPDP-11 BASIC
+45062 BYTES FREE
+READY.
+10 FOR I=1 TO 10
+20 PRINT I;I*I
+30 NEXT I
+RUN
+```
+
+## 1. Uso
+
+- Una línea **con número** se guarda en el programa (si ya existía, se sustituye; un número
+  solo la borra). **Sin número** se ejecuta enseguida (modo directo).
+- Varias órdenes en una línea, separadas por `:`. `?` es PRINT.
+- Las palabras clave se escriben en mayúsculas o minúsculas (se guardan en mayúsculas) y van
+  **separadas** de los nombres: `FOR I=1 TO 10` vale; `FORI=1TO10` no (sería una variable
+  `FORI`). Dentro de las comillas el texto se queda como está.
+- **Esc** (o Ctrl+C) para un programa o un LIST: "BREAK IN N"; CONT sigue.
+- Al editar el programa se borran las variables.
+- Errores: `?SYNTAX ERROR IN 20`. Tras un error no se puede seguir con CONT.
+
+## 2. Datos
+
+- **Números**: enteros de 16 bits con signo, de −32768 a 32767. Las constantes pueden ser
+  decimales (hasta 65535, que da negativo: útil para direcciones), hexadecimales `&H1F` u
+  octales `&O17`. + − y * dan "?OVERFLOW" si el resultado no cabe; / trunca hacia 0 y MOD
+  da el resto con el signo del dividendo.
+- **Cadenas**: entre comillas, de hasta 255 caracteres, sin declararlas; se guardan en un
+  montón que se compacta solo cuando se llena (recogida de basura).
+- **Variables**: nombres de una letra y luego letras o cifras, hasta 8 (todas cuentan:
+  `CONTADOR` y `CONTADO` son distintas); con `$` al final, de cadena. Leer una que no existe da
+  0 o "".
+- **Matrices**: `DIM A(10)` va de 0 a 10; hasta 4 dimensiones (`DIM M(3,4)`), también de
+  cadenas (`DIM N$(20)`). Usar una sin DIM la crea de 0 a 10 por dimensión.
+- **Verdad**: las comparaciones dan −1 (cierta) o 0 (falsa); IF toma como cierto lo que no es
+  0. AND, OR, XOR y NOT operan bit a bit.
+
+Precedencia, de más a menos: − unario; `*` `/` `MOD`; `+` `−`; `=` `<>` `<` `>` `<=` `>=`;
+NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los códigos.
+
+## 3. Órdenes
+
+| Orden | |
+|---|---|
+| `RUN [n]` | borra las variables y ejecuta desde el principio (o desde la línea n) |
+| `LIST [a][-[b]]` | lista el programa: todo, la línea a, desde a, hasta b, o de a a b |
+| `NEW` | borra el programa y las variables |
+| `CONT` | sigue tras STOP o Esc |
+| `END`, `STOP` | acaba; STOP dice "BREAK IN N" y permite CONT |
+| `REM texto` | comentario |
+| `LET v = e` | asignación (LET se puede omitir) |
+| `GOTO n`, `GOSUB n`, `RETURN` | saltos y subrutinas (unos 150 GOSUB anidados) |
+| `IF e THEN ... [ELSE ...]` | tras THEN o ELSE, órdenes o un número de línea; también `IF e GOTO n` |
+| `FOR v = a TO b [STEP s]` ... `NEXT [v[,w]]` | bucle (se hace al menos una vez); un FOR de la misma variable sustituye al anterior |
+| `ON e GOTO n1, n2...`, `ON e GOSUB ...` | salta a la e-ésima (fuera de rango, sigue) |
+| `DIM a(n[,m...])` | crea matrices |
+| `DATA ...`, `READ v...`, `RESTORE [n]` | datos en el programa (números y cadenas, entre comillas o no) |
+| `PRINT ...` | `;` junta, `,` salta a la siguiente zona de 10 columnas, `TAB(n)` a la columna n, `SPC(n)` n espacios; un `;` o `,` al final no cambia de línea. Los números salen con un espacio delante (o el signo) y otro detrás |
+| `INPUT ["texto";] v[,w...]` | pide datos separados por comas (con `"texto",` no se escribe `? `); si no valen, "?REDO FROM START" |
+| `GET v` | la tecla pulsada, sin esperar (0 o "" si no hay) |
+| `CLS` | borra la pantalla |
+| `LOCATE f, c` | cursor a la fila f (0–29) y la columna c (0–39) |
+| `COLOR t [, f]` | tinta t y fondo f (0–15, la paleta de [soc.md](soc.md) §8.6) |
+| `CHAR c, f1, ..., f8` | define el carácter de usuario c (192–255) con 8 filas de 8 puntos y los activa |
+| `SOUND f, v [, d]` | nota de f Hz (48 o más; 0 calla) a volumen v (0–15); con d, dura d sesentavos de segundo |
+| `BEEP` | pitido |
+| `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
+| `SYS a` | llama en código máquina a la dirección a (vuelve con `RTS PC`) |
+| `KEYB "ES"`, `KEYB "US"` | distribución del teclado |
+| `SAVE`, `LOAD`, `DIR`, `KILL` | ficheros: todavía no ("?NOT AVAILABLE") |
+
+## 4. Funciones
+
+| Función | |
+|---|---|
+| `ABS(x)`, `SGN(x)` | valor absoluto; signo (−1, 0, 1) |
+| `RND(n)` | entero al azar de 0 a n−1; `RND(0)`, el último; `RND(−n)` siembra |
+| `PEEK(a)`, `DEEK(a)` | byte o palabra de la dirección a |
+| `LEN(s$)` | longitud |
+| `LEFT$(s$,n)`, `RIGHT$(s$,n)`, `MID$(s$,i[,n])` | trozos (MID$ desde la posición i, contando desde 1) |
+| `CHR$(n)`, `ASC(s$)` | carácter de código n; código del primero |
+| `STR$(n)`, `VAL(s$)` | número a cadena (como PRINT, sin el espacio de detrás); cadena a número (0 si no lo es) |
+| `HEX$(n)`, `OCT$(n)` | en hexadecimal y en octal (sin signo) |
+| `FRE(x)` | bytes libres (como mucho 32767); con una cadena, compacta antes las cadenas |
+| `TIME` | cuadros de la pantalla desde que se encendió (60 por segundo; da la vuelta) |
+
+## 5. Errores
+
+`SYNTAX ERROR`, `OUT OF MEMORY`, `UNDEFINED LINE`, `RETURN WITHOUT GOSUB`,
+`NEXT WITHOUT FOR`, `OUT OF DATA`, `ILLEGAL QUANTITY`, `OVERFLOW`, `DIVISION BY ZERO`,
+`TYPE MISMATCH`, `BAD SUBSCRIPT`, `REDIM'D ARRAY`, `STRING TOO LONG`, `CAN'T CONTINUE`,
+`NOT AVAILABLE`, `NAME TOO LONG`, `BUS ERROR` (dirección impar o inexistente) e
+`ILLEGAL INSTRUCTION` (en código llamado con SYS).
+
+## 6. Memoria
+
+| Direcciones | |
+|---|---|
+| `001000`– | firmware (unos 11 KB) |
+| tras el firmware | el programa, las variables y las matrices, hacia arriba |
+| – `155777` | las cadenas, hacia abajo desde `156000` |
+| `156000`–`157777` | la pila (marcos de FOR y GOSUB) |
+| `160000`–`167777` | la pantalla: `fila × 80 + columna × 2`, palabra con el carácter (bits 7–0), la tinta (11–8) y el fondo (15–12) |
+
+Con `POKE` y `PEEK` en la pantalla: `DOKE 57344, &H1F41` pone una A blanca sobre azul arriba a
+la izquierda (57344 = `160000` octal).
+
+## 7. Pruebas
+
+Prueba `basic` ([sim/basic_check.py](../../sim/basic_check.py)): el firmware en un modelo de la
+Xyloni en Python ([sim/xyloni_model.py](../../sim/xyloni_model.py): pantalla, teclado PS/2 con
+interrupciones, sonido, SPI y flash), que teclea y compara la pantalla: aritmética, PRINT,
+control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funciones, matrices,
+DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a
+varias), Esc y CONT, y pantalla, sonido y memoria. La prueba `firmware` lo arranca en el SoC en
+Verilog y teclea por PS/2.

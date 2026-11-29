@@ -1,125 +1,128 @@
-# uPDP-11 — El BASIC de la Xyloni
+# uPDP-11 — The Xyloni BASIC
 
-El micro de la Xyloni arranca en un BASIC propio, en el firmware de la flash
-([firmware.md](firmware.md)), escrito en ensamblador ([sw/firmware/](../sw/firmware/):
-`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`). Se parece al de los micros de los 80 (el PET, el
-C64): líneas numeradas, palabras clave en inglés y edición a pantalla completa; los mensajes,
-en español.
+*[Español](es/basic.md)*
+
+The Xyloni microcomputer boots into its own BASIC, in the flash firmware
+([firmware.md](firmware.md)), written in assembler ([sw/firmware/](../sw/firmware/):
+`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`). It resembles those of the 80s micros (the PET, the
+C64): numbered lines, English keywords and messages, and full-screen editing.
 
 ```
 uPDP-11 BASIC
-45012 bytes libres
-Listo.
+45062 BYTES FREE
+READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
 30 NEXT I
 RUN
 ```
 
-## 1. Uso
+## 1. Usage
 
-- Una línea **con número** se guarda en el programa (si ya existía, se sustituye; un número
-  solo la borra). **Sin número** se ejecuta enseguida (modo directo).
-- Varias órdenes en una línea, separadas por `:`. `?` es PRINT.
-- Las palabras clave se escriben en mayúsculas o minúsculas (se guardan en mayúsculas) y van
-  **separadas** de los nombres: `FOR I=1 TO 10` vale; `FORI=1TO10` no (sería una variable
-  `FORI`). Dentro de las comillas el texto se queda como está.
-- **Esc** (o Ctrl+C) para un programa o un LIST: "Parado en N"; CONT sigue.
-- Al editar el programa se borran las variables.
-- Errores: `?Error de sintaxis en 20`. Tras un error no se puede seguir con CONT.
+- A line **with a number** is stored in the program (if it already existed, it is
+  replaced; a number alone deletes it). **Without a number** it is executed right away
+  (direct mode).
+- Several statements on one line, separated by `:`. `?` is PRINT.
+- Keywords are written in upper or lower case (they are stored in upper case) and are
+  **separated** from names: `FOR I=1 TO 10` is valid; `FORI=1TO10` is not (it would be a
+  variable `FORI`). Inside quotes the text is kept as it is.
+- **Esc** (or Ctrl+C) stops a program or a LIST: "BREAK IN N"; CONT resumes.
+- Editing the program clears the variables.
+- Errors: `?SYNTAX ERROR IN 20`. After an error, CONT cannot resume.
 
-## 2. Datos
+## 2. Data
 
-- **Números**: enteros de 16 bits con signo, de −32768 a 32767. Las constantes pueden ser
-  decimales (hasta 65535, que da negativo: útil para direcciones), hexadecimales `&H1F` u
-  octales `&O17`. + − y * dan "Desbordamiento" si el resultado no cabe; / trunca hacia 0 y MOD
-  da el resto con el signo del dividendo.
-- **Cadenas**: entre comillas, de hasta 255 caracteres, sin declararlas; se guardan en un
-  montón que se compacta solo cuando se llena (recogida de basura).
-- **Variables**: nombres de una letra y luego letras o cifras, hasta 8 (todas cuentan:
-  `CONTADOR` y `CONTADO` son distintas); con `$` al final, de cadena. Leer una que no existe da
-  0 o "".
-- **Matrices**: `DIM A(10)` va de 0 a 10; hasta 4 dimensiones (`DIM M(3,4)`), también de
-  cadenas (`DIM N$(20)`). Usar una sin DIM la crea de 0 a 10 por dimensión.
-- **Verdad**: las comparaciones dan −1 (cierta) o 0 (falsa); IF toma como cierto lo que no es
-  0. AND, OR, XOR y NOT operan bit a bit.
+- **Numbers**: signed 16-bit integers, from −32768 to 32767. Constants can be decimal (up to
+  65535, which gives a negative number: handy for addresses), hexadecimal `&H1F` or octal
+  `&O17`. + − and * give "?OVERFLOW" if the result does not fit; / truncates towards 0 and
+  MOD gives the remainder with the sign of the dividend.
+- **Strings**: in quotes, up to 255 characters, without declaring them; they are kept in a
+  heap that is compacted only when it fills up (garbage collection).
+- **Variables**: names of one letter followed by letters or digits, up to 8 (all of them
+  count: `COUNTERS` and `COUNTER` are different); with `$` at the end, string. Reading one
+  that does not exist gives 0 or "".
+- **Arrays**: `DIM A(10)` goes from 0 to 10; up to 4 dimensions (`DIM M(3,4)`), also of
+  strings (`DIM N$(20)`). Using one without DIM creates it from 0 to 10 per dimension.
+- **Truth**: comparisons give −1 (true) or 0 (false); IF takes anything that is not 0 as
+  true. AND, OR, XOR and NOT work bitwise.
 
-Precedencia, de más a menos: − unario; `*` `/` `MOD`; `+` `−`; `=` `<>` `<` `>` `<=` `>=`;
-NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los códigos.
+Precedence, from highest to lowest: unary −; `*` `/` `MOD`; `+` `−`; `=` `<>` `<` `>` `<=`
+`>=`; NOT; AND; OR and XOR. Strings are joined with `+` and compared by character code
+order.
 
-## 3. Órdenes
+## 3. Statements
 
-| Orden | |
+| Statement | |
 |---|---|
-| `RUN [n]` | borra las variables y ejecuta desde el principio (o desde la línea n) |
-| `LIST [a][-[b]]` | lista el programa: todo, la línea a, desde a, hasta b, o de a a b |
-| `NEW` | borra el programa y las variables |
-| `CONT` | sigue tras STOP o Esc |
-| `END`, `STOP` | acaba; STOP dice "Parado en N" y permite CONT |
-| `REM texto` | comentario |
-| `LET v = e` | asignación (LET se puede omitir) |
-| `GOTO n`, `GOSUB n`, `RETURN` | saltos y subrutinas (unos 150 GOSUB anidados) |
-| `IF e THEN ... [ELSE ...]` | tras THEN o ELSE, órdenes o un número de línea; también `IF e GOTO n` |
-| `FOR v = a TO b [STEP s]` ... `NEXT [v[,w]]` | bucle (se hace al menos una vez); un FOR de la misma variable sustituye al anterior |
-| `ON e GOTO n1, n2...`, `ON e GOSUB ...` | salta a la e-ésima (fuera de rango, sigue) |
-| `DIM a(n[,m...])` | crea matrices |
-| `DATA ...`, `READ v...`, `RESTORE [n]` | datos en el programa (números y cadenas, entre comillas o no) |
-| `PRINT ...` | `;` junta, `,` salta a la siguiente zona de 10 columnas, `TAB(n)` a la columna n, `SPC(n)` n espacios; un `;` o `,` al final no cambia de línea. Los números salen con un espacio delante (o el signo) y otro detrás |
-| `INPUT ["texto";] v[,w...]` | pide datos separados por comas (con `"texto",` no se escribe `? `); si no valen, "?Repite" |
-| `GET v` | la tecla pulsada, sin esperar (0 o "" si no hay) |
-| `CLS` | borra la pantalla |
-| `LOCATE f, c` | cursor a la fila f (0–29) y la columna c (0–39) |
-| `COLOR t [, f]` | tinta t y fondo f (0–15, la paleta de [soc.md](soc.md) §8.6) |
-| `CHAR c, f1, ..., f8` | define el carácter de usuario c (192–255) con 8 filas de 8 puntos y los activa |
-| `SOUND f, v [, d]` | nota de f Hz (48 o más; 0 calla) a volumen v (0–15); con d, dura d sesentavos de segundo |
-| `BEEP` | pitido |
-| `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
-| `SYS a` | llama en código máquina a la dirección a (vuelve con `RTS PC`) |
-| `KEYB "ES"`, `KEYB "US"` | distribución del teclado |
-| `SAVE`, `LOAD`, `DIR`, `KILL` | ficheros: todavía no ("No disponible") |
+| `RUN [n]` | clears the variables and runs from the beginning (or from line n) |
+| `LIST [a][-[b]]` | lists the program: all of it, line a, from a, up to b, or from a to b |
+| `NEW` | deletes the program and the variables |
+| `CONT` | resumes after STOP or Esc |
+| `END`, `STOP` | ends; STOP says "BREAK IN N" and allows CONT |
+| `REM text` | comment |
+| `LET v = e` | assignment (LET can be omitted) |
+| `GOTO n`, `GOSUB n`, `RETURN` | jumps and subroutines (about 150 nested GOSUBs) |
+| `IF e THEN ... [ELSE ...]` | after THEN or ELSE, statements or a line number; also `IF e GOTO n` |
+| `FOR v = a TO b [STEP s]` ... `NEXT [v[,w]]` | loop (runs at least once); a FOR on the same variable replaces the previous one |
+| `ON e GOTO n1, n2...`, `ON e GOSUB ...` | jumps to the e-th one (out of range, carries on) |
+| `DIM a(n[,m...])` | creates arrays |
+| `DATA ...`, `READ v...`, `RESTORE [n]` | data in the program (numbers and strings, quoted or not) |
+| `PRINT ...` | `;` joins, `,` moves to the next 10-column zone, `TAB(n)` to column n, `SPC(n)` n spaces; a `;` or `,` at the end does not start a new line. Numbers are printed with a space in front (or the sign) and another one after |
+| `INPUT ["text";] v[,w...]` | asks for data separated by commas (with `"text",` no `? ` is written); if they are not valid, "?REDO FROM START" |
+| `GET v` | the key pressed, without waiting (0 or "" if there is none) |
+| `CLS` | clears the screen |
+| `LOCATE r, c` | cursor to row r (0–29) and column c (0–39) |
+| `COLOR i [, b]` | ink i and background b (0–15, the palette in [soc.md](soc.md) §8.6) |
+| `CHAR c, r1, ..., r8` | defines user character c (192–255) with 8 rows of 8 dots and turns them on |
+| `SOUND f, v [, d]` | note of f Hz (48 or more; 0 silences) at volume v (0–15); with d, it lasts d sixtieths of a second |
+| `BEEP` | beep |
+| `POKE a, b`, `DOKE a, w` | writes a byte or a word (DOKE, at an even address) |
+| `SYS a` | calls machine code at address a (it returns with `RTS PC`) |
+| `KEYB "ES"`, `KEYB "US"` | keyboard layout |
+| `SAVE`, `LOAD`, `DIR`, `KILL` | files: not yet ("?NOT AVAILABLE") |
 
-## 4. Funciones
+## 4. Functions
 
-| Función | |
+| Function | |
 |---|---|
-| `ABS(x)`, `SGN(x)` | valor absoluto; signo (−1, 0, 1) |
-| `RND(n)` | entero al azar de 0 a n−1; `RND(0)`, el último; `RND(−n)` siembra |
-| `PEEK(a)`, `DEEK(a)` | byte o palabra de la dirección a |
-| `LEN(s$)` | longitud |
-| `LEFT$(s$,n)`, `RIGHT$(s$,n)`, `MID$(s$,i[,n])` | trozos (MID$ desde la posición i, contando desde 1) |
-| `CHR$(n)`, `ASC(s$)` | carácter de código n; código del primero |
-| `STR$(n)`, `VAL(s$)` | número a cadena (como PRINT, sin el espacio de detrás); cadena a número (0 si no lo es) |
-| `HEX$(n)`, `OCT$(n)` | en hexadecimal y en octal (sin signo) |
-| `FRE(x)` | bytes libres (como mucho 32767); con una cadena, compacta antes las cadenas |
-| `TIME` | cuadros de la pantalla desde que se encendió (60 por segundo; da la vuelta) |
+| `ABS(x)`, `SGN(x)` | absolute value; sign (−1, 0, 1) |
+| `RND(n)` | random integer from 0 to n−1; `RND(0)`, the last one; `RND(−n)` seeds |
+| `PEEK(a)`, `DEEK(a)` | byte or word at address a |
+| `LEN(s$)` | length |
+| `LEFT$(s$,n)`, `RIGHT$(s$,n)`, `MID$(s$,i[,n])` | substrings (MID$ from position i, counting from 1) |
+| `CHR$(n)`, `ASC(s$)` | character with code n; code of the first one |
+| `STR$(n)`, `VAL(s$)` | number to string (as PRINT, without the trailing space); string to number (0 if it is not one) |
+| `HEX$(n)`, `OCT$(n)` | in hexadecimal and in octal (unsigned) |
+| `FRE(x)` | free bytes (at most 32767); with a string, it compacts the strings first |
+| `TIME` | screen frames since power-up (60 per second; wraps around) |
 
-## 5. Errores
+## 5. Errors
 
-`Error de sintaxis`, `Sin memoria`, `Línea inexistente`, `RETURN sin GOSUB`, `NEXT sin FOR`,
-`Fuera de datos`, `Valor no válido`, `Desbordamiento`, `División por cero`, `Tipos distintos`,
-`Indice fuera de rango`, `Matriz ya dimensionada`, `Cadena demasiado larga`,
-`No se puede continuar`, `No disponible`, `Nombre demasiado largo`, `Error de bus` (dirección
-impar o inexistente) e `Instrucción ilegal` (en código llamado con SYS).
+`SYNTAX ERROR`, `OUT OF MEMORY`, `UNDEFINED LINE`, `RETURN WITHOUT GOSUB`,
+`NEXT WITHOUT FOR`, `OUT OF DATA`, `ILLEGAL QUANTITY`, `OVERFLOW`, `DIVISION BY ZERO`,
+`TYPE MISMATCH`, `BAD SUBSCRIPT`, `REDIM'D ARRAY`, `STRING TOO LONG`, `CAN'T CONTINUE`,
+`NOT AVAILABLE`, `NAME TOO LONG`, `BUS ERROR` (odd or nonexistent address) and
+`ILLEGAL INSTRUCTION` (in code called with SYS).
 
-## 6. Memoria
+## 6. Memory
 
-| Direcciones | |
+| Addresses | |
 |---|---|
-| `001000`– | firmware (unos 11 KB) |
-| tras el firmware | el programa, las variables y las matrices, hacia arriba |
-| – `155777` | las cadenas, hacia abajo desde `156000` |
-| `156000`–`157777` | la pila (marcos de FOR y GOSUB) |
-| `160000`–`167777` | la pantalla: `fila × 80 + columna × 2`, palabra con el carácter (bits 7–0), la tinta (11–8) y el fondo (15–12) |
+| `001000`– | firmware (about 11 KB) |
+| after the firmware | the program, the variables and the arrays, growing up |
+| – `155777` | the strings, growing down from `156000` |
+| `156000`–`157777` | the stack (FOR and GOSUB frames) |
+| `160000`–`167777` | the screen: `row × 80 + column × 2`, a word with the character (bits 7–0), the ink (11–8) and the background (15–12) |
 
-Con `POKE` y `PEEK` en la pantalla: `DOKE 57344, &H1F41` pone una A blanca sobre azul arriba a
-la izquierda (57344 = `160000` octal).
+With `POKE` and `PEEK` on the screen: `DOKE 57344, &H1F41` puts a white A on blue at the top
+left (57344 = `160000` octal).
 
-## 7. Pruebas
+## 7. Tests
 
-Prueba `basic` ([sim/basic_check.py](../sim/basic_check.py)): el firmware en un modelo de la
-Xyloni en Python ([sim/xyloni_model.py](../sim/xyloni_model.py): pantalla, teclado PS/2 con
-interrupciones, sonido, SPI y flash), que teclea y compara la pantalla: aritmética, PRINT,
-control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funciones, matrices,
-DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a
-varias), Esc y CONT, y pantalla, sonido y memoria. La prueba `firmware` lo arranca en el SoC en
-Verilog y teclea por PS/2.
+Test `basic` ([sim/basic_check.py](../sim/basic_check.py)): the firmware on a Python model
+of the Xyloni ([sim/xyloni_model.py](../sim/xyloni_model.py): screen, PS/2 keyboard with
+interrupts, sound, SPI and flash), which types and compares the screen: arithmetic, PRINT,
+control flow (GOSUB, IF/ELSE, ON, nested FORs with negative STEP), strings and functions,
+arrays, DATA, INPUT, line editing and LIST, errors, garbage collection (with strings that
+survive several of them), Esc and CONT, and screen, sound and memory. The `firmware` test
+boots it on the Verilog SoC and types over PS/2.

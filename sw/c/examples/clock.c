@@ -29,6 +29,6 @@ int main(void)
     }
     spl(7);
     LKS = 0;
-    printf("%u tics\n", ticks);
+    printf("%u ticks\n", ticks);
     return 0;
 }

@@ -1,129 +1,139 @@
 # uPDP-11
 
-CPU compatible con el **PDP-11** de Digital, escrita en Verilog, con pipeline de
-micro-operaciones, pensada como **core de propósito general** para SoCs: desde un PDP-11
-"clásico" hasta una consola de videojuegos (en otro proyecto), con herramientas propias.
+*[Español](README.es.md)*
 
-Plataforma inicial: placa **Efinix Xyloni** (FPGA Trion T8F81C2).
+A CPU compatible with Digital's **PDP-11**, written in Verilog, with a micro-operation
+pipeline, meant as a **general-purpose core** for SoCs: from a "classic" PDP-11 to a video
+game console (in another project), with its own tools.
 
-Documentación:
+Initial platform: the **Efinix Xyloni** board (Trion T8F81C2 FPGA).
 
-- [docs/core.md](docs/core.md) — el core `updp11`: interfaces, pipeline, ALU.
-- [docs/soc.md](docs/soc.md) — el SoC: bus Wishbone, configuraciones Harvard/unificada, mapa de memoria, periféricos.
-- [docs/socgen.md](docs/socgen.md) — generador de SoCs: de una descripción en TOML, el Verilog, las cabeceras para C y ensamblador y la documentación.
-- [docs/plan.md](docs/plan.md) — fases y verificación.
-- [docs/isa.md](docs/isa.md) — arquitectura y juego de instrucciones (visión del programador).
-- [docs/programming.md](docs/programming.md) — programar el sistema: mapa de memoria, periféricos, monitor, ensamblador, carga y ejemplos.
-- [docs/diag.md](docs/diag.md) — diagnósticos propios: batería autocomprobable para el modelo, el RTL y la placa.
-- [docs/c.md](docs/c.md) — programar en C: GCC `pdp11-aout` (con correcciones propias), libc mínima, carga y ejecución.
-- [docs/firmware.md](docs/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
-- [docs/basic.md](docs/basic.md) — el BASIC de la Xyloni: órdenes, funciones, datos y memoria.
+The documentation is also available in Spanish: [README.es.md](README.es.md) and
+[docs/es/](docs/es/).
 
-## Estructura
+Documentation:
 
-| Directorio | Contenido |
+- [docs/core.md](docs/core.md) — the `updp11` core: interfaces, pipeline, ALU.
+- [docs/soc.md](docs/soc.md) — the SoC: Wishbone bus, Harvard/unified configurations, memory map, peripherals.
+- [docs/socgen.md](docs/socgen.md) — SoC generator: from a TOML description, the Verilog, the headers for C and assembler, and the documentation.
+- [docs/plan.md](docs/plan.md) — phases and verification.
+- [docs/isa.md](docs/isa.md) — architecture and instruction set (the programmer's view).
+- [docs/programming.md](docs/programming.md) — programming the system: memory map, peripherals, monitor, assembler, loading and examples.
+- [docs/diag.md](docs/diag.md) — our own diagnostics: a self-checking suite for the model, the RTL and the board.
+- [docs/c.md](docs/c.md) — programming in C: GCC `pdp11-aout` (with our own fixes), minimal libc, loading and running.
+- [docs/firmware.md](docs/firmware.md) — the firmware of the Xyloni micro: console on the screen and the keyboard, editor and services (EMT).
+- [docs/basic.md](docs/basic.md) — the Xyloni BASIC: commands, functions, data and memory.
+
+## Structure
+
+| Directory | Contents |
 |---|---|
-| `rtl/core/` | El core `updp11` (sin periféricos), con su árbitro de bus opcional |
-| `rtl/soc/` | Interconexión Wishbone (decodificador), memorias, caché, controlador de interrupciones, depurador y los SoCs generados (perfil clásico y Xyloni) |
-| `rtl/periph/` | UART, consola DL11, reloj de línea KW11-L, interruptores, SRAM serie (SQI); biblioteca de periféricos: GPIO, temporizador, SPI, I²C |
-| `socs/` | Descripciones de SoCs para el generador (`tools/socgen.py`) |
-| `boards/xyloni/` | Proyecto Efinity, restricciones y top de la placa |
-| `model/` | Modelos de referencia en Python (golden model) |
-| `sim/` | Testbenches, modelos (SRAM, tarjeta SD, EEPROM I²C) y ejecutor de pruebas |
-| `sw/` | Software PDP-11: monitor de la ROM, firmware de la Xyloni (`sw/firmware`), ejemplos, diagnósticos, libc (`sw/c`) y mapas de los SoCs |
-| `tools/` | Ensamblador, generador de SoCs, depurador y panel, diagnósticos, C, síntesis |
+| `rtl/core/` | The `updp11` core (no peripherals), with its optional bus arbiter |
+| `rtl/soc/` | Wishbone interconnect (decoder), memories, cache, interrupt controller, debugger and the generated SoCs (classic profile and Xyloni) |
+| `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI); peripheral library: GPIO, timer, SPI, I²C |
+| `socs/` | SoC descriptions for the generator (`tools/socgen.py`) |
+| `boards/xyloni/` | Efinity project, constraints and board top level |
+| `model/` | Reference models in Python (golden model) |
+| `sim/` | Testbenches, models (SRAM, SD card, I²C EEPROM) and test runner |
+| `sw/` | PDP-11 software: ROM monitor, Xyloni firmware (`sw/firmware`), examples, diagnostics, libc (`sw/c`) and SoC maps |
+| `tools/` | Assembler, SoC generator, debugger and panel, diagnostics, C, synthesis |
 
-## Simulación
+## Simulation
 
-Requiere Python 3 e Icarus Verilog (`iverilog`, `vvp`) en el `PATH`.
+Requires Python 3 and Icarus Verilog (`iverilog`, `vvp`) in the `PATH`.
 
 ```
-python sim/run.py           # todas las pruebas
-python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
+python sim/run.py           # all the tests
+python sim/run.py alu       # only one (or by prefix: fetch, wb, core...)
+python sim/run.py -j 1      # one at a time (by default, as many at a time as cores)
 ```
 
-C es **opcional**: las pruebas que lo necesitan (`gcc`, `sd_hc`, `sd_sc`) se omiten si no
-está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyecto depende de ella.
+By default the tests run in parallel, one per core, each in its own build directory
+(`sim/build/j/<test>`); `-j N` sets how many at a time. At the end each test is listed as
+`OK`, `FAIL` or `SKIP`.
 
-| Prueba | Qué comprueba |
+C is **optional**: the tests that need it (`gcc`, `sd_hc`, `sd_sc`) are skipped if the
+toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the project depends on it.
+
+| Test | What it checks |
 |---|---|
-| `alu` | ALU contra el modelo de referencia (semántica de SIMH) |
-| `regfile` | Banco de registros |
-| `wb_arb2_*` | Árbitro Wishbone con esperas, abortos y rendimiento |
-| `wb_dec_*` | Decodificador de direcciones con esclavos de latencia fija y variable (`stall`, latencia aleatoria) |
-| `fetch_*` | Etapa de fetch con redirecciones, pausas y rendimiento |
-| `decode` | Decodificador: las micro-ops emitidas hacen lo mismo que el modelo ISA |
-| `decode_noeis` | Lo mismo con `HAS_EIS = 0` (MUL, DIV, ASH, ASHC reservadas) |
-| `eis_*` | Unidad EIS (MUL, DIV, ASH, ASHC) con vectores del modelo, en tres configuraciones |
-| `core`, `core_fast` | Core completo con programas aleatorios, en lockstep con el modelo ISA |
-| `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado, EIS |
-| `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
-| `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
-| `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché (la última, de 1 KB) |
-| `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`; direcciones de 18 bits en `cache_18`), contra el modelo de la 23AA02M |
-| `mapeo` | Registros de mapeo (KISAR0-7, SR0) con la SRAM: los 248 KB, en un SoC generado |
-| `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
-| `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sonido` | GPIO, temporizador, SPI, I²C, teclado PS/2 y sonido de la biblioteca de periféricos (docs/soc.md §8) |
-| `vga` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez |
-| `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |
-| `firmware` | El firmware de la Xyloni ([docs/firmware.md](docs/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea órdenes de BASIC y se compara la pantalla (letras del español, edición, líneas de dos filas, colores) |
-| `basic` | El BASIC ([docs/basic.md](docs/basic.md)) en un modelo de la Xyloni en Python: 13 pruebas que teclean y comparan la pantalla |
-| `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
-| `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/socgen.md](docs/socgen.md)) |
-| `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
-| `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
-| `gcc` | Programas en C (aritmética de 8, 16 y 32 bits al azar, `long` por puntero, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/c.md](docs/c.md)) |
-| `cargar` | `tools/load.py` contra el monitor real ejecutándose en el modelo ISA |
-| `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
-| `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |
+| `alu` | ALU against the reference model (SIMH semantics) |
+| `regfile` | Register file |
+| `wb_arb2_*` | Wishbone arbiter with waits, aborts and throughput |
+| `wb_dec_*` | Address decoder with fixed- and variable-latency slaves (`stall`, random latency) |
+| `fetch_*` | Fetch stage with redirections, stalls and throughput |
+| `decode` | Decoder: the micro-ops it emits do the same as the ISA model |
+| `decode_noeis` | The same with `HAS_EIS = 0` (MUL, DIV, ASH, ASHC reserved) |
+| `eis_*` | EIS unit (MUL, DIV, ASH, ASHC) with vectors from the model, in three configurations |
+| `core`, `core_fast` | Full core with random programs, in lockstep with the ISA model |
+| `directed`, `directed_fast` | Directed programs (`sim/tests/*.s`): interrupts, WAIT, faults, loops, self-modifying code, mapped PSW, EIS |
+| `unified_*` | The same core tests with `updp11_core_unified` (a single bus port) |
+| `soc` | PDP-11 profile SoC: ROM monitor, console, line clock and interrupts |
+| `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | The same with the RAM in the serial SRAM (23AA02M model) and the cache (the last one, 1 KB) |
+| `sqi_*`, `cache_*` | SQI controller of the SRAM and write-back cache (8 KB; 1, 2 and 32 KB in `cache_1k`, `cache_2k`, `cache_32k`; 18-bit addresses in `cache_18`), against the 23AA02M model |
+| `mapping` | Mapping registers (KISAR0-7, SR0) with the SRAM: all 248 KB, in a generated SoC |
+| `sdspi_*` | SD card SPI controller (SDHC and SDSC) against a card model |
+| `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound` | GPIO, timer, SPI, I²C, PS/2 keyboard and sound from the peripheral library (docs/soc.md §8) |
+| `vga` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time |
+| `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
+| `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
+| `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 13 tests that type and compare the screen |
+| `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
+| `socgen` | SoC generator: the generated output is up to date and a SoC with all the peripherals passes its test program ([docs/socgen.md](docs/socgen.md)) |
+| `diag` | Our own diagnostics ([docs/diag.md](docs/diag.md)): 7 groups, about 2,900 cases, on the core and in lockstep with the model |
+| `diag_irq` | Interrupt diagnostic in the SoC simulation |
+| `gcc` | C programs (random 8-, 16- and 32-bit arithmetic, `long` through a pointer, libc), with and without EIS, on the model and on the core in lockstep (needs the toolchain: [docs/c.md](docs/c.md)) |
+| `load` | `tools/load.py` against the real monitor running on the ISA model |
+| `core_dbg` | Core debug port: halt, registers, step, breakpoints, HALT, interrupts |
+| `soc_dbg` | Debug interface through the UART in the SoC, with the `tools/updp11dbg.py` protocol |
 
-Las variantes `_fast` usan memoria sin esperas; las demás, esperas y latencias aleatorias.
-Los programas de prueba se ensamblan con `tools/asm11.py`, un ensamblador mínimo estilo
-MACRO-11 (números en octal; hexadecimal con `0x`).
+The `_fast` variants use memory with no wait states; the others, random waits and latencies.
+The test programs are assembled with `tools/asm11.py`, a minimal MACRO-11 style assembler
+(numbers in octal; hexadecimal with `0x`).
 
-## Síntesis
+## Synthesis
 
-Requiere Efinity (se busca en `EFINITY_HOME` o en `C:\Efinity\<versión>`):
+Requires Efinity (looked for in `EFINITY_HOME` or in `C:\Efinity\<version>`):
 
 ```
-python tools/efx_synth.py           # todos los bloques y el core
-python tools/efx_synth.py core      # solo el core
-python tools/efx_build.py           # bitstream de la Xyloni (boards/xyloni/outflow/)
+python tools/efx_synth.py           # all the blocks and the core
+python tools/efx_synth.py core      # only the core
+python tools/efx_build.py           # Xyloni bitstream (boards/xyloni/outflow/)
 ```
 
-## En la placa
+## On the board
 
-La Xyloni lleva el SoC de ejemplo [socs/xyloni.toml](socs/xyloni.toml): el perfil clásico
-con la RAM en una SRAM serie del Pmod J3 (248 KB con los registros de mapeo), GPIO (LEDs y
-BTN2), temporizador, SPI a la microSD, pantalla VGA de 40×30 y teclado PS/2 (un adaptador en
-J2) y sonido, a 25 MHz ([docs/soc.md](docs/soc.md) §5.2).
+The Xyloni carries the example SoC [socs/xyloni.toml](socs/xyloni.toml): the classic profile
+with the RAM in a serial SRAM on Pmod J3 (248 KB with the mapping registers), GPIO (LEDs and
+BTN2), timer, SPI to the microSD, a 40×30 VGA screen and a PS/2 keyboard (an adapter on
+J2) and sound, at 25 MHz ([docs/soc.md](docs/soc.md) §5.2).
 
-1. Construir: `python tools/efx_build.py`.
-2. Programar la FPGA por JTAG (se pierde al apagar) o la flash de configuración, con el
-   Programmer de Efinity, o desde `boards/xyloni` tras ejecutar el `setup.bat` de Efinity:
+1. Build: `python tools/efx_build.py`.
+2. Program the FPGA through JTAG (lost at power off) or the configuration flash, with the
+   Efinity Programmer, or from `boards/xyloni` after running Efinity's `setup.bat`:
    `efx_run.bat updp11_xyloni.xml --flow program --pgm_opts mode=jtag`.
-3. Abrir el tercer puerto COM de la Xyloni (interfaz 2 del FT4232H) a 115200 8N1 y pulsar BTN1.
-   Aparece el monitor: `E 174000 4`, `D 1000 ...`, `G 1000`.
+3. Open the third COM port of the Xyloni (interface 2 of the FT4232H) at 115200 8N1 and press BTN1.
+   The monitor appears: `E 174000 4`, `D 1000 ...`, `G 1000`.
 
-### Cargar programas
+### Loading programs
 
 ```
 python tools/load.py sw/examples/hello.s
 ```
 
-Ensambla el programa, lo deposita con órdenes `D` del monitor, lo relee con `E` para
-verificarlo, lo ejecuta en la dirección de `.end inicio` y se queda como terminal
-(Ctrl+] para salir). Busca sola la UART de la Xyloni; si no, `-p COMn`. Opciones:
-`--no-verificar`, `--no-ejecutar`, `--sin-terminal`, `--entrada DIR`. El programa no
-debe usar la ROM ni la zona `017400`–`017777` (pila y búfer del monitor).
+It assembles the program, deposits it with the monitor's `D` commands, reads it back with `E`
+to verify it, runs it at the address of `.end start` and stays as a terminal
+(Ctrl+] to quit). It finds the Xyloni UART by itself; otherwise, `-p COMn`. Options:
+`--no-verify`, `--no-run`, `--no-terminal`, `--entry ADDR`. The program must not
+use the ROM or the `017400`–`017777` area (monitor stack and buffer).
 
-Más rápido, por el depurador: `python tools/diag.py placa` (diagnósticos) y
-`python tools/cc.py placa prog.c` (C; con los periféricos de la placa,
-`--soc sw/socs/xyloni`; por ejemplo `sw/c/examples/xyloni.c`).
+Faster, through the debugger: `python tools/diag.py board` (diagnostics) and
+`python tools/cc.py board prog.c` (C; with the board peripherals,
+`--soc sw/socs/xyloni`; for example `sw/c/examples/xyloni.c`).
 
-Para que la placa arranque sola un programa, se graba como firmware en la flash de
-configuración: `python tools/flash.py grabar prog.s --arrancar`. La ROM lo copia a la RAM y
-lo ejecuta en cada arranque; con BTN2 pulsado al arrancar, o tras `python tools/flash.py
-borrar`, entra en el monitor ([docs/soc.md](docs/soc.md) §8.9). El firmware del micro, con la
-consola en la pantalla y el teclado y el BASIC: `python tools/flash.py grabar
+For the board to boot a program by itself, it is written as firmware into the configuration
+flash: `python tools/flash.py program prog.s --boot`. The ROM copies it to RAM and
+runs it on every boot; with BTN2 held down at boot, or after `python tools/flash.py
+erase`, it enters the monitor ([docs/soc.md](docs/soc.md) §8.9). The micro's firmware, with the
+console on the screen and the keyboard and the BASIC: `python tools/flash.py program
 sw/firmware/firmware.s` ([docs/firmware.md](docs/firmware.md), [docs/basic.md](docs/basic.md)).

@@ -1,134 +1,138 @@
-# uPDP-11 — Diagnósticos propios
+# uPDP-11 — Own diagnostics
 
-Una batería de programas autocomprobables, escrita para este proyecto, que verifica la CPU
-instrucción a instrucción. Corre igual en el modelo ISA, en la simulación RTL y en la placa.
-Sustituye, hacia fuera, a los diagnósticos de DEC: no depende de software ajeno.
+*[Español](es/diag.md)*
 
-**Notación:** direcciones y códigos en octal, con el hexadecimal entre paréntesis.
+A suite of self-checking programs, written for this project, that verifies the CPU
+instruction by instruction. It runs the same on the ISA model, in the RTL simulation and on
+the board. Towards the outside, it replaces DEC's diagnostics: it does not depend on
+third-party software.
 
-## 1. Uso
+**Notation:** addresses and codes in octal, with the hexadecimal in parentheses.
+
+## 1. Usage
 
 ```
-python tools/diag.py lista                 # grupos, casos y tamaño
-python tools/diag.py modelo [GRUPO...]     # en el modelo ISA, con consola
-python tools/diag.py placa [GRUPO...]      # en la placa, por el depurador
-python tools/diag.py fuente GRUPO prog.s   # el programa en ensamblador, para leerlo
-python sim/run.py diag diag_irq            # en el RTL
+python tools/diag.py list                        # groups, cases and size
+python tools/diag.py model [GROUP...]            # on the ISA model, with console
+python tools/diag.py board [GROUP...] [-p COMn]  # on the board, through the debugger
+python tools/diag.py source GROUP prog.s         # the program in assembler, to read it
+python sim/run.py diag diag_irq                  # on the RTL
 ```
 
-En la placa, `placa` sin grupos ejecuta todos más `interrupciones`. Cada grupo se carga por
-el depurador ([programar.md](programming.md) §5.1), se ejecuta con la consola libre y acaba en
-HALT. La herramienta muestra «bien» o el informe del fallo.
+On the board, `board` without groups runs all of them plus `interrupts`. Each group is loaded
+through the debugger ([programming.md](programming.md) §5.1), runs with the console released
+and ends in HALT. The tool shows "ok" or the failure report.
 
-## 2. Grupos
+## 2. Groups
 
-| Grupo | Qué cubre | Casos |
+| Group | What it covers | Cases |
 |---|---|---|
-| `dos` | Doble operando de palabra: MOV, CMP, BIT, BIC, BIS, ADD, SUB, XOR; todos los modos de fuente y destino (también `#n`, `@#a`, `a`, `@a`), valores límite y flags; `OPR R,(R)+` y `OPR R,-(R)` | 425 |
-| `dosb` | Doble operando de byte: MOVB, CMPB, BITB, BICB, BISB, en todos los modos | 232 |
-| `uno` | Un operando, palabra y byte: CLR, COM, INC, DEC, NEG, ADC, SBC, TST, ROR, ROL, ASR, ASL; SWAB, SXT, MTPS, MFPS | 590 |
-| `saltos` | Los 15 saltos condicionales con las 16 combinaciones de NZVC, hacia delante y hacia atrás; SOB; JMP en todos los modos (y modo 0: trap); JSR, RTS, MARK; RTI y RTT (también con el bit T); CCC, SCC, NOP, SPL | 613 |
-| `eis` | MUL, DIV (desbordamiento, división por 0), ASH, ASHC (desplazamientos de −32 a +31 y fuera de rango), con registro par e impar | 440 |
-| `traps` | TRAP, EMT, BPT, IOT; instrucciones reservadas; JMP/JSR en modo 0; dato en dirección impar y error de bus, de lectura y de escritura; el PSW mapeado en `177776` (palabra, byte, BIS, BIC, byte alto) | 209 |
-| `secuencias` | Secuencias de 2 a 5 instrucciones con dependencias entre registros (adelantos y riesgos del pipeline) | 400 |
-| `interrupciones` | Reloj de línea y consola: prioridades del PSW, orden entre peticiones, WAIT, RESET, RTI, SPL (programa aparte, §5) | 10 pruebas |
+| `double` | Word double operand: MOV, CMP, BIT, BIC, BIS, ADD, SUB, XOR; all source and destination modes (also `#n`, `@#a`, `a`, `@a`), limit values and flags; `OPR R,(R)+` and `OPR R,-(R)` | 425 |
+| `doubleb` | Byte double operand: MOVB, CMPB, BITB, BICB, BISB, in all modes | 232 |
+| `single` | Single operand, word and byte: CLR, COM, INC, DEC, NEG, ADC, SBC, TST, ROR, ROL, ASR, ASL; SWAB, SXT, MTPS, MFPS | 590 |
+| `branches` | The 15 conditional branches with the 16 NZVC combinations, forwards and backwards; SOB; JMP in all modes (and mode 0: trap); JSR, RTS, MARK; RTI and RTT (also with the T bit); CCC, SCC, NOP, SPL | 613 |
+| `eis` | MUL, DIV (overflow, division by 0), ASH, ASHC (shifts from −32 to +31 and out of range), with even and odd register | 440 |
+| `traps` | TRAP, EMT, BPT, IOT; reserved instructions; JMP/JSR in mode 0; data at an odd address and bus error, on read and on write; the PSW mapped at `177776` (word, byte, BIS, BIC, high byte) | 209 |
+| `sequences` | Sequences of 2 to 5 instructions with dependencies between registers (pipeline forwarding and hazards) | 400 |
+| `interrupts` | Line clock and console: PSW priorities, order between requests, WAIT, RESET, RTI, SPL (a separate program, §5) | 10 tests |
 
-## 3. Cómo funciona
+## 3. How it works
 
-Cada grupo es un programa: el **motor** ([sw/diag/engine.s](../sw/diag/engine.s)) más una
-**tabla de casos** que genera [tools/diag.py](../tools/diag.py).
+Each group is a program: the **engine** ([sw/diag/engine.s](../sw/diag/engine.s)) plus a
+**table of cases** generated by [tools/diag.py](../tools/diag.py).
 
-| Zona | Uso |
+| Area | Use |
 |---|---|
-| `000004`–`000037`, `000114` | Vectores de trap: todos llevan a `RET` con un PSW `340` + código (`004`: 1, `010`: 2, `014`: 3, `020`: 4, `024`: 5, `030`: 6, `034`: 7, `114`: `010`) |
-| `001000`–`002777` | Motor y su pila |
-| `003000`–`003077` (`0600`) | Ranura: el código del caso, seguido de `JMP @#RET` |
-| `003100` (`0640`) `RET` | Fin del caso |
-| `004000`–`004077` (`0800`) | Ventana: 32 palabras de datos y pila; SP empieza en `004100` |
-| desde `004200` | Nombre, número de casos y tabla |
+| `000004`–`000037`, `000114` | Trap vectors: all lead to `RET` with a PSW of `340` + code (`004`: 1, `010`: 2, `014`: 3, `020`: 4, `024`: 5, `030`: 6, `034`: 7, `114`: `010`) |
+| `001000`–`002777` | Engine and its stack |
+| `003000`–`003077` (`0600`) | Slot: the case's code, followed by `JMP @#RET` |
+| `003100` (`0640`) `RET` | End of the case |
+| `004000`–`004077` (`0800`) | Window: 32 words of data and stack; SP starts at `004100` |
+| from `004200` | Name, number of cases and table |
 
-Por cada caso, el motor:
-1. copia el código en la ranura;
-2. llena la ventana a partir de una semilla (`w = swab(w) + 012345`) y aplica los parches del caso;
-3. carga R0–R5 y empieza con `RTI` desde lo alto de la ventana, que deja el PSW entero
-   (sin el bit T ni el byte alto que dejara el caso anterior).
+For each case, the engine:
+1. copies the code into the slot;
+2. fills the window from a seed (`w = swab(w) + 012345`) and applies the case's patches;
+3. loads R0–R5 and starts with `RTI` from the top of the window, which sets the whole PSW
+   (without the T bit or the high byte the previous case may have left).
 
-Al llegar a `RET` guarda R0–R5, SP, el PSW y una suma de la ventana (`s = rotl(s,1) + w`),
-y compara esas 9 palabras con lo esperado. Un trap llega a `RET` con su código en NZVC, y
-deja el PSW y el PC apilados en la ventana, que entran en la suma.
+On reaching `RET` it saves R0–R5, SP, the PSW and a sum of the window (`s = rotl(s,1) + w`),
+and compares those 9 words with the expected ones. A trap reaches `RET` with its code in NZVC,
+and leaves the PSW and PC stacked in the window, where they enter the sum.
 
-**Lo esperado** lo calcula el generador ejecutando cada caso en el modelo ISA
-([model/pdp11_isa.py](../model/pdp11_isa.py)), con la misma ventana y los mismos vectores.
-El generador descarta los casos que en la placa no serían deterministas:
-- los que leen o escriben fuera de la ventana, la ranura o los vectores, porque ahí está el
-  propio programa;
-- los que no llegan a `RET` en 400 instrucciones;
-- los dos casos en que el core y el modelo difieren a propósito ([isa.md](isa.md) §8): un
-  `MOV` cuyo store falla (el core no cambia los flags) y un fallo dentro de la secuencia
-  de un trap.
+**The expected results** are computed by the generator by running each case on the ISA model
+([model/pdp11_isa.py](../model/pdp11_isa.py)), with the same window and the same vectors. The
+generator discards the cases that would not be deterministic on the board:
+- those that read or write outside the window, the slot or the vectors, because the program
+  itself is there;
+- those that do not reach `RET` within 400 instructions;
+- the two cases where the core and the model differ on purpose ([isa.md](isa.md) §8): a `MOV`
+  whose store fails (the core does not change the flags) and a fault inside a trap
+  sequence.
 
-La semilla es fija: los programas son siempre los mismos.
+The seed is fixed: the programs are always the same.
 
-**Error de bus:** los casos usan `170000`–`171777` (`F000`–`F3FF`), que en el SoC de la
-Xyloni no tiene memoria ni periféricos. En el banco de pruebas del core se configura con
-`+nxm_lo` y `+nxm_hi`.
+**Bus error:** the cases use `170000`–`171777` (`F000`–`F3FF`), which in the Xyloni SoC has
+no memory or peripherals. In the core testbench it is set with `+nxm_lo` and `+nxm_hi`.
 
-## 4. Informe
+## 4. Report
 
-Todo bien:
-
-```
-diag dos: 000651 (01A9) casos
-bien: 000651 (01A9) casos
-```
-
-R0 = 0 y 0 en el registro de visualización (`177570`, en las luces del panel). Al primer
-fallo, el motor se para con HALT y deja la memoria como la dejó el caso, para examinarla
-con el depurador:
+All correct:
 
 ```
-FALLO en el caso 000441 (0121), esperado en 023414 (270C)
-R0  obtenido 000000 (0000) esperado 000000 (0000)
+diag double: 000651 (01A9) cases
+ok: 000651 (01A9) cases
+```
+
+R0 = 0 and 0 in the display register (`177570`, on the panel lights). On the first failure,
+the engine stops with HALT and leaves memory as the case left it, so it can be examined with
+the debugger:
+
+```
+ERROR in case 000441 (0121), expected at 023414 (270C)
+R0  got 000000 (0000) expected 000000 (0000)
 ...
-PS  obtenido 000003 (0003) esperado 000005 (0005)  <--
-MEM obtenido 000260 (00B0) esperado 000262 (00B2)  <--
+PS  got 000003 (0003) expected 000005 (0005)  <--
+MEM got 000260 (00B0) expected 000262 (00B2)  <--
 ```
 
-El número de caso queda en R0 y en `177570`. `python tools/diag.py fuente GRUPO prog.s`
-escribe el programa con un comentario `; caso n` delante de cada uno.
+The case number is left in R0 and in `177570`. `python tools/diag.py source GROUP prog.s`
+writes the program with a `; case n` comment before each case.
 
-## 5. Interrupciones
+## 5. Interrupts
 
-[sw/diag/interrupts.s](../sw/diag/interrupts.s), escrito a mano porque depende de los
-periféricos. Usa el reloj de línea (BR6) y la transmisión de la consola (BR4):
+[sw/diag/interrupts.s](../sw/diag/interrupts.s), written by hand because it depends on the
+peripherals. It uses the line clock (BR6) and the console transmitter (BR4):
 
-1. el reloj hace tics;
-2. con prioridad 7 y 6 el reloj no interrumpe;
-3. con 5 sí, con el PSW apilado y el del vector correctos, y RTI devuelve la prioridad;
-4. WAIT despierta y apila la dirección siguiente;
-5. la consola no interrumpe con prioridad 4 y sí con 3;
-6. con las dos pendientes entra primero el reloj;
-7. RESET quita los IE;
-8. RTI restaura NZVC;
+1. the clock ticks;
+2. with priority 7 and 6 the clock does not interrupt;
+3. with 5 it does, with the stacked PSW and the vector PSW correct, and RTI restores the
+   priority;
+4. WAIT wakes up and stacks the next address;
+5. the console does not interrupt with priority 4 and does with 3;
+6. with both pending the clock goes first;
+7. RESET clears the IE bits;
+8. RTI restores NZVC;
 9. SPL;
-10. no hubo traps ni interrupciones inesperados.
+10. there were no unexpected traps or interrupts.
 
-Tras bajar la prioridad, deja 8 instrucciones de margen: una petición entra como mucho 5
-instrucciones después de ser aceptable ([isa.md](isa.md) §6.3). Al fallar muestra, además del
-número de prueba, los contadores, los PSW guardados, el PC apilado y R4.
+After lowering the priority, it leaves a margin of 8 instructions: a request is taken at most
+5 instructions after it becomes acceptable ([isa.md](isa.md) §6.3). On failure it shows,
+besides the test number, the counters, the saved PSWs, the stacked PC and R4.
 
-## 6. Verificación de la batería
+## 6. Verifying the suite
 
-- **En el modelo** (`diag.py modelo`): el motor y el cálculo de lo esperado coinciden.
-- **En el RTL** (`sim/run.py diag`): cada programa en el core, comparado instrucción a
-  instrucción con el modelo ([sim/diag_check.py](../sim/diag_check.py)), y con R0 = 0 al
-  final. `diag_irq` ejecuta las interrupciones en la simulación del SoC.
-- **Que detecta fallos**: con un modelo con errores metidos a propósito falla donde debe;
-  por ejemplo, ADD o ROR con el acarreo cambiado, ASR sin signo o SXT siempre a 0.
-- Al hacerla, el RTL en lockstep sacó dos diferencias con el modelo, y ninguna era un error
-  del core:
-  - un `MOV` con store fallido, una divergencia ya documentada;
-  - un autoincremento seguido de un trap por dirección impar, generado por error al tratar
-    SUB como instrucción de byte.
+- **On the model** (`diag.py model`): the engine and the computation of the expected results
+  agree.
+- **On the RTL** (`sim/run.py diag`): each program on the core, compared instruction by
+  instruction with the model ([sim/diag_check.py](../sim/diag_check.py)), and with R0 = 0 at
+  the end. `diag_irq` runs the interrupt test in the SoC simulation.
+- **That it detects faults**: with a model with deliberately injected errors it fails where
+  it should; for example, ADD or ROR with the carry changed, ASR without sign or SXT always 0.
+- While building it, the RTL in lockstep turned up two differences with the model, and
+  neither was a core bug:
+  - a `MOV` with a failed store, a divergence already documented;
+  - an autoincrement followed by an odd-address trap, generated by mistake by treating SUB
+    as a byte instruction.
 
-  Los generadores evitan ahora los dos.
+  The generators now avoid both.

@@ -1,779 +1,794 @@
-# uPDP-11 — El SoC
+# uPDP-11 — The SoC
 
-Documento vivo del **SoC**: todo lo que rodea al core `updp11` ([core.md](core.md)).
-El SoC es genérico: memorias, interconexión Wishbone, mapa de memoria y periféricos se
-configuran por parámetros, y cada sistema concreto (un "PDP-11 clásico", una consola…)
-es un **perfil** que fija esa configuración.
+*[Español](es/soc.md)*
 
-**Notación:** direcciones en octal, como en la documentación de DEC, con el hexadecimal
-entre paréntesis.
+Living document of the **SoC**: everything around the `updp11` core ([core.md](core.md)).
+The SoC is generic: memories, Wishbone interconnect, memory map and peripherals are
+configured by parameters, and each concrete system (a "classic PDP-11", a console…)
+is a **profile** that fixes that configuration.
+
+**Notation:** addresses in octal, as in DEC's documentation, with the hexadecimal in
+parentheses.
 
 ---
 
-## 1. Plataforma inicial: Xyloni (Trion T8F81C2)
+## 1. Initial platform: Xyloni (Trion T8F81C2)
 
-| Recurso | Disponible | Consecuencia |
+| Resource | Available | Consequence |
 |---|---|---|
-| Lógica | ~7.384 LEs (LUT4 + FF) | El core debe quedar por debajo de ~4.500 LEs para dejar sitio al SoC |
-| RAM interna | 24 bloques de 5 Kbit (~120 Kbit) | ~12 KB útiles a 16 bits; bloques de doble puerto real |
-| Reloj | Oscilador 33,33 MHz + PLL (uno solo; divide por potencias de 2) | Hoy 25 MHz: también el píxel de la VGA (§5.2) |
-| Almacenamiento | Flash SPI 128 Mbit, microSD | ROM de arranque, cartuchos, imágenes de disco |
-| E/S | FT4232H (UART + JTAG), Pmod, LEDs, botones | Consola serie, ampliaciones por Pmod |
-| RAM externa | **No hay** | Más adelante: PSRAM QSPI por Pmod |
+| Logic | ~7,384 LEs (LUT4 + FF) | The core must stay below ~4,500 LEs to leave room for the SoC |
+| Internal RAM | 24 blocks of 5 Kbit (~120 Kbit) | ~12 KB usable at 16 bits; true dual-port blocks |
+| Clock | 33.33 MHz oscillator + PLL (only one; divides by powers of 2) | Today 25 MHz: also the VGA pixel clock (§5.2) |
+| Storage | 128 Mbit SPI flash, microSD | Boot ROM, cartridges, disk images |
+| I/O | FT4232H (UART + JTAG), Pmod, LEDs, buttons | Serial console, expansion through Pmod |
+| External RAM | **None** | Later: QSPI PSRAM on a Pmod |
 
 ---
 
 ## 2. Bus: Wishbone B4 *pipelined*
 
-Todo el SoC usa **Wishbone B4 en modo pipelined**, 16 bits de datos con granularidad de byte
-(`sel[1:0]`), direcciones de palabra `adr[PAW-1:1]`. Las reglas son las de [core.md](core.md)
-§3.1: aceptación con `cyc && stb && !stall`, una respuesta (`ack` o `err`) por petición y en
-orden. Con una RAM de bloque se consigue 1 acceso por ciclo.
+The whole SoC uses **Wishbone B4 in pipelined mode**, 16 data bits with byte granularity
+(`sel[1:0]`), word addresses `adr[PAW-1:1]`. The rules are those of [core.md](core.md)
+§3.1: acceptance on `cyc && stb && !stall`, one response (`ack` or `err`) per request and in
+order. A block RAM achieves 1 access per cycle.
 
-Reglas adicionales para los esclavos del SoC:
+Additional rules for the SoC slaves:
 
-- Si `cyc` baja, el esclavo descarta las respuestas pendientes (aborto Wishbone).
-- Un esclavo classic (sin `stall`) se conecta con un adaptador trivial que pone `stall` mientras
-  hay una transacción en curso.
+- If `cyc` drops, the slave discards pending responses (Wishbone abort).
+- A classic slave (without `stall`) is connected through a trivial adapter that asserts
+  `stall` while a transaction is in progress.
 
 ---
 
-## 3. Configuraciones de memoria: Harvard y unificada
+## 3. Memory configurations: Harvard and unified
 
-El core sale en Harvard (`ibus` + `dbus`) o, con su árbitro opcional, con un único puerto
-(ver [core.md](core.md) §3.1–3.2). El SoC se adapta a lo que salga:
+The core comes out as Harvard (`ibus` + `dbus`) or, with its optional arbiter, with a single
+port (see [core.md](core.md) §3.1–3.2). The SoC adapts to whatever comes out:
 
 ```
- Unificada (von Neumann)                    Harvard
+ Unified (von Neumann)                      Harvard
  +-------------------+                      +---------+
  | updp11            |                      | updp11  |
  | ibus dbus         |                      | ibus dbus
- |  +v----v+ árbitro |                      +--+----+-+
- |  +--+---+ opcional|                         |    |
- +-----|-------------+                         |    +--> decodificador --> RAM datos,
-       |     otros maestros (vídeo, DMA)       |                           E/S...
- +-----v-----+  |                              +--> memoria de instrucciones
- | árbitro   |<-+  (mismo bloque, reutilizado)      (o puerto A de una RAM de doble
- | del SoC   |                                       puerto cuyo puerto B va a dbus)
+ |  +v----v+ optional|                      +--+----+-+
+ |  +--+---+ arbiter |                         |    |
+ +-----|-------------+                         |    +--> decoder --> data RAM,
+       |     other masters (video, DMA)        |                     I/O...
+ +-----v-----+  |                              +--> instruction memory
+ | SoC       |<-+  (same block, reused)             (or port A of a dual-port RAM
+ | arbiter   |                                       whose port B goes to dbus)
  +-----+-----+
        |
- decodificador --> RAM, ROM, E/S...
+ decoder --> RAM, ROM, I/O...
 ```
 
-- **Unificada**: un único espacio de direcciones; el core sale con un solo puerto y el SoC
-  añade, si hace falta, otros maestros (vídeo, DMA) con el mismo árbitro encadenado. Es lo
-  que necesita el software PDP-11 normal (lee constantes del código, código automodificable).
-- **Harvard**: cada puerto a su propia interconexión. Dos variantes:
-  - *misma memoria, dos puertos*: `ibus` al puerto A y `dbus` al puerto B de una RAM de doble
-    puerto. Mismo contenido, sin contención entre fetch y datos.
-  - *espacios separados*: memorias distintas para instrucciones y datos (como el I/D split de
-    los PDP-11/45/70, o un cartucho de solo lectura en una consola).
+- **Unified**: a single address space; the core comes out with a single port and the SoC
+  adds, if needed, other masters (video, DMA) with the same arbiter chained. It is what
+  normal PDP-11 software needs (it reads constants from the code, self-modifying code).
+- **Harvard**: each port to its own interconnect. Two variants:
+  - *same memory, two ports*: `ibus` to port A and `dbus` to port B of a dual-port RAM.
+    Same contents, no contention between fetch and data.
+  - *separate spaces*: different memories for instructions and data (like the I/D split of
+    the PDP-11/45/70, or a read-only cartridge in a console).
 
-### 3.1 Más maestros
+### 3.1 More masters
 
-El SoC reutiliza el árbitro del core (`updp11_wb_arb2`, descrito en [core.md](core.md) §3.2)
-encadenándolo: por ejemplo `arb(vídeo, core unificado)`. La prioridad de cada nivel es un
-asunto del perfil (el vídeo suele necesitar la más alta).
+The SoC reuses the core's arbiter (`updp11_wb_arb2`, described in [core.md](core.md) §3.2)
+by chaining it: for example `arb(video, unified core)`. The priority of each level is a
+matter for the profile (video usually needs the highest).
 
 ---
 
-## 4. Mapa de memoria
+## 4. Memory map
 
-### 4.1 Principios
+### 4.1 Principles
 
-- **Ni el core ni los periféricos fijan direcciones.** Cada periférico decodifica solo un
-  desplazamiento dentro de su ventana; dónde está esa ventana lo decide el SoC.
-- **El decodificador recibe una tabla de parámetros**: para cada esclavo, `BASE` y `MASK`
-  sobre la dirección física. Cada perfil tiene **un único fichero** con su mapa.
-- Las respuestas tienen que llegar en orden aunque cada esclavo tenga su latencia. El
-  decodificador distingue dos clases de esclavo con el parámetro `VAR_LAT` (un bit por
-  esclavo):
-  - **Latencia fija** (bit a 0): responde siempre al ciclo siguiente y nunca hace `stall`
-    (RAM y ROM de bloque, registros de periféricos internos). Admite una petición por ciclo.
-  - **Latencia variable** (bit a 1): cualquier latencia y puede hacer `stall` (memoria
-    externa, SD, puentes a otros buses). Se le manda una petición cada vez: mientras está
-    pendiente, el decodificador hace `stall` a todo.
-  Así el `stall` hacia el maestro sale de un registro ("hay una transacción variable
-  pendiente") y no de comparar la dirección nueva con lo pendiente, que en el bus unificado
-  es camino crítico. Lo único que pasa por la decodificación de la dirección es el `stall`
-  propio de un esclavo variable; como nunca recibe una segunda petición con otra pendiente,
-  lo recomendable es que no lo use (que guarde la petición y responda cuando pueda). Por
-  defecto todos los esclavos son variables (lo seguro); el perfil declara cuáles son fijos, y
-  en simulación se comprueba que de verdad responden al ciclo siguiente sin `stall`.
-- Una dirección que no cae en ningún esclavo termina con `err` (trap a `004 (04)` en el core).
+- **Neither the core nor the peripherals fix addresses.** Each peripheral decodes only an
+  offset within its window; where that window is, the SoC decides.
+- **The decoder receives a parameter table**: for each slave, `BASE` and `MASK` on the
+  physical address. Each profile has **a single file** with its map.
+- Responses have to arrive in order even though each slave has its own latency. The
+  decoder distinguishes two classes of slave with the `VAR_LAT` parameter (one bit per
+  slave):
+  - **Fixed latency** (bit at 0): always responds on the next cycle and never asserts
+    `stall` (block RAM and ROM, registers of internal peripherals). Accepts one request per
+    cycle.
+  - **Variable latency** (bit at 1): any latency and may assert `stall` (external memory,
+    SD, bridges to other buses). It is sent one request at a time: while it is pending, the
+    decoder stalls everything.
+  This way the `stall` towards the master comes from a register ("there is a variable
+  transaction pending") and not from comparing the new address with what is pending, which
+  on the unified bus is the critical path. The only thing that goes through the address
+  decoding is the own `stall` of a variable slave; since it never receives a second request
+  while one is pending, it is recommended that it does not use it (that it stores the
+  request and responds when it can). By default all slaves are variable (the safe choice);
+  the profile declares which are fixed, and in simulation it is checked that they really do
+  respond on the next cycle without `stall`.
+- An address that does not fall in any slave ends with `err` (trap to `004 (04)` in the core).
 
-### 4.2 Registros de mapeo (`updp11_map`)
+### 4.2 Mapping registers (`updp11_map`)
 
-[rtl/soc/updp11_map.v](../rtl/soc/updp11_map.v). Pasan las direcciones de 16 bits del core
-a direcciones físicas de 18 bits (256 KB: toda la SRAM serie, §6). Van entre el árbitro y la
-caché (o el decodificador); el generador los pone con `mapeo = true` ([socgen.md](socgen.md)).
+[rtl/soc/updp11_map.v](../rtl/soc/updp11_map.v). They translate the core's 16-bit addresses
+into 18-bit physical addresses (256 KB: the whole serial SRAM, §6). They sit between the
+arbiter and the cache (or the decoder); the generator adds them with `mapping = true`
+([socgen.md](socgen.md)).
 
 ```
- maestros --> árbitro --> registros de mapeo --> caché --> decodificador --> esclavos
-              16 bits                           18 bits
+ masters --> arbiter --> mapping registers --> cache --> decoder --> slaves
+              16 bits                         18 bits
 ```
 
-Son compatibles con los registros de página del **modo núcleo de la KT11**, sin modos ni
-protección y con páginas de 8 KB alineadas:
+They are compatible with the page registers of the **KT11 kernel mode**, without modes or
+protection and with aligned 8 KB pages:
 
-| Dirección | Registro | |
+| Address | Register | |
 |---|---|---|
-| `172340`–`172356` (`F4E0`–`F4EE`) | KISAR0–7 | la página n (`n × 020000`) va al marco de 8 KB de los bits 11–7 (dirección física = registro × 64, como en la KT11; los bits 6–0 se ignoran y se leen a 0) |
-| `177572` (`FF7A`) | SR0 | bit 0: habilitar el mapeo; los demás, 0 |
+| `172340`–`172356` (`F4E0`–`F4EE`) | KISAR0–7 | page n (`n × 020000`) goes to the 8 KB frame in bits 11–7 (physical address = register × 64, as in the KT11; bits 6–0 are ignored and read as 0) |
+| `177572` (`FF7A`) | SR0 | bit 0: enable mapping; the others, 0 |
 
-- **Sin habilitar** (tras el reset): las páginas 0–6 van a sí mismas y la 7 a la página de
-  E/S, `760000`–`777777` física, como en un PDP-11 con la MMU apagada. Se ven 56 KB de RAM.
-- **Habilitado**: cada página va a su marco: 0–30 son los 248 KB de RAM y 31 (`7600`,
-  `MAP_IO`) la página de E/S. La página 7 tiene que seguir en `7600` para ver la E/S y la
-  ROM; dos páginas pueden ir al mismo marco.
-- La instrucción RESET quita la habilitación; los KISAR se conservan. Tras el reset del
-  sistema, todos a 0: **antes de habilitar hay que cargar los ocho**.
-- El depurador pasa por los mismos registros: con el mapeo habilitado ve lo mismo que la CPU.
-- Para no alargar el camino crítico, el mapeador da a la caché, ya calculado por página, si
-  un acceso va a la página de E/S; la caché no compara la dirección física.
-- No es la MMU KT11: sin modo usuario, longitudes de página, protección ni trap 250. Si un
-  día hace falta, se amplía sin cambiar lo que ya ve el software.
+- **Not enabled** (after reset): pages 0–6 map to themselves and page 7 to the I/O page,
+  `760000`–`777777` physical, as in a PDP-11 with the MMU off. 56 KB of RAM are visible.
+- **Enabled**: each page goes to its frame: 0–30 are the 248 KB of RAM and 31 (`7600`,
+  `MAP_IO`) the I/O page. Page 7 has to stay at `7600` to see the I/O and the ROM; two
+  pages may go to the same frame.
+- The RESET instruction clears the enable; the KISARs are kept. After a system reset, all
+  are 0: **before enabling, all eight must be loaded**.
+- The debugger goes through the same registers: with mapping enabled it sees the same as
+  the CPU.
+- To keep the critical path short, the mapper hands the cache, already computed per page,
+  whether an access goes to the I/O page; the cache does not compare the physical address.
+- It is not the KT11 MMU: no user mode, page lengths, protection or trap 250. If it is ever
+  needed, it can be extended without changing what software already sees.
 
-Prueba `mapeo`: el programa [sim/tests_soc/mapping.s](../sim/tests_soc/mapping.s), en un SoC con
-la SRAM y el mapeo ([sim/socs/mapping.toml](../sim/socs/mapping.toml)), prueba los registros,
-recorre los marcos de 56 a 248 KB, dos páginas en el mismo marco y la vuelta sin mapeo, y que
-RESET lo apaga. En la placa, [sw/c/examples/mapping.c](../sw/c/examples/mapping.c) escribe y
-comprueba los 192 KB de los marcos 7–30 por la página 5.
+Test `mapping`: the program [sim/tests_soc/mapping.s](../sim/tests_soc/mapping.s), on a SoC
+with the SRAM and mapping ([sim/socs/mapping.toml](../sim/socs/mapping.toml)), tests the
+registers, walks the frames from 56 to 248 KB, two pages in the same frame and the return
+without mapping, and that RESET turns it off. On the board,
+[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) writes and checks the 192 KB of frames
+7–30 through page 5.
 
-### 4.3 Ejemplos de perfil
+### 4.3 Profile examples
 
-Solo como ilustración de lo que fijaría cada perfil. Los perfiles reales salen de una descripción del generador ([socgen.md](socgen.md)): el clásico implementado (§5) pone la ROM en `174000` y lleva también los interruptores en `177570`.
+Only as an illustration of what each profile would fix. The real profiles come from a
+generator description ([socgen.md](socgen.md)): the implemented classic one (§5) puts the
+ROM at `174000` and also carries the switches at `177570`.
 
-*Perfil "PDP-11 clásico"* (compatible con software DEC):
+*"Classic PDP-11" profile* (compatible with DEC software):
 
-| Rango, octal (hex) | Uso |
+| Range, octal (hex) | Use |
 |---|---|
-| `000000`–… (`0000`–…) | RAM (los vectores `000`–`776`, `00`–`1FE`, caen aquí) |
-| `160000`–`177777` (`E000`–`FFFF`) | Página de E/S |
-| `173000`–`173777` (`F600`–`F7FF`) | ROM de arranque / monitor (`RESET_PC = 173000`) |
-| `177546` (`FF66`) | Reloj de línea tipo KW11-L (vector `100`, `40`) |
-| `177560`–`177567` (`FF70`–`FF77`) | Consola tipo DL11 (vectores `060`/`064`, `30`/`34`) |
-| `177776` (`FFFE`) | PSW (`PSW_ADDR`, dentro del core) |
+| `000000`–… (`0000`–…) | RAM (the vectors `000`–`776`, `00`–`1FE`, fall here) |
+| `160000`–`177777` (`E000`–`FFFF`) | I/O page |
+| `173000`–`173777` (`F600`–`F7FF`) | Boot ROM / monitor (`RESET_PC = 173000`) |
+| `177546` (`FF66`) | KW11-L style line clock (vector `100`, `40`) |
+| `177560`–`177567` (`FF70`–`FF77`) | DL11 style console (vectors `060`/`064`, `30`/`34`) |
+| `177776` (`FFFE`) | PSW (`PSW_ADDR`, inside the core) |
 
-*Perfil "consola"*: RAM baja con vectores, ventana de cartucho (con registros de mapeo),
-registros de vídeo, sonido y mandos donde convenga; el PSW mapeado puede desactivarse.
+*"Console" profile*: low RAM with vectors, cartridge window (with mapping registers),
+video, sound and controller registers wherever convenient; the mapped PSW can be disabled.
 
 ---
 
-## 5. Perfil "PDP-11 clásico" (implementado)
+## 5. "Classic PDP-11" profile (implemented)
 
-[rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v): `updp11_core_unified`, decodificador
-`updp11_wb_dec` (`VAR_LAT = 0`: hoy todos los esclavos son de latencia fija) y estos esclavos.
-Ese fichero lo **genera** [tools/socgen.py](../tools/socgen.py) desde
-[socs/pdp11_classic.toml](../socs/pdp11_classic.toml) ([socgen.md](socgen.md)); el mapa
-generado, en [socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
+[rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v): `updp11_core_unified`, decoder
+`updp11_wb_dec` (`VAR_LAT = 0`: today all slaves are fixed latency) and these slaves.
+That file is **generated** by [tools/socgen.py](../tools/socgen.py) from
+[socs/pdp11_classic.toml](../socs/pdp11_classic.toml) ([socgen.md](socgen.md)); the
+generated map is in [socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 
-| Rango, octal (hex) | Esclavo | Detalle |
+| Range, octal (hex) | Slave | Detail |
 |---|---|---|
-| `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`), con `HAS_SRAM = 0` | 16 bloques; `017400`–`017777` los usa el monitor |
-| `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB en la SRAM serie, con `HAS_SRAM = 1` | Caché de `CACHE_KB` (8 KB en la Xyloni) delante (§6) |
-| `174000`–`175777` (`F800`–`FBFF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `174000` (antes en `172000`: ahí van los registros de mapeo) |
-| `177546` (`FF66`) | Reloj de línea KW11-L (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
-| `177570` (`FF78`) | Interruptores / visualización (`updp11_swr`) | Unidos al panel virtual (§7) |
-| `177560`–`177567` (`FF70`–`FF77`) | Consola DL11 (`updp11_dl11`) | 115200 8N1; vectores `060`/`064` (`30`/`34`), BR4 |
-| `177776` (`FFFE`) | PSW | dentro del core |
-| resto | — | `err` → trap a `004` |
+| `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`), with `HAS_SRAM = 0` | 16 blocks; `017400`–`017777` are used by the monitor |
+| `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB in the serial SRAM, with `HAS_SRAM = 1` | `CACHE_KB` cache (4 KB on the Xyloni) in front (§6) |
+| `174000`–`175777` (`F800`–`FBFF`) | Monitor ROM, 1 KB | 2 blocks; boot at `174000` (formerly at `172000`: the mapping registers go there) |
+| `177546` (`FF66`) | KW11-L line clock (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
+| `177570` (`FF78`) | Switches / display (`updp11_swr`) | Tied to the virtual panel (§7) |
+| `177560`–`177567` (`FF70`–`FF77`) | DL11 console (`updp11_dl11`) | 115200 8N1; vectors `060`/`064` (`30`/`34`), BR4 |
+| `177776` (`FFFE`) | PSW | inside the core |
+| rest | — | `err` → trap to `004` |
 
-- **Controlador de interrupciones** (`updp11_intc`): N fuentes con prioridad y vector por
-  parámetros; entrega al core la de mayor prioridad y le devuelve el ack. Los periféricos
-  piden interrupción como en DEC: al pasar a verdadera la condición (indicador e IE).
-- **Instrucción RESET**: `bus_init_o` del core reinicia los periféricos (no la CPU).
+- **Interrupt controller** (`updp11_intc`): N sources with priority and vector set by
+  parameters; it hands the core the highest-priority one and returns the ack to it.
+  Peripherals request interrupts as in DEC: when the condition (flag and IE) becomes true.
+- **RESET instruction**: the core's `bus_init_o` resets the peripherals (not the CPU).
 
-### 5.1 Monitor de la ROM
+### 5.1 ROM monitor
 
-[sw/monitor/monitor.s](../sw/monitor/monitor.s), ensamblado con `tools/asm11.py`. Consola por
-sondeo. Números en octal; con prefijo `0x`, hexadecimal. Cada palabra se muestra en las dos
+[sw/monitor/monitor.s](../sw/monitor/monitor.s), assembled with `tools/asm11.py`. Polled
+console. Numbers in octal; with a `0x` prefix, hexadecimal. Each word is shown in both
 bases: `001000: 012700 15C0`.
 
-| Orden | Efecto |
+| Command | Effect |
 |---|---|
-| `E dir [n]` | Examina n palabras (1 por defecto) |
-| `D dir v1 v2 ...` | Deposita palabras consecutivas |
-| `G dir` | Ejecuta en `dir` con SP = `017400` |
+| `E addr [n]` | Examine n words (1 by default) |
+| `D addr v1 v2 ...` | Deposit consecutive words |
+| `G addr` | Run at `addr` with SP = `017400` |
 
-Entradas: `174000` (arranque, con mensaje) y `174002` (vuelta al monitor: un programa puede
-acabar con `JMP @#174002`).
+Entry points: `174000` (boot, with a banner) and `174002` (return to the monitor: a program
+can end with `JMP @#174002`).
 
-El monitor está en [sw/monitor/core.s](../sw/monitor/core.s); `monitor.s` (el perfil
-clásico) solo pone las entradas. La ROM de la Xyloni, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s),
-lleva el mismo núcleo y, en el arranque en frío, antes busca el firmware en la flash de
-configuración (§8.9); ocupa 974 de los 1.024 bytes.
+The monitor is in [sw/monitor/core.s](../sw/monitor/core.s); `monitor.s` (the classic
+profile) only sets the entry points. The Xyloni ROM, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s),
+carries the same core and, on a cold boot, first looks for the firmware in the
+configuration flash (§8.9); it takes 964 of the 1,024 bytes.
 
-`tools/load.py` carga programas a través del monitor: ensambla, deposita con `D` (líneas de
-hasta 60 caracteres), verifica con `E`, ejecuta con `G` en la dirección de `.end` y hace de
-terminal. A 115200 baudios el monitor sigue el ritmo de una línea entera sin perder
-caracteres; la herramienta espera el prompt entre líneas.
+`tools/load.py` loads programs through the monitor: it assembles, deposits with `D` (lines
+of up to 60 characters), verifies with `E`, runs with `G` at the `.end` address and acts as
+a terminal. At 115200 baud the monitor keeps up with a whole line without losing
+characters; the tool waits for the prompt between lines.
 
-### 5.2 Placa Xyloni
+### 5.2 Xyloni board
 
-[boards/xyloni/](../boards/xyloni/): top `updp11_xyloni.v`, interfaz `updp11_xyloni.isf` (PLL
-y pines), restricciones `updp11_xyloni.sdc` y proyecto Efinity `updp11_xyloni.xml`.
-`python tools/efx_build.py` ensambla la ROM (`sw/monitor/xyloni.s`), genera el `peri.xml` y
-ejecuta el flujo completo.
+[boards/xyloni/](../boards/xyloni/): top `updp11_xyloni.v`, interface `updp11_xyloni.isf`
+(PLL and pins), constraints `updp11_xyloni.sdc` and Efinity project `updp11_xyloni.xml`.
+`python tools/efx_build.py` assembles the ROM (`sw/monitor/xyloni.s`), generates the
+`peri.xml` and runs the full flow.
 
-La placa lleva el **SoC de ejemplo** [socs/xyloni.toml](../socs/xyloni.toml) (generado en
-`rtl/soc/updp11_soc_xyloni.v`; mapa en [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
-este perfil clásico más los registros de mapeo (§4.2: los 248 KB de RAM de la SRAM), un GPIO
-de 5 bits en `176000 (FC00)`, el temporizador en `176010 (FC08)`, el SPI en `176020 (FC10)`,
-la VGA en `176030 (FC18)` con su pantalla en `160000 (E000)`, el teclado en `176040 (FC20)` y
-el sonido en `176050 (FC28)` (§8); el SPI lleva la microSD en el CS0 y la flash de
-configuración en el CS1 (§8.9). Las cabeceras para programarlo están en
-[sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pines:
+The board carries the **example SoC** [socs/xyloni.toml](../socs/xyloni.toml) (generated into
+`rtl/soc/updp11_soc_xyloni.v`; map in [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
+this classic profile plus the mapping registers (§4.2: the 248 KB of RAM in the SRAM), a
+5-bit GPIO at `176000 (FC00)`, the timer at `176010 (FC08)`, the SPI at `176020 (FC10)`,
+the VGA at `176030 (FC18)` with its screen at `160000 (E000)`, the keyboard at
+`176040 (FC20)` and the sound at `176050 (FC28)` (§8); the SPI has the microSD on CS0 and
+the configuration flash on CS1 (§8.9). The headers to program it are in
+[sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pins:
 
-| Señal | Pin | Uso |
+| Signal | Pin | Use |
 |---|---|---|
-| `clk33` | `GPIOL_20` (C3) | Oscilador de 33,33 MHz → PLL → 25 MHz (M=24, DIV=32) |
+| `clk33` | `GPIOL_20` (C3) | 33.33 MHz oscillator → PLL → 25 MHz (M=24, DIV=32) |
 | `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
-| `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interfaz 2 (tercer puerto COM) |
-| `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie; o GPIO bits 3–0 si el programa los pone como salida (DIR) |
-| `btn2_n` | `GPIOR_15` (C9) | BTN2: GPIO bit 4 (1 = pulsado) |
-| `sram_*` | Pmod J3 | SRAM serie 23AA02M (§6.3) |
-| `snd` | `GPIOL_12` (G1), J3 pin 3 (IO0) | sonido (§8.8) |
-| `tim_out` | `GPIOL_13` (F1), J3 pin 4 (IO1) | onda del temporizador |
-| `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI (CS0) |
-| `fl_*` | `GPIOL_01_SS_N` (J4) CS, `GPIOL_02_CCK` (H4) CLK, `GPIOL_04_CDI0` (F4) DI, `GPIOL_06_CDI1` (H3) DO | flash de configuración por el SPI (CS1, §8.9) |
-| `vga_*`, `kbd_*` | J2 | Adaptador VGA-PS/2 de Parallax (#28075), abajo |
+| `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interface 2 (third COM port) |
+| `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | heartbeat, HALT, WAIT, serial activity; or GPIO bits 3–0 if the program sets them as outputs (DIR) |
+| `btn2_n` | `GPIOR_15` (C9) | BTN2: GPIO bit 4 (1 = pressed) |
+| `sram_*` | Pmod J3 | 23AA02M serial SRAM (§6.3) |
+| `snd` | `GPIOL_12` (G1), J3 pin 3 (IO0) | sound (§8.8) |
+| `tim_out` | `GPIOL_13` (F1), J3 pin 4 (IO1) | timer waveform |
+| `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 through the SPI (CS0) |
+| `fl_*` | `GPIOL_01_SS_N` (J4) CS, `GPIOL_02_CCK` (H4) CLK, `GPIOL_04_CDI0` (F4) DI, `GPIOL_06_CDI1` (H3) DO | configuration flash through the SPI (CS1, §8.9) |
+| `vga_*`, `kbd_*` | J2 | Parallax VGA-PS/2 adapter (#28075), below |
 
-**Adaptador VGA-PS/2** (Parallax #28075, tira de 14 pines) en J2:
+**VGA-PS/2 adapter** (Parallax #28075, 14-pin header) on J2:
 
-| Adaptador | Señal | J2 | Bola |
+| Adapter | Signal | J2 | Ball |
 |---|---|---|---|
 | 1 | GND | 1 | — |
 | 2 | 5 V | 20 (VBUS) | — |
-| 3 | teclado CLK | 8, con 15 kΩ a GND | B9 (`GPIOR_14`) |
-| 4 | teclado DATA | 9, con 15 kΩ a GND | D6 (`GPIOR_13`) |
-| 5, 6 | ratón | sin conectar | — |
+| 3 | keyboard CLK | 8, with 15 kΩ to GND | B9 (`GPIOR_14`) |
+| 4 | keyboard DATA | 9, with 15 kΩ to GND | D6 (`GPIOR_13`) |
+| 5, 6 | mouse | not connected | — |
 | 7, 8 | R1, R0 | 12, 13 | A9, A8 |
 | 9, 10 | G1, G0 | 14, 15 | C7, C6 |
 | 11, 12 | B1, B0 | 16, 17 | B6, A6 |
 | 13, 14 | H, V | 18, 19 | B5, A5 |
 
-El adaptador sube las líneas PS/2 a 5 V con 10 kΩ (no lleva divisor) y las E/S de la Trion no
-toleran 5 V: las dos resistencias de 15 kΩ a GND dejan el nivel alto en unos 3 V. Las del ratón
-también suben a 5 V: no se conectan. La VGA es de 2 bits por color (470 y 240 Ω) y funciona
-con 3,3 V.
+The adapter pulls the PS/2 lines up to 5 V with 10 kΩ (it has no divider) and the Trion's
+I/Os are not 5 V tolerant: the two 15 kΩ resistors to GND leave the high level at about
+3 V. The mouse lines are also pulled up to 5 V: they are not connected. The VGA is 2 bits
+per color (470 and 240 Ω) and works at 3.3 V.
 
-**Hoy, a 25 MHz** (la VGA, §8.6, necesita ese reloj de píxel y el PLL, que solo divide por
-potencias de 2, no puede dar además los 31,25 MHz de antes), con los registros de mapeo, los
-periféricos de ejemplo, la VGA (con los caracteres de usuario), el teclado, el sonido y la
-caché de 4 KB, con la flash de configuración en el CS1 del SPI (§8.9): 7.286 de 7.384 LEs
-(99 %; 5.883 LUT4 y 2.535 FF), los 24 bloques de RAM (15 más 9 de doble puerto), máximo
-26,51 MHz (cumple). Sin la flash eran 7.055 LEs (5.663 LUT4): el SPI con dos CS no explica
-esos 220 LUT, que parecen variación de la síntesis; con la placa tan llena, cualquier cambio
-pequeño mueve unos cientos. Antes, a
-31,25 MHz: con el mapeo, 6.796 LEs y 31,37 MHz; sin él, 6.596 LEs y 31,93 MHz. Las cifras de
-abajo son de antes. Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
-periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cumple** por poco
-(máximo 30,84 MHz); no es la configuración de la placa. **Probado en la placa**:
-[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (barrido de los LEDs con interrupciones del
-temporizador, BTN2 con interrupción por cambio, y una microSD SDHC: inicialización, bloque 0
-y escritura, lectura y restauración de un bloque), [sw/c/examples/screen.c](../sw/c/examples/screen.c)
-(la pantalla y el teclado), el arranque desde la flash (§8.9), [sw/c/examples/mapping.c](../sw/c/examples/mapping.c)
-(los 248 KB de RAM por los registros de mapeo), los diagnósticos y `reloj.c`. Las cifras
-de abajo son de antes de los periféricos de ejemplo.
+**Today, at 25 MHz** (the VGA, §8.6, needs that pixel clock and the PLL, which only divides
+by powers of 2, cannot also provide the previous 31.25 MHz), with the mapping registers,
+the example peripherals, the VGA (with user-defined characters), the keyboard, the sound
+and the 4 KB cache, with the configuration flash on CS1 of the SPI (§8.9): 7,286 of 7,384
+LEs (99 %; 5,883 LUT4 and 2,535 FF), all 24 RAM blocks (15 plus 9 dual-port), maximum
+26.51 MHz (meets timing). Without the flash it was 7,055 LEs (5,663 LUT4): the SPI with two
+CS does not explain those 220 LUTs, which look like synthesis variation; with the board so
+full, any small change moves a few hundred. Before, at 31.25 MHz: with mapping, 6,796 LEs
+and 31.37 MHz; without it, 6,596 LEs and 31.93 MHz. The figures below are from before.
+With block RAM (`HAS_SRAM = 0` in the top) and the same peripherals: 5,841 LEs (79 %),
+18 blocks, and in the last build it **does not meet timing** by a small margin (maximum
+30.84 MHz); it is not the board configuration. **Tested on the board**:
+[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (LED sweep with timer interrupts, BTN2
+with interrupt on change, and an SDHC microSD: initialization, block 0, and writing,
+reading and restoring a block), [sw/c/examples/screen.c](../sw/c/examples/screen.c) (the
+screen and the keyboard), booting from the flash (§8.9),
+[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) (the 248 KB of RAM through the mapping
+registers), the diagnostics and `clock.c`. The figures below are from before the example
+peripherals.
 
-Con la RAM de bloques (`HAS_SRAM = 0`), con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
-1 bit/ciclo) y la interfaz de depuración (§7): 5.692 de 7.384 LEs (77 %), 18 bloques de RAM,
-1 multiplicador, **31,25 MHz** (PLL M=30, DIV=32; máximo 31,91 MHz). La depuración añade un árbitro delante del
-decodificador y el SoC no llegaba ya a 33,33 MHz (máximo 31,85); se eligió bajar el reloj
-antes que hacer esperar a la CPU entre accesos a datos (de 0 a +19 % de ciclos). Sin
-depuración: 33,33 MHz (máximo 33,56 con EIS, 34,80 sin EIS); ver [core.md](core.md) §4.11
-y §4.12.
-Con la SRAM serie y la caché (§6, `HAS_SRAM = 1`, el valor actual): entre 6.138 y 6.237 LEs (83–84 %, según la compilación), 19
-bloques de RAM (16 de datos y 1 de etiquetas de la caché, 2 de la ROM), máximo entre 31,40 y
-32,92 MHz según la colocación de cada compilación (cumple a 31,25 MHz; el camino crítico sigue
-en el árbitro, no en la caché). **Probado en la placa**: `memtest` y los diagnósticos ([diag.md](diag.md)) con la RAM en la
-SRAM.
-**Probado en la placa** (con la RAM de bloques): monitor, programa de carga, "Hola, mundo" y EIS
-(`sw/examples/squares.s`, con MUL y DIV). Para 50 MHz
-habría que partir también EX.
+With block RAM (`HAS_SRAM = 0`), with EIS (FPGA multiplier, DIV at 1 bit/cycle, shifts at
+1 bit/cycle) and the debug interface (§7): 5,692 of 7,384 LEs (77 %), 18 RAM blocks,
+1 multiplier, **31.25 MHz** (PLL M=30, DIV=32; maximum 31.91 MHz). Debugging adds an arbiter
+in front of the decoder and the SoC no longer reached 33.33 MHz (maximum 31.85); lowering
+the clock was chosen over making the CPU wait between data accesses (from 0 to +19 % of
+cycles). Without debugging: 33.33 MHz (maximum 33.56 with EIS, 34.80 without EIS); see
+[core.md](core.md) §4.11 and §4.12.
+With the serial SRAM and the cache (§6, `HAS_SRAM = 1`, the current value): between 6,138
+and 6,237 LEs (83–84 %, depending on the build), 19 RAM blocks (16 for data and 1 for the
+cache tags, 2 for the ROM), maximum between 31.40 and 32.92 MHz depending on each build's
+placement (meets 31.25 MHz; the critical path is still in the arbiter, not in the cache).
+**Tested on the board**: `memtest` and the diagnostics ([diag.md](diag.md)) with the RAM in
+the SRAM.
+**Tested on the board** (with block RAM): monitor, loader, "Hello, world" and EIS
+(`sw/examples/squares.s`, with MUL and DIV). For 50 MHz EX would also have to be split.
 
-## 6. RAM en una SRAM serie, con caché
+## 6. RAM in a serial SRAM, with a cache
 
-Con `HAS_SRAM = 1` (el valor de la placa Xyloni) toda la RAM, `000000`–`157777`
-(`0000`–`DFFF`, 56 KB), está en una SRAM serie Microchip **23AA02M** (256 KB, SPI y SQI,
-1,7–3,6 V) en un Pmod, y una caché (`CACHE_KB`: 4 KB en la Xyloni) en bloques de RAM la hace casi tan rápida como la
-RAM interna. Con los registros de mapeo (§4.2, la Xyloni) se usan 248 KB de los 256: la
-caché trabaja con direcciones físicas de 18 bits y los 56 KB que se ven a la vez se eligen
-por páginas de 8 KB. Con `HAS_SRAM = 0` vuelve a ser la RAM de bloques de 8 KB y los pines
-quedan sin usar.
+With `HAS_SRAM = 1` (the Xyloni board's value) all the RAM, `000000`–`157777`
+(`0000`–`DFFF`, 56 KB), is in a Microchip **23AA02M** serial SRAM (256 KB, SPI and SQI,
+1.7–3.6 V) on a Pmod, and a cache (`CACHE_KB`: 4 KB on the Xyloni) in block RAM makes it
+almost as fast as internal RAM. With the mapping registers (§4.2, the Xyloni) 248 of the
+256 KB are used: the cache works with 18-bit physical addresses and the 56 KB visible at a
+time are chosen in 8 KB pages. With `HAS_SRAM = 0` it goes back to the 8 KB block RAM and
+the pins are left unused.
 
 ```
 CPU ──┐
-      ├─ árbitro ─ caché ──┬─ decodificador ─ ROM, E/S      (desde 160000)
+      ├─ arbiter ─ cache ──┬─ decoder ─ ROM, I/O            (from 160000)
 dbg ──┘            │       │
-                   │       └─ (nada: la RAM no llega al decodificador)
-                   └─ updp11_sqi ─ pines ─ 23AA02M         (hasta 157777)
+                   │       └─ (nothing: the RAM does not reach the decoder)
+                   └─ updp11_sqi ─ pins ─ 23AA02M          (up to 157777)
 ```
 
-### 6.1 Caché (`updp11_cache`)
+### 6.1 Cache (`updp11_cache`)
 
-[rtl/soc/updp11_cache.v](../rtl/soc/updp11_cache.v). Está **delante del decodificador**:
-así un acierto no paga además el paso por el decodificador. Las direcciones desde `TOP`
-(`160000`) pasan sin caché al decodificador, de una en una y en orden.
+[rtl/soc/updp11_cache.v](../rtl/soc/updp11_cache.v). It sits **in front of the decoder**:
+that way a hit does not also pay for the trip through the decoder. Addresses from `TOP`
+(`160000`) up bypass the cache to the decoder, one at a time and in order.
 
-- **Tamaño** `CACHE_KB` (parámetro `KB` de la caché): 1, 2, 4, 8, 16 o 32 KB; 8 en la
-  Xyloni. **Correspondencia directa**, líneas de 16 bytes (`KB` × 64 líneas), **write-back**.
-  Con 8 KB, dirección: etiqueta = bits 15–13, índice = bits 12–4, palabra = bits 3–1 (con
-  otro tamaño se corre el límite entre etiqueta e índice). Cada línea guarda en un bloque
-  aparte {válida, sucia, etiqueta}.
-- **Acierto**: la petición se acepta (etapa A: se leen etiqueta y dato) y al ciclo siguiente
-  se compara (etapa B) y se responde. Se acepta una petición por ciclo, como la RAM de
-  bloques; la respuesta llega un ciclo más tarde que con ella. Una lectura justo detrás de
-  una escritura a la misma palabra ve el dato nuevo (adelanto de las dos últimas
-  escrituras).
-- **Fallo**: si la petición siguiente ya se ha aceptado, queda guardada; el bus se para
-  (stall, siempre desde un registro). Si la víctima está sucia se escribe en la SRAM, se trae
-  la línea nueva (una escritura que falló se mezcla al traerla), se responde y se repite la
-  petición guardada. Con SCK a la mitad del reloj un fallo cuesta unos 100 ciclos (unos 190 si
-  la víctima está sucia).
-- **Sin caché** (ROM, E/S): unos 4 ciclos por acceso. El monitor de la ROM va más
-  lento, pero es solo la consola.
-- **Arranque**: recorre las líneas marcándolas no válidas (un ciclo por línea: 512 con
-  8 KB). El contenido
-  de la SRAM al encender es indefinido, como el de cualquier RAM. La instrucción RESET no
-  vacía la caché.
-- No hay coherencia con otros maestros que escriban la SRAM directamente: no los hay. La
-  depuración pasa por la caché como la CPU.
+- **Size** `CACHE_KB` (the cache's `KB` parameter): 1, 2, 4, 8, 16 or 32 KB; 4 on the
+  Xyloni. **Direct-mapped**, 16-byte lines (`KB` × 64 lines), **write-back**. With 8 KB,
+  address: tag = bits 15–13, index = bits 12–4, word = bits 3–1 (with another size the
+  boundary between tag and index shifts). Each line keeps {valid, dirty, tag} in a separate
+  block.
+- **Hit**: the request is accepted (stage A: tag and data are read) and on the next cycle it
+  is compared (stage B) and answered. One request per cycle is accepted, like the block RAM;
+  the response arrives one cycle later than with it. A read right after a write to the same
+  word sees the new data (forwarding of the last two writes).
+- **Miss**: if the next request has already been accepted, it is held; the bus stalls
+  (stall, always from a register). If the victim is dirty it is written to the SRAM, the new
+  line is fetched (a write that missed is merged when fetching it), the response is given
+  and the held request is replayed. With SCK at half the clock a miss costs about 100
+  cycles (about 190 if the victim is dirty).
+- **Uncached** (ROM, I/O): about 4 cycles per access. The ROM monitor runs slower, but it is
+  only the console.
+- **Startup**: walks the lines marking them invalid (one cycle per line: 512 with 8 KB). The
+  contents of the SRAM at power-up are undefined, like those of any RAM. The RESET
+  instruction does not flush the cache.
+- There is no coherence with other masters writing the SRAM directly: there are none.
+  Debugging goes through the cache like the CPU.
 
-Recursos de la caché sola según el tamaño (`python tools/efx_synth.py cache_1k cache_2k
-cache_4k cache cache_16k`; los LUT varían con cómo reparte Efinity los bloques):
+Resources of the cache alone by size (`python tools/efx_synth.py cache_1k cache_2k
+cache_4k cache cache_16k`; the LUTs vary with how Efinity distributes the blocks):
 
-| `CACHE_KB` | Bloques de RAM | LUT | FF |
+| `CACHE_KB` | RAM blocks | LUT | FF |
 |---|---|---|---|
 | 1 | 3 | 293 | 278 |
 | 2 | 5 | 318 | 281 |
 | 4 | 9 | 316 | 284 |
 | 8 | 17 | 409 | 287 |
-| 16 | 33 (no cabe en la T8, que tiene 24) | 356 | 291 |
+| 16 | 33 (does not fit in the T8, which has 24) | 356 | 291 |
 
-Con menos caché quedan bloques libres para otras cosas (en la Xyloni, 2 KB dejan 12 bloques
-más), a cambio de más fallos: un programa que no quepa en ella va al ritmo de la SRAM.
+With less cache, blocks are left free for other things (on the Xyloni, 2 KB leaves 12 more
+blocks), at the cost of more misses: a program that does not fit in it runs at the pace of
+the SRAM.
 
-### 6.2 Controlador SQI (`updp11_sqi`)
+### 6.2 SQI controller (`updp11_sqi`)
 
-[rtl/periph/updp11_sqi.v](../rtl/periph/updp11_sqi.v). Ráfagas de una línea (8 palabras) en
-modo secuencial:
+[rtl/periph/updp11_sqi.v](../rtl/periph/updp11_sqi.v). One-line bursts (8 words) in
+sequential mode:
 
-| Operación | Secuencia | Periodos de SCK | Ciclos (`HALF = 1`) |
+| Operation | Sequence | SCK periods | Cycles (`HALF = 1`) |
 |---|---|---|---|
-| Lectura | `03h`, dirección de 24 bits, 1 byte de espera, 16 bytes | 2 + 6 + 2 + 32 | 86 |
-| Escritura | `02h`, dirección de 24 bits, 16 bytes | 2 + 6 + 32 | 83 |
+| Read | `03h`, 24-bit address, 1 dummy byte, 16 bytes | 2 + 6 + 2 + 32 | 86 |
+| Write | `02h`, 24-bit address, 16 bytes | 2 + 6 + 32 | 83 |
 
-- Modo 0: SCK en reposo a 0; la FPGA cambia sus salidas al bajar SCK y la SRAM muestrea al
-  subir; la SRAM saca sus datos tras la bajada (tV ≤ 8 ns) y la FPGA los captura al subir,
-  medio periodo después (32 ns con `HALF = 1`).
-- `HALF`: ciclos por medio periodo; SCK = reloj / (2 `HALF`). Con 25 MHz, `HALF = 1` da
-  12,5 MHz (la lectura `03h` admite hasta 40 MHz). `SQI_HALF` en el SoC.
-- **Arranque**: espera `SQI_INIT` ciclos (200 µs), manda **RSTIO** (`FFh` con las cuatro
-  líneas a 1: devuelve la SRAM a SPI desde cualquier modo, por si solo se reconfiguró la FPGA),
-  **EQIO** (`38h` en SPI, con HOLD a 1) para pasar a SQI y **WRSR** (`01h` en SQI) con el
-  parámetro `STATUS`, `4002h`: modo secuencial y salidas de la SRAM con la pendiente más lenta
-  (SR = `00`, 1,44 V/ns) y fuerza del 35 % (DRV = `010`). Con los cables de la placa de
-  prototipos, la pendiente más rápida (SR = `11`, 6 V/ns) daba lecturas erróneas (§6.5).
-  Hasta entonces los fallos de la caché esperan.
-- Las palabras son little-endian: la palabra de `A` son los bytes `A` (bajo) y `A+1` (alto);
-  la SRAM manda cada byte por nibbles, el alto primero.
+- Mode 0: SCK idles at 0; the FPGA changes its outputs on the falling edge of SCK and the
+  SRAM samples on the rising edge; the SRAM drives its data after the falling edge
+  (tV ≤ 8 ns) and the FPGA captures them on the rising edge, half a period later (40 ns
+  with `HALF = 1`).
+- `HALF`: cycles per half period; SCK = clock / (2 `HALF`). At 25 MHz, `HALF = 1` gives
+  12.5 MHz (the `03h` read allows up to 40 MHz). `SQI_HALF` in the SoC.
+- **Startup**: waits `SQI_INIT` cycles (200 µs), sends **RSTIO** (`FFh` with all four
+  lines at 1: returns the SRAM to SPI from any mode, in case only the FPGA was
+  reconfigured), **EQIO** (`38h` in SPI, with HOLD at 1) to switch to SQI and **WRSR**
+  (`01h` in SQI) with the `STATUS` parameter, `4002h`: sequential mode and SRAM outputs
+  with the slowest slew rate (SR = `00`, 1.44 V/ns) and 35 % drive strength
+  (DRV = `010`). With the breadboard wires, the fastest slew rate (SR = `11`, 6 V/ns) gave
+  wrong reads (§6.5). Until then cache misses wait.
+- Words are little-endian: the word at `A` is the bytes `A` (low) and `A+1` (high); the
+  SRAM sends each byte as nibbles, the high one first.
 
-### 6.3 Conexión en la Xyloni
+### 6.3 Connection on the Xyloni
 
-J3 es un conector de 2×7 (banco 1A/1B, 3,3 V). La guía de la Xyloni lo numera por columnas:
-impares en una fila y pares en la otra; la columna de VBUS y `GPIOL_7` está sin soldar.
-Visto de frente, con VCC a la izquierda (la fila de arriba es la de VBUS, 5 V):
+J3 is a 2×7 connector (bank 1A/1B, 3.3 V). The Xyloni guide numbers it by columns: odd on
+one row and even on the other; the VBUS and `GPIOL_7` column is not populated. Seen from
+the front, with VCC on the left (the top row is the VBUS one, 5 V):
 
 ```
           VCC   GND   IO6   IO4   IO2   IO0   (VBUS)
-  arriba: (13)  (11)  (9)   (7)   (5)   (3)   (1)
-  abajo:  (14)  (12)  (10)  (8)   (6)   (4)   (2)
+  top:    (13)  (11)  (9)   (7)   (5)   (3)   (1)
+  bottom: (14)  (12)  (10)  (8)   (6)   (4)   (2)
           VCC   GND   IO7   IO5   IO3   IO1   (GPIOL_7)
 ```
 
-La SRAM en DIP-8, en una placa de prototipos:
+The SRAM in DIP-8, on a breadboard:
 
-| J3 | Pin de la FPGA | Señal | 23AA02M |
+| J3 | FPGA pin | Signal | 23AA02M |
 |---|---|---|---|
-| 13, VCC (arriba) | — | VCC | 8 |
-| 12, GND (abajo) | — | VSS | 4 |
-| 9, IO6 (arriba) | `GPIOL_19` (D3) | SIO3 / HOLD | 7 |
-| 7, IO4 (arriba) | `GPIOL_16` (C2) | SCK, con 47 Ω en serie en la placa de prototipos | 6 |
-| 5, IO2 (arriba) | `GPIOL_14` (E2) | SIO0 / SI | 5 |
-| 10, IO7 (abajo) | `GPIOL_18` (E3) | CS, con 10 kΩ a VCC | 1 |
-| 8, IO5 (abajo) | `GPIOL_17` (D2) | SIO1 / SO | 2 |
-| 6, IO3 (abajo) | `GPIOL_15` (E1) | SIO2 | 3 |
+| 13, VCC (top) | — | VCC | 8 |
+| 12, GND (bottom) | — | VSS | 4 |
+| 9, IO6 (top) | `GPIOL_19` (D3) | SIO3 / HOLD | 7 |
+| 7, IO4 (top) | `GPIOL_16` (C2) | SCK, with 47 Ω in series on the breadboard | 6 |
+| 5, IO2 (top) | `GPIOL_14` (E2) | SIO0 / SI | 5 |
+| 10, IO7 (bottom) | `GPIOL_18` (E3) | CS, with 10 kΩ to VCC | 1 |
+| 8, IO5 (bottom) | `GPIOL_17` (D2) | SIO1 / SO | 2 |
+| 6, IO3 (bottom) | `GPIOL_15` (E1) | SIO2 | 3 |
 
-**Ojo:** los números `PMOD_A_IOn` de Efinix no son los de un dibujo de Pmod estándar
-(una fila IO0–IO3 y la otra IO4–IO7). Una primera asignación hecha con ese dibujo dejaba
-SCK en un pin sin usar (con *pull-up*: se medía 3,3 V en reposo) y la SRAM no contestaba.
+**Watch out:** Efinix's `PMOD_A_IOn` numbers are not those of a standard Pmod drawing (one
+row IO0–IO3 and the other IO4–IO7). A first assignment made with that drawing left SCK on
+an unused pin (with a *pull-up*: 3.3 V was measured at idle) and the SRAM did not answer.
 
-- 100 nF entre los pines 8 y 4, junto a la SRAM. Cables lo más cortos posible.
-- La resistencia de SCK amortigua los rebotes del flanco en el cable; las líneas de datos
-  van directas. Los cuatro SIO tienen *pull-up* débil en la FPGA (HOLD a 1 mientras la FPGA
-  no está configurada); CS, la de 10 kΩ.
-- Sin usar: IO0 (3) e IO1 (4), y VBUS (5 V) y `GPIOL_7`: **no** conectar la SRAM a VBUS.
+- 100 nF between pins 8 and 4, next to the SRAM. Wires as short as possible.
+- The SCK resistor damps the edge ringing on the wire; the data lines are direct. The four
+  SIOs have a weak *pull-up* in the FPGA (HOLD at 1 while the FPGA is not configured); CS,
+  the 10 kΩ one.
+- Unused: IO0 (3) and IO1 (4), and VBUS (5 V) and `GPIOL_7`: do **not** connect the SRAM
+  to VBUS.
 
-### 6.4 Pruebas
+### 6.4 Tests
 
-- `sqi_h1`, `sqi_h2`: el controlador contra un modelo de la 23AA02M
+- `sqi_h1`, `sqi_h2`: the controller against a model of the 23AA02M
   ([sim/tb/sram_23aa02m.v](../sim/tb/sram_23aa02m.v): SPI/SQI, RSTIO, EQIO, READ, WRITE,
-  tV, periodo mínimo de SCK, conflictos en el bus).
-- `cache_h1`, `cache_h2`: caché + controlador + modelo con un maestro aleatorio (escrituras
-  de byte y de palabra, peticiones seguidas, conflictos en pocos índices con víctimas
-  sucias, accesos sin caché a un esclavo con stall y latencia aleatorios) contra un espejo.
-- `soc_sram`, `soc_dbg_sram`: las pruebas de consola y de depuración del SoC con la SRAM.
-- En la placa: `python tools/load.py sw/examples/memtest.s` escribe y comprueba los
-  56 KB (menos el programa y la zona del monitor) en cinco pasadas; al ocupar 48 KB más que la
-  caché, cada línea sale sucia a la SRAM y vuelve a leerse de ella. **Pasa en la placa**
-  (0,9 s por ejecución).
+  tV, minimum SCK period, bus conflicts).
+- `cache_h1`, `cache_h2`: cache + controller + model with a random master (byte and word
+  writes, back-to-back requests, conflicts on a few indexes with dirty victims, uncached
+  accesses to a slave with random stall and latency) against a mirror.
+- `soc_sram`, `soc_dbg_sram`: the SoC console and debug tests with the SRAM.
+- On the board: `python tools/load.py sw/examples/memtest.s` writes and checks the 56 KB
+  (minus the program and the monitor area) in five passes; since it takes 48 KB more than
+  the cache, every line goes out dirty to the SRAM and is read back from it. **Passes on
+  the board** (0.9 s per run).
 
-### 6.5 Prueba aislada de la SRAM (`boards/xyloni_sramtest`)
+### 6.5 Standalone SRAM test (`boards/xyloni_sramtest`)
 
-Un bitstream sin CPU para poner en marcha la SRAM o revisar el cableado:
-`python tools/efx_build.py xyloni_sramtest` (2.209 LEs). Usa los mismos pines y escribe por la
-UART de la consola (115200 8N1), una vuelta por segundo:
+A bitstream without a CPU to bring up the SRAM or check the wiring:
+`python tools/efx_build.py xyloni_sramtest` (2,209 LEs). It uses the same pins and writes
+through the console UART (115200 8N1), one round per second:
 
 ```
-V0014 PINES reposo=F L0=E L1=D L2=B L3=7
+V0014 PINS idle=F L0=E L1=D L2=B L3=7
   RDSR SPI=4013 (4014)  SQI=5014 (5014)
-  DRV=4 SR=2 errores=0000/0100 BIEN
+  DRV=4 SR=2 errors=0000/0100 OK
 ```
 
-- **PINES**: las líneas SIO en reposo (`F`, con los *pull-up*) y con cada una a 0 por
-  separado (CS a 1): otro valor indica líneas cruzadas o en corto.
-- **RDSR en SPI** (registro de estado por SO, sin pasar a SQI): si contesta, CS, SCK, SI, SO
-  y la alimentación están bien. Muestra el valor que dejó la vuelta anterior (al encender,
-  `4014h`).
-- **WRSR y RDSR en SQI**: cada vuelta prueba una fuerza (DRV, 0–7) y una pendiente (SR, 0–3)
-  de las salidas de la SRAM; PROT (bits 12–11) a `10` confirma el paso a SQI.
-- **256 escrituras y lecturas** de 8 bytes en SQI con SCK ≈ 1 MHz (`clk`/32), contando los
-  errores y mostrando el primero.
-- LEDs: LED1 latido, LED2 RDSR en SPI bien, LED3 paso a SQI bien, LED4 sin errores.
+- **PINS**: the SIO lines at idle (`F`, with the *pull-ups*) and with each one driven to 0
+  separately (CS at 1): any other value indicates crossed or shorted lines.
+- **RDSR in SPI** (status register through SO, without switching to SQI): if it answers,
+  CS, SCK, SI, SO and the power supply are fine. It shows the value left by the previous
+  round (at power-up, `4014h`).
+- **WRSR and RDSR in SQI**: each round tries a drive strength (DRV, 0–7) and a slew rate
+  (SR, 0–3) for the SRAM outputs; PROT (bits 12–11) at `10` confirms the switch to SQI.
+- **256 writes and reads** of 8 bytes in SQI with SCK ≈ 1 MHz (`clk`/32), counting the
+  errors and showing the first one.
+- LEDs: LED1 heartbeat, LED2 RDSR in SPI OK, LED3 switch to SQI OK, LED4 no errors.
 
-Simulación: `sim/tb/tb_sramtest.v` con el modelo de la SRAM. En la placa, con el cableado de
-§6.3, todas las combinaciones dan 0 errores salvo SR = `11` (entre 15 y 51 de 256, en el
-último byte): de ahí el `STATUS` del controlador.
+Simulation: `sim/tb/tb_sramtest.v` with the SRAM model. On the board, with the wiring of
+§6.3, all combinations give 0 errors except SR = `11` (between 15 and 51 out of 256, in the
+last byte): hence the controller's `STATUS`.
 
-## 7. Interfaz de depuración y panel frontal
+## 7. Debug interface and front panel
 
-[rtl/soc/updp11_dbg.v](../rtl/soc/updp11_dbg.v) comparte la UART de la consola (la Xyloni
-solo tiene un canal UART) y usa el puerto de depuración del core ([core.md](core.md) §3.5).
-Es también un segundo maestro del bus (árbitro `updp11_wb_arb2`, con prioridad), así que
-lee y escribe memoria y E/S con la CPU en marcha.
+[rtl/soc/updp11_dbg.v](../rtl/soc/updp11_dbg.v) shares the console UART (the Xyloni has only
+one UART channel) and uses the core's debug port ([core.md](core.md) §3.5). It is also a
+second bus master (arbiter `updp11_wb_arb2`, with priority), so it reads and writes memory
+and I/O with the CPU running.
 
 ```
- UART --+-- updp11_dbg --+-- DL11 (consola)
-        |                +-- puerto de depuración del core
-        |                +-- maestro Wishbone (memoria y E/S)
+ UART --+-- updp11_dbg --+-- DL11 (console)
+        |                +-- core debug port
+        |                +-- Wishbone master (memory and I/O)
 ```
 
-- **Modo consola** (normal): los bytes pasan tal cual.
-- **Entrar en modo depuración**: un BREAK (la línea a 0 al menos 12 bits) seguido, tras
-  12 bits con la línea a 1 y antes de unos 50 ms, de la firma `A5 5A C3 3C`. Un BREAK
-  accidental o un byte suelto no hacen nada.
-- **En modo depuración** la CPU sigue funcionando salvo que se le ordene parar. Si escribe
-  en la consola, espera (XCSR no listo, no se pierde nada); lo que llega por la línea no le
-  llega. Se vuelve a la consola con la orden `EXIT` o tras unos 3 s sin órdenes válidas.
-- **Órdenes** de 6 bytes: `cmd`, `a` (16 bits, byte bajo primero), `b`, CRC-8 (polinomio
-  07, inicial 0). **Respuesta** de 5: estado, valor (16 bits), info (bit 0 CPU parada,
-  bits 2–1 causa), CRC-8. Una orden a medias se descarta si pasan unos 4 ms sin bytes.
+- **Console mode** (normal): bytes pass through unchanged.
+- **Entering debug mode**: a BREAK (the line at 0 for at least 12 bits) followed, after
+  12 bits with the line at 1 and within about 50 ms, by the signature `A5 5A C3 3C`. An
+  accidental BREAK or a stray byte do nothing.
+- **In debug mode** the CPU keeps running unless told to stop. If it writes to the console,
+  it waits (XCSR not ready, nothing is lost); what arrives on the line does not reach it.
+  It returns to the console with the `EXIT` command or after about 3 s without valid
+  commands.
+- **Commands** of 6 bytes: `cmd`, `a` (16 bits, low byte first), `b`, CRC-8 (polynomial
+  07, initial 0). **Response** of 5: status, value (16 bits), info (bit 0 CPU halted,
+  bits 2–1 cause), CRC-8. A partial command is discarded if about 4 ms pass without bytes.
 
-| `cmd` | Orden | Efecto |
+| `cmd` | Command | Effect |
 |---|---|---|
-| `01` | PING | valor `5501` (identificación y versión del protocolo) |
-| `02` | STATUS | valor = PC si la CPU está parada |
-| `03` / `04` / `05` | HALT / RUN / STEP | parar, continuar, una instrucción |
-| `06` | RREG a | registro a (0–7 R0–R7, 8 PSW); CPU parada |
-| `07` | WREG a, b | registro a = b; CPU parada |
-| `08` | RMEM a | palabra en a (por el bus) |
-| `09` / `0A` | WMEM a, b / WMEMB a, b | escribir palabra / byte |
-| `0B` | SETBP a, b | punto de ruptura `b[0]` en a, activo si `b[8]` |
-| `0C` | EXIT | vuelta a la consola |
-| `0D` | SETSW a | interruptores de la consola (lo que la CPU lee en `177570`) = a |
-| `0E` | GETDISP | valor = registro de visualización (lo que la CPU escribe en `177570`) |
+| `01` | PING | value `5501` (identification and protocol version) |
+| `02` | STATUS | value = PC if the CPU is halted |
+| `03` / `04` / `05` | HALT / RUN / STEP | halt, continue, one instruction |
+| `06` | RREG a | register a (0–7 R0–R7, 8 PSW); CPU halted |
+| `07` | WREG a, b | register a = b; CPU halted |
+| `08` | RMEM a | word at a (through the bus) |
+| `09` / `0A` | WMEM a, b / WMEMB a, b | write word / byte |
+| `0B` | SETBP a, b | breakpoint `b[0]` at a, active if `b[8]` |
+| `0C` | EXIT | return to the console |
+| `0D` | SETSW a | console switches (what the CPU reads at `177570`) = a |
+| `0E` | GETDISP | value = display register (what the CPU writes at `177570`) |
 
-Estados: 0 bien, 1 CRC mal (no se ejecuta), 2 orden desconocida, 3 error de bus, 4 la CPU no
-está parada.
+Status: 0 OK, 1 bad CRC (not executed), 2 unknown command, 3 bus error, 4 the CPU is not
+halted.
 
-**Tamaño**: unos 410 LUT y 200 FF (síntesis del bloque solo, `python tools/efx_synth.py dbg`);
-en la Xyloni, unos 460 LEs. Para eso, los plazos se cuentan en tiempos de bit con un divisor
-común (contadores pequeños), la respuesta se envía byte a byte calculando el CRC sobre la
-marcha, y registro, dirección y dato salen directamente de la orden recibida, que no cambia
-mientras se ejecuta (los bytes que llegan entonces se ignoran).
+**Size**: about 410 LUTs and 200 FFs (synthesis of the block alone,
+`python tools/efx_synth.py dbg`); on the Xyloni, about 460 LEs. To get there, timeouts are
+counted in bit times with a common divider (small counters), the response is sent byte by
+byte computing the CRC on the fly, and register, address and data come straight from the
+received command, which does not change while it executes (bytes arriving meanwhile are
+ignored).
 
-**En el PC**: [tools/updp11dbg.py](../tools/updp11dbg.py) es la biblioteca y una línea de
-órdenes (`regs`, `halt`, `run`, `step`, `mem`, `dep`, `set`, `bp`, `load`), y
-[tools/panel.py](../tools/panel.py) el panel frontal (Tkinter) con consola integrada; ver
-[programar.md](programming.md). En la placa, el LED1 parpadea más rápido en modo depuración.
+**On the PC**: [tools/updp11dbg.py](../tools/updp11dbg.py) is the library and a command line
+(`regs`, `halt`, `run`, `step`, `mem`, `dep`, `set`, `bp`, `load`), and
+[tools/panel.py](../tools/panel.py) the front panel (Tkinter) with an integrated console;
+see [programming.md](programming.md). On the board, LED1 blinks faster in debug mode.
 
-## 8. Biblioteca de periféricos
+## 8. Peripheral library
 
-Periféricos genéricos para montar SoCs (fase 8). Siguen las costumbres de DEC: un CSR con
-el bit 7 de «hecho» o «listo», que se borra escribiendo 0, y el bit 6 IE; un vector por
-fuente; al poner IE con el bit 7 ya a 1 se pide la interrupción. La petición se mantiene
-hasta el ack de la CPU, y se retira al quitar IE o borrar el bit 7; un suceso nuevo en el
-mismo ciclo que el ack vuelve a pedir. Ventana de 8 bytes cada uno, sin estados de espera.
+Generic peripherals for building SoCs (phase 8). They follow DEC's conventions: a CSR with
+bit 7 as "done" or "ready", cleared by writing 0, and bit 6 IE; one vector per source;
+setting IE with bit 7 already at 1 requests the interrupt. The request is held until the
+CPU's ack, and is withdrawn when IE is cleared or bit 7 is cleared; a new event in the same
+cycle as the ack requests again. 8-byte window each, no wait states.
 
-**Direcciones y vectores**: no hay estándar de DEC que valga (el KW11-P iría en `172540`,
-dentro de la ROM del monitor). Los periféricos nuevos van en un bloque propio de la página
-de E/S y con vectores flotantes desde `300 (C0)`, como los opcionales de DEC; los asignará
-el generador de SoCs.
+**Addresses and vectors**: there is no applicable DEC standard (the KW11-P would go at
+`172540`, inside the monitor ROM). The new peripherals go in their own block of the I/O
+page and with floating vectors from `300 (C0)`, like DEC's optional ones; the SoC generator
+assigns them.
 
 ### 8.1 GPIO (`updp11_gpio`)
 
-[rtl/periph/updp11_gpio.v](../rtl/periph/updp11_gpio.v). `W` bits (1 a 16), cada uno
-entrada o salida.
+[rtl/periph/updp11_gpio.v](../rtl/periph/updp11_gpio.v). `W` bits (1 to 16), each one an
+input or an output.
 
-| Desplazamiento | Registro | |
+| Offset | Register | |
 |---|---|---|
-| `+0` | CSR | bit 7 CHG: alguna entrada ha cambiado; bit 6 IE |
-| `+2` | DIR | 1 = salida |
-| `+4` | OUT | valor de las salidas |
-| `+6` | IN | pines, sincronizados (solo lectura; las salidas se leen como están en el pin) |
+| `+0` | CSR | bit 7 CHG: some input has changed; bit 6 IE |
+| `+2` | DIR | 1 = output |
+| `+4` | OUT | value of the outputs |
+| `+6` | IN | pins, synchronized (read only; outputs read as they are on the pin) |
 
-Solo los bits de entrada cuentan para CHG; con IE, cada cambio pide una interrupción. Los
-bits por encima de `W` se leen a 0. Salidas al exterior: `gpio_o` y `gpio_oe` (para un pin
-bidireccional, o solo `gpio_o` si el pin es de salida). Síntesis con 8 bits: 56 LUT, 52 FF.
-Pruebas: `gpio_8`, `gpio_16`.
+Only input bits count for CHG; with IE, each change requests an interrupt. Bits above `W`
+read as 0. Outputs to the outside: `gpio_o` and `gpio_oe` (for a bidirectional pin, or only
+`gpio_o` if the pin is an output). Synthesis with 8 bits: 56 LUTs, 52 FFs. Tests: `gpio_8`,
+`gpio_16`.
 
-### 8.2 Temporizador (`updp11_timer`)
+### 8.2 Timer (`updp11_timer`)
 
-[rtl/periph/updp11_timer.v](../rtl/periph/updp11_timer.v). Un KW11-P simplificado:
-contador descendente de 16 bits con prescaler y una salida de onda cuadrada (sonido sencillo,
-PWM de un bit).
+[rtl/periph/updp11_timer.v](../rtl/periph/updp11_timer.v). A simplified KW11-P: 16-bit
+down counter with a prescaler and a square-wave output (simple sound, one-bit PWM).
 
-| Desplazamiento | Registro | |
+| Offset | Register | |
 |---|---|---|
 | `+0` | CSR | bit 0 RUN, bit 1 REP, bits 3–2 prescaler, bit 5 OUT, bit 6 IE, bit 7 DONE, bit 15 OVF |
-| `+2` | CSB | valor de recarga; escribirlo carga también la cuenta |
-| `+4` | CTR | cuenta actual (solo lectura) |
-| `+6` | — | se lee 0 |
+| `+2` | CSB | reload value; writing it also loads the count |
+| `+4` | CTR | current count (read only) |
+| `+6` | — | reads 0 |
 
-- **RUN**: al ponerlo se carga la cuenta desde CSB y el prescaler vuelve a empezar.
-- **Prescaler**: un paso cada 1, 8, 64 o 1024 ciclos. **Periodo**: CSB pasos (0 = 65536).
-- **Fin de cuenta** (de 1 a 0): DONE a 1 y OUT cambia. Con **REP** recarga desde CSB y
-  sigue; sin REP para (RUN a 0, cuenta a 0).
-- **OVF**: fin de cuenta con DONE todavía a 1 (una interrupción perdida); se borra
-  escribiendo 0 en el bit 15.
-- **OUT** sale por `tout`; se puede escribir para fijar el nivel. Una onda de `f` Hz: REP,
+- **RUN**: setting it loads the count from CSB and the prescaler starts over.
+- **Prescaler**: one step every 1, 8, 64 or 1024 cycles. **Period**: CSB steps (0 = 65536).
+- **End of count** (from 1 to 0): DONE to 1 and OUT toggles. With **REP** it reloads from
+  CSB and continues; without REP it stops (RUN to 0, count to 0).
+- **OVF**: end of count with DONE still at 1 (a lost interrupt); cleared by writing 0 to
+  bit 15.
+- **OUT** comes out on `tout`; it can be written to set the level. A wave of `f` Hz: REP,
   `CSB = CLK_HZ / (2 · f · prescaler)`.
-- Es un temporizador, no un generador de sonido: para eso está el periférico de sonido
-  (§8.8). En la Xyloni la onda sale por J3 pin 4 (IO1).
+- It is a timer, not a sound generator: that is what the sound peripheral is for (§8.8).
+  On the Xyloni the wave comes out on J3 pin 4 (IO1).
 
-Ojo: `MOV #RUN,CSR` también borra DONE y pone OUT a 0; para conservarlos,
-`BIS`/`BIC`. Síntesis: 109 LUT, 26 ADD, 68 FF. Prueba: `timer`.
+Watch out: `MOV #RUN,CSR` also clears DONE and sets OUT to 0; to keep them, use
+`BIS`/`BIC`. Synthesis: 109 LUTs, 26 ADDs, 68 FFs. Test: `timer`.
 
 ### 8.3 SPI (`updp11_spi`)
 
-[rtl/periph/updp11_spi.v](../rtl/periph/updp11_spi.v). Maestro de 8 bits, los cuatro
-modos, sin FIFO; `NCS` líneas de selección (1 a 4) que maneja el programa.
+[rtl/periph/updp11_spi.v](../rtl/periph/updp11_spi.v). 8-bit master, all four modes, no
+FIFO; `NCS` select lines (1 to 4) driven by the program.
 
-| Desplazamiento | Registro | |
+| Offset | Register | |
 |---|---|---|
-| `+0` | CSR | bit 0 CPHA, bit 1 CPOL, bit 2 LSB (primero el bit bajo), bit 6 IE, bit 7 DONE (listo, solo lectura), bits 11–8 CS (1 = CSn a 0) |
-| `+2` | DATA | escribir lanza la transferencia del byte bajo (con DONE a 0 se ignora); leer da el último byte recibido |
-| `+4` | DIV | SCK = reloj / (2 (DIV + 1)), 8 bits; 255 tras el reset |
-| `+6` | — | se lee 0 |
+| `+0` | CSR | bit 0 CPHA, bit 1 CPOL, bit 2 LSB (low bit first), bit 6 IE, bit 7 DONE (ready, read only), bits 11–8 CS (1 = CSn at 0) |
+| `+2` | DATA | writing starts the transfer of the low byte (ignored with DONE at 0); reading gives the last byte received |
+| `+4` | DIV | SCK = clock / (2 (DIV + 1)), 8 bits; 255 after reset |
+| `+6` | — | reads 0 |
 
-- **CPHA = 0**: se muestrea MISO en el primer flanco de cada bit (el que sale del reposo) y
-  el bit siguiente sale en el segundo; **CPHA = 1**, al revés. CPOL es el nivel de SCK en
-  reposo.
-- **DONE** es «listo», como XCSR en la consola: a 0 durante una transferencia (16
-  semiperiodos de SCK), a 1 al terminar. Con IE pide una interrupción al terminar.
-- A 25 MHz, con DIV = 0 SCK va a 12,5 MHz; para inicializar una tarjeta SD (100–400
-  kHz), DIV = 62 (198 kHz). `sd_init` lo calcula con `UPDP11_CLK_HZ`.
+- **CPHA = 0**: MISO is sampled on the first edge of each bit (the one leaving idle) and the
+  next bit goes out on the second; **CPHA = 1**, the other way round. CPOL is the idle level
+  of SCK.
+- **DONE** is "ready", like XCSR in the console: 0 during a transfer (16 SCK half periods),
+  1 when it ends. With IE it requests an interrupt when it ends.
+- At 25 MHz, with DIV = 0 SCK runs at 12.5 MHz; to initialize an SD card (100–400 kHz),
+  DIV = 62 (198 kHz). `sd_init` computes it from `UPDP11_CLK_HZ`.
 
-Síntesis con 1 línea CS: 69 LUT, 9 ADD, 47 FF. Pruebas `spi_1`, `spi_4`: contra un
-esclavo modelado aparte, los cuatro modos con el bit alto o el bajo primero y tres DIV.
+Synthesis with 1 CS line: 69 LUTs, 9 ADDs, 47 FFs. Tests `spi_1`, `spi_4`: against a
+separately modelled slave, all four modes with the high or the low bit first and three DIVs.
 
 ### 8.4 I²C (`updp11_i2c`)
 
-[rtl/periph/updp11_i2c.v](../rtl/periph/updp11_i2c.v). Maestro por bytes, un solo
-maestro en el bus; admite que el esclavo alargue el reloj (*clock stretching*). Pines en
-colector abierto: `scl_oe`/`sda_oe` a 1 tiran la línea a 0; los pull-up son externos.
+[rtl/periph/updp11_i2c.v](../rtl/periph/updp11_i2c.v). Byte-level master, single master on
+the bus; supports the slave stretching the clock (*clock stretching*). Open-collector pins:
+`scl_oe`/`sda_oe` at 1 pull the line to 0; the pull-ups are external.
 
-| Desplazamiento | Registro | |
+| Offset | Register | |
 |---|---|---|
-| `+0` | CSR | órdenes: bit 0 START, bit 1 STOP, bit 2 WRITE, bit 3 READ, bit 4 NAK; estado: bit 5 RXNAK, bit 6 IE, bit 7 DONE |
-| `+2` | DATA | byte que se envía / último byte recibido (con DONE a 0 no se escribe) |
-| `+4` | DIV | cuarto de periodo de SCL = DIV + 1 ciclos (SCL = reloj / (4 (DIV + 1))); 255 tras el reset |
-| `+6` | — | se lee 0 |
+| `+0` | CSR | commands: bit 0 START, bit 1 STOP, bit 2 WRITE, bit 3 READ, bit 4 NAK; status: bit 5 RXNAK, bit 6 IE, bit 7 DONE |
+| `+2` | DATA | byte to send / last byte received (not written with DONE at 0) |
+| `+4` | DIV | quarter of an SCL period = DIV + 1 cycles (SCL = clock / (4 (DIV + 1))); 255 after reset |
+| `+6` | — | reads 0 |
 
-- Escribir el CSR con algún bit de orden (0–3) y DONE a 1 lanza la orden; los bits se
-  ejecutan en el orden START, WRITE o READ, STOP, y se leen a 0. START con el bus ya
-  tomado es un START repetido.
-- **WRITE** envía DATA y deja en **RXNAK** si el esclavo no respondió ACK. **READ** recibe
-  un byte en DATA y responde ACK, o NACK con **NAK** (el último byte de una lectura).
-- Una lectura de un registro de una EEPROM en la dirección `120 (50)`: DATA = `240 (A0)` y START+WRITE, DATA =
-  registro y WRITE, DATA = `241 (A1)` y START+WRITE, READ (…) y READ+NAK+STOP.
-- Mientras el esclavo retiene SCL a 0 el reloj se detiene. A 25 MHz: 99 kHz con DIV =
-  62, 391 kHz con DIV = 15.
+- Writing the CSR with some command bit (0–3) and DONE at 1 starts the command; the bits
+  are executed in the order START, WRITE or READ, STOP, and read as 0. START with the bus
+  already taken is a repeated START.
+- **WRITE** sends DATA and sets **RXNAK** if the slave did not answer ACK. **READ** receives
+  a byte into DATA and answers ACK, or NACK with **NAK** (the last byte of a read).
+- A read of a register of an EEPROM at address `120 (50)`: DATA = `240 (A0)` and
+  START+WRITE, DATA = register and WRITE, DATA = `241 (A1)` and START+WRITE, READ (…) and
+  READ+NAK+STOP.
+- While the slave holds SCL at 0 the clock stops. At 25 MHz: 99 kHz with DIV = 62, 391 kHz
+  with DIV = 15.
 
-Síntesis: 93 LUT, 9 ADD, 55 FF. Pruebas `i2c`, `i2c_div0`, `i2c_stretch`: contra un esclavo
-tipo EEPROM modelado aparte (escritura de varios bytes, lectura con START repetido, NACK
-de una dirección que no existe, el esclavo alargando el reloj).
+Synthesis: 93 LUTs, 9 ADDs, 55 FFs. Tests `i2c`, `i2c_div0`, `i2c_stretch`: against a
+separately modelled EEPROM-like slave (multi-byte write, read with repeated START, NACK of
+an address that does not exist, the slave stretching the clock).
 
-### 8.5 Tarjeta SD
+### 8.5 SD card
 
-Por software, sobre el SPI (§8.3): `sd_init`, `sd_read` y `sd_write` en la libc
-([c.md](c.md) §4.1), sin hardware propio. En la Xyloni, el zócalo SD1 va a `GPIOL_00` (G5, CS),
-`GPIOL_03` (G4, DI), `GPIOL_09` (J2, SCLK) y `GPIOL_05` (J3, DO).
+In software, over the SPI (§8.3): `sd_init`, `sd_read` and `sd_write` in the libc
+([c.md](c.md) §4.1), with no hardware of its own. On the Xyloni, the SD1 socket goes to
+`GPIOL_00` (G5, CS), `GPIOL_03` (G4, DI), `GPIOL_09` (J2, SCLK) and `GPIOL_05` (J3, DO).
 
-El controlador por hardware de antes, [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v)
-(inicialización y bloques de 512 bytes; pruebas `sdspi_hc` y `sdspi_sc`), queda como
-referencia, fuera del SoC: ocupa unos 740 LUTs, frente a los 69 del SPI.
+The earlier hardware controller, [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v)
+(initialization and 512-byte blocks; tests `sdspi_hc` and `sdspi_sc`), remains as a
+reference, outside the SoC: it takes about 740 LUTs, against the SPI's 69.
 
-### 8.6 Pantalla de texto VGA (`updp11_vga`)
+### 8.6 VGA text screen (`updp11_vga`)
 
-[rtl/periph/updp11_vga.v](../rtl/periph/updp11_vga.v). **40×30 caracteres** en 640×480 a 60 Hz
-(píxeles cuadrados), con caracteres de 8×8 puntos dibujados al doble (16×16 píxeles) y color
-de 2 bits por componente. El reloj del sistema es el de píxel: tiene que ir a 25 MHz (25,175
-nominal; los monitores aceptan 25,0).
+[rtl/periph/updp11_vga.v](../rtl/periph/updp11_vga.v). **40×30 characters** in 640×480 at
+60 Hz (square pixels), with 8×8-dot characters drawn doubled (16×16 pixels) and 2-bit color
+per component. The system clock is the pixel clock: it has to run at 25 MHz (25.175
+nominal; monitors accept 25.0).
 
-| Ventana | Registro | |
+| Window | Register | |
 |---|---|---|
-| `160000`–`167777` (4 KB) | pantalla | una palabra por carácter, `fila × 40 + columna` (1.200 usadas): bits 7–0 código, 11–8 tinta, 15–12 fondo |
-| `+0` (bloque de periféricos) | CSR | bit 7 VBL: empezó el retrazo vertical (60 por segundo; escribir 0 lo borra); bit 6 IE; bit 0 UCH: los códigos `C0`–`FF` salen de los caracteres de usuario |
-| `+2` | FRM | cuadros desde el reset (solo lectura) |
-| `+4` | UADR | dirección en los caracteres de usuario: (código − `C0`) × 8 + fila (9 bits); avanza sola con cada acceso a UDAT |
-| `+6` | UDAT | fila de UADR (8 bits; el punto de la izquierda es el bit 7): se lee o se escribe, y UADR avanza |
+| `160000`–`167777` (4 KB) | screen | one word per character, `row × 40 + column` (1,200 used): bits 7–0 code, 11–8 ink, 15–12 background |
+| `+0` (peripheral block) | CSR | bit 7 VBL: vertical retrace has started (60 per second; writing 0 clears it); bit 6 IE; bit 0 UCH: codes `C0`–`FF` come from the user-defined characters |
+| `+2` | FRM | frames since reset (read only) |
+| `+4` | UADR | address in the user-defined characters: (code − `C0`) × 8 + row (9 bits); advances by itself with each access to UDAT |
+| `+6` | UDAT | row at UADR (8 bits; the leftmost dot is bit 7): read or written, and UADR advances |
 
-- **Colores**: 16, paleta fija tipo CGA (0 negro, 1 azul, 2 verde, 3 cian, 4 rojo, 5 magenta,
-  6 marrón, 7 gris claro, 8 gris oscuro, 9–14 las versiones claras, 15 blanco).
-- **Fuente** propia, [sw/font/font8x8.txt](../sw/font/font8x8.txt): texto editable (cada
-  carácter, 8 filas de `#` y `.`), que [tools/font.py](../tools/font.py) convierte en la
-  ROM de 2 KB (`fuente.hex`; `efx_build.py` la genera) y en una muestra en PNG. `00` vacío;
-  `01`–`0F` flechas, palos y signos; `10`–`1F` á é í ó ú ñ Ñ ü ¿ ¡ ª º ç Ç € π; `20`–`7E` ASCII;
-  `7F` bloque; `80`–`8F` cuadrantes 2×2; `90`–`9F` líneas de marcos; `A0`–`AF` tramas, mitades
-  y barras horizontales; `B0`–`BF` barras verticales, triángulos y cuadros; `C0`–`FF`
-  sextantes 2×3.
-- **Caracteres de usuario**, como en el VIC-20 o el C64: la fuente de la ROM no se toca; 64
-  caracteres en RAM (al encender, a 0) sustituyen a los códigos `C0`–`FF` mientras UCH está a
-  1. Se definen escribiendo UADR y luego las filas seguidas en UDAT; apagar UCH devuelve la
-  fuente original.
-- **Memoria**: la pantalla y los caracteres de usuario, en bloques de doble puerto real
-  (`EFX_DPRAM_5K`): la CPU lee y escribe por un lado y la VGA lee por el otro. 8 bloques la
-  pantalla, 1 los caracteres de usuario y 4 la fuente.
-- **VGA**: 640×480 a 60 Hz, línea de 800 píxeles (640 + 16 + 96 + 48) y cuadro de 525
-  líneas (480 + 10 + 2 + 33); las dos sincronías, activas a 0.
+- **Colors**: 16, fixed CGA-like palette (0 black, 1 blue, 2 green, 3 cyan, 4 red,
+  5 magenta, 6 brown, 7 light gray, 8 dark gray, 9–14 the light versions, 15 white).
+- **Font** of its own, [sw/font/font8x8.txt](../sw/font/font8x8.txt): editable text (each
+  character, 8 rows of `#` and `.`), which [tools/font.py](../tools/font.py) turns into the
+  2 KB ROM (`font.hex`; `efx_build.py` generates it) and a PNG sample. `00` empty;
+  `01`–`0F` arrows, card suits and symbols; `10`–`1F` á é í ó ú ñ Ñ ü ¿ ¡ ª º ç Ç € π;
+  `20`–`7E` ASCII; `7F` block; `80`–`8F` 2×2 quadrants; `90`–`9F` box-drawing lines;
+  `A0`–`AF` shades, halves and horizontal bars; `B0`–`BF` vertical bars, triangles and
+  squares; `C0`–`FF` 2×3 sextants.
+- **User-defined characters**, as on the VIC-20 or the C64: the ROM font is left untouched;
+  64 characters in RAM (at power-up, 0) replace codes `C0`–`FF` while UCH is 1. They are
+  defined by writing UADR and then the rows one after another to UDAT; turning UCH off
+  brings back the original font.
+- **Memory**: the screen and the user-defined characters, in true dual-port blocks
+  (`EFX_DPRAM_5K`): the CPU reads and writes on one side and the VGA reads on the other.
+  8 blocks for the screen, 1 for the user-defined characters and 4 for the font.
+- **VGA**: 640×480 at 60 Hz, 800-pixel line (640 + 16 + 96 + 48) and 525-line frame
+  (480 + 10 + 2 + 33); both syncs active low.
 
-Síntesis: 98 LUT, 55 ADD y 91 FF; 4 bloques de RAM (la fuente) y 9 de doble puerto (la
-pantalla y los caracteres de usuario). Prueba `vga`: escribe una pantalla completa y los 64
-caracteres de usuario (y los relee), comprueba los registros y la interrupción, y con UCH a 1
-vuelca dos cuadros de la señal con la CPU leyendo
-la pantalla a la vez, y [sim/vga_check.py](../sim/vga_check.py) reconstruye la imagen desde
-las sincronías y la compara píxel a píxel (deja una captura en `sim/build/vga.png`).
+Synthesis: 98 LUTs, 55 ADDs and 91 FFs; 4 RAM blocks (the font) and 9 dual-port ones (the
+screen and the user-defined characters). Test `vga`: writes a full screen and the 64
+user-defined characters (and reads them back), checks the registers and the interrupt, and
+with UCH at 1 dumps two frames of the signal with the CPU reading the screen at the same
+time, and [sim/vga_check.py](../sim/vga_check.py) rebuilds the image from the syncs and
+compares it pixel by pixel (it leaves a capture in `sim/build/vga.png`).
 
-### 8.7 Teclado PS/2 (`updp11_ps2`)
+### 8.7 PS/2 keyboard (`updp11_ps2`)
 
-[rtl/periph/updp11_ps2.v](../rtl/periph/updp11_ps2.v). Receptor: los bytes que manda el
-teclado (códigos de exploración, normalmente del juego 2), sin traducir. Solo escucha: no
-manda órdenes al teclado (ni enciende sus LEDs).
+[rtl/periph/updp11_ps2.v](../rtl/periph/updp11_ps2.v). Receiver: the bytes sent by the
+keyboard (scan codes, normally from set 2), untranslated. Listen-only: it sends no commands
+to the keyboard (nor turns on its LEDs).
 
-| Desplazamiento | Registro | |
+| Offset | Register | |
 |---|---|---|
-| `+0` | CSR | bit 7 DONE (hay un byte; leer BUF lo borra), bit 6 IE |
-| `+2` | BUF | bits 7–0 el byte; 15 ERROR (14 o 13), 14 OVERRUN (llegó con DONE a 1), 13 FRAMING (inicio, paridad impar o parada mal) |
+| `+0` | CSR | bit 7 DONE (there is a byte; reading BUF clears it), bit 6 IE |
+| `+2` | BUF | bits 7–0 the byte; 15 ERROR (14 or 13), 14 OVERRUN (arrived with DONE at 1), 13 FRAMING (bad start, odd parity or stop) |
 
-Como el receptor de la consola DL11. Las líneas se sincronizan, el reloj se filtra (8 ciclos
-estable) y una trama a medias se descarta tras 200 µs sin flancos (`CLK_HZ`). Síntesis: 48 LUT,
-12 ADD y 63 FF. Prueba `ps2`:
-contra un teclado modelado, con bytes buenos, errores de paridad y de parada, dato perdido,
-trama cortada y rebotes en el reloj.
+Like the DL11 console receiver. The lines are synchronized, the clock is filtered (stable
+for 8 cycles) and a partial frame is discarded after 200 µs without edges (`CLK_HZ`).
+Synthesis: 48 LUTs, 12 ADDs and 63 FFs. Test `ps2`: against a modelled keyboard, with good
+bytes, parity and stop errors, lost data, a cut frame and bounces on the clock.
 
-### 8.8 Sonido (`updp11_sound`)
+### 8.8 Sound (`updp11_sound`)
 
-[rtl/periph/updp11_sound.v](../rtl/periph/updp11_sound.v). Una voz de onda cuadrada con
-volumen, sin interrupciones (las duraciones, con el reloj de línea o el temporizador).
+[rtl/periph/updp11_sound.v](../rtl/periph/updp11_sound.v). One square-wave voice with
+volume, without interrupts (durations, with the line clock or the timer).
 
-| Desplazamiento | Registro | |
+| Offset | Register | |
 |---|---|---|
-| `+0` | FRQ | nota: f = reloj / (16 × (FRQ + 1)); a 25 MHz, de 24 Hz (65535) a varios kHz; el La de 440 Hz es 3550 |
-| `+2` | VOL | bits 3–0: volumen, de 0 (silencio) a 15 |
+| `+0` | FRQ | note: f = clock / (16 × (FRQ + 1)); at 25 MHz, from 24 Hz (65535) to several kHz; the 440 Hz A is 3550 |
+| `+2` | VOL | bits 3–0: volume, from 0 (silence) to 15 |
 
-- **Salida de un bit, por PWM**: mientras la onda está a 1, el pin se enciende VOL de cada 16
-  ciclos (a reloj / 16: 1,56 MHz a 25 MHz); mientras está a 0, apagado. Una resistencia y un
-  condensador (por ejemplo 1 kΩ y 10 nF a GND) quitan el PWM y dejan la onda con su volumen,
-  para un amplificador o un altavoz pequeño (con un transistor).
-- Cambiar FRQ no corta la onda: vale desde el semiperiodo siguiente.
-- En la Xyloni sale por J3 pin 3 (IO0).
+- **One-bit output, by PWM**: while the wave is at 1, the pin is on VOL out of every 16
+  cycles (at clock / 16: 1.56 MHz at 25 MHz); while it is at 0, off. A resistor and a
+  capacitor (for example 1 kΩ and 10 nF to GND) remove the PWM and leave the wave with its
+  volume, for an amplifier or a small speaker (with a transistor).
+- Changing FRQ does not cut the wave: it takes effect from the next half period.
+- On the Xyloni it comes out on J3 pin 3 (IO0).
 
-Síntesis: 51 LUT, 17 ADD y 59 FF. Prueba `sonido`: desde el pin mide el periodo de la onda y la
-proporción de tiempo encendido (½ × VOL/16) con varios FRQ y VOL. Ejemplo:
+Synthesis: 51 LUTs, 17 ADDs and 59 FFs. Test `sound`: from the pin it measures the period
+of the wave and the on-time ratio (½ × VOL/16) with several FRQ and VOL. Example:
 [sw/c/examples/sound.c](../sw/c/examples/sound.c).
 
-### 8.9 Flash de configuración (Xyloni)
+### 8.9 Configuration flash (Xyloni)
 
-La Xyloni guarda el bitstream en una flash SPI de 128 Mbit (U5, una W25Q128JV: JEDEC ID
-`EF 70 18`, leído en la placa). Tras la configuración, sus pines son E/S normales de la FPGA, y el SoC la usa
-como **segunda selección del SPI** (§8.3), sin hardware propio: el CS1. El top de la placa
-lleva SCK y MOSI a la microSD y a la flash, y toma el MISO de la que tenga el CS activo.
+The Xyloni keeps the bitstream in a 128 Mbit SPI flash (U5, a W25Q128JV: JEDEC ID
+`EF 70 18`, read on the board). After configuration, its pins are normal FPGA I/Os, and the
+SoC uses it as the **second select of the SPI** (§8.3), with no hardware of its own: CS1.
+The board top routes SCK and MOSI to the microSD and to the flash, and takes MISO from
+whichever has its CS active.
 
-| Flash (U5) | Bola | Pin de la Trion |
+| Flash (U5) | Ball | Trion pin |
 |---|---|---|
 | /CS (1) | J4 | `GPIOL_01_SS_N` |
 | CLK (6) | H4 | `GPIOL_02_CCK` |
 | DI (5) | F4 | `GPIOL_04_CDI0` |
 | DO (2) | H3 | `GPIOL_06_CDI1` |
 
-Según el layout de la placa (v1.06), el FT4232H llega a la flash por un conmutador de bus (Q6)
-que solo abre al programarla (`FT_SPI_ENA`), con `CRESET` a 0 y la FPGA en alta impedancia;
-fuera de eso la FPGA tiene el bus. La masa de la flash pasa por un MOSFET (Q3) cuya puerta
-lleva el pin 52 del FT4232H (`DDBUS1`, del canal D, que no usamos): las patas del FT4232H
-arrancan como entradas con pull-up, y la flash queda alimentada. `/CS` y `HOLD` tienen
-pull-ups (R9, R42).
+According to the board layout (v1.06), the FT4232H reaches the flash through a bus switch
+(Q6) that only opens when programming it (`FT_SPI_ENA`), with `CRESET` at 0 and the FPGA in
+high impedance; otherwise the FPGA owns the bus. The flash ground goes through a MOSFET
+(Q3) whose gate is driven by pin 52 of the FT4232H (`DDBUS1`, from channel D, which we do
+not use): the FT4232H pins start as inputs with pull-up, and the flash stays powered. `/CS`
+and `HOLD` have pull-ups (R9, R42).
 
-**Tras la configuración, la flash queda en *deep power-down*** (no contesta: se lee todo
-`FF`). Hay que despertarla con `ABh` y esperar tRES1 (3 µs) antes de otra orden; la ROM y el
-escritor lo hacen al empezar.
+**After configuration, the flash is left in *deep power-down*** (it does not answer:
+everything reads `FF`). It has to be woken with `ABh` and tRES1 (3 µs) waited before
+another command; the ROM and the writer do so at the start.
 
-**Mapa.** De fábrica, la flash de la placa trae un bitstream en `0x000000`–`0x02FFFF`
-(cabecera de Efinity 2024.2) y código RISC-V en `0x0E0000`–`0x13FFFF` (la aplicación de la
-demo); de `0x140000` en adelante está libre (muestreado cada 64 KB). Para no tocarlo, el
-**firmware** va en `0x200000` (2 MB), con una cabecera de seis palabras (byte bajo primero; [tools/firmware.py](../tools/firmware.py)):
+**Map.** From the factory, the board's flash holds a bitstream at `0x000000`–`0x02FFFF`
+(Efinity 2024.2 header) and RISC-V code at `0x0E0000`–`0x13FFFF` (the demo application);
+from `0x140000` onwards it is free (sampled every 64 KB). So as not to touch it, the
+**firmware** goes at `0x200000` (2 MB), with a six-word header (low byte first;
+[tools/firmware.py](../tools/firmware.py)):
 
-| Desplazamiento | Contenido |
+| Offset | Contents |
 |---|---|
-| `+0` | `050165` (`0x5075`: "uP", byte bajo primero) |
-| `+2` | dirección de carga |
-| `+4` | número de palabras |
-| `+6` | entrada |
-| `+10` (`+8`) | suma de las palabras, módulo 2¹⁶ |
-| `+12` (`+10`) | las palabras |
+| `+0` | `050165` (`0x5075`: "uP", low byte first) |
+| `+2` | load address |
+| `+4` | number of words |
+| `+6` | entry point |
+| `+10` (`+8`) | sum of the words, modulo 2¹⁶ |
+| `+12` (`+10`) | the words |
 
-**Arranque.** La ROM de la placa, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s) (el monitor de
-§5.1 más el cargador), en el arranque en frío hace RESET, despierta la flash, lee la cabecera con la orden `03h` a
-SCK = reloj / 2, copia las palabras, comprueba la suma y salta a la entrada con SP = `017400`.
-Si no hay firmware, la suma no cuadra o se arranca con BTN2 pulsado, lo dice por la UART y entra
-en el monitor. Copiar 8 KB cuesta unos 20 ms.
+**Boot.** The board ROM, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s) (the monitor of §5.1
+plus the loader), on a cold boot executes RESET, wakes the flash, reads the header with the
+`03h` command at SCK = clock / 2, copies the words, checks the sum and jumps to the entry
+point with SP = `017400`. If there is no firmware, the sum does not match or it boots with
+BTN2 held, it says so on the UART and enters the monitor. Copying 8 KB takes about 20 ms.
 
-**Grabar.** [tools/flash.py](../tools/flash.py), con el depurador (§7): para la CPU, carga en
-la RAM [sw/flash/writer.s](../sw/flash/writer.s) y los datos (hasta 52 KB por tanda, en
-`010000`), y lo deja correr hasta su HALT. El escritor borra por sectores de 4 KB (`20h`),
-graba por páginas de 256 bytes (`02h`, cada una tras `06h`, esperando a que baje BUSY con
-`05h`) y verifica leyendo. La herramienta no escribe por debajo de `0x200000`, para no tocar el
-bitstream ni lo que trae la placa.
+**Programming.** [tools/flash.py](../tools/flash.py), with the debugger (§7): it halts the
+CPU, loads [sw/flash/writer.s](../sw/flash/writer.s) and the data (up to 52 KB per batch, at
+`010000`) into RAM, and lets it run until its HALT. The writer erases in 4 KB sectors
+(`20h`), programs in 256-byte pages (`02h`, each after `06h`, waiting for BUSY to clear with
+`05h`) and verifies by reading. The tool does not write below `0x200000`, so as not to touch
+the bitstream or what the board comes with.
 
 ```
 python tools/flash.py id                        JEDEC ID
-python tools/flash.py grabar prog.s --arrancar   firmware: graba, verifica y arranca
-python tools/flash.py borrar                    sin firmware: la ROM entra en el monitor
-python tools/flash.py leer 200000 64            volcado
-python tools/flash.py escribir 210000 datos.bin datos crudos (alineados a 4 KB)
-python tools/flash.py orden 9F 0 0 0            orden suelta, con lo que contesta
+python tools/flash.py program prog.s --boot     firmware: program, verify and boot
+python tools/flash.py erase                     no firmware: the ROM enters the monitor
+python tools/flash.py read 200000 64            dump
+python tools/flash.py write 210000 data.bin     raw data (4 KB aligned)
+python tools/flash.py cmd 9F 0 0 0              raw command, with what it answers
 ```
 
-Prueba `flash` ([sim/tb/tb_soc_flash.v](../sim/tb/tb_soc_flash.v)): el SoC de la placa con la
-ROM `xyloni.s` y un modelo de flash ([sim/tb/spi_flash_model.v](../sim/tb/spi_flash_model.v):
-`9F`, `05`, `06`, `04`, `03`, `02`, `20`, `D8`, `B9`, `AB`, con tiempo de BUSY y errores de
-uso; empieza dormida, como en la placa). Seis arranques: firmware válido (lo ejecuta), flash borrada, suma mala y BTN2 (el monitor, con su
-mensaje), y el escritor como firmware leyendo el JEDEC ID y grabando 600 bytes (borra, graba
-por páginas y verifica sin tocar el sector siguiente).
+Test `flash` ([sim/tb/tb_soc_flash.v](../sim/tb/tb_soc_flash.v)): the board SoC with the
+`xyloni.s` ROM and a flash model ([sim/tb/spi_flash_model.v](../sim/tb/spi_flash_model.v):
+`9F`, `05`, `06`, `04`, `03`, `02`, `20`, `D8`, `B9`, `AB`, with BUSY time and usage errors;
+it starts asleep, as on the board). Six boots: valid firmware (it runs it), erased flash,
+bad sum and BTN2 (the monitor, with its message), and the writer as firmware reading the
+JEDEC ID and programming 600 bytes (erases, programs by pages and verifies without touching
+the next sector).
 
-### 8.10 Previstos
+### 8.10 Planned
 
-- Puente a Wishbone classic para IP de terceros.
-- La consola (vídeo de tiles/sprites, sonido, mandos) irá en su propio proyecto.
+- Bridge to Wishbone classic for third-party IP.
+- The console (tile/sprite video, sound, controllers) will go in its own project.

@@ -1,210 +1,210 @@
-# uPDP-11 — Programar en C
+# uPDP-11 — Programming in C
 
-Compilador **GCC 16.2** y **binutils 2.47** para el destino `pdp11-aout`, compilados
-desde las fuentes oficiales con seis correcciones propias (§5), más una libc mínima escrita
-para el proyecto ([sw/c/](../sw/c/)).
+*[Español](es/c.md)*
 
-C es **opcional**: el core, el SoC, el generador, el ensamblador propio (`tools/asm11.py`) y
-los diagnósticos no dependen de GCC. Sin la toolchain, `sim/run.py` omite las pruebas de C
-(`gcc`, `sd_hc`, `sd_sc`).
+The **GCC 16.2** compiler and **binutils 2.47** for the `pdp11-aout` target, built from the
+official sources with six fixes of our own (§5), plus a minimal libc written for the project
+([sw/c/](../sw/c/)).
 
-**Notación:** direcciones en octal, con el hexadecimal entre paréntesis.
+C is **optional**: the core, the SoC, the generator, the project's own assembler
+(`tools/asm11.py`) and the diagnostics do not depend on GCC. Without the toolchain,
+`sim/run.py` skips the C tests (`gcc`, `sd_hc`, `sd_sc`).
 
-## 1. Uso
+**Notation:** addresses in octal, with the hexadecimal in parentheses.
 
-```
-python tools/cc.py compilar prog.c [más.c más.s] [-o prog] [--sin-eis] [--pila N] [-O2]
-python tools/cc.py modelo prog.c [--entrada TEXTO]     # en el modelo ISA, con consola
-python tools/cc.py placa prog.c [-p COMn]              # en la placa, por el depurador
-```
-
-- `compilar` deja `prog.aout` (a.out) y `prog.srec` (S-records, con direcciones).
-- `modelo` y `placa` compilan primero si les das un `.c`; también aceptan un `.srec`.
-- `--soc DIR`: compila contra el `updp11_soc.h` de otro SoC ([socgen.md](socgen.md)); el de
-  la Xyloni está en `sw/socs/xyloni`. Sin él, el del perfil clásico. En `modelo` solo hay
-  consola (sin interrupciones): los demás periféricos son memoria normal.
-- En la placa, el programa se carga por el depurador ([programar.md](programming.md) §5.1), se
-  ejecuta con la consola libre y se muestra su salida hasta el HALT, con el código de salida.
-
-Ejemplos: [sw/c/examples/hello.c](../sw/c/examples/hello.c),
-[sw/c/examples/clock.c](../sw/c/examples/clock.c) (interrupción del reloj de línea en C) y
-[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (los periféricos de la Xyloni: LEDs,
-temporizador, BTN2 y microSD; con `--soc sw/socs/xyloni`) y
-[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) (los 248 KB de RAM con los registros de
-mapeo), [sw/c/examples/screen.c](../sw/c/examples/screen.c) (la pantalla VGA y el teclado)
-y [sw/c/examples/sound.c](../sw/c/examples/sound.c) (el periférico de sonido: notas y volumen).
+## 1. Usage
 
 ```
-$ python tools/cc.py placa sw/c/examples/hello.c
-Hola desde C en el uPDP-11
-1 al cuadrado es 1, en octal 1 y en hex 1
+python tools/cc.py compile prog.c [more.c more.s] [-o prog] [--no-eis] [--stack N] [-O2]
+python tools/cc.py model prog.c [--input TEXT]         # on the ISA model, with console
+python tools/cc.py board prog.c [-p COMn]              # on the board, through the debugger
+```
+
+- `compile` leaves `prog.aout` (a.out) and `prog.srec` (S-records, with addresses).
+- `model` and `board` compile first if you give them a `.c`; they also accept a `.srec`.
+- `--soc DIR`: compiles against the `updp11_soc.h` of another SoC ([socgen.md](socgen.md)); the
+  Xyloni one is in `sw/socs/xyloni`. Without it, the classic profile's. In `model` there is
+  only the console (no interrupts): the other peripherals are plain memory.
+- On the board, the program is loaded through the debugger ([programming.md](programming.md)
+  §5.1), runs with the console released, and its output is shown until the HALT, with the exit
+  code.
+
+Examples: [sw/c/examples/hello.c](../sw/c/examples/hello.c),
+[sw/c/examples/clock.c](../sw/c/examples/clock.c) (line clock interrupt in C) and
+[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (the Xyloni peripherals: LEDs, timer, BTN2
+and microSD; with `--soc sw/socs/xyloni`) and
+[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) (the 248 KB of RAM with the mapping
+registers), [sw/c/examples/screen.c](../sw/c/examples/screen.c) (the VGA screen and the
+keyboard) and [sw/c/examples/sound.c](../sw/c/examples/sound.c) (the sound peripheral: notes
+and volume).
+
+```
+$ python tools/cc.py board sw/c/examples/hello.c
+Hello from C on the uPDP-11
+1 squared is 1, 1 in octal and 1 in hex
 ...
-long: 123456789 / 1000 = 123456, resto 789
+long: 123456789 / 1000 = 123456, remainder 789
 [exit 0 (000000)]
 ```
 
-## 2. La toolchain
+## 2. The toolchain
 
-Se compila una vez con [tools/toolchain/build.sh](../tools/toolchain/build.sh), en
-Linux o en WSL (Ubuntu). Ese script baja binutils y GCC de `ftp.gnu.org`, aplica los parches
-de [tools/toolchain/patches/](../tools/toolchain/patches/) y compila solo C, con libgcc y sin
-libc (la nuestra va aparte):
+It is built once with [tools/toolchain/build.sh](../tools/toolchain/build.sh), on Linux or
+in WSL (Ubuntu). The script downloads binutils and GCC from `ftp.gnu.org`, applies the
+patches in [tools/toolchain/patches/](../tools/toolchain/patches/) and builds C only, with
+libgcc and without a libc (ours is separate):
 
 ```
-sh tools/toolchain/build.sh deps     # comprueba los paquetes (build-essential, libgmp-dev,
-                                         # libmpfr-dev, libmpc-dev, flex, bison, texinfo)
-sh tools/toolchain/build.sh todo     # fuentes, binutils y GCC (unos 20 minutos)
+sh tools/toolchain/build.sh deps     # checks the packages (build-essential, libgmp-dev,
+                                     # libmpfr-dev, libmpc-dev, flex, bison, texinfo,
+                                     # xz-utils, curl)
+sh tools/toolchain/build.sh all      # sources, binutils and GCC (about 20 minutes)
 ```
 
-Se instala en `$HOME/opt/pdp11` (`PDP11_PREFIX`). En Windows, `tools/cc.py` la llama por
-WSL (`UPDP11_WSL`, por defecto `Ubuntu`) y traduce las rutas.
+It is installed in `$HOME/opt/pdp11` (`PDP11_PREFIX`). On Windows, `tools/cc.py` calls it
+through WSL (`UPDP11_WSL`, `Ubuntu` by default) and translates the paths.
 
-## 3. Programas
+## 3. Programs
 
 | | |
 |---|---|
-| Arranque | `_start` ([sw/c/crt0.s](../sw/c/crt0.s)) en `001000 (0200)`: SP, BSS a cero, `main()` |
-| Fin | `exit(código)` o volver de `main`: el código en R0 y HALT |
-| Pila | Desde `160000 (E000)`, el final de los 56 KB de RAM con la SRAM, hacia abajo. Con la RAM de bloques de 8 KB: `--pila 20000` |
-| Enlazado | [sw/c/updp11.ld](../sw/c/updp11.ld): texto, datos de solo lectura, datos y BSS seguidos desde `001000` |
-| Tamaños | `char` 8 bits, `int` y punteros 16, `long` 32 (la palabra alta primero, como en DEC), `long long` 64 |
-| Llamadas | Argumentos en la pila; resultado en R0 (R0:R1 en 32 bits, la alta en R0); la función conserva R2–R5 |
-| Símbolos | Los de C llevan `_` delante en ensamblador (`main` es `_main`) |
+| Start | `_start` ([sw/c/crt0.s](../sw/c/crt0.s)) at `001000 (0200)`: SP, BSS to zero, `main()` |
+| End | `exit(code)` or returning from `main`: the code in R0 and HALT |
+| Stack | From `160000 (E000)`, the end of the 56 KB of RAM with the SRAM, downwards. With the 8 KB block RAM: `--stack 20000` |
+| Linking | [sw/c/updp11.ld](../sw/c/updp11.ld): text, read-only data, data and BSS one after another from `001000` |
+| Sizes | `char` 8 bits, `int` and pointers 16, `long` 32 (high word first, as at DEC), `long long` 64 |
+| Calls | Arguments on the stack; result in R0 (R0:R1 for 32 bits, the high word in R0); the function preserves R2–R5 |
+| Symbols | C symbols get a leading `_` in assembler (`main` is `_main`) |
 
-**EIS:** por defecto el código usa MUL, DIV, ASH y ASHC (`-m40`). Para un SoC con
-`HAS_EIS = 0`, compilar con `--sin-eis` (`-m10`): multiplicar, dividir y XOR van a rutinas.
-La libc se compila en las dos variantes (`sw/c/build/eis`, `sw/c/build/sineis`), sola, la
-primera vez que hace falta.
+**EIS:** by default the code uses MUL, DIV, ASH and ASHC (`-m40`). For a SoC with
+`HAS_EIS = 0`, compile with `--no-eis` (`-m10`): multiply, divide and XOR go to routines. The
+libc is built in both variants (`sw/c/build/eis`, `sw/c/build/noeis`), on its own, the first
+time it is needed.
 
-**Coma flotante:** el core no tiene FPU; siempre se compila con `-msoft-float`. La coma
-flotante por software de libgcc está, pero **todavía no se ha probado**.
+**Floating point:** the core has no FPU; code is always compiled with `-msoft-float`. libgcc's
+software floating point is there, but **has not been tested yet**.
 
-**Ensamblador:** el de GNU (`pdp11-aout-as`), con su sintaxis: `$` para inmediatos (`mov
-$1,r0`), `@$a` para absolutos, números con `0` delante en octal, comentarios con `/`. No es
-la sintaxis de `tools/asm11.py` (estilo MACRO-11).
+**Assembler:** GNU's (`pdp11-aout-as`), with its syntax: `$` for immediates (`mov $1,r0`),
+`@$a` for absolute addresses, numbers with a leading `0` in octal, comments with `/`. It is
+not the syntax of `tools/asm11.py` (MACRO-11 style).
 
-## 4. La libc
+## 4. The libc
 
-Escrita para el proyecto, pequeña y sin dependencias ([sw/c/include/](../sw/c/include/),
+Written for the project, small and with no dependencies ([sw/c/include/](../sw/c/include/),
 [sw/c/lib/](../sw/c/lib/)):
 
-| Cabecera | Qué hay |
+| Header | Contents |
 |---|---|
-| `stdio.h` | `putchar`, `getchar`, `puts`, `fputs_con`, `gets_s` (con eco y retroceso), `printf`, `sprintf`, `snprintf`, `vprintf`, `vsnprintf`. Por la consola DL11, por sondeo; `"\n"` sale como CR LF |
+| `stdio.h` | `putchar`, `getchar`, `puts`, `fputs_con`, `gets_s` (with echo and backspace), `printf`, `sprintf`, `snprintf`, `vprintf`, `vsnprintf`. Through the DL11 console, by polling; `"\n"` goes out as CR LF |
 | `string.h` | `memcpy`, `memmove`, `memset`, `memcmp`, `memchr`, `strlen`, `strcpy`, `strncpy`, `strcat`, `strcmp`, `strncmp`, `strchr`, `strrchr` |
 | `stdlib.h` | `exit`, `abort`, `abs`, `labs`, `atoi`, `atol`, `strtol`, `strtoul`, `rand`, `srand` |
-| `sd.h` | Tarjeta SD por el SPI de la biblioteca: `sd_init(&SPI0_CSR, SPI_CS0)`, `sd_read(bloque, buf)`, `sd_write(bloque, buf)` (§4.1) |
-| `updp11.h` | `PSW`, `set_vector`, `spl`, `cpu_wait`, `cpu_halt`, `INTERRUPCION`; incluye `updp11_soc.h`, generado por [tools/socgen.py](../tools/socgen.py) ([socgen.md](socgen.md)) con los registros y vectores del SoC (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`, `VEC_CLOCK`…). Para otro SoC: `cc.py --soc DIR` |
-| `stdint.h`, `stddef.h`, `stdarg.h` | Los de GCC |
+| `sd.h` | SD card through the library's SPI: `sd_init(&SPI0_CSR, SPI_CS0)`, `sd_read(block, buf)`, `sd_write(block, buf)` (§4.1) |
+| `updp11.h` | `PSW`, `set_vector`, `spl`, `cpu_wait`, `cpu_halt`, `INTERRUPT`; includes `updp11_soc.h`, generated by [tools/socgen.py](../tools/socgen.py) ([socgen.md](socgen.md)) with the SoC's registers and vectors (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`, `VEC_CLOCK`…). For another SoC: `cc.py --soc DIR` |
+| `stdint.h`, `stddef.h`, `stdarg.h` | GCC's |
 
-`printf`: `%d %i %u %o %x %X %c %s %p %%`, con `l` (long), ancho, `-` y `0`; sin coma
-flotante. No hay `malloc` ni ficheros.
+`printf`: `%d %i %u %o %x %X %c %s %p %%`, with `l` (long), width, `-` and `0`; no floating
+point. There is no `malloc` and there are no files.
 
-### 4.1 Tarjeta SD
+### 4.1 SD card
 
-[sw/c/include/sd.h](../sw/c/include/sd.h), [sw/c/lib/sd.c](../sw/c/lib/sd.c) y
-[sw/c/lib/sdspi.s](../sw/c/lib/sdspi.s): la tarjeta en modo SPI, por el SPI de la biblioteca
-([soc.md](soc.md) §8.3), en un SoC generado que lo tenga ([socgen.md](socgen.md)):
+[sw/c/include/sd.h](../sw/c/include/sd.h), [sw/c/lib/sd.c](../sw/c/lib/sd.c) and
+[sw/c/lib/sdspi.s](../sw/c/lib/sdspi.s): the card in SPI mode, through the library's SPI
+([soc.md](soc.md) §8.3), on a generated SoC that has one ([socgen.md](socgen.md)):
 
 ```c
 #include <sd.h>
 static uint8_t buf[512];
 
-int t = sd_init(&SPI0_CSR, SPI_CS0);    /* SD_SDHC (2), SD_SDSC (1) o un error < 0 */
-if (t > 0 && sd_read(0, buf) == 0) ...  /* bloque 0 */
+int t = sd_init(&SPI0_CSR, SPI_CS0);    /* SD_SDHC (2), SD_SDSC (1) or an error < 0 */
+if (t > 0 && sd_read(0, buf) == 0) ...  /* block 0 */
 sd_write(1, buf);
 ```
 
-- **`sd_init(spi_csr, cs)`**: el CSR del SPI y el bit de CS de la tarjeta; las demás rutinas
-  usan los de la última `sd_init`. Es una macro de `sd_init_clk(spi_csr, cs, clk_hz)` con
-  `UPDP11_CLK_HZ`, el reloj del SoC: con él pone el SPI a 400 kHz como mucho para
-  inicializar y a 25 MHz como mucho después.
-- **Tarjetas**: SDHC/SDXC (dirección en bloques) y SDSC (en bytes; pone bloques de 512 con
-  CMD16). Bloques de 512 bytes, de uno en uno; sin interrupciones.
-- **Errores**: `SD_ERR_NOCARD` (no responde), `SD_ERR_VOLT` (CMD8), `SD_ERR_INIT` (no termina
-  de inicializarse en ~1 s), `SD_ERR_CMD`, `SD_ERR_TOKEN` (no llega el bloque),
+- **`sd_init(spi_csr, cs)`**: the SPI CSR and the card's CS bit; the other routines use those
+  of the last `sd_init`. It is a macro for `sd_init_clk(spi_csr, cs, clk_hz)` with
+  `UPDP11_CLK_HZ`, the SoC clock: with it, it sets the SPI to at most 400 kHz to initialize
+  and at most 25 MHz afterwards.
+- **Cards**: SDHC/SDXC (block addressing) and SDSC (byte addressing; it sets 512-byte blocks
+  with CMD16). 512-byte blocks, one at a time; no interrupts.
+- **Errors**: `SD_ERR_NOCARD` (no answer), `SD_ERR_VOLT` (CMD8), `SD_ERR_INIT` (does not
+  finish initializing within ~1 s), `SD_ERR_CMD`, `SD_ERR_TOKEN` (the block does not arrive),
   `SD_ERR_WRITE`, `SD_ERR_NOINIT`.
-- El bucle de los 512 bytes va en ensamblador (`sdspi.s`); el resto, en C.
-- No hay sistema de ficheros: bloques sin más.
+- The 512-byte loop is in assembler (`sdspi.s`); the rest, in C.
+- There is no file system: just blocks.
 
-Pruebas `sd_hc` y `sd_sc` ([sim/sd_check.py](../sim/sd_check.py)): el programa
-[sim/tests_soc/sd.c](../sim/tests_soc/sd.c), en un SoC generado con un SPI
-([sim/socs/sd.toml](../sim/socs/sd.toml)), contra el modelo de tarjeta
-[sim/tb/sdcard_model.v](../sim/tb/sdcard_model.v), SDHC y SDSC: inicializa, lee un bloque sin
-escribir, escribe dos y los vuelve a leer.
+Tests `sd_hc` and `sd_sc` ([sim/sd_check.py](../sim/sd_check.py)): the program
+[sim/tests_soc/sd.c](../sim/tests_soc/sd.c), on a generated SoC with an SPI
+([sim/socs/sd.toml](../sim/socs/sd.toml)), against the card model
+[sim/tb/sdcard_model.v](../sim/tb/sdcard_model.v), SDHC and SDSC: it initializes, reads an
+unwritten block, writes two and reads them back.
 
-### 4.2 Interrupciones en C
+### 4.2 Interrupts in C
 
-GCC no tiene atributo `interrupt` para el PDP-11;
-`INTERRUPCION(nombre, funcion)` crea la entrada en ensamblador (guarda R0 y R1, llama a la
-función de C y vuelve con RTI):
+GCC has no `interrupt` attribute for the PDP-11; `INTERRUPT(name, func)` creates the entry
+point in assembler (it saves R0 and R1, calls the C function and returns with RTI):
 
 ```c
 #include <updp11.h>
-volatile unsigned tics;
-void tic(void) { tics++; }               /* no static: solo la llama el ensamblador */
-INTERRUPCION(reloj, tic)
+volatile unsigned ticks;
+void tick(void) { ticks++; }             /* not static: only the assembler calls it */
+INTERRUPT(clock_isr, tick)
 
 int main(void)
 {
-    set_vector(VEC_CLOCK, reloj, 0340);
+    set_vector(VEC_CLOCK, clock_isr, 0340);
     LKS = CSR_IE;
     spl(0);
-    while (tics < 50)
-        cpu_wait();                      /* un segundo */
+    while (ticks < 50)
+        cpu_wait();                      /* one second */
     return 0;
 }
 ```
 
-## 5. Correcciones a GCC
+## 5. Fixes to GCC
 
-El destino PDP-11 de GCC 16.2 generaba código incorrecto en seis casos. Los encontraron la
-prueba `gcc` (§6), al comparar con el modelo, y la SD (§4.1). Los parches están en
-[tools/toolchain/patches/](../tools/toolchain/patches/) y `build.sh` los aplica:
+GCC 16.2's PDP-11 target generated wrong code in six cases. They were found by the `gcc` test
+(§6), when comparing with the model, and by the SD card (§4.1). The patches are in
+[tools/toolchain/patches/](../tools/toolchain/patches/) and `build.sh` applies them:
 
-1. **`gcc-pdp11-mulhisi3.patch`**: multiplicación de 16 × 16 bits con resultado de 32
-   (`(long)a * b`, y la multiplicación de 32 bits que se construye con ella). `MUL src,R`
-   con R par multiplica el contenido de R, pero GCC dejaba el multiplicando en R+1. Ahora
-   lo copia a R.
-2. **`gcc-pdp11-lshr-zero.patch`**: desplazamiento lógico a la derecha con cuenta variable.
-   Se hacía como «1 a la derecha y luego `n − 1` aritmético», y con `n = 0` perdía el bit 0
+1. **`gcc-pdp11-mulhisi3.patch`**: 16 × 16-bit multiplication with a 32-bit result
+   (`(long)a * b`, and the 32-bit multiplication built on it). `MUL src,R` with an even R
+   multiplies the contents of R, but GCC left the multiplicand in R+1. Now it copies it to R.
+2. **`gcc-pdp11-lshr-zero.patch`**: logical right shift with a variable count. It was done as
+   "1 to the right and then `n − 1` arithmetic", and with `n = 0` it lost bit 0
    (`x >> 0 ≠ x`).
-3. **`gcc-pdp11-cmp-sign.patch`**: comparaciones con signo de 32 y 64 bits. Con las palabras
-   altas iguales, el salto con signo miraba una comparación con signo de las palabras bajas
-   (`0x00008000 < 1` daba cierto). Ahora, tras las palabras bajas, N y V reflejan la
-   comparación sin signo, la correcta.
-4. **`gcc-pdp11-shift-qi.patch`**: desplazamientos de bytes (`char`) a la derecha con `ASH`.
-   El lógico desplazaba a la izquierda (`ASH` con la cuenta sin negar): `(x & 0x40) >> 6`
-   daba 0, y GCC borraba luego el código que dependía de ello (`hc = (ocr & 0x40) != 0` no
-   llegaba a guardarse). El aritmético extendía el byte con ceros, y un `signed char`
-   negativo perdía el signo.
-5. **`gcc-pdp11-word-field.patch`**: campos de bits en valores de 32 bits
-   (`extract_bit_field`, `store_bit_field`, en `expmed.cc`). Para quedarse con la palabra
-   del campo, GCC supone que bits y palabras se numeran en el mismo orden; en el PDP-11 los
-   bits van desde el bajo y las palabras desde la alta (es el único destino así), y
-   `(a & 64L) != 0` miraba el bit 6 de la palabra alta. Ahora la palabra se cuenta en orden
-   de memoria.
-6. **`gcc-pdp11-mov-overlap.patch`**: cargar un valor de 32 o 64 bits en registros desde
-   memoria direccionada por el primero de ellos. Con `long *p` en R0, `return *p` salía
-   `mov (r0),r0` y `mov 02(r0),r1`: la palabra alta machacaba el puntero. Ahora se carga
-   antes la palabra baja.
+3. **`gcc-pdp11-cmp-sign.patch`**: signed 32- and 64-bit comparisons. With equal high words,
+   the signed branch looked at a signed comparison of the low words (`0x00008000 < 1` was
+   true). Now, after the low words, N and V reflect the unsigned comparison, the correct one.
+4. **`gcc-pdp11-shift-qi.patch`**: right shifts of bytes (`char`) with `ASH`. The logical one
+   shifted left (`ASH` with the count not negated): `(x & 0x40) >> 6` gave 0, and GCC then
+   deleted the code that depended on it (`hc = (ocr & 0x40) != 0` was never stored). The
+   arithmetic one zero-extended the byte, and a negative `signed char` lost its sign.
+5. **`gcc-pdp11-word-field.patch`**: bit fields in 32-bit values (`extract_bit_field`,
+   `store_bit_field`, in `expmed.cc`). To pick the word holding the field, GCC assumes bits
+   and words are numbered in the same order; on the PDP-11 bits count from the low end and
+   words from the high one (it is the only target like that), and `(a & 64L) != 0` looked at
+   bit 6 of the high word. Now the word is counted in memory order.
+6. **`gcc-pdp11-mov-overlap.patch`**: loading a 32- or 64-bit value into registers from memory
+   addressed by the first of them. With `long *p` in R0, `return *p` came out as
+   `mov (r0),r0` and `mov 02(r0),r1`: the high word clobbered the pointer. Now the low word is
+   loaded first.
 
-Los parches 2 y 3 rompían la división de 32 bits de libgcc. Además, la libgcc del destino no
-trae algunas rutinas que GCC llama sin EIS (`__mulhi3`, `__mulsi3`, `__divhi3`, `__modhi3`,
-`__xorhi3`, `__xorsi3`): están en la libc ([sw/c/lib/arith.c](../sw/c/lib/arith.c),
+Patches 2 and 3 broke libgcc's 32-bit division. Besides, the target's libgcc lacks some
+routines that GCC calls without EIS (`__mulhi3`, `__mulsi3`, `__divhi3`, `__modhi3`,
+`__xorhi3`, `__xorsi3`): they are in the libc ([sw/c/lib/arith.c](../sw/c/lib/arith.c),
 [sw/c/lib/xor.s](../sw/c/lib/xor.s)).
 
-## 6. Pruebas
+## 6. Tests
 
-`python sim/run.py gcc` ([sim/c_check.py](../sim/c_check.py)) compila, con y sin EIS:
-- un programa generado con unas 550 operaciones al azar de 8, 16 y 32 bits, con y sin signo
-  (aritmética, desplazamientos con cuenta variable y constante, lógicas, comparaciones,
-  pruebas de un bit y `long` leídos y escritos por puntero), con lo esperado calculado en
+`python sim/run.py gcc` ([sim/c_check.py](../sim/c_check.py)) compiles, with and without EIS:
+- a generated program with about 550 random 8-, 16- and 32-bit operations, signed and unsigned
+  (arithmetic, shifts with variable and constant counts, logic, comparisons, single-bit tests
+  and `long` values read and written through pointers), with the expected results computed in
   Python;
-- [sw/c/tests/libc.c](../sw/c/tests/libc.c): `printf`, `sprintf`, cadenas, `strtol`.
+- [sw/c/tests/libc.c](../sw/c/tests/libc.c): `printf`, `sprintf`, strings, `strtol`.
 
-Cada programa se ejecuta en el modelo ISA (sin EIS, en un modelo sin EIS) y en el core, en
-lockstep con el modelo, y tiene que acabar con `exit 0`.
+Each program runs on the ISA model (without EIS, on a model without EIS) and on the core, in
+lockstep with the model, and has to end with `exit 0`.
 
-**En la placa** pasan los dos programas en las dos variantes, y los ejemplos dan lo esperado.
-`reloj.c` cuenta 250 tics en 5 segundos.
+**On the board** both programs pass in both variants, and the examples give the expected
+results. `clock.c` counts 250 ticks in 5 seconds.

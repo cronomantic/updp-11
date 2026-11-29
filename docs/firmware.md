@@ -1,107 +1,110 @@
-# uPDP-11 — Firmware de la Xyloni
+# uPDP-11 — Xyloni firmware
 
-El micro de la Xyloni (fase 9, [plan.md](plan.md)) arranca solo: la ROM copia el firmware de
-la flash de configuración a la RAM y lo ejecuta ([soc.md](soc.md) §8.9). El firmware, en
-[sw/firmware/](../sw/firmware/), en ensamblador (`asm11`), lleva la **consola** en la pantalla
-y el teclado, y el **BASIC** ([basic.md](basic.md)).
+*[Español](es/firmware.md)*
+
+The Xyloni micro (phase 9, [plan.md](plan.md)) boots on its own: the ROM copies the firmware
+from the configuration flash to RAM and runs it ([soc.md](soc.md) §8.9). The firmware, in
+[sw/firmware/](../sw/firmware/), written in assembler (`asm11`), provides the **console** on
+the screen and keyboard, and the **BASIC** ([basic.md](basic.md)).
 
 ```
-python tools/flash.py grabar sw/firmware/firmware.s --arrancar
+python tools/flash.py program sw/firmware/firmware.s --boot
 ```
 
-Al arrancar entra en el BASIC.
+On boot it enters BASIC.
 
-## 1. Memoria
+## 1. Memory
 
-| Direcciones | Uso |
+| Addresses | Use |
 |---|---|
-| `000000`–`000777` | vectores (EMT en 30; errores de bus e instrucciones ilegales, a mensajes del BASIC) |
-| `001000`– | el firmware: consola (unos 3 KB) y BASIC (unos 8 KB) |
-| tras el firmware – `157777` | el programa de BASIC, sus variables y cadenas, y la pila ([basic.md](basic.md) §6) |
-| `160000`–`167777` | la pantalla (VGA, [soc.md](soc.md) §8.6) |
+| `000000`–`000777` | vectors (EMT at 30; bus errors and illegal instructions, to BASIC messages) |
+| `001000`– | the firmware: console (about 3 KB) and BASIC (about 8 KB) |
+| after the firmware – `157777` | the BASIC program, its variables and strings, and the stack ([basic.md](basic.md) §6) |
+| `160000`–`167777` | the screen (VGA, [soc.md](soc.md) §8.6) |
 
-## 2. Caracteres
+## 2. Characters
 
-El juego de caracteres es el de la fuente ([soc.md](soc.md) §8.6): ASCII en `20`–`7E`, las
-letras del español en `10`–`1F` (á é í ó ú ñ Ñ ü ¿ ¡ ª º ç Ç € π), `7F` bloque y semigráficos
-en `80`–`FF`. Al escribir, **`00`–`0F` son órdenes**; los glifos de esos códigos (flechas,
-palos) se escriben con el literal `0F`. Las mayúsculas acentuadas no están: se escriben sin
-tilde.
+The character set is the font's ([soc.md](soc.md) §8.6): ASCII in `20`–`7E`, the Spanish
+letters in `10`–`1F` (á é í ó ú ñ Ñ ü ¿ ¡ ª º ç Ç € π), `7F` block and semigraphics in
+`80`–`FF`. When writing, **`00`–`0F` are commands**; the glyphs of those codes (arrows, card
+suits) are written with the `0F` literal. Accented capitals are not available: they are
+written without the accent.
 
-| Código | Orden | Tecla |
+| Code | Command | Key |
 |---|---|---|
-| `00` | nada | |
-| `01` | cursor arriba | ↑ |
-| `02` | cursor abajo (en la última fila, la pantalla sube) | ↓ |
-| `03` | cursor a la izquierda (al principio de una fila, al final de la anterior) | ← |
-| `04` | cursor a la derecha | → |
-| `05` | cursor arriba a la izquierda | Inicio |
-| `06` | color: el byte siguiente es fondo (bits 7–4) y tinta (3–0) | |
-| `07` | pitido (1 kHz, 0,1 s, por el sonido) | |
-| `08` | retroceso: borra a la izquierda (dentro de la línea lógica) | Retroceso |
-| `09` | tabulador: columnas de 8 | Tab |
-| `0A` | nueva línea: columna 0 de la fila siguiente | |
-| `0B` | suprime en el cursor; el resto de la línea lógica se acerca | Supr |
-| `0C` | borra la pantalla | Mayús + Inicio |
-| `0D` | retorno: columna 0 | Intro (en el editor, entrega la línea) |
-| `0E` | inserta un espacio en el cursor (el último carácter se pierde) | Insert |
-| `0F` | literal: el byte siguiente se escribe tal cual | |
+| `00` | nothing | |
+| `01` | cursor up | ↑ |
+| `02` | cursor down (on the last row, the screen scrolls up) | ↓ |
+| `03` | cursor left (at the start of a row, to the end of the previous one) | ← |
+| `04` | cursor right | → |
+| `05` | cursor to the top left | Home |
+| `06` | color: the next byte is background (bits 7–4) and ink (3–0) | |
+| `07` | beep (1 kHz, 0.1 s, through the sound) | |
+| `08` | backspace: deletes to the left (within the logical line) | Backspace |
+| `09` | tab: 8-column stops | Tab |
+| `0A` | new line: column 0 of the next row | |
+| `0B` | delete at the cursor; the rest of the logical line moves closer | Delete |
+| `0C` | clear the screen | Shift + Home |
+| `0D` | carriage return: column 0 | Enter (in the editor, submits the line) |
+| `0E` | insert a space at the cursor (the last character is lost) | Insert |
+| `0F` | literal: the next byte is written as is | |
 
-Colores: los 16 de la paleta ([soc.md](soc.md) §8.6); al arrancar, blanco (15) sobre azul (1),
+Colors: the 16 of the palette ([soc.md](soc.md) §8.6); on boot, white (15) on blue (1),
 `06 1F`.
 
-**Líneas lógicas**, como en el C64: al escribir más allá de la columna 39, la fila siguiente
-pasa a ser la continuación de la línea (se inserta en blanco, o la pantalla sube si es la
-última). Una línea lógica tiene una o dos filas (80 caracteres); una tercera fila empieza otra
-línea.
+**Logical lines**, as on the C64: when writing past column 39, the next row becomes the
+continuation of the line (a blank one is inserted, or the screen scrolls up if it is the
+last one). A logical line has one or two rows (80 characters); a third row starts another
+line.
 
-## 3. Teclado
+## 3. Keyboard
 
-PS/2 por interrupción, juego 2, con dos distribuciones: **española** (al arrancar) y
-estadounidense (`EMT E_DISTR`). Mayúsculas, Bloq Mayús (solo en las letras: a–z, y ñ, ç en la
-española), Ctrl y AltGr; el teclado numérico da cifras. En la española, AltGr da `\ | @ # ~ €
-[ ] { }` (y `€` con E), y la tilde y la diéresis son muertas: ´ seguido de una vocal da
-á é í ó ú (de una mayúscula, la letra sin tilde), ¨ seguido de u da ü, y seguidas de un espacio
-dan ' y ". Esc o Ctrl+C no se leen como tecla: encienden un indicador (`EMT E_PARAR`). Las
-tablas salen de [tools/keyboard.py](../tools/keyboard.py) (`sw/firmware/keymaps.s`).
+PS/2 by interrupt, set 2, with two layouts: **Spanish** (on boot) and US (`EMT E_LAYOUT`).
+Shift, Caps Lock (only on letters: a–z, plus ñ and ç in the Spanish one), Ctrl and AltGr;
+the numeric keypad gives digits. In the Spanish layout, AltGr gives `\ | @ # ~ € [ ] { }`
+(and `€` with E), and the acute accent and the diaeresis are dead keys: ´ followed by a
+vowel gives á é í ó ú (followed by a capital, the letter without the accent), ¨ followed by
+u gives ü, and followed by a space they give ' and ". Esc or Ctrl+C are not read as a key:
+they set a flag (`EMT E_BREAK`). The tables come from [tools/keyboard.py](../tools/keyboard.py)
+(`sw/firmware/keymaps.s`).
 
-Solo escucha: no enciende los LEDs del teclado (tampoco el de Bloq Mayús).
+Listen-only: it does not turn on the keyboard LEDs (not even Caps Lock's).
 
 ## 4. Editor
 
-A pantalla completa, como el PET o el C64: las teclas se escriben en la pantalla, las flechas
-llevan el cursor a cualquier sitio y Retroceso, Supr e Insert editan; **Intro entrega la línea
-lógica donde está el cursor** (sin los espacios del final), sea la que se acaba de escribir u
-otra que ya estuviera en la pantalla. El cursor, la celda con tinta y fondo cambiados, solo se
-ve mientras se espera una tecla, y parpadea cada medio segundo.
+Full-screen, like the PET or the C64: keys are written on the screen, the arrows take the
+cursor anywhere and Backspace, Delete and Insert edit; **Enter submits the logical line the
+cursor is on** (without the trailing spaces), whether it is the one just typed or another
+one already on the screen. The cursor, the cell with ink and background swapped, is only
+visible while waiting for a key, and blinks every half second.
 
-## 5. Servicios: EMT
+## 5. Services: EMT
 
-Los programas llaman al firmware con `EMT n` ([sw/include/firmware.mac](../sw/include/firmware.mac)).
-Argumentos y resultados en R0 y R1; C = 1 para "no" o error; los demás registros se
-conservan. El vector 30 lo pone el firmware al arrancar, con prioridad 0 (el teclado sigue
-funcionando mientras se espera).
+Programs call the firmware with `EMT n` ([sw/include/firmware.mac](../sw/include/firmware.mac)).
+Arguments and results in R0 and R1; C = 1 for "no" or error; the other registers are
+preserved. Vector 30 is set by the firmware on boot, with priority 0 (the keyboard keeps
+working while waiting).
 
-| EMT | Nombre | Hace |
+| EMT | Name | Does |
 |---|---|---|
-| 0 | `E_PUTC` | escribe el carácter R0 |
-| 1 | `E_GETC` | espera una tecla → R0 (con el cursor) |
-| 2 | `E_TECLA` | R0 = tecla, o C = 1 si no hay (no espera) |
-| 3 | `E_LINEA` | edita hasta Intro y copia la línea a R0 (81 bytes, con un 0 al final) → R0 = longitud |
-| 4 | `E_PUTS` | escribe la cadena terminada en 0 de R0 |
-| 5 | `E_PARAR` | C = 1 si se pulsó Esc o Ctrl+C desde la última vez |
-| 6 | `E_DISTR` | teclado: R0 = 0 español, 1 estadounidense |
-| 7 | `E_CURSOR` | cursor a la fila R0 (0–29), columna R1 (0–39); C = 1 si se sale |
-| 10 | `E_DONDE` | R0 = fila, R1 = columna del cursor |
+| 0 | `E_PUTC` | writes the character R0 |
+| 1 | `E_GETC` | waits for a key → R0 (with the cursor) |
+| 2 | `E_KEY` | R0 = key, or C = 1 if there is none (does not wait) |
+| 3 | `E_LINE` | edits until Enter and copies the line to R0 (81 bytes, with a 0 at the end) → R0 = length |
+| 4 | `E_PUTS` | writes the zero-terminated string at R0 |
+| 5 | `E_BREAK` | C = 1 if Esc or Ctrl+C was pressed since the last time |
+| 6 | `E_LAYOUT` | keyboard: R0 = 0 Spanish, 1 US |
+| 7 | `E_CURSOR` | cursor to row R0 (0–29), column R1 (0–39); C = 1 if out of range |
+| 10 | `E_WHERE` | R0 = row, R1 = column of the cursor |
 
-Un EMT desconocido vuelve con C = 1.
+An unknown EMT returns with C = 1.
 
-## 6. Pruebas
+## 6. Tests
 
-Prueba `firmware` ([sim/tb/tb_firmware.v](../sim/tb/tb_firmware.v),
-[sim/firmware_check.py](../sim/firmware_check.py)): el SoC de la placa arranca el firmware
-desde el modelo de flash; un teclado PS/2 modelado teclea (con la distribución española)
-órdenes PRINT y se compara la pantalla, fila a fila, con lo esperado: ñ y é (tilde muerta), !
-y @ (Mayúsculas y AltGr), edición con flechas y Supr, una línea de 45 caracteres (dos filas
-enlazadas), Mayúsculas y Bloq Mayús, y los colores. La prueba `basic` ([basic.md](basic.md)
-§7) prueba el BASIC en un modelo en Python, mucho más deprisa.
+Test `firmware` ([sim/tb/tb_firmware.v](../sim/tb/tb_firmware.v),
+[sim/firmware_check.py](../sim/firmware_check.py)): the board SoC boots the firmware from
+the flash model; a modelled PS/2 keyboard types (with the Spanish layout) PRINT commands
+and the screen is compared, row by row, with the expected one: ñ and é (dead accent), ! and
+@ (Shift and AltGr), editing with the arrows and Delete, a 45-character line (two linked
+rows), Shift and Caps Lock, and the colors. The `basic` test ([basic.md](basic.md) §7) tests
+BASIC on a Python model, much faster.
