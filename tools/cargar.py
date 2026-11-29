@@ -121,7 +121,7 @@ class Monitor:
 def assemble(path):
     asm = Assembler()
     try:
-        words, _ = asm.run(open(path, encoding="utf-8").read())
+        words, _ = asm.run(open(path, encoding="utf-8").read(), path)
     except AsmError as e:
         raise LoadError(f"{path}: {e}")
     return words, asm.entry

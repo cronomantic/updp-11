@@ -1,0 +1,155 @@
+# uPDP-11 — Generador de SoCs
+
+[tools/socgen.py](../tools/socgen.py) monta un SoC a partir de una descripción en TOML.
+De una descripción salen:
+
+| Salida | Para qué |
+|---|---|
+| Verilog del SoC | el módulo entero: CPU, depurador, memoria, decodificador, periféricos e interrupciones |
+| `updp11_soc.h` | registros, vectores y bits para C (lo incluye `updp11.h`) |
+| `updp11_soc.mac` | los mismos símbolos para asm11 (`.include "updp11_soc.mac"`) |
+| `updp11_soc.inc` | los mismos para GNU as (`.include "updp11_soc.inc"`) |
+| página Markdown | mapa de memoria, interrupciones, registros y pines |
+
+El top de cada placa (PLL, reset, pines, LEDs) sigue escrito a mano: instancia el módulo
+generado y conecta sus puertos.
+
+**Notación:** direcciones en octal, con el hexadecimal entre paréntesis.
+
+## 1. Uso
+
+```
+python tools/socgen.py socs/pdp11_clasico.toml              # genera todas las salidas
+python tools/socgen.py socs/pdp11_clasico.toml --comprobar  # falla si lo generado no está al día
+python tools/socgen.py socs/pdp11_clasico.toml --fuentes    # ficheros RTL que necesita el SoC
+```
+
+Lo generado se guarda en el repositorio, para que la simulación y Efinity no dependan de
+ejecutar el generador; la prueba `socgen` comprueba que está al día. No se edita a mano:
+se cambia la descripción y se vuelve a generar.
+
+El perfil clásico ([socs/pdp11_clasico.toml](../socs/pdp11_clasico.toml)) es el SoC de la
+Xyloni. Genera [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v), las cabeceras de
+[sw/c/include](../sw/c/include/) y [sw/include/updp11_soc.mac](../sw/include/updp11_soc.mac),
+y [docs/socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
+
+## 2. La descripción
+
+```toml
+[soc]
+modulo      = "mi_soc"          # nombre del módulo Verilog
+descripcion = "Mi SoC"
+reloj_hz    = 31250000          # CLK_HZ por defecto
+bloque_es   = 0o176000          # desde aquí, los periféricos sin dirección fija
+vector_libre = 0o300            # desde aquí, sus vectores
+
+[cpu]
+eis      = true                 # MUL, DIV, ASH, ASHC
+reset_pc = 0o172000             # dentro de la ROM
+
+[memoria]
+sram       = true               # HAS_SRAM: RAM en la SRAM serie con caché
+ram_kb     = 8                  # RAM de bloques (sin SRAM)
+cache_kb   = 8                  # caché de la SRAM: 1 a 32 KB
+sram_hasta = 0o160000           # fin de la RAM con SRAM (el resto, E/S y ROM)
+sqi_half   = 1
+
+[rom]
+base    = 0o172000
+kb      = 1
+fichero = "monitor"             # monitor_lo.hex, monitor_hi.hex (tools/mkrom.py)
+
+[consola]
+baudios   = 115200
+depurador = true                # updp11_dbg y el árbitro; sin él, la UART va directa a la DL11
+
+[[dispositivo]]                 # uno por periférico, en este orden
+tipo = "gpio"
+nombre = "botones"              # opcional: prefijo de los símbolos y de los puertos
+bits = 2
+prioridad = 5                   # opcional: BR1 a BR7
+# base = 0o176100, vector = 0o340   # opcionales
+
+[salida]                        # opcional: rutas desde la raíz del repositorio
+verilog = "rtl/soc/mi_soc.v"    # si faltan, junto a la descripción
+c       = "..."
+gnu     = "..."
+asm11   = "..."
+doc     = "..."
+```
+
+Los números van en octal con `0o` delante (sintaxis de TOML). Una clave que el generador no
+conoce es un error, para que una errata no pase desapercibida.
+
+**Siempre están** la CPU (`updp11_core_unified`), la RAM, la ROM y la consola DL11 en
+`177560 (FF70)`, con los vectores `060 (30)` y `064 (34)`, BR4. Con depurador, este comparte
+la UART de la consola y es un segundo maestro del bus. Los pines de la SRAM están siempre
+en la interfaz; con `HAS_SRAM = 0` quedan inactivos.
+
+## 3. Dispositivos
+
+| `tipo` | Qué es | Dirección | Vector, prioridad | Parámetros | Puertos (`n` = nombre) |
+|---|---|---|---|---|---|
+| `kw11l` | reloj de línea KW11-L | `177546 (FF66)` | `100 (40)`, BR6 | `hz` (50) | — |
+| `swr` | interruptores / visualización (los del panel virtual) | `177570 (FF78)` | — | — | — |
+| `gpio` | GPIO (soc.md §8.1) | bloque | flotante, BR4 | `bits` (1–16, 8) | `n_i`, `n_o`, `n_oe` |
+| `timer` | temporizador (§8.2) | bloque | flotante, BR6 | — | `n_out` |
+| `spi` | SPI (§8.3) | bloque | flotante, BR4 | `cs` (1–4, 1) | `n_sck`, `n_mosi`, `n_miso`, `n_cs_n` |
+| `i2c` | I²C (§8.4) | bloque | flotante, BR4 | — | `n_scl_i`, `n_scl_oe`, `n_sda_i`, `n_sda_oe` |
+
+- **Direcciones**: los de DEC van en la suya; los propios, en el bloque desde `bloque_es`,
+  8 bytes cada uno y en el orden de la descripción. Se puede fijar `base`.
+- **Vectores**: los propios, desde `vector_libre`, de 4 en 4, saltando los ocupados. Se
+  puede fijar `vector`.
+- **Nombres por defecto**: `gpio0`, `gpio1`…, `tim0`…, `spi0`…, `i2c0`…; el KW11-L es
+  `lclk` y el registro de interruptores `swr`.
+- **Interrupciones**: a igual prioridad gana la que está antes (la consola primero, luego
+  los dispositivos en orden).
+- El generador comprueba que no se solapan las ventanas (entre sí, con la ROM, la RAM y el
+  PSW en `177776`), que las direcciones están alineadas, que los vectores no se repiten y que
+  `reset_pc` está en la ROM.
+
+## 4. Símbolos
+
+Los de DEC llevan sus nombres (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`,
+`VEC_RX`, `VEC_TX`, `VEC_CLOCK`). Los propios, el nombre del dispositivo en mayúsculas:
+`GPIO0_CSR`, `GPIO0_DIR`, `GPIO0_OUT`, `GPIO0_IN`, `VEC_GPIO0`; `TIM0_CSR`, `TIM0_CSB`,
+`TIM0_CTR`; `SPI0_CSR`, `SPI0_DATA`, `SPI0_DIV`; `I2C0_CSR`, `I2C0_DATA`, `I2C0_DIV`. Los
+bits, por tipo: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS1024`,
+`TIM_OUT`, `TIM_IE`, `TIM_DONE`, `TIM_OVF`; `SPI_CPHA`, `SPI_CPOL`, `SPI_LSB`, `SPI_IE`,
+`SPI_DONE`, `SPI_CS0`…`SPI_CS3`; `I2C_START`, `I2C_STOP`, `I2C_WRITE`, `I2C_READ`,
+`I2C_NAK`, `I2C_RXNAK`, `I2C_IE`, `I2C_DONE`.
+
+En C son macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` es el reloj de la descripción.
+
+```c
+#include <updp11.h>                     /* incluye updp11_soc.h */
+
+GPIO0_DIR = 017;
+GPIO0_OUT = 5;
+TIM0_CSB = UPDP11_CLK_HZ / 1024 / 10;   /* 10 Hz */
+TIM0_CSR = TIM_RUN | TIM_REP | TIM_PS1024;
+```
+
+Con otro SoC, `tools/cc.py --soc DIR` pone el directorio de su `updp11_soc.h` delante del
+del perfil clásico. La libc solo usa la consola, que es igual en todos.
+
+En asm11, `.include "updp11_soc.mac"` lo busca junto al fuente, en los directorios que se
+den (`Assembler(include_dirs)`, `mkrom.build(..., include_dirs)`) y en `sw/include` (el del
+perfil clásico).
+
+## 5. Pruebas
+
+`python sim/run.py socgen` ([sim/socgen_check.py](../sim/socgen_check.py)):
+
+- lo generado desde cada descripción de `socs/` está al día;
+- [sim/socs/completo.toml](../sim/socs/completo.toml): un SoC con todos los periféricos
+  (dos GPIO, uno de 2 bits a BR5, temporizador, SPI con 2 CS e I²C). El programa
+  [sim/tests_soc/perifericos.s](../sim/tests_soc/perifericos.s), en su ROM y con su mapa
+  generado, prueba el GPIO (y su interrupción por cambio), el temporizador (interrupciones,
+  repetición y parada), el SPI en eco en dos modos y una EEPROM I²C
+  ([sim/tb/i2c_eeprom.v](../sim/tb/i2c_eeprom.v)), y que no hubo interrupciones inesperadas;
+- [sim/socs/sindbg.toml](../sim/socs/sindbg.toml): el mismo sin depurador tiene que compilar.
+
+Las pruebas del SoC de siempre (`soc`, `soc_sram`, `soc_dbg`, `diag_irq`, `gcc`…) usan el SoC
+generado desde el perfil clásico.

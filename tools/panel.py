@@ -356,7 +356,7 @@ class Panel:
         import asm11
         asm = asm11.Assembler()
         try:
-            asm.run(open(path, encoding="utf-8").read())
+            asm.run(open(path, encoding="utf-8").read(), path)
         except Exception as e:                  # noqa: BLE001
             messagebox.showerror("Ensamblador", str(e))
             return

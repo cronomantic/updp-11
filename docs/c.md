@@ -81,7 +81,7 @@ Escrita para el proyecto, pequeña y sin dependencias ([sw/c/include/](../sw/c/i
 | `stdio.h` | `putchar`, `getchar`, `puts`, `fputs_con`, `gets_s` (con eco y retroceso), `printf`, `sprintf`, `snprintf`, `vprintf`, `vsnprintf`. Por la consola DL11, por sondeo; `"\n"` sale como CR LF |
 | `string.h` | `memcpy`, `memmove`, `memset`, `memcmp`, `memchr`, `strlen`, `strcpy`, `strncpy`, `strcat`, `strcmp`, `strncmp`, `strchr`, `strrchr` |
 | `stdlib.h` | `exit`, `abort`, `abs`, `labs`, `atoi`, `atol`, `strtol`, `strtoul`, `rand`, `srand` |
-| `updp11.h` | Registros del SoC (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`, `PSW`), `set_vector`, `spl`, `cpu_wait`, `cpu_halt`, `INTERRUPCION` |
+| `updp11.h` | `PSW`, `set_vector`, `spl`, `cpu_wait`, `cpu_halt`, `INTERRUPCION`; incluye `updp11_soc.h`, generado por [tools/socgen.py](../tools/socgen.py) ([socgen.md](socgen.md)) con los registros y vectores del SoC (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`, `VEC_CLOCK`…). Para otro SoC: `cc.py --soc DIR` |
 | `stdint.h`, `stddef.h`, `stdarg.h` | Los de GCC |
 
 `printf`: `%d %i %u %o %x %X %c %s %p %%`, con `l` (long), ancho, `-` y `0`; sin coma

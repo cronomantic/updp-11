@@ -148,6 +148,16 @@ def post_intr():
     return intr_check.check(BUILD)
 
 
+def prep_socgen():
+    import socgen_check
+    return socgen_check.gen(BUILD)
+
+
+def post_socgen():
+    import socgen_check
+    return socgen_check.check(BUILD)
+
+
 def post_cargar():
     import cargar_check
     return cargar_check.check()
@@ -210,10 +220,10 @@ TESTS = {
               ["-Ptb_updp11_spi.NCS=1"]),
     "spi_4": ("tb_updp11_spi", ["rtl/periph/updp11_spi.v", "sim/tb/tb_updp11_spi.v"], None,
               ["-Ptb_updp11_spi.NCS=4"]),
-    "i2c": ("tb_updp11_i2c", ["rtl/periph/updp11_i2c.v", "sim/tb/tb_updp11_i2c.v"], None, []),
-    "i2c_div0": ("tb_updp11_i2c", ["rtl/periph/updp11_i2c.v", "sim/tb/tb_updp11_i2c.v"], None,
+    "i2c": ("tb_updp11_i2c", ["rtl/periph/updp11_i2c.v", "sim/tb/i2c_eeprom.v", "sim/tb/tb_updp11_i2c.v"], None, []),
+    "i2c_div0": ("tb_updp11_i2c", ["rtl/periph/updp11_i2c.v", "sim/tb/i2c_eeprom.v", "sim/tb/tb_updp11_i2c.v"], None,
                  ["-Ptb_updp11_i2c.DIV=0"]),
-    "i2c_stretch": ("tb_updp11_i2c", ["rtl/periph/updp11_i2c.v", "sim/tb/tb_updp11_i2c.v"], None,
+    "i2c_stretch": ("tb_updp11_i2c", ["rtl/periph/updp11_i2c.v", "sim/tb/i2c_eeprom.v", "sim/tb/tb_updp11_i2c.v"], None,
                     ["-Ptb_updp11_i2c.STRETCH=2000"]),
     "sdspi_hc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=1"]),
     "sdspi_sc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=0"]),
@@ -245,6 +255,9 @@ TESTS = {
     # La misma con una caché de 1 KB (más fallos)
     "soc_sram_1k": ("tb_soc_pdp11", SOC_SRC, prep_soc,
                     ["-Ptb_soc_pdp11.HAS_SRAM=1", "-Ptb_soc_pdp11.CACHE_KB=1"], post_soc),
+    # Generador de SoCs: lo generado está al día y un SoC con todos los periféricos
+    # (sim/socs/completo.toml) pasa sim/tests_soc/perifericos.s
+    "socgen": ("tb_soc_perif", None, prep_socgen, [], post_socgen),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
@@ -274,9 +287,16 @@ def run(name):
     os.makedirs(BUILD, exist_ok=True)
     if top is None:                     # prueba solo en Python
         return post()
+    # La preparación va antes de compilar: puede generar fuentes (socgen)
+    args = prep() if prep else []
+    if args is None:
+        return False
     out = os.path.join(BUILD, name + ".vvp")
     cmd = ["iverilog", "-g2005", "-Wall", "-Wno-timescale", "-DSIMULATION",
            "-I", CORE, "-s", top, "-o", out] + extra
+    if srcs is None:                    # fuentes que da la preparación
+        import socgen_check
+        srcs = socgen_check.sources()
     cmd += [os.path.join(ROOT, s) for s in srcs]
     comp = subprocess.run(cmd, capture_output=True, text=True)
     if comp.returncode != 0:
@@ -284,7 +304,6 @@ def run(name):
         return False
     if comp.stderr.strip():
         print(comp.stderr.strip())
-    args = prep() if prep else []
     res = subprocess.run(["vvp", "-n", out] + args, capture_output=True, text=True, cwd=BUILD)
     text = res.stdout.strip()
     print(text)

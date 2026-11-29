@@ -1,6 +1,7 @@
 /* updp11.h - Periféricos del SoC uPDP-11 (perfil PDP-11) para programas en C
  *
  * Ver docs/programar.md §2 y docs/c.md. Direcciones en octal, como en DEC.
+ * Los registros de los periféricos vienen de updp11_soc.h (generado).
  */
 #ifndef UPDP11_H
 #define UPDP11_H
@@ -9,18 +10,10 @@
 
 #define UPDP11_REG(a) (*(volatile uint16_t *)(a))
 
-/* Consola DL11 */
-#define RCSR UPDP11_REG(0177560)        /* 7 DONE, 6 IE */
-#define RBUF UPDP11_REG(0177562)        /* 7-0 carácter; leerlo borra DONE */
-#define XCSR UPDP11_REG(0177564)        /* 7 READY, 6 IE */
-#define XBUF UPDP11_REG(0177566)        /* escribir envía el carácter */
-
-/* Reloj de línea KW11-L: 50 tics por segundo */
-#define LKS UPDP11_REG(0177546)         /* 7 MONITOR (escribir 0 lo borra), 6 IE */
-
-/* Interruptores (al leer) y visualización (al escribir) de la consola */
-#define SWR  UPDP11_REG(0177570)
-#define DISP UPDP11_REG(0177570)
+/* Registros y vectores del SoC: generados por tools/socgen.py desde su
+ * descripción (socs/<nombre>.toml). El del perfil clásico está en sw/c/include;
+ * otro SoC pone el suyo antes en la ruta de inclusión (tools/cc.py --soc). */
+#include <updp11_soc.h>
 
 /* PSW mapeado: prioridad en los bits 7-5, NZVC en 3-0 */
 #define PSW UPDP11_REG(0177776)
@@ -28,11 +21,6 @@
 #define CSR_DONE  0200
 #define CSR_READY 0200
 #define CSR_IE    0100
-
-/* Vectores */
-#define VEC_RX    060
-#define VEC_TX    064
-#define VEC_CLOCK 0100
 
 /* Pone un vector de interrupción o de trap: manejador y PSW (prioridad 7: 0340) */
 static inline void set_vector(uint16_t vec, void (*handler)(void), uint16_t psw)

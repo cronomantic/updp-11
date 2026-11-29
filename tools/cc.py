@@ -92,11 +92,21 @@ def newer(target, sources):
                                              for s in sources)
 
 
-def compile_one(src, obj, cpu, extra=()):
+# Directorios con el updp11_soc.h (y updp11_soc.inc) de otro SoC, delante del
+# del perfil clásico (sw/c/include): --soc
+SOC_DIRS = []
+
+
+def includes(soc=True):
+    dirs = (SOC_DIRS if soc else []) + [os.path.join(SWC, "include")]
+    return [x for d in dirs for x in ("-I", tpath(d))]
+
+
+def compile_one(src, obj, cpu, extra=(), soc=True):
     if src.endswith(".s"):
-        run_tool([tool("as"), "-o", tpath(obj), tpath(src)])
+        run_tool([tool("as"), *includes(soc), "-o", tpath(obj), tpath(src)])
     else:
-        run_tool([tool("gcc"), *CFLAGS, cpu, *extra, "-I", tpath(os.path.join(SWC, "include")),
+        run_tool([tool("gcc"), *CFLAGS, cpu, *extra, *includes(soc),
                   "-c", "-o", tpath(obj), tpath(src)])
 
 
@@ -108,14 +118,14 @@ def library(eis):
     headers = glob.glob(os.path.join(SWC, "include", "*.h"))
     crt0 = os.path.join(d, "crt0.o")
     if newer(crt0, [os.path.join(SWC, "crt0.s")]):
-        compile_one(os.path.join(SWC, "crt0.s"), crt0, cpu)
+        compile_one(os.path.join(SWC, "crt0.s"), crt0, cpu, soc=False)
     srcs = sorted(glob.glob(os.path.join(SWC, "lib", "*.c")) + glob.glob(os.path.join(SWC, "lib", "*.s")))
     lib = os.path.join(d, "libc.a")
     if newer(lib, srcs + headers):
         objs = []
         for s in srcs:
             o = os.path.join(d, os.path.splitext(os.path.basename(s))[0] + ".o")
-            compile_one(s, o, cpu, LIBFLAGS)
+            compile_one(s, o, cpu, LIBFLAGS, soc=False)     # la libc solo usa la consola
             objs.append(o)
         if os.path.isfile(lib):
             os.remove(lib)
@@ -275,7 +285,10 @@ def main(argv=None):
     ap.add_argument("-O", dest="opt", help="optimización (-O0, -O2...; por defecto -Os)")
     ap.add_argument("--entrada", default="", help="modelo: texto para la consola")
     ap.add_argument("-p", "--puerto")
+    ap.add_argument("--soc", action="append", default=[],
+                    help="directorio con el updp11_soc.h de otro SoC (tools/socgen.py)")
     a = ap.parse_args(argv)
+    SOC_DIRS[:] = [os.path.abspath(d) for d in a.soc]
     eis = not a.sin_eis
     stack = int(a.pila, 8) if a.pila else None
     try:

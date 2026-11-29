@@ -15,6 +15,9 @@ Sintaxis
   .blkw n                     n palabras a cero
   .blkb n                     n bytes a cero
   .even                       alinear a palabra
+  .include "fichero"          incluir otro fuente (se busca junto al que lo
+                              incluye, en los directorios dados y en sw/include,
+                              donde está updp11_soc.mac, el mapa del SoC)
   .end [expresión]            fin del programa; la expresión es la dirección de
                               entrada (como en MACRO-11). Lo que sigue se ignora.
 
@@ -28,10 +31,14 @@ Operandos: R0..R7, SP, PC, (R), (R)+, @(R)+, -(R), @-(R), X(R), @X(R),
 
 Uso como módulo:  words, symbols = assemble(texto)   # words: {dirección: palabra}
                   a = Assembler(); words, symbols = a.run(texto); a.entry  # entrada o None
+                  a.run(texto, ruta)   # ruta del fuente, para .include relativo
 Línea de órdenes: python tools/asm11.py fuente.s   (lista dirección: palabra)
 """
+import os
 import re
 import sys
+
+INCLUDE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "sw", "include")
 
 REGS = {f"R{i}": i for i in range(8)}
 REGS.update({"SP": 6, "PC": 7})
@@ -92,7 +99,8 @@ def parse_number(tok):
 
 
 class Assembler:
-    def __init__(self):
+    def __init__(self, include_dirs=()):
+        self.include_dirs = list(include_dirs) + [INCLUDE_DIR]
         self.sym = {}
         self.bytes = {}
         self.entry = None           # dirección de .end, si la hay
@@ -243,18 +251,41 @@ class Assembler:
         raise AsmError(f"instrucción desconocida: {op}")
 
     # -------------------------------------------------------------- pasadas
-    def run(self, text):
+    def expand(self, text, path, depth=0):
+        """Líneas con su origen, sustituyendo cada .include por su fichero."""
+        here = os.path.dirname(os.path.abspath(path)) if path else os.getcwd()
+        name = os.path.basename(path) if path else None
+        out = []
+        for n, raw in enumerate(text.splitlines(), 1):
+            where = f"{name}:{n}" if name else f"línea {n}"
+            m = re.fullmatch(r"\.include\s+(\S)(.+)\1", strip_comment(raw).strip(), re.I)
+            if not m:
+                out.append((where, raw))
+                continue
+            if depth > 8:
+                raise AsmError(f"{where}: .include anidado demasiadas veces")
+            for d in [here] + self.include_dirs:
+                f = os.path.join(d, m.group(2))
+                if os.path.isfile(f):
+                    break
+            else:
+                raise AsmError(f"{where}: no encuentro {m.group(2)}")
+            out += self.expand(open(f, encoding="utf-8").read(), f, depth + 1)
+        return out
+
+    def run(self, text, path=None):
+        lines = self.expand(text, path)
         for self.final in (False, True):
             self.pc = 0
             self.bytes = {}
             self.entry = None
             self.ended = False
-            for n, raw in enumerate(text.splitlines(), 1):
+            for where, raw in lines:
                 line = strip_comment(raw).strip()
                 try:
                     self.line(line)
                 except (AsmError, KeyError, IndexError) as e:
-                    raise AsmError(f"línea {n}: {e}: {raw.strip()}") from None
+                    raise AsmError(f"{where}: {e}: {raw.strip()}") from None
                 if self.ended:
                     break
         return self.words, self.sym
@@ -311,11 +342,11 @@ class Assembler:
             self.instr(op, args)
 
 
-def assemble(text):
-    return Assembler().run(text)
+def assemble(text, path=None):
+    return Assembler().run(text, path)
 
 
 if __name__ == "__main__":
-    words, sym = assemble(open(sys.argv[1], encoding="utf-8").read())
+    words, sym = assemble(open(sys.argv[1], encoding="utf-8").read(), sys.argv[1])
     for a in sorted(words):
         print(f"{a:06o} ({a:04X}): {words[a]:06o} ({words[a]:04X})")

@@ -146,7 +146,9 @@ registros de vídeo, sonido y mandos donde convenga; el PSW mapeado puede desact
 
 [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v): `updp11_core_unified`, decodificador
 `updp11_wb_dec` (`VAR_LAT = 0`: hoy todos los esclavos son de latencia fija) y estos esclavos.
-Todo el mapa está en ese fichero, en parámetros.
+Ese fichero lo **genera** [tools/socgen.py](../tools/socgen.py) desde
+[socs/pdp11_clasico.toml](../socs/pdp11_clasico.toml) ([socgen.md](socgen.md)); el mapa
+generado, en [socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 
 | Rango, octal (hex) | Esclavo | Detalle |
 |---|---|---|

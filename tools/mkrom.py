@@ -14,12 +14,12 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from asm11 import assemble, parse_number  # noqa: E402
+from asm11 import Assembler, parse_number  # noqa: E402
 
 
-def build(src_path, base, words, out_prefix):
+def build(src_path, base, words, out_prefix, include_dirs=()):
     text = open(src_path, encoding="utf-8").read()
-    image, sym = assemble(text)
+    image, sym = Assembler(include_dirs).run(text, src_path)
     rom = [0] * words
     used = 0
     for a, w in image.items():

@@ -10,6 +10,7 @@ Documentación:
 
 - [docs/core.md](docs/core.md) — el core `updp11`: interfaces, pipeline, ALU.
 - [docs/soc.md](docs/soc.md) — el SoC: bus Wishbone, configuraciones Harvard/unificada, mapa de memoria, periféricos.
+- [docs/socgen.md](docs/socgen.md) — generador de SoCs: de una descripción en TOML, el Verilog, las cabeceras para C y ensamblador y la documentación.
 - [docs/plan.md](docs/plan.md) — fases y verificación.
 - [docs/isa.md](docs/isa.md) — arquitectura y juego de instrucciones (visión del programador).
 - [docs/programar.md](docs/programar.md) — programar el sistema: mapa de memoria, periféricos, monitor, ensamblador, carga y ejemplos.
@@ -56,6 +57,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`), contra el modelo de la 23AA02M |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch` | GPIO, temporizador, SPI e I²C de la biblioteca de periféricos (docs/soc.md §8) |
+| `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
 | `gcc` | Programas en C (aritmética de 16 y 32 bits al azar, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/c.md](docs/c.md)) |

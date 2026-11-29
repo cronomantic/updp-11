@@ -74,51 +74,11 @@ module tb_updp11_i2c;
         end
     endtask
 
-    // ---- Esclavo: EEPROM de 256 bytes en la dirección 50
-    reg  [7:0] mem [0:255];
-    reg  [7:0] sh, ptr;
-    reg        rw, first, m_nak;
-    integer    st = 0, bitc = 0, nstart = 0, nstop = 0;
-    localparam [6:0] ADDR = 7'h50;
-
-    always @(negedge sda) if (scl === 1'b1) begin       // START
-        // el flanco de bajada de SCL que cierra el START no es un bit
-        st = 1; bitc = -1; s_sda_low = 0; nstart = nstart + 1;
-    end
-    always @(posedge sda) if (scl === 1'b1) begin       // STOP
-        st = 0; s_sda_low = 0; nstop = nstop + 1;
-    end
-    always @(posedge scl) begin
-        if ((st == 1 || st == 2) && bitc < 8) sh = {sh[6:0], sda};
-        else if (st == 3 && bitc == 8) m_nak = sda;
-    end
-    always @(negedge scl) if (st != 0) begin
-        bitc = bitc + 1;
-        if (bitc == 8) begin                            // fase del ACK
-            if (st == 1) begin
-                if (sh[7:1] == ADDR) begin s_sda_low = 1; rw = sh[0]; first = 1; end
-                else st = 0;                            // no es para mí: NACK
-            end else if (st == 2) begin
-                if (first) ptr = sh; else begin mem[ptr] = sh; ptr = ptr + 1; end
-                first = 0;
-                s_sda_low = 1;
-            end else
-                s_sda_low = 0;                          // suelta: ACK del maestro
-        end else if (bitc == 9) begin
-            bitc = 0;
-            if (st == 1) st = rw ? 3 : 2;
-            else if (st == 3 && m_nak) st = 0;
-            if (st == 3) begin
-                sh = mem[ptr]; ptr = ptr + 1;
-                s_sda_low = !sh[7];
-            end else
-                s_sda_low = 0;
-        end else if (st == 3)
-            s_sda_low = !sh[7 - bitc];
-        if (STRETCH > 0) begin
-            s_scl_low = 1; #(STRETCH) s_scl_low = 0;
-        end
-    end
+    // ---- Esclavo: EEPROM de 256 bytes en la dirección 50 (i2c_eeprom.v)
+    wire s_scl_w, s_sda_w;
+    i2c_eeprom #(.ADDR(7'h50), .STRETCH(STRETCH)) eep (
+        .scl(scl), .sda(sda), .scl_low(s_scl_w), .sda_low(s_sda_w));
+    always @* begin s_scl_low = s_scl_w; s_sda_low = s_sda_w; end
 
     // SCL a 1: al menos dos cuartos de periodo
     integer cyc_n = 0, t_hi = 0, short_hi = 0;
@@ -131,7 +91,6 @@ module tb_updp11_i2c;
     reg [7:0]  b;
 
     initial begin
-        for (i = 0; i < 256; i = i + 1) mem[i] = 8'hEE;
         repeat (3) @(posedge clk);
         @(negedge clk) rst = 0;
 
@@ -149,12 +108,12 @@ module tb_updp11_i2c;
         end
         check(scl && sda, "bus libre tras STOP");
         for (i = 0; i < 5; i = i + 1)
-            check(mem[8'h20 + i] == 8'h31 + i * 8'h11, "dato escrito en la EEPROM");
-        check(mem[8'h25] == 8'hEE && mem[8'h1F] == 8'hEE, "solo esos bytes");
+            check(eep.mem[8'h20 + i] == 8'h31 + i * 8'h11, "dato escrito en la EEPROM");
+        check(eep.mem[8'h25] == 8'hEE && eep.mem[8'h1F] == 8'hEE, "solo esos bytes");
 
         // Leer 5 bytes desde 20 (puntero y START repetido)
-        for (i = 0; i < 5; i = i + 1) mem[8'h20 + i] = 8'h80 ^ (i * 8'h35);
-        ns0 = nstart; np0 = nstop;
+        for (i = 0; i < 5; i = i + 1) eep.mem[8'h20 + i] = 8'h80 ^ (i * 8'h35);
+        ns0 = eep.nstart; np0 = eep.nstop;
         send(8'hA0, START);
         send(8'h20, 0);
         send(8'hA1, START);  check(!(csr & RXNAK), "ACK a la dirección de lectura");
@@ -167,7 +126,7 @@ module tb_updp11_i2c;
                 $display("ERROR: leído %h en %h, esperado %h", d[7:0], 8'h20 + i, b);
             end
         end
-        check(nstart == ns0 + 2 && nstop == np0 + 1, "un START, un reinicio y un STOP");
+        check(eep.nstart == ns0 + 2 && eep.nstop == np0 + 1, "un START, un reinicio y un STOP");
         check(scl && sda, "bus libre tras la lectura");
 
         // Dirección que no existe: NACK

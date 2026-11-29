@@ -1,21 +1,19 @@
-// updp11_soc_pdp11.v - SoC mínimo, perfil "PDP-11 clásico"
+// updp11_soc_pdp11.v - SoC mínimo, perfil «PDP-11 clásico»
 //
-// Ver docs/soc.md. Todo el mapa de este perfil está aquí, en parámetros:
+// GENERADO por tools/socgen.py desde socs/pdp11_clasico.toml: no editar a mano.
+// Ver docs/socgen.md y docs/soc.md. Mapa:
 //
 //   000000-017777 (0000-1FFF)  RAM, 8 KB de bloques (HAS_SRAM = 0)
-//   000000-157777 (0000-DFFF)  RAM, 56 KB en la SRAM serie 23AA02M con una
-//                              caché de CACHE_KB (HAS_SRAM = 1; docs/soc.md §6)
-//   172000-173777 (F400-F7FF)  ROM del monitor, 1 KB (arranque en 172000)
-//   177546        (FF66)       reloj de línea KW11-L    vector 100 (40), BR6
-//   177570        (FF78)       interruptores / visualización de la consola
-//   177560-177567 (FF70-FF77)  consola DL11             vectores 060/064 (30/34), BR4
+//   000000-157777 (0000-DFFF)  RAM, 56 KB en la SRAM serie, con caché (HAS_SRAM = 1)
+//   172000-173777 (F400-F7FF)  ROM (monitor), 1 KB
+//   177560-177567 (FF70-FF77)  consola DL11 «con»  vector 060 (30), vector 064 (34), BR4
+//   177546        (FF66)       reloj de línea KW11-L «lclk»  vector 100 (40), BR6
+//   177570        (FF78)       interruptores / visualización de la consola «swr»
 //   177776        (FFFE)       PSW (dentro del core)
 //
-// CPU: updp11_core_unified (un solo bus). El segundo puerto de los bloques de
-// RAM queda libre (vídeo, DMA...).
-//
-// Depuración (updp11_dbg): comparte la UART de la consola (BREAK + firma) y es
-// un segundo maestro del bus, delante de la CPU en un árbitro updp11_wb_arb2.
+// CPU: updp11_core_unified (un solo bus). Depuración (updp11_dbg): comparte la UART de la
+// consola (BREAK + firma) y es un segundo maestro del bus, delante de la CPU
+// en un árbitro updp11_wb_arb2.
 //
 // Con HAS_SRAM la caché (updp11_cache) va entre el árbitro y el decodificador:
 // atiende ella la RAM y pasa el resto (ROM, E/S) al decodificador. Los pines de
@@ -27,10 +25,10 @@ module updp11_soc_pdp11 #(
     parameter LINE_HZ  = 50,
     parameter ROM_LO   = "monitor_lo.hex",
     parameter ROM_HI   = "monitor_hi.hex",
-    parameter HAS_SRAM = 0,                 // 1: RAM en la SRAM serie, con caché
-    parameter CACHE_KB = 8,                 // tamaño de la caché: 1, 2, 4, 8, 16 o 32 KB
-    parameter SQI_HALF = 1,                 // SCK = clk / (2 SQI_HALF)
-    parameter SQI_INIT = CLK_HZ / 5000      // espera inicial de la SRAM (200 us)
+    parameter HAS_SRAM = 0,               // 1: RAM en la SRAM serie, con caché
+    parameter CACHE_KB = 8,               // tamaño de la caché: 1, 2, 4, 8, 16 o 32 KB
+    parameter SQI_HALF = 1,               // SCK = clk / (2 SQI_HALF)
+    parameter SQI_INIT = CLK_HZ / 5000    // espera inicial de la SRAM (200 us)
 ) (
     input  wire       clk,
     input  wire       rst,
@@ -39,7 +37,7 @@ module updp11_soc_pdp11 #(
     output wire       halted,
     output wire       waiting,
     output wire       bus_init,
-    output wire       dbg_active,       // la UART está en modo depuración
+    output wire       dbg_active,         // la UART está en modo depuración
 
     // SRAM serie 23AA02M (SQI)
     output wire       sram_cs_n,
@@ -53,7 +51,7 @@ module updp11_soc_pdp11 #(
     localparam [15:0] RAM_TOP  = 16'o160000;                          // fin de la RAM con SRAM
     localparam [15:0] ROM_BASE = 16'o172000, ROM_MASK = 16'o176000;   // 1 KB
     localparam [15:0] CON_BASE = 16'o177560, CON_MASK = 16'o177770;   // 8 bytes
-    localparam [15:0] CLK_BASE = 16'o177546, CLK_MASK = 16'o177776;   // 2 bytes
+    localparam [15:0] LCLK_BASE = 16'o177546, LCLK_MASK = 16'o177776;   // 2 bytes
     localparam [15:0] SWR_BASE = 16'o177570, SWR_MASK = 16'o177776;   // 2 bytes
 
     // Reset del sistema: externo o instrucción RESET (INIT del Unibus)
@@ -61,7 +59,7 @@ module updp11_soc_pdp11 #(
 
     // ------------------------------------------------------------------ CPU
     wire        cyc, stb, we, ack, err, stall;          // CPU
-    wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // salida del árbitro
+    wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // hacia la caché o el decodificador
     wire [15:1] b_adr;
     wire [1:0]  b_sel;
     wire [15:0] b_wdat, b_rdat;
@@ -74,11 +72,7 @@ module updp11_soc_pdp11 #(
     wire [1:0]  d_cause, d_bpen;
     wire [15:0] d_bp0, d_bp1, d_rdat, d_wdat;
     wire [3:0]  d_reg;
-    wire        dm_cyc, dm_stb, dm_we, dm_ack, dm_err, dm_stall;
-    wire [15:1] dm_adr;
-    wire [1:0]  dm_sel;
-    wire [15:0] dm_wdat, dm_rdat;
-    wire [15:0] swr_sw, swr_disp;           // interruptores y visualización (177570)
+    wire [15:0] swr_sw, swr_disp;           // interruptores y visualización
     wire [15:1] adr;
     wire [1:0]  sel;
     wire [15:0] wdat, rdat;
@@ -86,7 +80,7 @@ module updp11_soc_pdp11 #(
     wire [2:0]  irq_pri;
     wire [8:2]  irq_vec;
 
-    updp11_core_unified #(.RESET_PC(16'o172000)) cpu (
+    updp11_core_unified #(.RESET_PC(16'o172000), .HAS_EIS(1)) cpu (
         .clk(clk), .rst(rst),
         .bus_cyc_o(cyc), .bus_stb_o(stb), .bus_we_o(we), .bus_adr_o(adr),
         .bus_sel_o(sel), .bus_dat_o(wdat), .bus_dat_i(rdat),
@@ -99,6 +93,11 @@ module updp11_soc_pdp11 #(
     );
 
     // ------------------------------------- Árbitro: depuración (m0) y CPU (m1)
+    wire        dm_cyc, dm_stb, dm_we, dm_ack, dm_err, dm_stall;
+    wire [15:1] dm_adr;
+    wire [1:0]  dm_sel;
+    wire [15:0] dm_wdat, dm_rdat;
+
     updp11_wb_arb2 #(.AW(16), .MAX_OUT(2)) arb (
         .clk(clk), .rst(rst),
         .m0_cyc_i(dm_cyc), .m0_stb_i(dm_stb), .m0_we_i(dm_we), .m0_adr_i(dm_adr),
@@ -152,6 +151,7 @@ module updp11_soc_pdp11 #(
     end endgenerate
 
     // ------------------------------------------------------- Decodificador
+    // Esclavos: 0 RAM, 1 ROM, 2 CON, 3 LCLK, 4 SWR
     localparam NS = 5;
     wire          s_cyc, s_we;
     wire [NS-1:0] s_stb, s_ack, s_err, s_stall;
@@ -162,8 +162,8 @@ module updp11_soc_pdp11 #(
 
     updp11_wb_dec #(
         .N(NS), .PAW(16),
-        .BASES({SWR_BASE, CLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
-        .MASKS({SWR_MASK, CLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
+        .BASES({SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
+        .MASKS({SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
         .VAR_LAT(5'b00000)         // todos de latencia fija: ack al ciclo siguiente, sin stall
     ) dec (
         .clk(clk), .rst(rst),
@@ -196,7 +196,7 @@ module updp11_soc_pdp11 #(
     );
 
     // ---------------------------------------------------------- Periféricos
-    wire con_rx_irq, con_tx_irq, clk_irq;
+    wire con_rx_irq, con_tx_irq, lclk_irq;
     wire [2:0] irq_acks;
 
     // UART de la consola, compartida con la depuración
@@ -236,6 +236,14 @@ module updp11_soc_pdp11 #(
         .tx_start(c_txs), .tx_data(c_txd), .tx_busy(c_txb)
     );
 
+    updp11_kw11l #(.CLK_HZ(CLK_HZ), .LINE_HZ(LINE_HZ)) lclk (
+        .clk(clk), .rst(init),
+        .cyc_i(s_cyc), .stb_i(s_stb[3]), .we_i(s_we), .sel_i(s_sel),
+        .dat_i(s_wdat), .dat_o(s_rdat[3*16 +: 16]), .ack_o(s_ack[3]), .err_o(s_err[3]),
+        .stall_o(s_stall[3]),
+        .irq(lclk_irq), .irq_ack(irq_acks[2])
+    );
+
     updp11_swr swr (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[4]), .we_i(s_we), .sel_i(s_sel),
@@ -244,23 +252,14 @@ module updp11_soc_pdp11 #(
         .sw(swr_sw), .disp(swr_disp)
     );
 
-    updp11_kw11l #(.CLK_HZ(CLK_HZ), .LINE_HZ(LINE_HZ)) lclk (
-        .clk(clk), .rst(init),
-        .cyc_i(s_cyc), .stb_i(s_stb[3]), .we_i(s_we), .sel_i(s_sel),
-        .dat_i(s_wdat), .dat_o(s_rdat[3*16 +: 16]), .ack_o(s_ack[3]), .err_o(s_err[3]),
-        .stall_o(s_stall[3]),
-        .irq(clk_irq), .irq_ack(irq_acks[2])
-    );
-
     // ------------------------------------------------------- Interrupciones
-    // Fuentes: 0 consola recepción (060, BR4), 1 consola transmisión (064, BR4),
-    //          2 reloj de línea (100, BR6)
+    // Fuentes: 0 con_rx_irq (060, BR4); 1 con_tx_irq (064, BR4); 2 lclk_irq (100, BR6)
     updp11_intc #(
         .N(3),
         .PRIS({3'd6, 3'd4, 3'd4}),
         .VECS({9'o100, 9'o064, 9'o060})
     ) intc (
-        .req({clk_irq, con_tx_irq, con_rx_irq}), .ack(irq_acks),
+        .req({lclk_irq, con_tx_irq, con_rx_irq}), .ack(irq_acks),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack)
     );
 

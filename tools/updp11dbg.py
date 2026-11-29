@@ -309,7 +309,7 @@ def main():
         elif c == "load":
             import asm11
             asm = asm11.Assembler()
-            asm.run(open(a[0], encoding="utf-8").read())
+            asm.run(open(a[0], encoding="utf-8").read(), a[0])
             d.halt()
             t = time.time()
             n = d.load(asm.words)

@@ -705,7 +705,7 @@ LKS, RCSR = 0o177546, 0o177560
 def board_program(name):
     """(palabras, casos, SP inicial) de un grupo para la placa."""
     if name == "interrupciones":
-        words, _ = assemble(open(INTR, encoding="utf-8").read())
+        words, _ = assemble(open(INTR, encoding="utf-8").read(), INTR)
         return words, 10, 0o1000
     words, n = program(name)
     return words, n, 0o3000
