@@ -4,7 +4,7 @@
 //
 //   000000-017777 (0000-1FFF)  RAM, 8 KB de bloques (HAS_SRAM = 0)
 //   000000-157777 (0000-DFFF)  RAM, 56 KB en la SRAM serie 23AA02M con una
-//                              caché de 8 KB (HAS_SRAM = 1; docs/soc.md §6)
+//                              caché de CACHE_KB (HAS_SRAM = 1; docs/soc.md §6)
 //   172000-173777 (F400-F7FF)  ROM del monitor, 1 KB (arranque en 172000)
 //   177546        (FF66)       reloj de línea KW11-L    vector 100 (40), BR6
 //   177570        (FF78)       interruptores / visualización de la consola
@@ -28,6 +28,7 @@ module updp11_soc_pdp11 #(
     parameter ROM_LO   = "monitor_lo.hex",
     parameter ROM_HI   = "monitor_hi.hex",
     parameter HAS_SRAM = 0,                 // 1: RAM en la SRAM serie, con caché
+    parameter CACHE_KB = 8,                 // tamaño de la caché: 1, 2, 4, 8, 16 o 32 KB
     parameter SQI_HALF = 1,                 // SCK = clk / (2 SQI_HALF)
     parameter SQI_INIT = CLK_HZ / 5000      // espera inicial de la SRAM (200 us)
 ) (
@@ -121,7 +122,7 @@ module updp11_soc_pdp11 #(
         wire [1:0]  cm_sel;
         wire [15:0] cm_dat;
 
-        updp11_cache #(.TOP(RAM_TOP)) cache (
+        updp11_cache #(.TOP(RAM_TOP), .KB(CACHE_KB)) cache (
             .clk(clk), .rst(rst),
             .s_cyc_i(b_cyc), .s_stb_i(b_stb), .s_we_i(b_we), .s_adr_i(b_adr), .s_sel_i(b_sel),
             .s_dat_i(b_wdat), .s_dat_o(b_rdat), .s_ack_o(b_ack), .s_err_o(b_err),

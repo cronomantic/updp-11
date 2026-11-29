@@ -11,7 +11,7 @@
 //   LED4  actividad en la consola serie
 //
 // RAM: SRAM serie 23AA02M en el Pmod J3 (HAS_SRAM = 1, docs/soc.md §6), con
-// una caché de 8 KB; con HAS_SRAM = 0, 8 KB de RAM de bloques y el Pmod libre.
+// una caché de CACHE_KB (8 KB); con HAS_SRAM = 0, 8 KB de RAM de bloques y el Pmod libre.
 //
 //   J3 visto de frente (2x7; la guía numera por columnas: impares arriba,
 //   pares abajo; la columna de VBUS/GPIOL_7, a la derecha, sin soldar):
@@ -42,6 +42,7 @@ module updp11_xyloni (
 
     localparam CLK_HZ   = 31250000;     // 33,33 MHz * 30 / 32
     localparam HAS_SRAM = 1;            // RAM en la SRAM serie del Pmod J3
+    localparam CACHE_KB = 8;            // caché de la SRAM: 16 bloques de RAM
     localparam SQI_HALF = 1;            // SCK = 15,6 MHz
 
     // Reset: hasta que el PLL engancha, con BTN1 pulsado, y después durante
@@ -66,7 +67,7 @@ module updp11_xyloni (
     updp11_soc_pdp11 #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
         .ROM_LO("monitor_lo.hex"), .ROM_HI("monitor_hi.hex"),
-        .HAS_SRAM(HAS_SRAM), .SQI_HALF(SQI_HALF)
+        .HAS_SRAM(HAS_SRAM), .CACHE_KB(CACHE_KB), .SQI_HALF(SQI_HALF)
     ) soc (
         .clk(clk), .rst(rst),
         .uart_rxd(uart_rx), .uart_txd(uart_tx),

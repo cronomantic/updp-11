@@ -52,8 +52,8 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `directed`, `directed_fast` | Programas dirigidos (`sim/tests/*.s`): interrupciones, WAIT, fallos, bucles, código automodificable, PSW mapeado, EIS |
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
-| `soc_sram`, `soc_dbg_sram` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché |
-| `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back, contra el modelo de la 23AA02M |
+| `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché (la última, de 1 KB) |
+| `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`), contra el modelo de la 23AA02M |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |

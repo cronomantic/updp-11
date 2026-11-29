@@ -151,7 +151,7 @@ Todo el mapa está en ese fichero, en parámetros.
 | Rango, octal (hex) | Esclavo | Detalle |
 |---|---|---|
 | `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`), con `HAS_SRAM = 0` | 16 bloques; `017400`–`017777` los usa el monitor |
-| `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB en la SRAM serie, con `HAS_SRAM = 1` | Caché de 8 KB delante (§6) |
+| `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB en la SRAM serie, con `HAS_SRAM = 1` | Caché de `CACHE_KB` (8 KB en la Xyloni) delante (§6) |
 | `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `172000` |
 | `177546` (`FF66`) | Reloj de línea KW11-L (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
 | `177570` (`FF78`) | Interruptores / visualización (`updp11_swr`) | Unidos al panel virtual (§7) |
@@ -206,7 +206,7 @@ decodificador y el SoC no llegaba ya a 33,33 MHz (máximo 31,85); se eligió baj
 antes que hacer esperar a la CPU entre accesos a datos (de 0 a +19 % de ciclos). Sin
 depuración: 33,33 MHz (máximo 33,56 con EIS, 34,80 sin EIS); ver [core.md](core.md) §4.11
 y §4.12.
-Con la SRAM serie y la caché (§6, `HAS_SRAM = 1`, el valor actual): 6.138 LEs (83 %), 19
+Con la SRAM serie y la caché (§6, `HAS_SRAM = 1`, el valor actual): entre 6.138 y 6.237 LEs (83–84 %, según la compilación), 19
 bloques de RAM (16 de datos y 1 de etiquetas de la caché, 2 de la ROM), máximo entre 31,40 y
 32,92 MHz según la colocación de cada compilación (cumple a 31,25 MHz; el camino crítico sigue
 en el árbitro, no en la caché). **Probado en la placa**: `memtest` y los diagnósticos ([diag.md](diag.md)) con la RAM en la
@@ -219,7 +219,7 @@ habría que partir también EX.
 
 Con `HAS_SRAM = 1` (el valor de la placa Xyloni) toda la RAM, `000000`–`157777`
 (`0000`–`DFFF`, 56 KB), está en una SRAM serie Microchip **23AA02M** (256 KB, SPI y SQI,
-1,7–3,6 V) en un Pmod, y una caché de 8 KB en bloques de RAM la hace casi tan rápida como la
+1,7–3,6 V) en un Pmod, y una caché de 8 KB (`CACHE_KB`) en bloques de RAM la hace casi tan rápida como la
 RAM interna. Con `HAS_SRAM = 0` vuelve a ser la RAM de bloques de 8 KB y los pines quedan
 sin usar.
 
@@ -237,9 +237,11 @@ dbg ──┘            │       │
 así un acierto no paga además el paso por el decodificador. Las direcciones desde `TOP`
 (`160000`) pasan sin caché al decodificador, de una en una y en orden.
 
-- 8 KB, **correspondencia directa**, líneas de 16 bytes (512 líneas), **write-back**.
-  Dirección: etiqueta = bits 15–13, índice = bits 12–4, palabra = bits 3–1. Cada línea
-  guarda en un bloque aparte {válida, sucia, etiqueta}.
+- **Tamaño** `CACHE_KB` (parámetro `KB` de la caché): 1, 2, 4, 8, 16 o 32 KB; 8 en la
+  Xyloni. **Correspondencia directa**, líneas de 16 bytes (`KB` × 64 líneas), **write-back**.
+  Con 8 KB, dirección: etiqueta = bits 15–13, índice = bits 12–4, palabra = bits 3–1 (con
+  otro tamaño se corre el límite entre etiqueta e índice). Cada línea guarda en un bloque
+  aparte {válida, sucia, etiqueta}.
 - **Acierto**: la petición se acepta (etapa A: se leen etiqueta y dato) y al ciclo siguiente
   se compara (etapa B) y se responde. Se acepta una petición por ciclo, como la RAM de
   bloques; la respuesta llega un ciclo más tarde que con ella. Una lectura justo detrás de
@@ -252,11 +254,26 @@ así un acierto no paga además el paso por el decodificador. Las direcciones de
   la víctima está sucia).
 - **Sin caché** (ROM, E/S): unos 4 ciclos por acceso. El monitor de la ROM va más
   lento, pero es solo la consola.
-- **Arranque**: recorre las 512 líneas marcándolas no válidas (512 ciclos). El contenido
+- **Arranque**: recorre las líneas marcándolas no válidas (un ciclo por línea: 512 con
+  8 KB). El contenido
   de la SRAM al encender es indefinido, como el de cualquier RAM. La instrucción RESET no
   vacía la caché.
 - No hay coherencia con otros maestros que escriban la SRAM directamente: no los hay. La
   depuración pasa por la caché como la CPU.
+
+Recursos de la caché sola según el tamaño (`python tools/efx_synth.py cache_1k cache_2k
+cache_4k cache cache_16k`; los LUT varían con cómo reparte Efinity los bloques):
+
+| `CACHE_KB` | Bloques de RAM | LUT | FF |
+|---|---|---|---|
+| 1 | 3 | 293 | 278 |
+| 2 | 5 | 318 | 281 |
+| 4 | 9 | 316 | 284 |
+| 8 | 17 | 409 | 287 |
+| 16 | 33 (no cabe en la T8, que tiene 24) | 356 | 291 |
+
+Con menos caché quedan bloques libres para otras cosas (en la Xyloni, 2 KB dejan 12 bloques
+más), a cambio de más fallos: un programa que no quepa en ella va al ritmo de la SRAM.
 
 ### 6.2 Controlador SQI (`updp11_sqi`)
 

@@ -18,6 +18,7 @@ module tb_soc_dbg;
     parameter LINE_HZ = 1;
     parameter MAX_CYC = 4000000;
     parameter HAS_SRAM = 0;             // 1: RAM en el modelo de la 23AA02M, con caché
+    parameter CACHE_KB = 8;             // tamaño de la caché (con HAS_SRAM)
     localparam DIV = CLK_HZ / BAUD;
     localparam HP  = HAS_SRAM ? 16 : 5; // medio periodo (con SRAM, 31,25 MHz: SCK a 15,6 MHz)
 
@@ -30,7 +31,7 @@ module tb_soc_dbg;
     wire txd, halted, waiting, bus_init, dbg_active;
 
     updp11_soc_pdp11 #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .LINE_HZ(LINE_HZ),
-                   .HAS_SRAM(HAS_SRAM), .SQI_INIT(50)) soc (
+                   .HAS_SRAM(HAS_SRAM), .CACHE_KB(CACHE_KB), .SQI_INIT(50)) soc (
         .clk(clk), .rst(rst), .uart_rxd(rxd), .uart_txd(txd),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
         .sram_cs_n(cs_n), .sram_sck(sck), .sram_sio_o(sio_o), .sram_sio_oe(sio_oe),

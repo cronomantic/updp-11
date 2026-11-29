@@ -4,8 +4,8 @@
 // depurador, tras su árbitro) y maestro hacia el decodificador:
 //
 //  - Direcciones por debajo de TOP: memoria con caché, sobre la SRAM serie
-//    (updp11_sqi). 8 KB, correspondencia directa, líneas de 16 bytes (512
-//    líneas), write-back. Un acierto responde al ciclo siguiente y se puede
+//    (updp11_sqi). KB kilobytes (1 a 32, potencia de 2; 8 en la Xyloni),
+//    correspondencia directa, líneas de 16 bytes (KB x 64 líneas), write-back. Un acierto responde al ciclo siguiente y se puede
 //    aceptar otra petición cada ciclo, como la RAM de bloques.
 //  - Desde TOP (ROM, E/S): pasan al decodificador, de una en una.
 //
@@ -17,12 +17,13 @@
 // al traerla), responder y repetir la petición guardada. Las respuestas salen
 // siempre en orden.
 //
-// Al arrancar recorre las 512 líneas marcándolas no válidas (no depende de
+// Al arrancar recorre todas las líneas marcándolas no válidas (no depende de
 // inicializar los bloques). La SRAM empieza con contenido indefinido, como una
 // RAM real.
 
 module updp11_cache #(
-    parameter [15:0] TOP = 16'o160000   // primera dirección sin caché
+    parameter [15:0] TOP = 16'o160000,  // primera dirección sin caché
+    parameter        KB  = 8            // tamaño: 1, 2, 4, 8, 16 o 32 KB
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -63,21 +64,36 @@ module updp11_cache #(
     input  wire        q_rvalid
 );
 
-    // -------------------------------------------------------------------
-    // Memorias: datos 4096 x 16 (dos bancos de bytes) y etiquetas 512 x 5
-    // -------------------------------------------------------------------
-    reg  [7:0]  dlo [0:4095];
-    reg  [7:0]  dhi [0:4095];
-    reg  [4:0]  tmem [0:511];           // {válida, sucia, etiqueta[2:0]}
+    // Anchuras (con 8 KB: 13, 9 líneas, 3 de etiqueta, 12 de palabra)
+    localparam integer AW = $clog2(KB * 1024);  // bits de dirección (byte) dentro de la caché
+    localparam integer IW = AW - 4;             // índice de línea
+    localparam integer TW = 16 - AW;            // etiqueta
+    localparam integer DW = AW - 1;             // palabra en los datos
+    localparam integer XW = TW + 2;             // etiqueta guardada: {válida, sucia, etiqueta}
 
-    reg  [11:0] d_ra, d_wa;
-    reg  [8:0]  t_ra, t_wa;
-    reg  [15:0] d_wd;
-    reg  [1:0]  d_we;
-    reg  [4:0]  t_wd;
-    reg         t_we;
-    reg  [15:0] d_q;
-    reg  [4:0]  t_q;
+    initial if (KB < 1 || KB > 32 || (1 << $clog2(KB)) != KB) begin
+        $display("updp11_cache: KB = %0d no vale (1, 2, 4, 8, 16 o 32)", KB);
+        $finish;
+    end
+
+    // -------------------------------------------------------------------
+    // Memorias: datos (dos bancos de bytes) y etiquetas, una por línea
+    // -------------------------------------------------------------------
+    reg  [7:0]    dlo [0:(1 << DW) - 1];
+    reg  [7:0]    dhi [0:(1 << DW) - 1];
+    reg  [XW-1:0] tmem [0:(1 << IW) - 1];
+
+    reg  [DW-1:0] d_ra, d_wa;
+    reg  [IW-1:0] t_ra, t_wa;
+    reg  [15:0]   d_wd;
+    reg  [1:0]    d_we;
+    reg  [XW-1:0] t_wd;
+    reg           t_we;
+    reg  [15:0]   d_q;
+    reg  [XW-1:0] t_q;
+    wire          t_valid = t_q[TW + 1];
+    wire          t_dirty = t_q[TW];
+    wire [TW-1:0] t_tag   = t_q[TW-1:0];
 
     always @(posedge clk) begin
         if (d_we[0]) dlo[d_wa] <= d_wd[7:0];
@@ -112,24 +128,24 @@ module updp11_cache #(
     // después de registrarla, así que una lectura de los dos ciclos siguientes
     // no la ve todavía y se adelanta (lw la más reciente)
     reg         lw_v, lw2_v;
-    reg  [11:0] lw_a, lw2_a;
+    reg  [DW-1:0] lw_a, lw2_a;
     reg  [15:0] lw_d, lw2_d;
     reg  [1:0]  lw_s, lw2_s;
 
-    reg  [9:0]  inv;                    // barrido inicial (512: terminado)
+    reg  [IW:0] inv;                    // barrido inicial (bit alto: terminado)
     reg  [2:0]  wi, ri;                 // palabra en la escritura y en la lectura de la línea
     reg  [15:0] rword;                  // palabra pedida, traída de la SRAM
-    reg  [2:0]  vtag;
+    reg  [TW-1:0] vtag;
     reg         vdirty;
 
     wire        s_req    = s_cyc_i & s_stb_i;
     wire        accept   = s_req & ~stall_r;
     wire        s_cached = ({s_adr_i, 1'b0} < TOP);
 
-    wire [8:0]  b_idx  = b_adr[12:4];
-    wire [2:0]  b_word = b_adr[3:1];
-    wire [2:0]  b_tag  = b_adr[15:13];
-    wire        hit    = t_q[4] && (t_q[2:0] == b_tag);
+    wire [IW-1:0] b_idx  = b_adr[AW-1:4];
+    wire [2:0]    b_word = b_adr[3:1];
+    wire [TW-1:0] b_tag  = b_adr[15:AW];
+    wire          hit    = t_valid && (t_tag == b_tag);
     // Dato leído, con la escritura del ciclo anterior si fue a la misma palabra
     wire        lw_hit  = lw_v  && (lw_a  == {b_idx, b_word});
     wire        lw2_hit = lw2_v && (lw2_a == {b_idx, b_word});
@@ -143,12 +159,12 @@ module updp11_cache #(
 
     // Direcciones de lectura de las memorias (combinacionales: se registran en ellas)
     always @* begin
-        d_ra = s_adr_i[12:1];
-        t_ra = s_adr_i[12:4];
+        d_ra = s_adr_i[AW-1:1];
+        t_ra = s_adr_i[AW-1:4];
         case (st)
         ST_MTAG, ST_MCHK, ST_WB0: begin d_ra = {b_idx, 3'd0}; t_ra = b_idx; end
         ST_WB:     d_ra = {b_idx, wi};
-        ST_REPLAY: begin d_ra = n_adr[12:1]; t_ra = n_adr[12:4]; end
+        ST_REPLAY: begin d_ra = n_adr[AW-1:1]; t_ra = n_adr[AW-1:4]; end
         default: ;
         endcase
     end
@@ -167,7 +183,7 @@ module updp11_cache #(
         if (rst) begin
             st      <= ST_INV;
             stall_r <= 1'b1;
-            inv     <= 10'd0;
+            inv     <= {(IW + 1){1'b0}};
             b_v     <= 1'b0;
             n_v     <= 1'b0;
             m_cyc_o <= 1'b0;
@@ -176,9 +192,9 @@ module updp11_cache #(
             case (st)
             // ---- Barrido inicial: todas las líneas no válidas
             ST_INV: begin
-                t_wa <= inv[8:0]; t_wd <= 5'd0; t_we <= !inv[9];
-                inv  <= inv + 10'd1;
-                if (inv[9]) begin st <= ST_RUN; stall_r <= 1'b0; end
+                t_wa <= inv[IW-1:0]; t_wd <= {XW{1'b0}}; t_we <= !inv[IW];
+                inv  <= inv + 1'b1;
+                if (inv[IW]) begin st <= ST_RUN; stall_r <= 1'b0; end
             end
 
             // ---- Funcionamiento normal
@@ -191,7 +207,7 @@ module updp11_cache #(
                         if (b_we) begin
                             d_wa <= {b_idx, b_word}; d_wd <= b_dat; d_we <= b_sel;
                             lw_v <= 1'b1; lw_a <= {b_idx, b_word}; lw_d <= b_dat; lw_s <= b_sel;
-                            if (!t_q[3]) begin t_wa <= b_idx; t_wd <= {2'b11, b_tag}; t_we <= 1'b1; end
+                            if (!t_dirty) begin t_wa <= b_idx; t_wd <= {2'b11, b_tag}; t_we <= 1'b1; end
                         end
                     end else begin
                         st      <= ST_MTAG;         // fallo
@@ -231,10 +247,10 @@ module updp11_cache #(
             // ---- Fallo: releer la etiqueta (puede haber cambiado la suciedad)
             ST_MTAG: st <= ST_MCHK;                 // t_ra = índice; d_ra = palabra 0
             ST_MCHK: begin
-                vtag   <= t_q[2:0];
-                vdirty <= t_q[4] & t_q[3];
+                vtag   <= t_tag;
+                vdirty <= t_valid & t_dirty;
                 if (q_ready && !q_busy)
-                    st <= (t_q[4] & t_q[3]) ? ST_WB0 : ST_RF0;
+                    st <= (t_valid & t_dirty) ? ST_WB0 : ST_RF0;
             end
             // Escribir la víctima: d_q tiene la palabra 0
             ST_WB0: begin

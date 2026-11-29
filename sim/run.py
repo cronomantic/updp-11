@@ -196,6 +196,9 @@ TESTS = {
     "sqi_h2": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=2"]),
     "cache_h1": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=1"]),
     "cache_h2": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=2"]),
+    "cache_1k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=1"]),
+    "cache_2k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=2"]),
+    "cache_32k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=32"]),
     # Controlador SPI de tarjeta SD (bloque aparte, aún no está en el SoC)
     "sdspi_hc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=1"]),
     "sdspi_sc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=0"]),
@@ -224,6 +227,9 @@ TESTS = {
     "soc_sram": ("tb_soc_pdp11", SOC_SRC, prep_soc, ["-Ptb_soc_pdp11.HAS_SRAM=1"], post_soc),
     "soc_dbg_sram": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg,
                      ["-Ptb_soc_dbg.HAS_SRAM=1"], post_soc_dbg),
+    # La misma con una caché de 1 KB (más fallos)
+    "soc_sram_1k": ("tb_soc_pdp11", SOC_SRC, prep_soc,
+                    ["-Ptb_soc_pdp11.HAS_SRAM=1", "-Ptb_soc_pdp11.CACHE_KB=1"], post_soc),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)

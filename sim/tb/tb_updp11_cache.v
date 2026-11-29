@@ -11,6 +11,11 @@
 
 module tb_updp11_cache;
     parameter HALF = 1;
+    parameter KB   = 8;                 // tamaño de la caché
+    localparam integer LWORDS = KB * 512;               // palabras de la caché
+    localparam integer LINES  = KB * 64;
+    localparam integer NT     = (28672 + LWORDS - 1) / LWORDS;   // etiquetas con RAM debajo
+    localparam integer NTAG   = (NT < 7) ? NT : 7;              // etiquetas en conflicto
     parameter N    = 4000;              // peticiones
 
     reg clk = 0, rst = 1;
@@ -39,7 +44,7 @@ module tb_updp11_cache;
     wire        cs_n, sck;
     wire [3:0]  sio_o, sio_oe, sio;
 
-    updp11_cache dut (
+    updp11_cache #(.KB(KB)) dut (
         .clk(clk), .rst(rst),
         .s_cyc_i(cyc), .s_stb_i(stb), .s_we_i(we), .s_adr_i(adr), .s_sel_i(sel),
         .s_dat_i(dat), .s_dat_o(s_dat), .s_ack_o(s_ack), .s_err_o(s_err), .s_stall_o(s_stall),
@@ -123,8 +128,8 @@ module tb_updp11_cache;
     task gen;
         begin
             r = {$random} % 100;
-            if (r < 25)                 // conflictos: pocos índices, etiquetas 0..6
-                na = ({$random} % 7) * 15'o10000 + idxs[{$random} % 4] * 8 + {$random} % 8;
+            if (r < 25)                 // conflictos: pocos índices, hasta 7 etiquetas
+                na = ({$random} % NTAG) * LWORDS + idxs[{$random} % 4] * 8 + {$random} % 8;
             else if (r < 40)            // la misma (lectura tras escritura)
                 na = (last < 15'o70000) ? last : 15'd0;
             else if (r < 50)            // la misma línea
@@ -205,14 +210,14 @@ module tb_updp11_cache;
 `endif
 
     initial begin
-        idxs[0] = 9'd0; idxs[1] = 9'd1; idxs[2] = 9'd300; idxs[3] = 9'd511;
+        idxs[0] = 0; idxs[1] = 1; idxs[2] = LINES * 3 / 5; idxs[3] = LINES - 1;
         repeat (3) @(posedge clk);
         @(negedge clk) rst = 0;           // lejos del flanco activo (netlist)
         t_start = $time;
         wait (nresp == N);
         repeat (5) @(posedge clk);
         if (qh != qt) begin errors = errors + 1; $display("ERROR: %0d respuestas pendientes", qt - qh); end
-        $display("HALF=%0d: %0d peticiones (%0d lecturas) en %0d ciclos", HALF, N, nrd, ($time - t_start) / 32);
+        $display("KB=%0d HALF=%0d: %0d peticiones (%0d lecturas) en %0d ciclos", KB, HALF, N, nrd, ($time - t_start) / 32);
         $display("aciertos %0d, fallos %0d, víctimas sucias %0d, sin caché %0d, repetidas %0d, adelantos %0d + %0d",
                  c_hit, c_miss, c_wb, c_unc, c_rep, c_lw, c_lw2);
         if (errors == 0 && mem.errors == 0) $display("PASS");

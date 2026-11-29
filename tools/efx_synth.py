@@ -45,6 +45,10 @@ BLOCKS = {
                       "rtl/core/updp11_wb_arb2.v", "rtl/core/updp11_core_unified.v"]),
     # SoC: caché de la SRAM serie
     "cache":   ("updp11_cache",   ["rtl/soc/updp11_cache.v"]),
+    "cache_1k":  ("updp11_cache", ["rtl/soc/updp11_cache.v"], {"KB": 1}),
+    "cache_2k":  ("updp11_cache", ["rtl/soc/updp11_cache.v"], {"KB": 2}),
+    "cache_4k":  ("updp11_cache", ["rtl/soc/updp11_cache.v"], {"KB": 4}),
+    "cache_16k": ("updp11_cache", ["rtl/soc/updp11_cache.v"], {"KB": 16}),
     "sdspi":   ("updp11_sdspi",   ["rtl/periph/updp11_sdspi.v"]),
     "dbg":     ("updp11_dbg",     ["rtl/soc/updp11_dbg.v"]),
 }
@@ -101,16 +105,40 @@ endmodule
 """
 
 
+CACHE_WRAP = """module updp11_cache_w (
+    input clk, rst, s_cyc_i, s_stb_i, s_we_i, input [15:1] s_adr_i, input [1:0] s_sel_i,
+    input [15:0] s_dat_i, output [15:0] s_dat_o, output s_ack_o, s_err_o, s_stall_o,
+    output m_cyc_o, m_stb_o, m_we_o, output [15:1] m_adr_o, output [1:0] m_sel_o,
+    output [15:0] m_dat_o, input [15:0] m_dat_i, input m_ack_i, m_err_i, m_stall_i,
+    input q_ready, q_busy, output q_start, q_we, output [17:0] q_addr, output [15:0] q_wdata,
+    input q_wnext, input [15:0] q_rdata, input q_rvalid);
+    updp11_cache #(.KB(%(KB)d)) u (
+        .clk(clk), .rst(rst), .s_cyc_i(s_cyc_i), .s_stb_i(s_stb_i), .s_we_i(s_we_i),
+        .s_adr_i(s_adr_i), .s_sel_i(s_sel_i), .s_dat_i(s_dat_i), .s_dat_o(s_dat_o),
+        .s_ack_o(s_ack_o), .s_err_o(s_err_o), .s_stall_o(s_stall_o),
+        .m_cyc_o(m_cyc_o), .m_stb_o(m_stb_o), .m_we_o(m_we_o), .m_adr_o(m_adr_o),
+        .m_sel_o(m_sel_o), .m_dat_o(m_dat_o), .m_dat_i(m_dat_i), .m_ack_i(m_ack_i),
+        .m_err_i(m_err_i), .m_stall_i(m_stall_i), .q_ready(q_ready), .q_busy(q_busy),
+        .q_start(q_start), .q_we(q_we), .q_addr(q_addr), .q_wdata(q_wdata), .q_wnext(q_wnext),
+        .q_rdata(q_rdata), .q_rvalid(q_rvalid));
+endmodule
+"""
+
+# módulo con parámetros -> (plantilla del envoltorio, top del envoltorio)
+WRAPS = {"updp11_eis": (EIS_WRAP, "updp11_eis_w"), "updp11_cache": (CACHE_WRAP, "updp11_cache_w")}
+
+
 def synth(name, home):
     top, files = BLOCKS[name][:2]
     wd = os.path.join(OUT, name)
     shutil.rmtree(wd, ignore_errors=True)
     os.makedirs(os.path.join(wd, "outflow"))
-    if len(BLOCKS[name]) > 2:               # variante de la unidad EIS
+    if len(BLOCKS[name]) > 2:               # variante con parámetros: envoltorio
+        tmpl, wtop = WRAPS[top]
         wrap = os.path.join(wd, "wrap.v")
         with open(wrap, "w") as f:
-            f.write(EIS_WRAP % BLOCKS[name][2])
-        top, files = "updp11_eis_w", files + [os.path.relpath(wrap, ROOT)]
+            f.write(tmpl % BLOCKS[name][2])
+        top, files = wtop, files + [os.path.relpath(wrap, ROOT)]
     cmd = [home + "/python311/bin/python.exe", home + "/scripts/efx_run_map.py", top,
            "--family", FAMILY, "--device", DEVICE, "--opt", "I=" + CORE.replace("\\", "/")]
     for f in files:
