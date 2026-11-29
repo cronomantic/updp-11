@@ -124,7 +124,7 @@ con el ancho `PAW` como parámetro, y el mapeador solo se inserta en la ruta de 
 
 ### 4.3 Ejemplos de perfil
 
-Solo como ilustración de lo que fijaría cada perfil; ninguna de estas direcciones está en el RTL.
+Solo como ilustración de lo que fijaría cada perfil. Los perfiles reales salen de una descripción del generador ([socgen.md](socgen.md)): el clásico implementado (§5) pone la ROM en `172000` y lleva también los interruptores en `177570`.
 
 *Perfil "PDP-11 clásico"* (compatible con software DEC):
 
@@ -211,7 +211,9 @@ este perfil clásico más un GPIO de 5 bits en `176000 (FC00)`, el temporizador 
 | `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI |
 
 Con los periféricos de ejemplo: 6.596 de 7.384 LEs (89 %), 19 bloques de RAM, máximo
-31,93 MHz (cumple). **Probado en la placa**:
+31,93 MHz (cumple). Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
+periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cumple** por poco
+(máximo 30,84 MHz); no es la configuración de la placa. **Probado en la placa**:
 [sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (barrido de los LEDs con interrupciones del
 temporizador, BTN2 con interrupción por cambio, y una microSD SDHC: inicialización, bloque 0
 y escritura, lectura y restauración de un bloque), los diagnósticos y `reloj.c`. Las cifras

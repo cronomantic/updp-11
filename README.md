@@ -22,13 +22,14 @@ Documentación:
 | Directorio | Contenido |
 |---|---|
 | `rtl/core/` | El core `updp11` (sin periféricos), con su árbitro de bus opcional |
-| `rtl/soc/` | Interconexión Wishbone (decodificador), memorias, controlador de interrupciones, perfil PDP-11 |
-| `rtl/periph/` | UART, consola DL11, reloj de línea KW11-L |
+| `rtl/soc/` | Interconexión Wishbone (decodificador), memorias, caché, controlador de interrupciones, depurador y los SoCs generados (perfil clásico y Xyloni) |
+| `rtl/periph/` | UART, consola DL11, reloj de línea KW11-L, interruptores, SRAM serie (SQI); biblioteca de periféricos: GPIO, temporizador, SPI, I²C |
+| `socs/` | Descripciones de SoCs para el generador (`tools/socgen.py`) |
 | `boards/xyloni/` | Proyecto Efinity, restricciones y top de la placa |
 | `model/` | Modelos de referencia en Python (golden model) |
-| `sim/` | Testbenches y ejecutor de pruebas |
-| `sw/` | Software PDP-11: ROM de arranque, pruebas |
-| `tools/` | Utilidades (ensamblador, conversión de imágenes) |
+| `sim/` | Testbenches, modelos (SRAM, tarjeta SD, EEPROM I²C) y ejecutor de pruebas |
+| `sw/` | Software PDP-11: monitor de la ROM, ejemplos, diagnósticos, libc (`sw/c`) y mapas de los SoCs |
+| `tools/` | Ensamblador, generador de SoCs, depurador y panel, diagnósticos, C, síntesis |
 
 ## Simulación
 
@@ -64,7 +65,7 @@ está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyect
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
-| `gcc` | Programas en C (aritmética de 16 y 32 bits al azar, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/c.md](docs/c.md)) |
+| `gcc` | Programas en C (aritmética de 8, 16 y 32 bits al azar, `long` por puntero, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/c.md](docs/c.md)) |
 | `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |
 | `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
 | `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |
@@ -85,6 +86,10 @@ python tools/efx_build.py           # bitstream de la Xyloni (boards/xyloni/outf
 
 ## En la placa
 
+La Xyloni lleva el SoC de ejemplo [socs/xyloni.toml](socs/xyloni.toml): el perfil clásico
+con la RAM en una SRAM serie del Pmod J3, GPIO (LEDs y BTN2), temporizador y SPI a la
+microSD ([docs/soc.md](docs/soc.md) §5.2).
+
 1. Construir: `python tools/efx_build.py`.
 2. Programar la FPGA por JTAG (se pierde al apagar) o la flash de configuración, con el
    Programmer de Efinity, o desde `boards/xyloni` tras ejecutar el `setup.bat` de Efinity:
@@ -103,3 +108,7 @@ verificarlo, lo ejecuta en la dirección de `.end inicio` y se queda como termin
 (Ctrl+] para salir). Busca sola la UART de la Xyloni; si no, `-p COMn`. Opciones:
 `--no-verificar`, `--no-ejecutar`, `--sin-terminal`, `--entrada DIR`. El programa no
 debe usar la ROM ni la zona `017400`–`017777` (pila y búfer del monitor).
+
+Más rápido, por el depurador: `python tools/diag.py placa` (diagnósticos) y
+`python tools/cc.py placa prog.c` (C; con los periféricos de la placa,
+`--soc sw/socs/xyloni`; por ejemplo `sw/c/ejemplos/xyloni.c`).

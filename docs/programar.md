@@ -22,7 +22,11 @@ paréntesis: `177560 (FF70)`.
 | `020000`–`157777` (`2000`–`DFFF`) | RAM libre, solo con la SRAM serie (`HAS_SRAM = 1`, la placa Xyloni) | Sin ella, sin memoria: un acceso da trap a `004` |
 | `160000`–`171777` (`E000`–`F3FF`) | — | Trap a `004` |
 | `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | Arranque en `172000`. Las escrituras se ignoran (sin trap) |
-| `174000`–`177545` (`F800`–`FF65`) | — | Trap a `004` |
+| `174000`–`175777` (`F800`–`FBFF`) | — | Trap a `004` |
+| `176000`–`176007` (`FC00`–`FC07`) | GPIO de la Xyloni: `GPIO0_CSR`, `_DIR`, `_OUT`, `_IN` | §2.6 |
+| `176010`–`176017` (`FC08`–`FC0F`) | Temporizador de la Xyloni: `TIM0_CSR`, `_CSB`, `_CTR` | §2.6 |
+| `176020`–`176027` (`FC10`–`FC17`) | SPI de la Xyloni (microSD): `SPI0_CSR`, `_DATA`, `_DIV` | §2.6 |
+| `176030`–`177545` (`FC18`–`FF65`) | — | Trap a `004` |
 | `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11: `RCSR`, `RBUF`, `XCSR`, `XBUF` | §2.1 |
 | `177570` (`FF78`) | Interruptores / visualización de la consola | §2.5 |
@@ -40,7 +44,12 @@ paréntesis: `177560 (FF70)`.
   de la tabla. El byte alto de un registro de 8 bits se lee como 0 y escribir en él no hace
   nada; las escrituras en los registros solo tienen efecto si incluyen el byte bajo (`MOV` o
   `MOVB` a la dirección par).
-- Todo el mapa está en parámetros de `updp11_soc_pdp11.v` ([soc.md](soc.md) §4–5).
+- El mapa sale de la descripción del SoC ([socgen.md](socgen.md)): el de la Xyloni es
+  [socs/xyloni.toml](../socs/xyloni.toml), con el mapa completo en
+  [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md). El perfil clásico de las
+  simulaciones (`socs/pdp11_clasico.toml`) es el mismo sin el GPIO, el temporizador y el SPI.
+  Los símbolos están en `updp11_soc.mac` (asm11), `updp11_soc.inc` (GNU as) y
+  `updp11_soc.h` (C).
 
 ---
 
@@ -154,6 +163,23 @@ Como en los paneles de DEC, una sola dirección con dos registros:
         mov r0, @#177570        ; y mostrarlos en las luces
 ```
 
+### 2.6 GPIO, temporizador y SPI (Xyloni)
+
+Periféricos de la biblioteca ([soc.md](soc.md) §8), con el estilo de DEC (bit 7 hecho o
+listo, bit 6 IE):
+
+| Periférico | Registros | Vector | En la placa |
+|---|---|---|---|
+| GPIO, 5 bits | `176000 (FC00)` CSR, DIR, OUT, IN | `300 (C0)`, BR4 | bits 3–0: LED1–LED4 (muestran el estado salvo que DIR los ponga como salida); bit 4: BTN2, 1 = pulsado |
+| Temporizador | `176010 (FC08)` CSR, CSB, CTR | `304 (C4)`, BR6 | su onda sale por J3 pin 3 |
+| SPI | `176020 (FC10)` CSR, DATA, DIV | `310 (C8)`, BR4 | microSD (CS0); en C, `sd.h` ([c.md](c.md) §4.1) |
+
+```
+        .include "updp11_soc.mac"       ; de sw/socs/xyloni (Assembler(include_dirs))
+        mov #17, @#GPIO0_DIR            ; los 4 LEDs, del programa
+        mov #5, @#GPIO0_OUT             ; LED1 y LED3 encendidos
+```
+
 ---
 
 ## 3. El monitor de la ROM
@@ -259,6 +285,7 @@ toma en 16 bits.
 | `.even` | Avanza a la siguiente dirección par (tras `.byte` o `.ascii`, antes de código o `.word`) |
 | `. = e` | Pone el origen en e (huecos sin contenido: no se cargan) |
 | `.end [e]` | Fin del programa; lo que sigue se ignora. e es la dirección de entrada, que usa `cargar.py` |
+| `.include "f"` | Incluye otro fuente; se busca junto al que lo incluye, en los directorios que se den y en `sw/include` (donde está `updp11_soc.mac` del perfil clásico) |
 
 ### 4.4 Instrucciones y operandos
 
@@ -643,3 +670,6 @@ Detalles que muestra:
   PSW mapeado, EIS).
 - [sw/monitor/monitor.s](../sw/monitor/monitor.s): lectura de líneas, números en octal y
   hexadecimal, salida formateada.
+- [sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c): en C, los periféricos de la Xyloni
+  (LEDs con interrupciones del temporizador, BTN2, microSD):
+  `python tools/cc.py placa sw/c/ejemplos/xyloni.c --soc sw/socs/xyloni`.

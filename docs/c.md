@@ -20,11 +20,16 @@ python tools/cc.py placa prog.c [-p COMn]              # en la placa, por el dep
 
 - `compilar` deja `prog.aout` (a.out) y `prog.srec` (S-records, con direcciones).
 - `modelo` y `placa` compilan primero si les das un `.c`; también aceptan un `.srec`.
+- `--soc DIR`: compila contra el `updp11_soc.h` de otro SoC ([socgen.md](socgen.md)); el de
+  la Xyloni está en `sw/socs/xyloni`. Sin él, el del perfil clásico. En `modelo` solo hay
+  consola (sin interrupciones): los demás periféricos son memoria normal.
 - En la placa, el programa se carga por el depurador ([programar.md](programar.md) §5.1), se
   ejecuta con la consola libre y se muestra su salida hasta el HALT, con el código de salida.
 
-Ejemplos: [sw/c/ejemplos/hola.c](../sw/c/ejemplos/hola.c) y
-[sw/c/ejemplos/reloj.c](../sw/c/ejemplos/reloj.c) (interrupción del reloj de línea en C).
+Ejemplos: [sw/c/ejemplos/hola.c](../sw/c/ejemplos/hola.c),
+[sw/c/ejemplos/reloj.c](../sw/c/ejemplos/reloj.c) (interrupción del reloj de línea en C) y
+[sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (los periféricos de la Xyloni: LEDs,
+temporizador, BTN2 y microSD; con `--soc sw/socs/xyloni`).
 
 ```
 $ python tools/cc.py placa sw/c/ejemplos/hola.c
