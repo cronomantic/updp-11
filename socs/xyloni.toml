@@ -6,14 +6,15 @@
 # Lo instancia boards/xyloni/updp11_xyloni.v, que conecta los puertos:
 #   gpio0[3:0]  LED1..LED4, compartidos con el estado (ver el top de la placa)
 #   gpio0[4]    BTN2 (1 = pulsado)
-#   tim0_out    J3 IO0 (GPIOL_12, bola G1): onda del temporizador
+#   sonido      J3 IO0 (GPIOL_12, bola G1, pin 3): una voz de onda cuadrada con volumen
+#   tim0_out    J3 IO1 (GPIOL_13, bola F1, pin 4): onda del temporizador
 #   spi0        zócalo microSD SD1 (CS G5, DI G4, SCLK J2, DO J3)
 #   vga         adaptador VGA-PS/2 en J2 (40x30 caracteres, 640x480 a 60 Hz)
 #   teclado     PS/2, en el mismo adaptador
 
 [soc]
 modulo      = "updp11_soc_xyloni"
-descripcion = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA y teclado"
+descripcion = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido"
 reloj_hz    = 25000000          # PLL de la placa (también el píxel de la VGA)
 
 [cpu]
@@ -57,6 +58,9 @@ tipo = "vga"                    # registros en 176030, vector 314; pantalla en 1
 
 [[dispositivo]]
 tipo = "ps2"                    # teclado: 176040, vector 320
+
+[[dispositivo]]
+tipo = "sonido"                 # 176050: una voz con volumen
 
 [salida]
 verilog = "rtl/soc/updp11_soc_xyloni.v"

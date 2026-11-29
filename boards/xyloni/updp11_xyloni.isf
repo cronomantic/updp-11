@@ -45,7 +45,8 @@ design.set_property("sram_sio","OUT_PIN","sram_sio_o")
 design.set_property("sram_sio","OE_PIN","sram_sio_oe")
 design.set_property("sram_sio","PULL_OPTION","WEAK_PULLUP")    # HOLD (SIO3) a 1 sin configurar
 
-# Onda del temporizador en el Pmod J3 (IO0, libre: la SRAM usa IO2-IO7)
+# Sonido y onda del temporizador en el Pmod J3 (IO0 e IO1, libres: la SRAM usa IO2-IO7)
+design.create_output_gpio("snd")
 design.create_output_gpio("tim_out")
 
 # Adaptador VGA-PS/2 de Parallax (#28075) en J2 (banco 2A, 3,3 V): VGA de 2 bits por
@@ -70,7 +71,8 @@ design.assign_pkg_pin("clk33","C3")             # GPIOL_20_PLLIN
 design.assign_resource("pll0","PLL_0","PLL")
 design.assign_pkg_pin("btn1_n","C5")            # GPIOR_02 (BTN1)
 design.assign_pkg_pin("btn2_n","C9")            # GPIOR_15_CBUS0 (BTN2)
-design.assign_pkg_pin("tim_out","G1")           # GPIOL_12, J3 pin 3 (IO0)
+design.assign_pkg_pin("snd","G1")               # GPIOL_12, J3 pin 3 (IO0): sonido
+design.assign_pkg_pin("tim_out","F1")           # GPIOL_13, J3 pin 4 (IO1): onda del temporizador
 design.assign_pkg_pin("kbd_clk","B9")           # GPIOR_14, J2 pin 8  <- adaptador 3 (KB CLK)
 design.assign_pkg_pin("kbd_dat","D6")           # GPIOR_13, J2 pin 9  <- adaptador 4 (KB DATA)
 design.assign_pkg_pin("vga_r[1]","A9")          # GPIOR_10, J2 pin 12 -> adaptador 7 (R1)

@@ -57,6 +57,7 @@ BLOCKS = {
     "i2c":     ("updp11_i2c",     ["rtl/periph/updp11_i2c.v"]),
     "vga":     ("updp11_vga",     ["rtl/periph/updp11_vga.v"]),
     "ps2":     ("updp11_ps2",     ["rtl/periph/updp11_ps2.v"]),
+    "sonido":  ("updp11_sonido",  ["rtl/periph/updp11_sonido.v"]),
 }
 
 

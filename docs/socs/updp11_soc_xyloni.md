@@ -1,6 +1,6 @@
 # SoC `updp11_soc_xyloni`
 
-SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA y teclado. **Generado** por `tools/socgen.py` desde [socs/xyloni.toml](../../socs/xyloni.toml); ver [socgen.md](../socgen.md).
+SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido. **Generado** por `tools/socgen.py` desde [socs/xyloni.toml](../../socs/xyloni.toml); ver [socgen.md](../socgen.md).
 
 | | |
 |---|---|
@@ -27,6 +27,7 @@ SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SP
 | `176030`–`176037` | `FC18`–`FC1F` | pantalla de texto VGA «vga»  vector 314 (CC), BR4 |
 | `160000`–`167777` | `E000`–`EFFF` | pantalla de texto VGA «vga»: pantalla (40 x 30 palabras: carácter y color) |
 | `176040`–`176047` | `FC20`–`FC27` | teclado PS/2 «teclado»  vector 320 (D0), BR4 |
+| `176050`–`176057` | `FC28`–`FC2F` | sonido «sonido» |
 | `177776`–`177777` | `FFFE`–`FFFF` | PSW (dentro del core) |
 
 ## Interrupciones
@@ -117,6 +118,13 @@ A igual prioridad gana la que está antes en la tabla.
 | `TECLADO_CSR` | `176040 (FC20)` | 7 DONE (leer BUF lo borra), 6 IE |
 | `TECLADO_BUF` | `176042 (FC22)` | 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING |
 | `VEC_TECLADO` | `000320 (00D0)` | vector, BR4 |
+
+**sonido «sonido» en 176050 (FC28)**
+
+| Símbolo | Valor | |
+|---|---|---|
+| `SONIDO_FRQ` | `176050 (FC28)` | nota: f = reloj / (16 x (FRQ + 1)) |
+| `SONIDO_VOL` | `176052 (FC2A)` | volumen: 0 (silencio) a 15 |
 
 **Bits y valores: GPIO**
 
@@ -231,4 +239,5 @@ A igual prioridad gana la que está antes en la tabla.
 | vga | `output wire vga_vs` |
 | teclado | `input  wire teclado_clk` |
 | teclado | `input  wire teclado_dat` |
+| sonido | `output wire sonido_out` |
 

@@ -30,7 +30,8 @@ paréntesis: `177560 (FF70)`.
 | `176020`–`176027` (`FC10`–`FC17`) | SPI de la Xyloni (microSD): `SPI0_CSR`, `_DATA`, `_DIV` | §2.6 |
 | `176030`–`176037` (`FC18`–`FC1F`) | VGA de la Xyloni: `VGA_CSR`, `VGA_FRM` | §2.8 |
 | `176040`–`176047` (`FC20`–`FC27`) | Teclado PS/2 de la Xyloni: `TECLADO_CSR`, `TECLADO_BUF` | §2.8 |
-| `176050`–`177545` (`FC28`–`FF65`) | — | Trap a `004` |
+| `176050`–`176057` (`FC28`–`FC2F`) | Sonido de la Xyloni: `SONIDO_FRQ`, `SONIDO_VOL` | §2.6 |
+| `176060`–`177545` (`FC30`–`FF65`) | — | Trap a `004` |
 | `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11: `RCSR`, `RBUF`, `XCSR`, `XBUF` | §2.1 |
 | `177570` (`FF78`) | Interruptores / visualización de la consola | §2.5 |
@@ -168,7 +169,7 @@ Como en los paneles de DEC, una sola dirección con dos registros:
         mov r0, @#177570        ; y mostrarlos en las luces
 ```
 
-### 2.6 GPIO, temporizador y SPI (Xyloni)
+### 2.6 GPIO, temporizador, SPI y sonido (Xyloni)
 
 Periféricos de la biblioteca ([soc.md](soc.md) §8), con el estilo de DEC (bit 7 hecho o
 listo, bit 6 IE):
@@ -176,7 +177,8 @@ listo, bit 6 IE):
 | Periférico | Registros | Vector | En la placa |
 |---|---|---|---|
 | GPIO, 5 bits | `176000 (FC00)` CSR, DIR, OUT, IN | `300 (C0)`, BR4 | bits 3–0: LED1–LED4 (muestran el estado salvo que DIR los ponga como salida); bit 4: BTN2, 1 = pulsado |
-| Temporizador | `176010 (FC08)` CSR, CSB, CTR | `304 (C4)`, BR6 | su onda sale por J3 pin 3 |
+| Temporizador | `176010 (FC08)` CSR, CSB, CTR | `304 (C4)`, BR6 | su onda sale por J3 pin 4 |
+| Sonido | `176050 (FC28)` FRQ, VOL | — | J3 pin 3: una voz; la nota de f Hz es `FRQ = 25000000 / (16 × f) − 1` y el volumen, de 0 a 15 |
 | SPI | `176020 (FC10)` CSR, DATA, DIV | `310 (C8)`, BR4 | microSD (CS0); en C, `sd.h` ([c.md](c.md) §4.1) |
 
 ```

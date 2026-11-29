@@ -1,5 +1,20 @@
 # uPDP-11 — Plan y verificación
 
+## Objetivos
+
+- Un **core PDP-11** compatible y un **core + SoC genéricos** (Wishbone, parametrizables)
+  para usar como base de proyectos FPGA.
+- En la **Xyloni**, un **microordenador de los 80** al estilo del PET o el VIC-20: pantalla de
+  texto por VGA, teclado PS/2, sonido sencillo y la SRAM entera con registros de mapeo.
+- En otro proyecto que dependa de éste, una **consola inexistente** basada en el PDP-11, en
+  una **Tang Nano 9K** (ver abajo).
+- **Tooling propio y moderno**: ensamblador, cargador, depurador, panel, diagnósticos,
+  generador de SoCs y compilador, sin depender de software antiguo de DEC ni de derechos
+  dudosos.
+
+No se busca emular un PDP-11 completo de DEC ni arrancar sus sistemas operativos (RT-11,
+Unix V6): ya hay muchos proyectos que lo hacen.
+
 ## Fases
 
 | Fase | Contenido | Criterio de "hecho" |
@@ -7,10 +22,36 @@
 | 1 | Core: ALU, banco de registros, árbitro Wishbone | Testbenches contra modelos de referencia — **hecho** |
 | 2 | Core: pipeline completo, juego base sin EIS, traps | Programas aleatorios y dirigidos en lockstep con el modelo ISA — **hecho** |
 | 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 33,33 MHz** (máximo 34,80): monitor, programa de carga y "Hola, mundo" |
-| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/ejemplos/cuadrados.s`); **depuración y panel frontal hechos y probados en la placa**; diagnósticos MAINDEC-11 Tests 1–13 pasan en el modelo, en el core y **en la placa** — **hecha** |
-| 5 | SoC: SRAM serie por Pmod (23AA02M, SQI) + caché write-back de 8 KB, SD como disco | Arranca RT-11 — **SRAM y caché hechas y probadas en la placa** (56 KB de RAM, `memtest`; [soc.md](soc.md) §6); falta la SD |
-| 6 | Core: MMU KT11 | Unix V6 |
-| — | Perfil consola: vídeo, sonido, mandos, registros de mapeo | Una demo jugable |
+| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/ejemplos/cuadrados.s`); **depuración y panel frontal hechos y probados en la placa**; diagnósticos de instrucciones pasan en el modelo, en el core y **en la placa** — **hecha** |
+| 5 | SoC: SRAM serie por Pmod (23AA02M, SQI) + caché write-back de 8 KB | `memtest` en la placa — **hecha**: 56 KB de RAM ([soc.md](soc.md) §6) |
+| 6 | Diagnósticos propios: programas autocomprobables generados con el modelo ISA (instrucciones, modos, códigos de condición, traps, interrupciones), en simulación y en la placa | Batería propia en el modelo, el RTL y la placa, sin depender de diagnósticos ajenos — **hecha** ([diag.md](diag.md)): 7 grupos con 2.909 casos más 10 pruebas de interrupciones, en el modelo, en el RTL en lockstep y **en la placa** |
+| 7 | Toolchain moderna: GCC y binutils `pdp11-aout` con arranque, enlazado y biblioteca mínima para el SoC | Programas en C compilados, cargados y depurados en la placa — **hecha** ([c.md](c.md)): GCC 16.2 con correcciones propias (tres; otras tres salieron en la fase 8), libc mínima, `tools/cc.py`; probado en el modelo, en el core en lockstep y **en la placa**, con y sin EIS (la coma flotante por software, sin probar). C es **opcional**: nada más depende de GCC |
+| 8 | SoC genérico: biblioteca de periféricos Wishbone (GPIO, temporizador, SPI, I²C, SD por bloques propia) y plantillas de SoC; depurador de la placa adelgazado (hoy ~900 LEs, objetivo ~400) y tamaño de la caché por parámetro | Un SoC de ejemplo montado solo con piezas de la biblioteca — **hecha**: depurador de ~900 a ~460 LEs con el mismo protocolo; caché de 1 a 32 KB; GPIO, temporizador, SPI e I²C con registros estilo DEC ([soc.md](soc.md) §8); generador de SoCs desde TOML (Verilog, cabeceras para C, asm11 y GNU as, documentación: [socgen.md](socgen.md)); SD por software sobre el SPI en la libc ([c.md](c.md) §4.1); SoC de ejemplo `socs/xyloni.toml` (GPIO a LEDs y BTN2, temporizador, SPI a la microSD) **probado en la placa** |
+| 9 | Microordenador en la Xyloni, tipo PET/VIC-20. Hardware: registros de mapeo para los 248 KB de la SRAM, pantalla de texto VGA, teclado PS/2 y sonido. Firmware: la consola en la pantalla y el teclado, guardar y cargar programas en la microSD, y un entorno de programación (por decidir) | La Xyloni arranca sola en la pantalla, se usa con el teclado y guarda y carga programas en la microSD. **Hardware hecho y probado en la placa**: registros de mapeo compatibles con los KISAR de la KT11 (páginas de 8 KB; [soc.md](soc.md) §4.2), la ROM del monitor pasa a `174000`; pantalla de 40×30 caracteres en 640×480 a 60 Hz con 16 colores, fuente propia con semigráficos y 64 caracteres de usuario (§8.6); teclado PS/2 (§8.7); sonido de una voz con volumen (§8.8). Para la VGA el sistema pasó a 25 MHz. **Falta el firmware** |
+| 10 | Emulador de PC, rápido (no Python), con el modelo ISA como referencia: depuración rica (rupturas con condición, visores de memoria, perfilado) y los periféricos del SoC (también la pantalla, el teclado y el sonido) | Ejecuta en tiempo real los mismos programas que la placa, con los mismos resultados |
+| — | Consola (proyecto aparte, dependiente de éste), en una Tang Nano 9K | Una demo jugable |
+
+**La Xyloni está llena.** Con el micro: 7.055 de 7.384 LEs (96 %), los 24 bloques de RAM (la
+caché es ya de 4 KB) y 25 MHz con un máximo de ~26. Para lo que venga, primero se mide; si hace
+falta sitio, se puede quitar EIS (el juego base de la 11/10 basta para un micro), bajar la
+caché a 2 KB (libera 4 bloques) o prescindir del SPI si la microSD no se usa. El firmware no
+cuesta hardware: va en la ROM del monitor (1 KB hoy) o se carga en la RAM.
+
+**La consola, aparte, en una Tang Nano 9K.** Tipo Atari 2600: sin memoria de vídeo, la CPU
+"persigue el haz" y cambia los registros del chip de vídeo línea a línea (campo de juego, dos
+jugadores, misiles, bola, colisiones, paleta), con un registro tipo WSYNC que para la CPU
+hasta la línea siguiente (un esclavo de latencia variable del bus). Sonido de dos canales tipo
+TIA y mandos. La GW1NR-9 tiene más lógica y RAM interna que la Trion T8, salida HDMI y 64 Mbit
+de PSRAM en el encapsulado: un controlador de PSRAM con la misma interfaz que el de la SRAM
+serie (`updp11_sqi`) sirve tal cual detrás de la caché. El core y los periféricos son Verilog
+genérico; hay que portar los tops, los pines y el flujo (Gowin o las herramientas libres). Se
+desarrolla sobre todo en el emulador (fase 10). Las capacidades exactas se fijan en su
+proyecto.
+
+Fuera del plan: disco compatible con DEC (se llegó a hacer un RK11 sobre la SD para arrancar
+RT-11; se retiró porque no es un objetivo y no cabía en la T8 junto al resto) y la MMU KT11
+completa (modos, protección, trap 250): los registros de mapeo dan lo que necesita el micro y
+se pueden ampliar sin cambiar lo que ve el software.
 
 ## Verificación
 
@@ -39,13 +80,10 @@
   compartido por el core y el modelo. El testbench añade un generador de interrupciones en
   `177400 (FF00)` y memoria inexistente en `177000–177377 (FE00–FEFF)`.
 - Las pruebas del core (aleatorias y dirigidas) se ejecutan también con `updp11_core_unified`.
-- **Diagnósticos de DEC** (`sim/maindec_check.py`, prueba `maindec`): los MAINDEC-11
-  Tests 1–13 (cintas D0AA–D0MA de 1970: saltos, unarias, binarias, rotaciones,
-  comparaciones, MOV, BIS/BIC/BIT, ADD, SUB, JMP, JSR/RTS/RTI) corren en el core 40.000
-  ciclos cada uno, comparados instrucción a instrucción con el modelo, sin parar y con varias
-  vueltas completas. No están en el repositorio (copyright de DEC):
-  `python tools/maindec.py descargar` los baja de PCjs; sin ellos la prueba avisa y pasa.
-  `python tools/maindec.py modelo` y `placa` los ejecutan en el modelo y en la Xyloni.
+- **Diagnósticos propios** ([diag.md](diag.md); pruebas `diag` y `diag_irq`): una batería
+  autocomprobable generada con el modelo, en el core en lockstep, en el SoC y en la placa.
+- **Pruebas locales**: `sim/run.py` añade las que defina `privado/pruebas.py` si existe
+  (carpeta fuera del repositorio público).
 - **Depuración**: `core_dbg` (puerto del core: parar, registros, PC y PSW, paso, rupturas y
   continuar desde una, HALT y continuar, paso que entra en una interrupción) y `soc_dbg` (el
   protocolo por la UART en el SoC con el monitor en marcha: BREAK + firma, memoria y E/S por
@@ -61,7 +99,8 @@
   `stall` y latencia de 1 a 4 aleatorios) y una zona sin esclavo; comprueba orden, esclavo y
   dato de cada respuesta. También con el esclavo lento como fijo y con todos declarados
   variables.
-- Más adelante: comparación contra SIMH y diagnósticos de DEC (XXDP).
+- Los diagnósticos de DEC no se usan en el repositorio público (solo en privado, como prueba
+  local); la batería propia los sustituye.
 - **Programa de carga** (`sim/cargar_check.py`, prueba `cargar`): el binario del monitor corre
   en el modelo ISA con una DL11 emulada; `tools/cargar.py` carga, verifica y ejecuta
   `sw/ejemplos/hola.s`, carga un programa de varios tramos y detecta un error de transmisión.
@@ -82,5 +121,22 @@
   `sim/build/efx_models` con la LUT evaluada también al empezar; usar esa copia (`-y`).
   Además, soltar el reset lejos del flanco activo (en la bajada del reloj): soltarlo en la
   subida es una carrera que en la netlist deja biestables cargados a medias.
+- **Periféricos de la biblioteca** (pruebas `gpio_*`, `timer`, `spi_*`, `i2c*`): cada uno contra
+  su banco de pruebas, con esclavos modelados aparte (SPI en los cuatro modos, EEPROM I²C que
+  alarga el reloj), comprobando también las reglas de la interrupción; validados con
+  mutaciones.
+- **Generador de SoCs** (prueba `socgen`): lo generado está al día con sus descripciones, y un
+  SoC con todos los periféricos ejecuta un programa de prueba con su mapa generado.
+- **Registros de mapeo** (prueba `mapeo`): un programa en la ROM de un SoC con la SRAM
+  recorre los marcos de 56 a 248 KB; la caché, también con direcciones de 18 bits (`cache_18`).
+- **Pantalla VGA** (prueba `vga`): la imagen se reconstruye desde las sincronías y se compara
+  píxel a píxel con la que deben dar la fuente, los caracteres de usuario y la pantalla
+  escrita, con la CPU leyendo la pantalla a la vez. **Teclado** (`ps2`): contra un teclado
+  modelado, con errores de trama, dato perdido y rebotes.
+- **SD por software** (pruebas `sd_hc`, `sd_sc`): la libc en un SoC generado contra el modelo
+  de tarjeta, SDHC y SDSC.
+- **C** (prueba `gcc`): operaciones al azar de 8, 16 y 32 bits, desplazamientos con cuenta
+  constante, pruebas de un bit y `long` por puntero, comparadas con el modelo; así salieron los
+  fallos del destino PDP-11 de GCC ([c.md](c.md) §5).
 - **Recursos**: `python tools/efx_synth.py` (Efinity, solo mapeo); bitstream y tiempos de la
   placa: `python tools/efx_build.py`.

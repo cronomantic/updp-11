@@ -263,6 +263,7 @@ TESTS = {
                     ["-Ptb_updp11_i2c.STRETCH=2000"]),
     "vga": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga, [],
             post_vga),
+    "sonido": ("tb_updp11_sonido", ["rtl/periph/updp11_sonido.v", "sim/tb/tb_updp11_sonido.v"], None, []),
     "ps2": ("tb_updp11_ps2", ["rtl/periph/updp11_ps2.v", "sim/tb/tb_updp11_ps2.v"], None, []),
     "sdspi_hc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=1"]),
     "sdspi_sc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=0"]),

@@ -39,6 +39,9 @@ tipo = "vga"
 [[dispositivo]]
 tipo = "ps2"
 
+[[dispositivo]]
+tipo = "sonido"
+
 [salida]
 verilog = "sim/build/socgen/completo/updp11_soc_completo.v"
 c       = "sim/build/socgen/completo/updp11_soc.h"

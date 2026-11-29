@@ -30,6 +30,13 @@ module tb_soc_perif;
     wire       sda = !(sda_oe || e_sda);
 
     wire [1:0] vr, vg, vb;
+    wire       snd;
+    integer    n_snd = 0;
+    reg        snd_q = 0;
+    always @(posedge clk) begin
+        snd_q <= snd;
+        if (snd && !snd_q) n_snd = n_snd + 1;
+    end
     wire       vhs, vvs;
 
     // Teclado: manda 5A (con su paridad impar) una vez, a los 50 us
@@ -57,7 +64,7 @@ module tb_soc_perif;
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_miso(s_mosi), .spi0_cs_n(s_cs_n),
         .i2c0_scl_i(scl), .i2c0_scl_oe(scl_oe), .i2c0_sda_i(sda), .i2c0_sda_oe(sda_oe),
         .vga_r(vr), .vga_g(vg), .vga_b(vb), .vga_hs(vhs), .vga_vs(vvs),
-        .teclado_clk(kclk), .teclado_dat(kdat)
+        .teclado_clk(kclk), .teclado_dat(kdat), .sonido_out(snd)
     );
 
     i2c_eeprom #(.ADDR(7'h50)) eep (.scl(scl), .sda(sda), .scl_low(e_scl), .sda_low(e_sda));
@@ -98,6 +105,7 @@ module tb_soc_perif;
                  soc.cpu.core.rf.regs[0], n_tout);
         if (!halted)           $display("FAIL: no llega al HALT");
         if (n_tout < 4)        $display("FAIL: la salida del temporizador no cambia");
+        if (n_snd < 10)        $display("FAIL: la salida de sonido no se mueve");
         if (n_spi_bad != 0)    $display("FAIL: CS1 del SPI activa");
         if (eep.mem[8'o20] !== 8'o21 || eep.mem[8'o21] !== 8'o42 || eep.mem[8'o22] !== 8'o63)
             $display("FAIL: la EEPROM no tiene lo escrito");

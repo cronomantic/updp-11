@@ -15,7 +15,8 @@
 ;   7  VGA: la pantalla se escribe y se lee (palabras y bytes); interrupción de VBL;
 ;      FRM cuenta
 ;   8  teclado PS/2: el byte que manda el banco (5A), con interrupción
-;   9  no hubo traps ni interrupciones inesperados
+;   9  sonido: FRQ y VOL se escriben y se leen (el banco ve moverse el pin)
+;   10 no hubo traps ni interrupciones inesperados
 
         .include "updp11_soc.mac"
 PSW     = 177776
@@ -219,7 +220,18 @@ kbd2:   mtps #340
         beq .+6
         jmp fallo
 
-; ---- 9 nada inesperado
+; ---- 9 sonido
+        inc r5
+        mov #31., @#SONIDO_FRQ          ; periodo de 16 x 32 = 512 ciclos
+        mov #12., @#SONIDO_VOL
+        cmp @#SONIDO_FRQ, #31.
+        beq .+6
+        jmp fallo
+        cmp @#SONIDO_VOL, #12.
+        beq .+6
+        jmp fallo
+
+; ---- 10 nada inesperado
         inc r5
         tst @#nbad
         beq .+6

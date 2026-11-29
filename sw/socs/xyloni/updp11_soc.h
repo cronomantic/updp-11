@@ -63,6 +63,10 @@
 #define TECLADO_BUF    UPDP11_REG(0176042)    /* 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING */
 #define VEC_TECLADO    0320                   /* vector, BR4 */
 
+/* sonido «sonido» en 176050 (FC28) */
+#define SONIDO_FRQ     UPDP11_REG(0176050)    /* nota: f = reloj / (16 x (FRQ + 1)) */
+#define SONIDO_VOL     UPDP11_REG(0176052)    /* volumen: 0 (silencio) a 15 */
+
 /* Bits y valores: GPIO */
 #define GPIO_CHG       0200                   /* alguna entrada ha cambiado (escribir 0 lo borra) */
 #define GPIO_IE        0100                   /* interrupción por cambio */

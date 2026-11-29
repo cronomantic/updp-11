@@ -386,7 +386,33 @@ class PS2(NewDevice):
                 f"        .ps2_clk({n}_clk), .ps2_dat({n}_dat)\n    );\n")
 
 
-TYPES = {c.tipo: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2)}
+class Sonido(Device):
+    """Una voz de onda cuadrada con volumen; sin interrupciones."""
+    tipo = "sonido"
+    regs = (("FRQ", 0, "nota: f = reloj / (16 x (FRQ + 1))"),
+            ("VOL", 2, "volumen: 0 (silencio) a 15"))
+    rtl = ("rtl/periph/updp11_sonido.v",)
+    descr = "sonido"
+
+    def default_name(self, idx):
+        return "sonido" if idx == 0 else f"sonido{idx}"
+
+    def ports(self):
+        return [f"output wire {self.nombre}_out"]
+
+    def instance(self, k):
+        n = self.nombre
+        return f"""    updp11_sonido {n} (
+        .clk(clk), .rst(init),
+        .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
+        .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
+        .stall_o(s_stall[{k}]),
+        .snd({n}_out)
+    );
+"""
+
+
+TYPES = {c.tipo: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sonido)}
 
 # Registros de mapeo (updp11_map), en las direcciones de la KT11
 MAP_PAR = 0o172340              # KISAR0-7

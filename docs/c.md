@@ -31,7 +31,8 @@ Ejemplos: [sw/c/ejemplos/hola.c](../sw/c/ejemplos/hola.c),
 [sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (los periféricos de la Xyloni: LEDs,
 temporizador, BTN2 y microSD; con `--soc sw/socs/xyloni`) y
 [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c) (los 248 KB de RAM con los registros de
-mapeo) y [sw/c/ejemplos/pantalla.c](../sw/c/ejemplos/pantalla.c) (la pantalla VGA y el teclado).
+mapeo), [sw/c/ejemplos/pantalla.c](../sw/c/ejemplos/pantalla.c) (la pantalla VGA y el teclado)
+y [sw/c/ejemplos/sonido.c](../sw/c/ejemplos/sonido.c) (el periférico de sonido: notas y volumen).
 
 ```
 $ python tools/cc.py placa sw/c/ejemplos/hola.c

@@ -215,8 +215,8 @@ La placa lleva el **SoC de ejemplo** [socs/xyloni.toml](../socs/xyloni.toml) (ge
 `rtl/soc/updp11_soc_xyloni.v`; mapa en [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
 este perfil clásico más los registros de mapeo (§4.2: los 248 KB de RAM de la SRAM), un GPIO
 de 5 bits en `176000 (FC00)`, el temporizador en `176010 (FC08)`, el SPI en `176020 (FC10)`,
-la VGA en `176030 (FC18)` con su pantalla en `160000 (E000)` y el teclado en `176040 (FC20)`
-(§8). Las cabeceras para programarlo están en
+la VGA en `176030 (FC18)` con su pantalla en `160000 (E000)`, el teclado en `176040 (FC20)` y
+el sonido en `176050 (FC28)` (§8). Las cabeceras para programarlo están en
 [sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pines:
 
 | Señal | Pin | Uso |
@@ -227,7 +227,8 @@ la VGA en `176030 (FC18)` con su pantalla en `160000 (E000)` y el teclado en `17
 | `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | latido, HALT, WAIT, actividad serie; o GPIO bits 3–0 si el programa los pone como salida (DIR) |
 | `btn2_n` | `GPIOR_15` (C9) | BTN2: GPIO bit 4 (1 = pulsado) |
 | `sram_*` | Pmod J3 | SRAM serie 23AA02M (§6.3) |
-| `tim_out` | `GPIOL_12` (G1), J3 pin 3 (IO0) | onda del temporizador |
+| `snd` | `GPIOL_12` (G1), J3 pin 3 (IO0) | sonido (§8.8) |
+| `tim_out` | `GPIOL_13` (F1), J3 pin 4 (IO1) | onda del temporizador |
 | `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI |
 | `vga_*`, `kbd_*` | J2 | Adaptador VGA-PS/2 de Parallax (#28075), abajo |
 
@@ -252,9 +253,9 @@ con 3,3 V.
 
 **Hoy, a 25 MHz** (la VGA, §8.6, necesita ese reloj de píxel y el PLL, que solo divide por
 potencias de 2, no puede dar además los 31,25 MHz de antes), con los registros de mapeo, los
-periféricos de ejemplo, la VGA (con los caracteres de usuario) y el teclado y la caché de
-4 KB: 7.023 de 7.384 LEs (95 %), los 24 bloques de RAM (15 más 9 de doble puerto), máximo
-25,97 MHz (cumple). Antes, a
+periféricos de ejemplo, la VGA (con los caracteres de usuario), el teclado, el sonido y la
+caché de 4 KB: 7.055 de 7.384 LEs (96 %), los 24 bloques de RAM (15 más 9 de doble puerto),
+máximo 25,99 MHz (cumple). Antes, a
 31,25 MHz: con el mapeo, 6.796 LEs y 31,37 MHz; sin él, 6.596 LEs y 31,93 MHz. Las cifras de
 abajo son de antes. Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
 periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cumple** por poco
@@ -549,6 +550,8 @@ PWM de un bit).
   escribiendo 0 en el bit 15.
 - **OUT** sale por `tout`; se puede escribir para fijar el nivel. Una onda de `f` Hz: REP,
   `CSB = CLK_HZ / (2 · f · prescaler)`.
+- Es un temporizador, no un generador de sonido: para eso está el periférico de sonido
+  (§8.8). En la Xyloni la onda sale por J3 pin 4 (IO1).
 
 Ojo: `MOV #RUN,CSR` también borra DONE y pone OUT a 0; para conservarlos,
 `BIS`/`BIC`. Síntesis: 109 LUT, 26 ADD, 68 FF. Prueba: `timer`.
@@ -671,7 +674,28 @@ estable) y una trama a medias se descarta tras 200 µs sin flancos (`CLK_HZ`). S
 contra un teclado modelado, con bytes buenos, errores de paridad y de parada, dato perdido,
 trama cortada y rebotes en el reloj.
 
-### 8.8 Previstos
+### 8.8 Sonido (`updp11_sonido`)
+
+[rtl/periph/updp11_sonido.v](../rtl/periph/updp11_sonido.v). Una voz de onda cuadrada con
+volumen, sin interrupciones (las duraciones, con el reloj de línea o el temporizador).
+
+| Desplazamiento | Registro | |
+|---|---|---|
+| `+0` | FRQ | nota: f = reloj / (16 × (FRQ + 1)); a 25 MHz, de 24 Hz (65535) a varios kHz; el La de 440 Hz es 3550 |
+| `+2` | VOL | bits 3–0: volumen, de 0 (silencio) a 15 |
+
+- **Salida de un bit, por PWM**: mientras la onda está a 1, el pin se enciende VOL de cada 16
+  ciclos (a reloj / 16: 1,56 MHz a 25 MHz); mientras está a 0, apagado. Una resistencia y un
+  condensador (por ejemplo 1 kΩ y 10 nF a GND) quitan el PWM y dejan la onda con su volumen,
+  para un amplificador o un altavoz pequeño (con un transistor).
+- Cambiar FRQ no corta la onda: vale desde el semiperiodo siguiente.
+- En la Xyloni sale por J3 pin 3 (IO0).
+
+Síntesis: 51 LUT, 17 ADD y 59 FF. Prueba `sonido`: desde el pin mide el periodo de la onda y la
+proporción de tiempo encendido (½ × VOL/16) con varios FRQ y VOL. Ejemplo:
+[sw/c/ejemplos/sonido.c](../sw/c/ejemplos/sonido.c).
+
+### 8.9 Previstos
 
 - Puente a Wishbone classic para IP de terceros.
 - La consola (vídeo de tiles/sprites, sonido, mandos) irá en su propio proyecto.

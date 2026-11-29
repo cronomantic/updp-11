@@ -1,7 +1,7 @@
 // updp11_xyloni.v - Top de la placa Efinix Xyloni (Trion T8F81C2)
 //
 // SoC de la placa (socs/xyloni.toml, generado en rtl/soc/updp11_soc_xyloni.v): el
-// perfil PDP-11 con mapeo, GPIO, temporizador, SPI, VGA y teclado, a 25 MHz. El reloj sale del PLL
+// perfil PDP-11 con mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido, a 25 MHz. El reloj sale del PLL
 // (definido en updp11_xyloni.isf a partir del oscilador de 33,33 MHz en GPIOL_20).
 //
 //   BTN1 (GPIOR_02, activo a nivel bajo)  reset
@@ -13,7 +13,9 @@
 //     LED2  CPU parada (HALT, depurador, ruptura)
 //     LED3  CPU en WAIT
 //     LED4  actividad en la consola serie
-//   J3 IO0 (GPIOL_12, G1, pin 3)  onda del temporizador (tim0_out)
+//   J3 IO0 (GPIOL_12, G1, pin 3)  sonido (PWM: resistencia y condensador, y al
+//                                  amplificador o al altavoz)
+//   J3 IO1 (GPIOL_13, F1, pin 4)  onda del temporizador (tim0_out)
 //   microSD SD1: CS GPIOL_00 (G5), DI GPIOL_03 (G4), SCLK GPIOL_09 (J2), DO GPIOL_05 (J3)
 //   Adaptador VGA-PS/2 de Parallax (#28075) en J2 (pines del adaptador -> de J2):
 //     1 GND -> 1, 2 5V -> 20 (VBUS), 3 KB CLK -> 8, 4 KB DATA -> 9 (las dos con
@@ -51,7 +53,8 @@ module updp11_xyloni (
     output wire [3:0] sram_sio_oe,
     input  wire [3:0] sram_sio_i,
 
-    // Temporizador y microSD
+    // Sonido, temporizador y microSD
+    output wire       snd,
     output wire       tim_out,
     output wire       sd_cs_n,
     output wire       sd_sck,
@@ -108,7 +111,8 @@ module updp11_xyloni (
         .tim0_out(tim_out),
         .spi0_sck(sd_sck), .spi0_mosi(sd_mosi), .spi0_miso(sd_miso), .spi0_cs_n(sd_cs_n),
         .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs(vga_hs),
-        .vga_vs(vga_vs), .teclado_clk(kbd_clk), .teclado_dat(kbd_dat)
+        .vga_vs(vga_vs), .teclado_clk(kbd_clk), .teclado_dat(kbd_dat),
+        .sonido_out(snd)
     );
 
     // Latido: ~1,4 Hz

@@ -106,6 +106,7 @@ en la interfaz; con `HAS_SRAM = 0` quedan inactivos.
 | `i2c` | I²C (§8.4) | bloque | flotante, BR4 | — | `n_scl_i`, `n_scl_oe`, `n_sda_i`, `n_sda_oe` |
 | `vga` | pantalla de texto 40×30 (§8.6); el reloj del sistema tiene que ir a 25 MHz | registros en el bloque; pantalla en `pantalla` (`160000`, 4 KB) | flotante, BR4 | `pantalla`, `fuente` (`"fuente.hex"`) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs` |
 | `ps2` | teclado PS/2 (§8.7) | bloque | flotante, BR4 | — | `n_clk`, `n_dat` |
+| `sonido` | una voz de onda cuadrada con volumen (§8.8) | bloque | — | — | `n_out` |
 
 - **Direcciones**: los de DEC van en la suya; los propios, en el bloque desde `bloque_es`,
   8 bytes cada uno y en el orden de la descripción. Se puede fijar `base`.
@@ -132,7 +133,8 @@ bits, por tipo: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS
 `SPI_DONE`, `SPI_CS0`…`SPI_CS3`; `I2C_START`, `I2C_STOP`, `I2C_WRITE`, `I2C_READ`,
 `I2C_NAK`, `I2C_RXNAK`, `I2C_IE`, `I2C_DONE`; `VGA_CSR`, `VGA_FRM`, `VGA_UADR`, `VGA_UDAT`,
 `VGA_PANT`, `VGA_VBL`, `VGA_IE`, `VGA_UCH`, `VGA_USUARIO`, `VGA_COLUMNAS`, `VGA_FILAS`, `COLOR_NEGRO`…`COLOR_BLANCO`; `TECLADO_CSR`,
-`TECLADO_BUF`, `PS2_DONE`, `PS2_IE`, `PS2_ERROR`, `PS2_OVERRUN`, `PS2_FRAMING`. Con mapeo: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
+`TECLADO_BUF`, `PS2_DONE`, `PS2_IE`, `PS2_ERROR`, `PS2_OVERRUN`, `PS2_FRAMING`;
+`SONIDO_FRQ`, `SONIDO_VOL`. Con mapeo: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
 y `MAP_IO`.
 
 En C son macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` es el reloj de la descripción.
