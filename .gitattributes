@@ -1,0 +1,3 @@
+# Ficheros que se usan desde Linux/WSL: siempre con fin de línea LF
+*.sh     text eol=lf
+*.patch  text eol=lf
