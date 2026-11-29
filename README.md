@@ -39,6 +39,9 @@ python sim/run.py           # todas las pruebas
 python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 ```
 
+C es **opcional**: las pruebas que lo necesitan (`gcc`, `sd_hc`, `sd_sc`) se omiten si no
+está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyecto depende de ella.
+
 | Prueba | Qué comprueba |
 |---|---|
 | `alu` | ALU contra el modelo de referencia (semántica de SIMH) |

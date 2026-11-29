@@ -335,6 +335,20 @@ def run(name):
     return "PASS" in text
 
 
+# Pruebas que necesitan la toolchain de C (opcional, docs/c.md): sin ella se omiten
+NEEDS_CC = {"gcc", "sd_hc", "sd_sc"}
+_cc_ok = None
+
+
+def cc_available():
+    global _cc_ok
+    if _cc_ok is None:
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import cc
+        _cc_ok = cc.available()
+    return _cc_ok
+
+
 def main():
     names = []
     for arg in sys.argv[1:] or list(TESTS):
@@ -346,11 +360,15 @@ def main():
     results = {}
     for n in names:
         print(f"== {n}")
+        if n in NEEDS_CC and not cc_available():
+            print("sin la toolchain de C (opcional; docs/c.md §2): se omite")
+            results[n] = None
+            continue
         results[n] = run(n)
     print()
     for n, ok in results.items():
-        print(f"{'OK  ' if ok else 'FALLA'} {n}")
-    return 0 if all(results.values()) else 1
+        print(f"{'OMITE' if ok is None else 'OK  ' if ok else 'FALLA'} {n}")
+    return 0 if all(ok is not False for ok in results.values()) else 1
 
 
 if __name__ == "__main__":

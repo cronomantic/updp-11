@@ -4,6 +4,10 @@ Compilador **GCC 16.2** y **binutils 2.47** para el destino `pdp11-aout`, compil
 desde las fuentes oficiales con seis correcciones propias (§5), más una libc mínima escrita
 para el proyecto ([sw/c/](../sw/c/)).
 
+C es **opcional**: el core, el SoC, el generador, el ensamblador propio (`tools/asm11.py`) y
+los diagnósticos no dependen de GCC. Sin la toolchain, `sim/run.py` omite las pruebas de C
+(`gcc`, `sd_hc`, `sd_sc`).
+
 **Notación:** direcciones en octal, con el hexadecimal entre paréntesis.
 
 ## 1. Uso

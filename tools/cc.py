@@ -56,6 +56,14 @@ def run_tool(args, check=True):
     return r
 
 
+def available():
+    """¿Está instalada la toolchain? (C es opcional: sin ella no hay pruebas de C)."""
+    try:
+        return run_tool(["test", "-x", tool("gcc")], check=False).returncode == 0
+    except (OSError, CcError):
+        return False
+
+
 def prefix():
     global _prefix
     if _prefix is None:
