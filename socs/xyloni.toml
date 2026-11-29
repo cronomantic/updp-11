@@ -8,7 +8,8 @@
 #   gpio0[4]    BTN2 (1 = pulsado)
 #   sonido      J3 IO0 (GPIOL_12, bola G1, pin 3): una voz de onda cuadrada con volumen
 #   tim0_out    J3 IO1 (GPIOL_13, bola F1, pin 4): onda del temporizador
-#   spi0        zócalo microSD SD1 (CS G5, DI G4, SCLK J2, DO J3)
+#   spi0        CS0: zócalo microSD SD1 (CS G5, DI G4, SCLK J2, DO J3)
+#               CS1: flash de configuración (SS_N J4, CCK H4, CDI0 F4, CDI1 H3)
 #   vga         adaptador VGA-PS/2 en J2 (40x30 caracteres, 640x480 a 60 Hz)
 #   teclado     PS/2, en el mismo adaptador
 
@@ -51,7 +52,7 @@ tipo = "timer"                  # 176010, vector 304, BR6
 
 [[dispositivo]]
 tipo = "spi"                    # 176020, vector 310
-cs   = 1
+cs   = 2                        # 0 microSD, 1 flash de configuración
 
 [[dispositivo]]
 tipo = "vga"                    # registros en 176030, vector 314; pantalla en 160000

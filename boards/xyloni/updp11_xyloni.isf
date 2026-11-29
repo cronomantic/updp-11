@@ -59,6 +59,14 @@ design.create_output_gpio("vga_vs")
 design.create_input_gpio("kbd_clk")
 design.create_input_gpio("kbd_dat")
 
+# Flash de configuración (U5), por los pines de configuración: tras configurar son E/S
+# normales; el FT4232H solo llega a ella por el conmutador Q6 al programarla
+design.create_output_gpio("fl_cs_n")
+design.create_output_gpio("fl_sck")
+design.create_output_gpio("fl_mosi")
+design.create_input_gpio("fl_miso")
+design.set_property("fl_miso","PULL_OPTION","WEAK_PULLUP")
+
 # microSD (SD1), en modo SPI
 design.create_output_gpio("sd_cs_n")
 design.create_output_gpio("sd_sck")
@@ -87,6 +95,10 @@ design.assign_pkg_pin("sd_cs_n","G5")           # GPIOL_00 (SD1 CS)
 design.assign_pkg_pin("sd_mosi","G4")           # GPIOL_03 (SD1 DI)
 design.assign_pkg_pin("sd_sck","J2")            # GPIOL_09 (SD1 SCLK)
 design.assign_pkg_pin("sd_miso","J3")           # GPIOL_05 (SD1 DO)
+design.assign_pkg_pin("fl_cs_n","J4")           # GPIOL_01_SS_N -> U5 /CS (1)
+design.assign_pkg_pin("fl_sck","H4")            # GPIOL_02_CCK  -> U5 CLK (6)
+design.assign_pkg_pin("fl_mosi","F4")           # GPIOL_04_CDI0 -> U5 DI (5)
+design.assign_pkg_pin("fl_miso","H3")           # GPIOL_06_CDI1 <- U5 DO (2)
 design.assign_pkg_pin("uart_rx","H2")           # GPIOL_10 <- FT4232H canal C
 design.assign_pkg_pin("uart_tx","F3")           # GPIOL_11 -> FT4232H canal C
 design.assign_pkg_pin("led[0]","B3")            # GPIOL_21 (LED1)

@@ -87,7 +87,8 @@ class FakePort:
 
 def boot():
     cpu = ConsoleCPU()
-    mon, _ = assemble(open(os.path.join(ROOT, "sw", "monitor", "monitor.s"), encoding="utf-8").read())
+    mon_path = os.path.join(ROOT, "sw", "monitor", "monitor.s")
+    mon, _ = assemble(open(mon_path, encoding="utf-8").read(), mon_path)
     for a, w in mon.items():
         cpu.mem[a] = w & 0xFF
         cpu.mem[a + 1] = w >> 8

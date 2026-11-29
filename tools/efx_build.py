@@ -25,7 +25,8 @@ from efx_synth import efinity_home, env_for  # noqa: E402
 
 BOARDS = {
     "xyloni": {"project": "updp11_xyloni", "device": "T8F81",
-               "rom": ("sw/monitor/monitor.s", 0o174000, 512, "monitor"), "fuente": True},
+               "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/xyloni"]),
+               "fuente": True},
     # Prueba aislada de la SRAM serie (sin CPU): docs/soc.md §6.5
     "xyloni_sramtest": {"project": "sramtest", "device": "T8F81", "rom": None},
 }
@@ -101,8 +102,9 @@ def main():
 
     # 1. ROM
     if cfg["rom"]:
-        src, base, words, prefix = cfg["rom"]
-        used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix))
+        src, base, words, prefix, inc = cfg["rom"]
+        used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix),
+                              [os.path.join(ROOT, d) for d in inc])
         print(f"ROM: {src}: {used} de {words} palabras")
     if cfg.get("fuente"):                   # fuente de la pantalla de texto (updp11_vga)
         import fuente

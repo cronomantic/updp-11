@@ -199,6 +199,11 @@ bases: `001000: 012700 15C0`.
 Entradas: `174000` (arranque, con mensaje) y `174002` (vuelta al monitor: un programa puede
 acabar con `JMP @#174002`).
 
+El monitor está en [sw/monitor/nucleo.s](../sw/monitor/nucleo.s); `monitor.s` (el perfil
+clásico) solo pone las entradas. La ROM de la Xyloni, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s),
+lleva el mismo núcleo y, en el arranque en frío, antes busca el firmware en la flash de
+configuración (§8.9); ocupa 974 de los 1.024 bytes.
+
 `tools/cargar.py` carga programas a través del monitor: ensambla, deposita con `D` (líneas de
 hasta 60 caracteres), verifica con `E`, ejecuta con `G` en la dirección de `.end` y hace de
 terminal. A 115200 baudios el monitor sigue el ritmo de una línea entera sin perder
@@ -208,15 +213,16 @@ caracteres; la herramienta espera el prompt entre líneas.
 
 [boards/xyloni/](../boards/xyloni/): top `updp11_xyloni.v`, interfaz `updp11_xyloni.isf` (PLL
 y pines), restricciones `updp11_xyloni.sdc` y proyecto Efinity `updp11_xyloni.xml`.
-`python tools/efx_build.py` ensambla el monitor, genera el `peri.xml` y ejecuta el flujo
-completo.
+`python tools/efx_build.py` ensambla la ROM (`sw/monitor/xyloni.s`), genera el `peri.xml` y
+ejecuta el flujo completo.
 
 La placa lleva el **SoC de ejemplo** [socs/xyloni.toml](../socs/xyloni.toml) (generado en
 `rtl/soc/updp11_soc_xyloni.v`; mapa en [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
 este perfil clásico más los registros de mapeo (§4.2: los 248 KB de RAM de la SRAM), un GPIO
 de 5 bits en `176000 (FC00)`, el temporizador en `176010 (FC08)`, el SPI en `176020 (FC10)`,
 la VGA en `176030 (FC18)` con su pantalla en `160000 (E000)`, el teclado en `176040 (FC20)` y
-el sonido en `176050 (FC28)` (§8). Las cabeceras para programarlo están en
+el sonido en `176050 (FC28)` (§8); el SPI lleva la microSD en el CS0 y la flash de
+configuración en el CS1 (§8.9). Las cabeceras para programarlo están en
 [sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pines:
 
 | Señal | Pin | Uso |
@@ -229,7 +235,8 @@ el sonido en `176050 (FC28)` (§8). Las cabeceras para programarlo están en
 | `sram_*` | Pmod J3 | SRAM serie 23AA02M (§6.3) |
 | `snd` | `GPIOL_12` (G1), J3 pin 3 (IO0) | sonido (§8.8) |
 | `tim_out` | `GPIOL_13` (F1), J3 pin 4 (IO1) | onda del temporizador |
-| `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI |
+| `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI (CS0) |
+| `fl_*` | `GPIOL_01_SS_N` (J4) CS, `GPIOL_02_CCK` (H4) CLK, `GPIOL_04_CDI0` (F4) DI, `GPIOL_06_CDI1` (H3) DO | flash de configuración por el SPI (CS1, §8.9) |
 | `vga_*`, `kbd_*` | J2 | Adaptador VGA-PS/2 de Parallax (#28075), abajo |
 
 **Adaptador VGA-PS/2** (Parallax #28075, tira de 14 pines) en J2:
@@ -254,8 +261,11 @@ con 3,3 V.
 **Hoy, a 25 MHz** (la VGA, §8.6, necesita ese reloj de píxel y el PLL, que solo divide por
 potencias de 2, no puede dar además los 31,25 MHz de antes), con los registros de mapeo, los
 periféricos de ejemplo, la VGA (con los caracteres de usuario), el teclado, el sonido y la
-caché de 4 KB: 7.055 de 7.384 LEs (96 %), los 24 bloques de RAM (15 más 9 de doble puerto),
-máximo 25,99 MHz (cumple). Antes, a
+caché de 4 KB, con la flash de configuración en el CS1 del SPI (§8.9): 7.286 de 7.384 LEs
+(99 %; 5.883 LUT4 y 2.535 FF), los 24 bloques de RAM (15 más 9 de doble puerto), máximo
+26,51 MHz (cumple). Sin la flash eran 7.055 LEs (5.663 LUT4): el SPI con dos CS no explica
+esos 220 LUT, que parecen variación de la síntesis; con la placa tan llena, cualquier cambio
+pequeño mueve unos cientos. Antes, a
 31,25 MHz: con el mapeo, 6.796 LEs y 31,37 MHz; sin él, 6.596 LEs y 31,93 MHz. Las cifras de
 abajo son de antes. Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
 periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cumple** por poco
@@ -263,7 +273,7 @@ periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cu
 [sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (barrido de los LEDs con interrupciones del
 temporizador, BTN2 con interrupción por cambio, y una microSD SDHC: inicialización, bloque 0
 y escritura, lectura y restauración de un bloque), [sw/c/ejemplos/pantalla.c](../sw/c/ejemplos/pantalla.c)
-(la pantalla y el teclado), [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c)
+(la pantalla y el teclado), el arranque desde la flash (§8.9), [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c)
 (los 248 KB de RAM por los registros de mapeo), los diagnósticos y `reloj.c`. Las cifras
 de abajo son de antes de los periféricos de ejemplo.
 
@@ -695,7 +705,75 @@ Síntesis: 51 LUT, 17 ADD y 59 FF. Prueba `sonido`: desde el pin mide el periodo
 proporción de tiempo encendido (½ × VOL/16) con varios FRQ y VOL. Ejemplo:
 [sw/c/ejemplos/sonido.c](../sw/c/ejemplos/sonido.c).
 
-### 8.9 Previstos
+### 8.9 Flash de configuración (Xyloni)
+
+La Xyloni guarda el bitstream en una flash SPI de 128 Mbit (U5, una W25Q128JV: JEDEC ID
+`EF 70 18`, leído en la placa). Tras la configuración, sus pines son E/S normales de la FPGA, y el SoC la usa
+como **segunda selección del SPI** (§8.3), sin hardware propio: el CS1. El top de la placa
+lleva SCK y MOSI a la microSD y a la flash, y toma el MISO de la que tenga el CS activo.
+
+| Flash (U5) | Bola | Pin de la Trion |
+|---|---|---|
+| /CS (1) | J4 | `GPIOL_01_SS_N` |
+| CLK (6) | H4 | `GPIOL_02_CCK` |
+| DI (5) | F4 | `GPIOL_04_CDI0` |
+| DO (2) | H3 | `GPIOL_06_CDI1` |
+
+Según el layout de la placa (v1.06), el FT4232H llega a la flash por un conmutador de bus (Q6)
+que solo abre al programarla (`FT_SPI_ENA`), con `CRESET` a 0 y la FPGA en alta impedancia;
+fuera de eso la FPGA tiene el bus. La masa de la flash pasa por un MOSFET (Q3) cuya puerta
+lleva el pin 52 del FT4232H (`DDBUS1`, del canal D, que no usamos): las patas del FT4232H
+arrancan como entradas con pull-up, y la flash queda alimentada. `/CS` y `HOLD` tienen
+pull-ups (R9, R42).
+
+**Tras la configuración, la flash queda en *deep power-down*** (no contesta: se lee todo
+`FF`). Hay que despertarla con `ABh` y esperar tRES1 (3 µs) antes de otra orden; la ROM y el
+escritor lo hacen al empezar.
+
+**Mapa.** De fábrica, la flash de la placa trae un bitstream en `0x000000`–`0x02FFFF`
+(cabecera de Efinity 2024.2) y código RISC-V en `0x0E0000`–`0x13FFFF` (la aplicación de la
+demo); de `0x140000` en adelante está libre (muestreado cada 64 KB). Para no tocarlo, el
+**firmware** va en `0x200000` (2 MB), con una cabecera de seis palabras (byte bajo primero; [tools/firmware.py](../tools/firmware.py)):
+
+| Desplazamiento | Contenido |
+|---|---|
+| `+0` | `050165` (`0x5075`: "uP", byte bajo primero) |
+| `+2` | dirección de carga |
+| `+4` | número de palabras |
+| `+6` | entrada |
+| `+10` (`+8`) | suma de las palabras, módulo 2¹⁶ |
+| `+12` (`+10`) | las palabras |
+
+**Arranque.** La ROM de la placa, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s) (el monitor de
+§5.1 más el cargador), en el arranque en frío hace RESET, despierta la flash, lee la cabecera con la orden `03h` a
+SCK = reloj / 2, copia las palabras, comprueba la suma y salta a la entrada con SP = `017400`.
+Si no hay firmware, la suma no cuadra o se arranca con BTN2 pulsado, lo dice por la UART y entra
+en el monitor. Copiar 8 KB cuesta unos 20 ms.
+
+**Grabar.** [tools/flash.py](../tools/flash.py), con el depurador (§7): para la CPU, carga en
+la RAM [sw/flash/escritor.s](../sw/flash/escritor.s) y los datos (hasta 52 KB por tanda, en
+`010000`), y lo deja correr hasta su HALT. El escritor borra por sectores de 4 KB (`20h`),
+graba por páginas de 256 bytes (`02h`, cada una tras `06h`, esperando a que baje BUSY con
+`05h`) y verifica leyendo. La herramienta no escribe por debajo de `0x200000`, para no tocar el
+bitstream ni lo que trae la placa.
+
+```
+python tools/flash.py id                        JEDEC ID
+python tools/flash.py grabar prog.s --arrancar   firmware: graba, verifica y arranca
+python tools/flash.py borrar                    sin firmware: la ROM entra en el monitor
+python tools/flash.py leer 200000 64            volcado
+python tools/flash.py escribir 210000 datos.bin datos crudos (alineados a 4 KB)
+python tools/flash.py orden 9F 0 0 0            orden suelta, con lo que contesta
+```
+
+Prueba `flash` ([sim/tb/tb_soc_flash.v](../sim/tb/tb_soc_flash.v)): el SoC de la placa con la
+ROM `xyloni.s` y un modelo de flash ([sim/tb/spi_flash_model.v](../sim/tb/spi_flash_model.v):
+`9F`, `05`, `06`, `04`, `03`, `02`, `20`, `D8`, `B9`, `AB`, con tiempo de BUSY y errores de
+uso; empieza dormida, como en la placa). Seis arranques: firmware válido (lo ejecuta), flash borrada, suma mala y BTN2 (el monitor, con su
+mensaje), y el escritor como firmware leyendo el JEDEC ID y grabando 600 bytes (borra, graba
+por páginas y verifica sin tocar el sector siguiente).
+
+### 8.10 Previstos
 
 - Puente a Wishbone classic para IP de terceros.
 - La consola (vídeo de tiles/sprites, sonido, mandos) irá en su propio proyecto.

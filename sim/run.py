@@ -173,6 +173,16 @@ def post_sd_sc():
     return sd_check.check(BUILD, False)
 
 
+def prep_flash():
+    import flash_check
+    return flash_check.gen(BUILD)
+
+
+def post_flash():
+    import flash_check
+    return flash_check.check(BUILD)
+
+
 def prep_mapeo():
     import socgen_check
     return socgen_check.map_gen(BUILD)
@@ -303,6 +313,8 @@ TESTS = {
     # SD por software (sw/c/lib/sd.c) por el SPI de un SoC generado (necesita la toolchain de C)
     "sd_hc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=1"], post_sd_hc),
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
+    # Arranque de la Xyloni desde la flash de configuración (ROM sw/monitor/xyloni.s)
+    "flash": ("tb_soc_flash", "flash", prep_flash, [], post_flash),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
@@ -348,6 +360,9 @@ def run(name):
     elif srcs == "sd":
         import sd_check
         srcs = sd_check.sources()
+    elif srcs == "flash":
+        import flash_check
+        srcs = flash_check.sources()
     cmd += [os.path.join(ROOT, s) for s in srcs]
     comp = subprocess.run(cmd, capture_output=True, text=True)
     if comp.returncode != 0:

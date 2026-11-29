@@ -247,8 +247,8 @@ En C, `sw/c/ejemplos/pantalla.c`.
 
 ## 3. El monitor de la ROM
 
-[sw/monitor/monitor.s](../sw/monitor/monitor.s), en `174000`–`175777`. Arranca con el reset
-(BTN1) y habla por la consola a 115200 8N1, por sondeo (no usa interrupciones). Una sesión,
+[sw/monitor/monitor.s](../sw/monitor/monitor.s) (el núcleo, en `nucleo.s`), en
+`174000`–`175777`. Arranca con el reset (BTN1) y habla por la consola a 115200 8N1, por sondeo (no usa interrupciones). Una sesión,
 con `sw/ejemplos/hola.s` ya cargado:
 
 ```
@@ -288,6 +288,19 @@ Al volver, el monitor pone su propia pila (SP = `020000`) y no toca el PSW, los 
 los periféricos. Si el programa dejó interrupciones abiertas, sus manejadores siguen
 funcionando con el monitor: antes de volver, quite los `IE` y suba la prioridad
 (`mtps #340`).
+
+**En la Xyloni** la ROM es [sw/monitor/xyloni.s](../sw/monitor/xyloni.s): el mismo monitor,
+pero el arranque en frío hace RESET y busca antes un **firmware** en la flash de
+configuración (en `0x200000`, con una cabecera y una suma: [soc.md](soc.md) §8.9). Si lo hay,
+lo copia a la RAM y salta a su entrada con SP = `017400`; si no, si la suma no cuadra o si
+BTN2 está pulsado al arrancar, lo dice y entra en el monitor. Se graba con
+`python tools/flash.py grabar prog.s` (ensamblado con `asm11`; la entrada es la de `.end`):
+
+```
+python tools/flash.py id                        JEDEC ID de la flash
+python tools/flash.py grabar prog.s --arrancar   graba, verifica y arranca
+python tools/flash.py borrar                    sin firmware
+```
 
 **Memoria que usa:** `017400`–`017777` (`1F00`–`1FFF`): el búfer de línea (64 bytes desde
 `017400`) y su pila, que baja desde `020000`. Un programa no debe poner nada ahí si piensa

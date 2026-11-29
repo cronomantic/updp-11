@@ -67,7 +67,7 @@ module updp11_soc_xyloni #(
     output wire spi0_sck,
     output wire spi0_mosi,
     input  wire spi0_miso,
-    output wire spi0_cs_n,
+    output wire [1:0] spi0_cs_n,
 
     // pantalla de texto VGA «vga»
     output wire [1:0] vga_r,
@@ -322,7 +322,7 @@ module updp11_soc_xyloni #(
         .tout(tim0_out)
     );
 
-    updp11_spi #(.NCS(1)) spi0 (
+    updp11_spi #(.NCS(2)) spi0 (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[7]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[7*16 +: 16]), .ack_o(s_ack[7]), .err_o(s_err[7]),

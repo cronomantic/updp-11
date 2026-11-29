@@ -16,7 +16,13 @@
 //   J3 IO0 (GPIOL_12, G1, pin 3)  sonido (PWM: resistencia y condensador, y al
 //                                  amplificador o al altavoz)
 //   J3 IO1 (GPIOL_13, F1, pin 4)  onda del temporizador (tim0_out)
-//   microSD SD1: CS GPIOL_00 (G5), DI GPIOL_03 (G4), SCLK GPIOL_09 (J2), DO GPIOL_05 (J3)
+//   SPI (spi0), CS0: microSD SD1: CS GPIOL_00 (G5), DI GPIOL_03 (G4), SCLK GPIOL_09 (J2),
+//     DO GPIOL_05 (J3)
+//   SPI (spi0), CS1: flash de configuración U5 (128 Mbit), por los pines de configuración,
+//     libres tras configurar: /CS GPIOL_01_SS_N (J4), CLK GPIOL_02_CCK (H4), DI
+//     GPIOL_04_CDI0 (F4), DO GPIOL_06_CDI1 (H3). El FT4232H llega a ella por un
+//     conmutador de bus (Q6) que solo abre al programarla, con CRESET a 0. SCK y MOSI
+//     van a las dos; MISO se toma de la que tenga el CS activo
 //   Adaptador VGA-PS/2 de Parallax (#28075) en J2 (pines del adaptador -> de J2):
 //     1 GND -> 1, 2 5V -> 20 (VBUS), 3 KB CLK -> 8, 4 KB DATA -> 9 (las dos con
 //     15 kOhm a GND: el adaptador las sube a 5 V con 10 kOhm), 5-6 ratón: sin
@@ -60,6 +66,10 @@ module updp11_xyloni (
     output wire       sd_sck,
     output wire       sd_mosi,
     input  wire       sd_miso,
+    output wire       fl_cs_n,          // flash de configuración
+    output wire       fl_sck,
+    output wire       fl_mosi,
+    input  wire       fl_miso,
 
     // Adaptador VGA-PS/2 en J2
     output wire [1:0] vga_r,
@@ -97,6 +107,13 @@ module updp11_xyloni (
     wire [4:0] g_o, g_oe;
     wire [3:0] status;
 
+    // SPI: CS0 a la microSD, CS1 a la flash
+    wire       spi_sck, spi_mosi;
+    wire [1:0] spi_cs_n;
+    wire       spi_miso = spi_cs_n[1] ? sd_miso : fl_miso;
+    assign sd_sck  = spi_sck;  assign sd_mosi = spi_mosi; assign sd_cs_n = spi_cs_n[0];
+    assign fl_sck  = spi_sck;  assign fl_mosi = spi_mosi; assign fl_cs_n = spi_cs_n[1];
+
     updp11_soc_xyloni #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
         .ROM_LO("monitor_lo.hex"), .ROM_HI("monitor_hi.hex"),
@@ -109,7 +126,7 @@ module updp11_xyloni (
         .sram_sio_oe(sram_sio_oe), .sram_sio_i(sram_sio_i),
         .gpio0_i({~btn2_n, led}), .gpio0_o(g_o), .gpio0_oe(g_oe),
         .tim0_out(tim_out),
-        .spi0_sck(sd_sck), .spi0_mosi(sd_mosi), .spi0_miso(sd_miso), .spi0_cs_n(sd_cs_n),
+        .spi0_sck(spi_sck), .spi0_mosi(spi_mosi), .spi0_miso(spi_miso), .spi0_cs_n(spi_cs_n),
         .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs(vga_hs),
         .vga_vs(vga_vs), .teclado_clk(kbd_clk), .teclado_dat(kbd_dat),
         .sonido_out(snd)

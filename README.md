@@ -63,6 +63,7 @@ está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyect
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sonido` | GPIO, temporizador, SPI, I²C, teclado PS/2 y sonido de la biblioteca de periféricos (docs/soc.md §8) |
 | `vga` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez |
+| `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
@@ -115,3 +116,8 @@ debe usar la ROM ni la zona `017400`–`017777` (pila y búfer del monitor).
 Más rápido, por el depurador: `python tools/diag.py placa` (diagnósticos) y
 `python tools/cc.py placa prog.c` (C; con los periféricos de la placa,
 `--soc sw/socs/xyloni`; por ejemplo `sw/c/ejemplos/xyloni.c`).
+
+Para que la placa arranque sola un programa, se graba como firmware en la flash de
+configuración: `python tools/flash.py grabar prog.s --arrancar`. La ROM lo copia a la RAM y
+lo ejecuta en cada arranque; con BTN2 pulsado al arrancar, o tras `python tools/flash.py
+borrar`, entra en el monitor ([docs/soc.md](docs/soc.md) §8.9).

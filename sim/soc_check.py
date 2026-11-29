@@ -93,7 +93,7 @@ def fmt(addr, value):
 
 
 def plan():
-    mon, _ = assemble(open(MONITOR, encoding="utf-8").read())
+    mon, _ = assemble(open(MONITOR, encoding="utf-8").read(), MONITOR)
     d1, w1 = deposits(HOLA)
     d2, _ = deposits(IRQ)
     cmds, expect = [], []

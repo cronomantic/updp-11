@@ -231,7 +231,7 @@ A igual prioridad gana la que está antes en la tabla.
 | spi0 | `output wire spi0_sck` |
 | spi0 | `output wire spi0_mosi` |
 | spi0 | `input  wire spi0_miso` |
-| spi0 | `output wire spi0_cs_n` |
+| spi0 | `output wire [1:0] spi0_cs_n` |
 | vga | `output wire [1:0] vga_r` |
 | vga | `output wire [1:0] vga_g` |
 | vga | `output wire [1:0] vga_b` |
