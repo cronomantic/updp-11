@@ -17,7 +17,7 @@
 ;   EMT 7  E_CURSOR lleva el cursor a la fila R0 (0-29), columna R1 (0-39)
 ;   EMT 10 E_DONDE  R0 = fila, R1 = columna del cursor
 ;
-; Por ahora, sin BASIC, la consola hace eco de cada línea.
+; Tras iniciar la consola, arranca el BASIC (basic.s).
 
         .include "updp11_soc.mac"
 
@@ -31,32 +31,7 @@ inicio: mtps #340
         jsr pc, p_init
         jsr pc, k_init
         mtps #0
-        mov #bienv, r0
-        jsr pc, puts
-
-bucle:  mov #linbuf, r0
-        jsr pc, linea
-        tst r0
-        beq bucle
-        mov #eco, r0
-        jsr pc, puts
-        mov #linbuf, r0
-        jsr pc, puts
-        mov #12, r0
-        jsr pc, p_putc
-        br  bucle
-
-bienv:  .byte 14, 6, 036
-        .ascii /uPDP-11/
-        .byte 6, 037
-        .ascii / (Xyloni)/
-        .byte 12
-        .ascii /Consola: escribe y pulsa Intro/
-        .byte 12, 0
-eco:    .byte 6, 032
-        .ascii /> /
-        .byte 6, 037, 0
-        .even
+        jmp basic
 
 ; ------------------------------------------------------------------ EMT
 NEMT = 9.
@@ -136,7 +111,16 @@ puts:   mov r0, -(sp)
 ; linea: como el C64, las teclas se escriben en la pantalla (las flechas mueven
 ; el cursor, Retroceso y Supr borran...) hasta Intro, que entrega la línea
 ; lógica donde está el cursor. r0 = búfer (81 bytes) -> r0 = longitud.
+; linea_desde: igual, sin los r1 primeros caracteres de la línea lógica (INPUT:
+; lo que había antes del cursor)
 linea:  mov r1, -(sp)
+        clr r1
+        jsr pc, linea_desde
+        mov (sp)+, r1
+        rts pc
+
+linea_desde:
+        mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
         mov r4, -(sp)
@@ -147,7 +131,12 @@ linea:  mov r1, -(sp)
         jsr pc, p_putc
         br  1$
 2$:     jsr pc, logica          ; r2..r3: celdas de la línea lógica
+        mov 6(sp), r1           ; sin los primeros (r1 al entrar)
+        asl r1
+        add r1, r2
         mov r4, r1
+        cmp r2, r3
+        bhi 4$
 3$:     movb (r2)+, (r1)+       ; el carácter (byte bajo)
         inc r2
         cmp r2, r3
@@ -180,8 +169,15 @@ linea:  mov r1, -(sp)
         .include "pantalla.s"
         .include "teclado.s"
         .include "teclas.s"
+        .include "basic.s"
+        .include "bexpr.s"
+        .include "bvar.s"
+        .include "bes.s"
 
 linbuf: .blkb 82.
+tokbuf: .blkb 84.
         .even
+txtini:                         ; el programa de BASIC, desde aquí
+        .word 0
 fin:
         .end inicio

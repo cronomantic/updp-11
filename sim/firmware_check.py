@@ -67,27 +67,29 @@ def texto(s):
 
 
 LARGA = "0123456789" * 4 + "abcde"
+P = 'PRINT "'
 
-GUION = (texto("hola") + tecla(ENTER)
-         + texto("ñé!@") + tecla(ENTER)
-         + texto("abc") + tecla(LEFT, True) + tecla(LEFT, True) + tecla(SUPR, True)
+GUION = (texto(P + 'hola"') + tecla(ENTER)
+         + texto(P + 'ñé!@"') + tecla(ENTER)
+         + texto(P + "abc") + tecla(LEFT, True) + tecla(LEFT, True) + tecla(SUPR, True)
          + tecla(ENTER)
-         + texto(LARGA) + tecla(ENTER)
-         + texto("Hola") + tecla(ENTER)
-         + tecla(CAPS) + texto("abc") + tecla(CAPS) + texto("d") + tecla(ENTER))
+         + texto(P + LARGA + '"') + tecla(ENTER)
+         + texto(P + 'Hola"') + tecla(ENTER)
+         + texto(P) + tecla(CAPS) + texto("abc") + tecla(CAPS) + texto('d"') + tecla(ENTER))
 
-ECO = "> "
-ESPERADO = ["uPDP-11 (Xyloni)",
-            "Consola: escribe y pulsa Intro",
-            "hola", ECO + "hola",
-            "ñé!@", ECO + "ñé!@",
-            "ac", ECO + "ac",
-            LARGA[:40], LARGA[40:], (ECO + LARGA)[:40], (ECO + LARGA)[40:],
-            "Hola", ECO + "Hola",
-            "ABCd", ECO + "ABCd"]
+LISTO = "Listo."
+ESPERADO = ["uPDP-11 BASIC",
+            None,                       # "NNNNN bytes libres"
+            LISTO,
+            P + 'hola"', "hola", LISTO,
+            P + 'ñé!@"', "ñé!@", LISTO,
+            P + "ac", "ac", LISTO,
+            (P + LARGA + '"')[:40], (P + LARGA + '"')[40:], LARGA[:40], LARGA[40:], LISTO,
+            P + 'Hola"', "Hola", LISTO,
+            P + 'ABCd"', "ABCd", LISTO]
 
 # (fila, columna, color)
-COLORES = [(0, 0, 0x1E), (0, 8, 0x1F), (3, 0, 0x1A), (3, 2, 0x1F)]
+COLORES = [(0, 0, 0x1E), (4, 0, 0x1F)]
 
 
 def gen(d):
@@ -131,6 +133,11 @@ def check(d):
     ok = True
     for i, want in enumerate(ESPERADO):
         got = fila_texto(ch[i])
+        if want is None:
+            if not got.endswith(" bytes libres"):
+                print(f"FAIL: fila {i}: {got!r}")
+                ok = False
+            continue
         if got != want:
             print(f"FAIL: fila {i}: {got!r}, esperaba {want!r}")
             ok = False
@@ -143,5 +150,5 @@ def check(d):
             print(f"FAIL: color de ({f}, {c}): {co[f][c]:02X}, esperaba {want:02X}")
             ok = False
     if ok:
-        print("PASS: firmware (consola)")
+        print("PASS: firmware (consola y BASIC)")
     return ok

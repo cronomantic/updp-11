@@ -1,8 +1,8 @@
 // tb_firmware.v - El firmware de la Xyloni en el SoC de la placa
 //
 // La ROM (sw/monitor/xyloni.s) arranca el firmware desde el modelo de flash
-// (fw.hex en 0x200000); cuando la bienvenida está en la pantalla (la "C" de la
-// fila 1) y ESPERA ciclos más, un teclado PS/2 modelado manda los
+// (fw.hex en 0x200000); cuando el BASIC está listo (la "L" de "Listo." en la
+// fila 2) y ESPERA ciclos más, un teclado PS/2 modelado manda los
 // bytes de teclas.hex (códigos de exploración; el bit lento de la placa, más
 // rápido: 4 us por bit, PAUSA entre bytes). Al final vuelca la pantalla a
 // pantalla.txt: una línea por celda, "fila columna carácter color" en hex.
@@ -13,7 +13,7 @@ module tb_firmware;
     parameter CLK_HZ  = 25000000;       // el real: el teclado lo usa para su plazo
     parameter BAUD    = 115200;
     parameter ESPERA  = 20000;          // ciclos tras la bienvenida antes de teclear
-    parameter PAUSA   = 6000;           // ciclos entre bytes del teclado
+    parameter PAUSA   = 3000;           // ciclos entre bytes del teclado
     parameter FIN     = 200000;         // ciclos tras la última tecla
     localparam FW = 24'h200000;
 
@@ -85,12 +85,12 @@ module tb_firmware;
         repeat (5) @(posedge clk);
         @(negedge clk) rst = 0;
         i = 0;
-        while (soc.vga.ram_ch[40] !== "C" && i < 3000000) begin
+        while (soc.vga.ram_ch[80] !== "L" && i < 6000000) begin
             @(posedge clk);
             i = i + 1;
         end
         $display("bienvenida a los %0d ciclos", i);
-        if (i >= 3000000) $display("FAIL: el firmware no arranca");
+        if (i >= 6000000) $display("FAIL: el firmware no arranca");
         repeat (ESPERA) @(posedge clk);
         for (i = 0; i < n; i = i + 1) begin
             ps2(teclas[i]);

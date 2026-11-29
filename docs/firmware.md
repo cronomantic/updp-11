@@ -3,20 +3,21 @@
 El micro de la Xyloni (fase 9, [plan.md](plan.md)) arranca solo: la ROM copia el firmware de
 la flash de configuración a la RAM y lo ejecuta ([soc.md](soc.md) §8.9). El firmware, en
 [sw/firmware/](../sw/firmware/), en ensamblador (`asm11`), lleva la **consola** en la pantalla
-y el teclado; el **BASIC** irá encima.
+y el teclado, y el **BASIC** ([basic.md](basic.md)).
 
 ```
 python tools/flash.py grabar sw/firmware/firmware.s --arrancar
 ```
 
-Hoy, sin BASIC, la consola hace eco de cada línea que se entrega con Intro.
+Al arrancar entra en el BASIC.
 
 ## 1. Memoria
 
 | Direcciones | Uso |
 |---|---|
-| `000000`–`000777` | vectores; la pila del firmware baja desde `001000` |
-| `001000`– | el firmware (unos 3 KB con la consola) |
+| `000000`–`000777` | vectores (EMT en 30; errores de bus e instrucciones ilegales, a mensajes del BASIC) |
+| `001000`– | el firmware: consola (unos 3 KB) y BASIC (unos 8 KB) |
+| tras el firmware – `157777` | el programa de BASIC, sus variables y cadenas, y la pila ([basic.md](basic.md) §6) |
 | `160000`–`167777` | la pantalla (VGA, [soc.md](soc.md) §8.6) |
 
 ## 2. Caracteres
@@ -99,7 +100,8 @@ Un EMT desconocido vuelve con C = 1.
 
 Prueba `firmware` ([sim/tb/tb_firmware.v](../sim/tb/tb_firmware.v),
 [sim/firmware_check.py](../sim/firmware_check.py)): el SoC de la placa arranca el firmware
-desde el modelo de flash; un teclado PS/2 modelado teclea (con la distribución española) y se
-compara la pantalla, fila a fila, con lo esperado: eco de líneas, ñ y é (tilde muerta), ! y @
-(Mayúsculas y AltGr), edición con flechas y Supr, una línea de 45 caracteres (dos filas
-enlazadas), Mayúsculas y Bloq Mayús, y los colores.
+desde el modelo de flash; un teclado PS/2 modelado teclea (con la distribución española)
+órdenes PRINT y se compara la pantalla, fila a fila, con lo esperado: ñ y é (tilde muerta), !
+y @ (Mayúsculas y AltGr), edición con flechas y Supr, una línea de 45 caracteres (dos filas
+enlazadas), Mayúsculas y Bloq Mayús, y los colores. La prueba `basic` ([basic.md](basic.md)
+§7) prueba el BASIC en un modelo en Python, mucho más deprisa.

@@ -213,6 +213,11 @@ def post_vga():
     return vga_check.check(BUILD)
 
 
+def post_basic():
+    import basic_check
+    return basic_check.check()
+
+
 def post_cargar():
     import cargar_check
     return cargar_check.check()
@@ -329,6 +334,8 @@ TESTS = {
     "firmware": ("tb_firmware", "firmware", prep_firmware, [], post_firmware),
     # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
     "cargar": (None, [], None, [], post_cargar),
+    # Solo Python: el BASIC del firmware en el modelo de la Xyloni (sim/xyloni_modelo.py)
+    "basic": (None, [], None, [], post_basic),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
     "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
     "unified_core_fast": ("tb_updp11_core", CORE_U_SRC, prep_core,

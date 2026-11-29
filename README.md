@@ -17,6 +17,7 @@ Documentación:
 - [docs/diag.md](docs/diag.md) — diagnósticos propios: batería autocomprobable para el modelo, el RTL y la placa.
 - [docs/c.md](docs/c.md) — programar en C: GCC `pdp11-aout` (con correcciones propias), libc mínima, carga y ejecución.
 - [docs/firmware.md](docs/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
+- [docs/basic.md](docs/basic.md) — el BASIC de la Xyloni: órdenes, funciones, datos y memoria.
 
 ## Estructura
 
@@ -65,7 +66,8 @@ está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyect
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sonido` | GPIO, temporizador, SPI, I²C, teclado PS/2 y sonido de la biblioteca de periféricos (docs/soc.md §8) |
 | `vga` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez |
 | `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |
-| `firmware` | El firmware de la Xyloni ([docs/firmware.md](docs/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea y se compara la pantalla (eco, letras del español, edición, líneas de dos filas, colores) |
+| `firmware` | El firmware de la Xyloni ([docs/firmware.md](docs/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea órdenes de BASIC y se compara la pantalla (letras del español, edición, líneas de dos filas, colores) |
+| `basic` | El BASIC ([docs/basic.md](docs/basic.md)) en un modelo de la Xyloni en Python: 13 pruebas que teclean y comparan la pantalla |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
@@ -123,5 +125,5 @@ Para que la placa arranque sola un programa, se graba como firmware en la flash 
 configuración: `python tools/flash.py grabar prog.s --arrancar`. La ROM lo copia a la RAM y
 lo ejecuta en cada arranque; con BTN2 pulsado al arrancar, o tras `python tools/flash.py
 borrar`, entra en el monitor ([docs/soc.md](docs/soc.md) §8.9). El firmware del micro, con la
-consola en la pantalla y el teclado: `python tools/flash.py grabar sw/firmware/firmware.s`
-([docs/firmware.md](docs/firmware.md)).
+consola en la pantalla y el teclado y el BASIC: `python tools/flash.py grabar
+sw/firmware/firmware.s` ([docs/firmware.md](docs/firmware.md), [docs/basic.md](docs/basic.md)).
