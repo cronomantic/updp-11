@@ -1,5 +1,8 @@
 # Simulación
 sim/build/
+
+# Programas en C compilados (tools/cc.py)
+sw/c/build/
 *.vcd
 *.fst
 *.vvp

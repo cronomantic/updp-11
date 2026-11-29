@@ -1,0 +1,116 @@
+Corrige las comparaciones con signo de 32 y 64 bits (pdp11, uPDP-11).
+
+cmpsi y cmpdi comparan la palabra alta y, si es igual, las siguientes; pero
+dejaban N y V de una comparación con signo de una palabra baja, y un salto con
+signo (blt, bge, bgt, ble) salía mal cuando las palabras altas eran iguales:
+por ejemplo 0x00008000 < 1, o x < 0 con la palabra alta a 0 y la baja >= 0x8000
+(la división de 32 bits de libgcc fallaba). Ahora, tras las palabras bajas, N y V
+se ajustan para que N ^ V sea el resultado sin signo (C), sin tocar Z ni C.
+
+--- a/gcc/config/pdp11/pdp11.md
++++ b/gcc/config/pdp11/pdp11.md
+@@ -255,12 +255,14 @@
+ {
+   rtx inops[2];
+   rtx exops[2][2];
+-  rtx lb[1];
++  rtx lb[1], fx[1], lt[1];
+   
+   inops[0] = operands[0];
+   inops[1] = operands[1];
+   pdp11_expand_operands (inops, exops, 2, 2, NULL, big);
+   lb[0] = gen_label_rtx ();
++  fx[0] = gen_label_rtx ();
++  lt[0] = gen_label_rtx ();
+   
+   if (CONST_INT_P (exops[0][1]) && INTVAL (exops[0][1]) == 0)
+    output_asm_insn ("tst\t%0", exops[0]);
+@@ -271,6 +273,20 @@
+    output_asm_insn ("tst\t%0", exops[1]);
+   else
+    output_asm_insn ("cmp\t%0,%1", exops[1]);
++  /* Only the first (high) word compares signed.  When it is equal, the
++     result is that of the next words compared unsigned: C is right, but N and
++     V are those of a signed compare of a low word, wrong for a signed branch.
++     Make N ^ V = C (and V = 0), keeping Z and C.  */
++  output_asm_label (fx[0]);
++  fputs (":\n", asm_out_file);
++  output_asm_insn ("bcs\t%l0", lt);
++  output_asm_insn ("clv", NULL);
++  output_asm_insn ("cln", NULL);
++  output_asm_insn ("br\t%l0", lb);
++  output_asm_label (lt[0]);
++  fputs (":\n", asm_out_file);
++  output_asm_insn ("clv", NULL);
++  output_asm_insn ("sen", NULL);
+   output_asm_label (lb[0]);
+   fputs (":\n", asm_out_file);
+ 
+@@ -289,13 +305,15 @@
+ {
+   rtx inops[4];
+   rtx exops[4][2];
+-  rtx lb[1];
++  rtx lb[1], fx[1], lt[1];
+   int i;
+   
+   inops[0] = operands[0];
+   inops[1] = operands[1];
+   pdp11_expand_operands (inops, exops, 2, 4, NULL, big);
+   lb[0] = gen_label_rtx ();
++  fx[0] = gen_label_rtx ();
++  lt[0] = gen_label_rtx ();
+ 
+   for (i = 0; i < 3; i++)
+     {
+@@ -303,19 +321,33 @@
+         output_asm_insn ("tst\t%0", exops[i]);
+       else
+         output_asm_insn ("cmp\t%0,%1", exops[i]);
+-       output_asm_insn ("bne\t%l0", lb);
++       output_asm_insn ("bne\t%l0", i == 0 ? lb : fx);
+      }
+   if (CONST_INT_P (exops[3][1]) && INTVAL (exops[3][1]) == 0)
+    output_asm_insn ("tst\t%0", exops[3]);
+   else
+    output_asm_insn ("cmp\t%0,%1", exops[3]);
++  /* Only the first (high) word compares signed.  When it is equal, the
++     result is that of the next words compared unsigned: C is right, but N and
++     V are those of a signed compare of a low word, wrong for a signed branch.
++     Make N ^ V = C (and V = 0), keeping Z and C.  */
++  output_asm_label (fx[0]);
++  fputs (":\n", asm_out_file);
++  output_asm_insn ("bcs\t%l0", lt);
++  output_asm_insn ("clv", NULL);
++  output_asm_insn ("cln", NULL);
++  output_asm_insn ("br\t%l0", lb);
++  output_asm_label (lt[0]);
++  fputs (":\n", asm_out_file);
++  output_asm_insn ("clv", NULL);
++  output_asm_insn ("sen", NULL);
+   output_asm_label (lb[0]);
+-   fputs (":\n", asm_out_file);
++  fputs (":\n", asm_out_file);
+ 
+   return "";
+ }
+   [(set (attr "length")
+-	(symbol_ref "pdp11_cmp_length (operands, 2)"))
++	(symbol_ref "pdp11_cmp_length (operands, 4)"))
+    (set_attr "base_cost" "0")])
+ 
+ ;; sob instruction
+--- a/gcc/config/pdp11/pdp11.cc
++++ b/gcc/config/pdp11/pdp11.cc
+@@ -2130,8 +2130,9 @@
+ 	len += 2;  /* second operand extra word.  */
+     }
+ 
+-  /* Deduct one word because there is no branch at the end.  */
+-  return len - 2;
++  /* Deduct one word because there is no branch at the end, and add the six
++     instructions that fix N and V for signed branches (see cmpsi).  */
++  return len - 2 + 12;
+ }
+ 
+ /* Prepend to CLOBBERS hard registers that are automatically clobbered

@@ -1,0 +1,52 @@
+Corrige mulhisi3 en el destino pdp11 (uPDP-11).
+
+MUL src,R con R par multiplica el contenido de R y deja el producto en R:R+1.
+El patrón ataba el multiplicando (HImode) a la salida SImode y el reparto de
+registros lo dejaba en la palabra baja (R+1): el producto salía mal, por
+ejemplo en (long)a * b o en a * 3 con a de 32 bits. Ahora el multiplicando es
+una entrada normal que se copia a R antes de MUL, y la salida es earlyclobber.
+
+--- a/gcc/config/pdp11/pdp11.md
++++ b/gcc/config/pdp11/pdp11.md
+@@ -2081,8 +2081,8 @@
+ 
+ ;; 32 bit result from 16 bit operands
+ (define_insn_and_split "mulhisi3"
+-  [(set (match_operand:SI 0 "register_operand" "=r,r")
+-	(mult:SI (sign_extend:SI (match_operand:HI 1 "register_operand" "%0,0"))
++  [(set (match_operand:SI 0 "register_operand" "=&r,&r")
++	(mult:SI (sign_extend:SI (match_operand:HI 1 "register_operand" "%r,r"))
+ 	         (sign_extend:SI (match_operand:HI 2 "general_operand" "rR,Qi"))))]
+   "TARGET_40_PLUS"
+   "#"
+@@ -2092,17 +2092,23 @@
+ 			 (sign_extend:SI (match_dup 2))))
+ 	      (clobber (reg:CC CC_REGNUM))])]
+   ""
+-  [(set_attr "length" "2,4")])
+-
++  [(set_attr "length" "4,6")])
++
++;; MUL src,R with R even multiplies the contents of R (the high word of the
++;; SImode pair) and leaves the product in R:R+1.  Tying operand 1 to the
++;; SImode output put the multiplicand in the low word (R+1) instead, so the
++;; product was wrong.  Copy it into R explicitly; the earlyclobber keeps the
++;; output pair clear of both inputs (including registers that address
++;; operand 2).
+ (define_insn "mulhisi3<cc_cc>"
+-  [(set (match_operand:SI 0 "register_operand" "=r,r")
+-	(mult:SI (sign_extend:SI (match_operand:HI 1 "register_operand" "%0,0"))
++  [(set (match_operand:SI 0 "register_operand" "=&r,&r")
++	(mult:SI (sign_extend:SI (match_operand:HI 1 "register_operand" "%r,r"))
+ 	      (sign_extend:SI (match_operand:HI 2 "general_operand" "rR,Qi"))))
+    (clobber (reg:CC CC_REGNUM))]
+   "TARGET_40_PLUS && reload_completed"
+-  "mul\t%2,%0"
+-  [(set_attr "length" "2,4")
+-   (set_attr "base_cost" "20")])
++  "mov\t%1,%0\;mul\t%2,%0"
++  [(set_attr "length" "4,6")
++   (set_attr "base_cost" "22")])
+ 
+ ;;- divide
+ (define_insn_and_split "divdf3"

@@ -128,6 +128,16 @@ def post_diag():
     return diag_check.check(os.path.join(BUILD, "diag"))
 
 
+def prep_c():
+    import c_check
+    return c_check.gen(os.path.join(BUILD, "c"))
+
+
+def post_c():
+    import c_check
+    return c_check.check(os.path.join(BUILD, "c"))
+
+
 def prep_intr():
     import intr_check
     return intr_check.gen(BUILD)
@@ -206,6 +216,9 @@ TESTS = {
     "diag": ("tb_updp11_core", CORE_U_SRC, prep_diag,
              ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=3000000"], post_diag),
     "diag_irq": ("tb_soc_pdp11", SOC_SRC, prep_intr, [], post_intr),
+    # Programas en C (GCC pdp11-aout, tools/cc.py) en el modelo y en el core, con y sin EIS
+    "gcc": ("tb_updp11_core", CORE_U_SRC, prep_c,
+            ["-DUNIFIED", "-Ptb_updp11_core.FAST=1", "-Ptb_updp11_core.MAX_CYC=2000000"], post_c),
     "soc_dbg": ("tb_soc_dbg", SOC_SRC[:-1] + ["sim/tb/tb_soc_dbg.v"], prep_soc_dbg, [], post_soc_dbg),
     # SoC con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché
     "soc_sram": ("tb_soc_pdp11", SOC_SRC, prep_soc, ["-Ptb_soc_pdp11.HAS_SRAM=1"], post_soc),

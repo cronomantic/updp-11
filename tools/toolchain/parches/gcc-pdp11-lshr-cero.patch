@@ -1,0 +1,33 @@
+Corrige el desplazamiento lógico a la derecha con cuenta variable cero (pdp11, uPDP-11).
+
+lshr<mode>3 con cuenta variable n calculaba (x >> 1) y luego un desplazamiento
+aritmético de n - 1; con n = 0 eso desplaza a la izquierda y pierde el bit 0, y
+x >> 0 no daba x (la división de 32 bits de libgcc salía mal). Ahora, con n = 0,
+el resultado es x.
+
+--- a/gcc/config/pdp11/pdp11.md
++++ b/gcc/config/pdp11/pdp11.md
+@@ -1792,9 +1792,22 @@
+           emit_insn (gen_lshiftrt<mode>_sc (r, operands[1], const1_rtx));
+           if (GET_CODE (operands[2]) != CONST_INT)
+             {
++              /* x >> n is (x >> 1) >> (n - 1) with an arithmetic shift, but
++                 for n == 0 that shifts left by one and loses bit 0: the
++                 result must then be x itself.  */
++              rtx res = gen_reg_rtx (<QHSint:mname>);
++              rtx_code_label *zero = gen_label_rtx ();
++              rtx_code_label *done = gen_label_rtx ();
++              emit_cmp_and_jump_insns (operands[2], const0_rtx, EQ, NULL_RTX,
++                                       HImode, 0, zero);
+               n = gen_reg_rtx (HImode);
+               emit_insn (gen_addhi3 (n, operands [2], GEN_INT (-1)));
+-              emit_insn (gen_ashr<mode>3 (operands[0], r, n));
++              emit_insn (gen_ashr<mode>3 (res, r, n));
++              emit_jump (done);
++              emit_label (zero);
++              emit_move_insn (res, operands[1]);
++              emit_label (done);
++              emit_move_insn (operands[0], res);
+             }
+           else
+             emit_insn (gen_asl<QHSint:hmode>_op (operands[0], r,

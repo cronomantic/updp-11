@@ -14,6 +14,7 @@ Documentación:
 - [docs/isa.md](docs/isa.md) — arquitectura y juego de instrucciones (visión del programador).
 - [docs/programar.md](docs/programar.md) — programar el sistema: mapa de memoria, periféricos, monitor, ensamblador, carga y ejemplos.
 - [docs/diag.md](docs/diag.md) — diagnósticos propios: batería autocomprobable para el modelo, el RTL y la placa.
+- [docs/c.md](docs/c.md) — programar en C: GCC `pdp11-aout` (con correcciones propias), libc mínima, carga y ejecución.
 
 ## Estructura
 
@@ -56,6 +57,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
+| `gcc` | Programas en C (aritmética de 16 y 32 bits al azar, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/c.md](docs/c.md)) |
 | `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |
 | `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
 | `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |
