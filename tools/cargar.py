@@ -30,7 +30,7 @@ from asm11 import Assembler, AsmError, parse_number  # noqa: E402
 
 PROMPT = b"@ "
 LINE_MAX = 60                       # el monitor admite 62 caracteres por línea
-ROM_LO, ROM_HI = 0o172000, 0o174000
+ROM_LO, ROM_HI = 0o174000, 0o176000
 MON_LO = 0o017400                   # pila y búfer del monitor hasta 020000
 
 

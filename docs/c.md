@@ -29,7 +29,9 @@ python tools/cc.py placa prog.c [-p COMn]              # en la placa, por el dep
 Ejemplos: [sw/c/ejemplos/hola.c](../sw/c/ejemplos/hola.c),
 [sw/c/ejemplos/reloj.c](../sw/c/ejemplos/reloj.c) (interrupción del reloj de línea en C) y
 [sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (los periféricos de la Xyloni: LEDs,
-temporizador, BTN2 y microSD; con `--soc sw/socs/xyloni`).
+temporizador, BTN2 y microSD; con `--soc sw/socs/xyloni`) y
+[sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c) (los 248 KB de RAM con los registros de
+mapeo).
 
 ```
 $ python tools/cc.py placa sw/c/ejemplos/hola.c

@@ -3,7 +3,8 @@
 // Ver docs/soc.md §6. Esclavo Wishbone B4 pipelined hacia los maestros (CPU y
 // depurador, tras su árbitro) y maestro hacia el decodificador:
 //
-//  - Direcciones por debajo de TOP: memoria con caché, sobre la SRAM serie
+//  - Direcciones físicas (PAW bits: 16, o 18 con los registros de mapeo) por
+//    debajo de TOP: memoria con caché, sobre la SRAM serie
 //    (updp11_sqi). KB kilobytes (1 a 32, potencia de 2; 8 en la Xyloni),
 //    correspondencia directa, líneas de 16 bytes (KB x 64 líneas), write-back. Un acierto responde al ciclo siguiente y se puede
 //    aceptar otra petición cada ciclo, como la RAM de bloques.
@@ -22,8 +23,9 @@
 // RAM real.
 
 module updp11_cache #(
-    parameter [15:0] TOP = 16'o160000,  // primera dirección sin caché
-    parameter        KB  = 8            // tamaño: 1, 2, 4, 8, 16 o 32 KB
+    parameter            PAW = 16,          // ancho de la dirección física: 16 o 18 (con mapeo)
+    parameter [PAW-1:0]  TOP = 'o160000,    // primera dirección sin caché
+    parameter            KB  = 8            // tamaño: 1, 2, 4, 8, 16 o 32 KB
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -32,7 +34,8 @@ module updp11_cache #(
     input  wire        s_cyc_i,
     input  wire        s_stb_i,
     input  wire        s_we_i,
-    input  wire [15:1] s_adr_i,
+    input  wire [PAW-1:1] s_adr_i,
+    input  wire        s_io_i,          // con PAW = 18: la dirección es de E/S (sin caché)
     input  wire [1:0]  s_sel_i,
     input  wire [15:0] s_dat_i,
     output reg  [15:0] s_dat_o,
@@ -44,7 +47,7 @@ module updp11_cache #(
     output reg         m_cyc_o,
     output reg         m_stb_o,
     output reg         m_we_o,
-    output reg  [15:1] m_adr_o,
+    output reg  [PAW-1:1] m_adr_o,
     output reg  [1:0]  m_sel_o,
     output reg  [15:0] m_dat_o,
     input  wire [15:0] m_dat_i,
@@ -67,10 +70,14 @@ module updp11_cache #(
     // Anchuras (con 8 KB: 13, 9 líneas, 3 de etiqueta, 12 de palabra)
     localparam integer AW = $clog2(KB * 1024);  // bits de dirección (byte) dentro de la caché
     localparam integer IW = AW - 4;             // índice de línea
-    localparam integer TW = 16 - AW;            // etiqueta
+    localparam integer TW = PAW - AW;           // etiqueta
     localparam integer DW = AW - 1;             // palabra en los datos
     localparam integer XW = TW + 2;             // etiqueta guardada: {válida, sucia, etiqueta}
 
+    initial if (PAW != 16 && PAW != 18) begin
+        $display("updp11_cache: PAW = %0d no vale (16 o 18)", PAW);
+        $finish;
+    end
     initial if (KB < 1 || KB > 32 || (1 << $clog2(KB)) != KB) begin
         $display("updp11_cache: KB = %0d no vale (1, 2, 4, 8, 16 o 32)", KB);
         $finish;
@@ -116,11 +123,11 @@ module updp11_cache #(
 
     // Petición en la etapa B y la guardada (N)
     reg         b_v, b_we, b_c;         // válida, escritura, con caché
-    reg  [15:1] b_adr;
+    reg  [PAW-1:1] b_adr;
     reg  [1:0]  b_sel;
     reg  [15:0] b_dat;
     reg         n_v, n_we, n_c;
-    reg  [15:1] n_adr;
+    reg  [PAW-1:1] n_adr;
     reg  [1:0]  n_sel;
     reg  [15:0] n_dat;
 
@@ -140,11 +147,13 @@ module updp11_cache #(
 
     wire        s_req    = s_cyc_i & s_stb_i;
     wire        accept   = s_req & ~stall_r;
-    wire        s_cached = ({s_adr_i, 1'b0} < TOP);
+    // Con mapeo (PAW = 18) el mapeador dice si es E/S (TOP es entonces 760000):
+    // así no hace falta comparar la dirección física, que sale de un multiplexor
+    wire        s_cached = (PAW == 18) ? !s_io_i : ({s_adr_i, 1'b0} < TOP);
 
     wire [IW-1:0] b_idx  = b_adr[AW-1:4];
     wire [2:0]    b_word = b_adr[3:1];
-    wire [TW-1:0] b_tag  = b_adr[15:AW];
+    wire [TW-1:0] b_tag  = b_adr[PAW-1:AW];
     wire          hit    = t_valid && (t_tag == b_tag);
     // Dato leído, con la escritura del ciclo anterior si fue a la misma palabra
     wire        lw_hit  = lw_v  && (lw_a  == {b_idx, b_word});
@@ -255,7 +264,7 @@ module updp11_cache #(
             // Escribir la víctima: d_q tiene la palabra 0
             ST_WB0: begin
                 q_start <= 1'b1; q_we <= 1'b1;
-                q_addr  <= {2'b00, vtag, b_idx, 4'b0000};
+                q_addr  <= {vtag, b_idx, 4'b0000};          // extendida con ceros a 18 bits
                 wi      <= 3'd0;
                 st      <= ST_WB;
             end
@@ -266,7 +275,7 @@ module updp11_cache #(
             // Traer la línea nueva
             ST_RF0: begin
                 q_start <= 1'b1; q_we <= 1'b0;
-                q_addr  <= {2'b00, b_tag, b_idx, 4'b0000};
+                q_addr  <= {b_tag, b_idx, 4'b0000};
                 ri      <= 3'd0;
                 st      <= ST_RF;
             end

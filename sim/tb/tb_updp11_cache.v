@@ -12,9 +12,12 @@
 module tb_updp11_cache;
     parameter HALF = 1;
     parameter KB   = 8;                 // tamaño de la caché
+    parameter PAW  = 16;                // 16, o 18 con los registros de mapeo
+    localparam integer CW = (PAW == 16) ? 'o70000 : 'o370000;  // palabras con caché (hasta TOP)
+    localparam integer MW = 1 << (PAW - 1);             // palabras del espacio físico
     localparam integer LWORDS = KB * 512;               // palabras de la caché
     localparam integer LINES  = KB * 64;
-    localparam integer NT     = (28672 + LWORDS - 1) / LWORDS;   // etiquetas con RAM debajo
+    localparam integer NT     = (CW + LWORDS - 1) / LWORDS;      // etiquetas con RAM debajo
     localparam integer NTAG   = (NT < 7) ? NT : 7;              // etiquetas en conflicto
     parameter N    = 4000;              // peticiones
 
@@ -23,7 +26,7 @@ module tb_updp11_cache;
 
     // Maestro
     reg         cyc = 0, stb = 0, we = 0;
-    reg  [15:1] adr = 0;
+    reg  [PAW-1:1] adr = 0;
     reg  [1:0]  sel = 0;
     reg  [15:0] dat = 0;
     wire [15:0] s_dat;
@@ -31,7 +34,7 @@ module tb_updp11_cache;
 
     // Esclavo sin caché
     wire        m_cyc, m_stb, m_we;
-    wire [15:1] m_adr;
+    wire [PAW-1:1] m_adr;
     wire [1:0]  m_sel;
     wire [15:0] m_dat_o;
     reg  [15:0] m_dat_i = 0;
@@ -44,9 +47,9 @@ module tb_updp11_cache;
     wire        cs_n, sck;
     wire [3:0]  sio_o, sio_oe, sio;
 
-    updp11_cache #(.KB(KB)) dut (
+    updp11_cache #(.KB(KB), .PAW(PAW), .TOP(CW * 2)) dut (
         .clk(clk), .rst(rst),
-        .s_cyc_i(cyc), .s_stb_i(stb), .s_we_i(we), .s_adr_i(adr), .s_sel_i(sel),
+        .s_cyc_i(cyc), .s_stb_i(stb), .s_we_i(we), .s_adr_i(adr), .s_io_i(adr >= CW), .s_sel_i(sel),
         .s_dat_i(dat), .s_dat_o(s_dat), .s_ack_o(s_ack), .s_err_o(s_err), .s_stall_o(s_stall),
         .m_cyc_o(m_cyc), .m_stb_o(m_stb), .m_we_o(m_we), .m_adr_o(m_adr), .m_sel_o(m_sel),
         .m_dat_o(m_dat_o), .m_dat_i(m_dat_i), .m_ack_i(m_ack), .m_err_i(1'b0), .m_stall_i(m_stall),
@@ -70,17 +73,17 @@ module tb_updp11_cache;
 
     sram_23aa02m mem (.cs_n(cs_d), .sck(sck_d), .sio(sio));
 
-    // Espejo: palabras 0..32767 (la parte sin caché es la memoria del esclavo)
-    reg  [15:0] mirror [0:32767];
+    // Espejo: todo el espacio físico (la parte sin caché es la memoria del esclavo)
+    reg  [15:0] mirror [0:MW-1];
     integer     i, errors = 0;
     reg  [15:0] v;
 
     initial begin
         #1;
-        for (i = 0; i < 32768; i = i + 1) begin
+        for (i = 0; i < MW; i = i + 1) begin
             v = $random;
             mirror[i] = v;
-            if (i < 16'o160000 / 2) begin
+            if (i < CW) begin
                 mem.mem[2*i] = v[7:0];
                 mem.mem[2*i+1] = v[15:8];
             end
@@ -90,7 +93,7 @@ module tb_updp11_cache;
     // ---- Esclavo sin caché: stall y latencia aleatorios, una petición cada vez
     reg         u_pend = 0;
     integer     u_cnt;
-    reg  [15:1] u_adr;
+    reg  [PAW-1:1] u_adr;
     reg         u_we;
     always @(posedge clk) begin
         m_ack <= 1'b0;
@@ -106,7 +109,7 @@ module tb_updp11_cache;
                 errors = errors + 1;
                 $display("ERROR (t=%0t): segunda petición al esclavo sin caché con una pendiente", $time);
             end
-            if (m_adr < 15'o70000) begin
+            if (m_adr < CW) begin
                 errors = errors + 1;
                 $display("ERROR (t=%0t): dirección con caché %o al decodificador (we=%b)", $time, {m_adr, 1'b0}, m_we);
             end
@@ -119,10 +122,10 @@ module tb_updp11_cache;
     // ---- Maestro
     reg  [15:0] qexp [0:4095];
     reg         qrd  [0:4095];
-    reg  [15:1] qadr [0:4095];
+    reg  [PAW-1:1] qadr [0:4095];
     integer     qh = 0, qt = 0, nreq = 0, nresp = 0, nrd = 0, cyc_n = 0, t_start;
     integer     idxs [0:3];
-    reg  [15:1] last = 0, na;
+    reg  [PAW-1:1] last = 0, na;
     integer     r;
 
     task gen;
@@ -131,15 +134,15 @@ module tb_updp11_cache;
             if (r < 25)                 // conflictos: pocos índices, hasta 7 etiquetas
                 na = ({$random} % NTAG) * LWORDS + idxs[{$random} % 4] * 8 + {$random} % 8;
             else if (r < 40)            // la misma (lectura tras escritura)
-                na = (last < 15'o70000) ? last : 15'd0;
+                na = (last < CW) ? last : 0;
             else if (r < 50)            // la misma línea
-                na = (last < 15'o70000) ? last ^ ({$random} % 4) : 15'd0;
+                na = (last < CW) ? last ^ ({$random} % 4) : 0;
             else if (r < 85)            // secuencial
-                na = (last + 15'd1 < 15'o70000) ? last + 15'd1 : 15'd0;
+                na = (last + 1 < CW) ? last + 1 : 0;
             else if (r < 92)            // cualquier sitio con caché
-                na = {$random} % 15'o70000;
+                na = {$random} % CW;
             else                        // sin caché
-                na = 15'o70000 + ({$random} % 16);
+                na = CW + ({$random} % 16);
             last = na;
             adr <= na;
             we  <= ({$random} % 5 < 2);

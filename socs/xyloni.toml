@@ -1,5 +1,5 @@
-# xyloni.toml - SoC de ejemplo de la Xyloni: el perfil clásico con periféricos
-# de la biblioteca (docs/socgen.md)
+# xyloni.toml - SoC de la Xyloni: el perfil clásico con registros de mapeo y
+# periféricos de la biblioteca (docs/socgen.md)
 #
 #   python tools/socgen.py socs/xyloni.toml
 #
@@ -11,19 +11,20 @@
 
 [soc]
 modulo      = "updp11_soc_xyloni"
-descripcion = "SoC de ejemplo de la Xyloni: perfil clásico con GPIO, temporizador y SPI"
+descripcion = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador y SPI"
 reloj_hz    = 31250000          # PLL de la placa
 
 [cpu]
 eis      = true
-reset_pc = 0o172000
+reset_pc = 0o174000
 
 [memoria]
 sram     = true                 # SRAM 23AA02M en el Pmod J3
 cache_kb = 8
+mapeo    = true                 # registros de mapeo: los 256 KB de la SRAM (248 de RAM)
 
 [rom]
-base    = 0o172000
+base    = 0o174000
 kb      = 1
 fichero = "monitor"
 

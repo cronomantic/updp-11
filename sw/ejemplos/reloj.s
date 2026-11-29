@@ -36,7 +36,7 @@ espera: wait                    ; duerme hasta la siguiente interrupción
         blo espera
         mtps #340               ; prioridad 7 otra vez
         clr @#LKS               ; sin IE: el reloj deja de interrumpir
-        jmp @#172002            ; vuelta al monitor
+        jmp @#174002            ; vuelta al monitor
 
 ; Manejador: corre con el PSW del vector (prioridad 7, sin anidar).
 tic:    inc @#tics

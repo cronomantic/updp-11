@@ -11,7 +11,7 @@ reloj_hz    = 33333333          # CLK_HZ por defecto (la placa lo cambia)
 
 [cpu]
 eis      = true
-reset_pc = 0o172000             # el monitor de la ROM
+reset_pc = 0o174000             # el monitor de la ROM
 
 [memoria]
 sram     = false                # HAS_SRAM por defecto (la Xyloni pone 1)
@@ -19,7 +19,7 @@ ram_kb   = 8                    # RAM de bloques sin SRAM
 cache_kb = 8
 
 [rom]
-base    = 0o172000
+base    = 0o174000
 kb      = 1
 fichero = "monitor"             # monitor_lo.hex y monitor_hi.hex
 

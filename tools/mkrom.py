@@ -2,7 +2,7 @@
 
 Uso:
   python tools/mkrom.py fuente.s base palabras salida
-    base      dirección de la ROM (octal, o hex con 0x), p. ej. 172000
+    base      dirección de la ROM (octal, o hex con 0x), p. ej. 174000
     palabras  tamaño de la ROM en palabras, p. ej. 512
     salida    prefijo: se escriben <salida>_lo.hex y <salida>_hi.hex
 

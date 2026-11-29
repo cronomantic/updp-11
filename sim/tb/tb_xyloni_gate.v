@@ -79,7 +79,7 @@ module tb_xyloni_gate;
             rx = 1; repeat (2 * DIV) @(posedge clk);
         end
     endtask
-    reg [8*16-1:0] cmd = "E 172000 2";
+    reg [8*16-1:0] cmd = "E 174000 2";
     integer ci;
     initial begin
         wait (nch > 0);

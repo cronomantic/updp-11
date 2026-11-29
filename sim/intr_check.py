@@ -19,7 +19,7 @@ MONITOR = os.path.join(ROOT, "sw", "monitor", "monitor.s")
 
 def gen(d):
     os.makedirs(d, exist_ok=True)
-    mkrom.build(MONITOR, 0o172000, 512, os.path.join(d, "monitor"))
+    mkrom.build(MONITOR, 0o174000, 512, os.path.join(d, "monitor"))
     words, _ = assemble(open(PROG, encoding="utf-8").read())
     lo, hi = [0] * 4096, [0] * 4096
     for a, w in words.items():

@@ -21,7 +21,8 @@ paréntesis: `177560 (FF70)`.
 | `017400`–`017777` (`1F00`–`1FFF`) | RAM usada por el monitor | Búfer de línea en `017400`–`017477`; su pila, de `020000` hacia abajo. `G` da a los programas SP = `017400`, así que su pila crece por debajo |
 | `020000`–`157777` (`2000`–`DFFF`) | RAM libre, solo con la SRAM serie (`HAS_SRAM = 1`, la placa Xyloni) | Sin ella, sin memoria: un acceso da trap a `004` |
 | `160000`–`171777` (`E000`–`F3FF`) | — | Trap a `004` |
-| `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | Arranque en `172000`. Las escrituras se ignoran (sin trap) |
+| `172340`–`172357` (`F4E0`–`F4EF`) | Registros de mapeo KISAR0–7 (Xyloni) | §2.7 |
+| `174000`–`175777` (`F800`–`FBFF`) | ROM del monitor, 1 KB | Arranque en `174000`. Las escrituras se ignoran (sin trap) |
 | `174000`–`175777` (`F800`–`FBFF`) | — | Trap a `004` |
 | `176000`–`176007` (`FC00`–`FC07`) | GPIO de la Xyloni: `GPIO0_CSR`, `_DIR`, `_OUT`, `_IN` | §2.6 |
 | `176010`–`176017` (`FC08`–`FC0F`) | Temporizador de la Xyloni: `TIM0_CSR`, `_CSB`, `_CTR` | §2.6 |
@@ -30,6 +31,7 @@ paréntesis: `177560 (FF70)`.
 | `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11: `RCSR`, `RBUF`, `XCSR`, `XBUF` | §2.1 |
 | `177570` (`FF78`) | Interruptores / visualización de la consola | §2.5 |
+| `177572` (`FF7A`) | SR0: habilitar el mapeo (Xyloni) | §2.7 |
 | `177776` (`FFFE`) | PSW | Dentro de la CPU ([isa.md](isa.md) §6.4) |
 | resto de `177550`–`177777` (`FF68`–`FFFF`) | — | Trap a `004` |
 
@@ -180,11 +182,36 @@ listo, bit 6 IE):
         mov #5, @#GPIO0_OUT             ; LED1 y LED3 encendidos
 ```
 
+### 2.7 Registros de mapeo (Xyloni): los 248 KB de la SRAM
+
+Sin más, la CPU ve 56 KB de RAM (`000000`–`157777`). Con los registros de mapeo
+([soc.md](soc.md) §4.2), cada una de las 8 páginas de 8 KB del espacio de 16 bits se pone en
+cualquiera de los 31 marcos de 8 KB de RAM (248 KB) o en la página de E/S. Son los registros
+de página del modo núcleo de la KT11, simplificados:
+
+- **KISARn** (`172340 + 2n`): marco de la página n, en los bits 11–7 (el valor es la dirección
+  física / 64: marco × `200`). `7600` (`MAP_IO`) es la página de E/S.
+- **SR0** (`177572`): bit 0 (`MAP_EN`), habilitar. RESET lo apaga.
+- Sin habilitar, las páginas 0–6 son la RAM de siempre y la 7 la E/S. Antes de habilitar hay
+  que cargar los ocho KISAR, con la página 7 en `7600`.
+
+```
+        .include "updp11_soc.mac"       ; de sw/socs/xyloni
+        clr @#KISAR0                    ; páginas 0-6: identidad
+        mov #200, @#KISAR1
+        ...                             ; KISAR2-6: 400, 600, 1000, 1200, 1400
+        mov #MAP_IO, @#KISAR7           ; página 7: E/S
+        mov #MAP_EN, @#SR0
+        mov #5000, @#KISAR5             ; página 5 (120000) -> marco 20. (500000)
+```
+
+En C, `sw/c/ejemplos/mapeo.c` recorre así los 192 KB que no se ven sin mapeo.
+
 ---
 
 ## 3. El monitor de la ROM
 
-[sw/monitor/monitor.s](../sw/monitor/monitor.s), en `172000`–`173777`. Arranca con el reset
+[sw/monitor/monitor.s](../sw/monitor/monitor.s), en `174000`–`175777`. Arranca con el reset
 (BTN1) y habla por la consola a 115200 8N1, por sondeo (no usa interrupciones). Una sesión,
 con `sw/ejemplos/hola.s` ya cargado:
 
@@ -218,8 +245,8 @@ E dir [n] | D dir v... | G dir  (octal; 0x = hex)
 
 | Dirección | Uso |
 |---|---|
-| `172000 (F400)` | Arranque en frío, con el mensaje de bienvenida |
-| `172002 (F402)` | Vuelta al monitor sin mensaje: un programa puede acabar con `JMP @#172002` |
+| `174000 (F800)` | Arranque en frío, con el mensaje de bienvenida |
+| `174002 (F802)` | Vuelta al monitor sin mensaje: un programa puede acabar con `JMP @#174002` |
 
 Al volver, el monitor pone su propia pila (SP = `020000`) y no toca el PSW, los vectores ni
 los periféricos. Si el programa dejó interrupciones abiertas, sus manejadores siguen
@@ -345,7 +372,7 @@ Requiere `pyserial`. Con la placa programada y el monitor en marcha:
   zona del monitor).
 - Todo lo que el programa ensambla se carga, vectores incluidos: los `.word` en `000100` de
   un programa con interrupciones van en la misma carga.
-- Para volver al monitor sin pulsar BTN1, el programa acaba con `jmp @#172002`; después se
+- Para volver al monitor sin pulsar BTN1, el programa acaba con `jmp @#174002`; después se
   pueden usar `E`, `D`, `G` desde el terminal.
 
 Sin la herramienta, cualquier terminal a 115200 8N1 sirve: se teclean las órdenes `D` a mano
@@ -432,7 +459,7 @@ lazo:   mov r4, r1
         inc r4
         cmp r4, #12.
         blos lazo               ; hasta n = 12
-        jmp @#172002            ; vuelta al monitor
+        jmp @#174002            ; vuelta al monitor
 
 ; putdec: escribe r1 (0..32767) en decimal. Cambia r0 y r1.
 putdec: clr r0                  ; dividendo de 32 bits r0:r1 = r1
@@ -538,7 +565,7 @@ fin:    cmp r3, #buf            ; línea vacía: salir
         mov #cierre, r0
         jsr pc, puts
         br  inicio
-salir:  jmp @#172002
+salir:  jmp @#174002
 
 ; getc: espera un carácter y lo deja en r0 (7 bits).
 getc:   tstb @#RCSR             ; N = bit 7 = DONE
@@ -629,7 +656,7 @@ espera: wait                    ; duerme hasta la siguiente interrupción
         blo espera
         mtps #340               ; prioridad 7 otra vez
         clr @#LKS               ; sin IE: el reloj deja de interrumpir
-        jmp @#172002            ; vuelta al monitor
+        jmp @#174002            ; vuelta al monitor
 
 ; Manejador: corre con el PSW del vector (prioridad 7, sin anidar).
 tic:    inc @#tics

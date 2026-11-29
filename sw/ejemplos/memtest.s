@@ -44,7 +44,7 @@ pa_2:   jsr pc, compr
         blo pasada
         mov #m_fin, r0
         jsr pc, puts
-        jmp @#172002            ; vuelta al monitor
+        jmp @#174002            ; vuelta al monitor
 
 ; Error: r1 = dirección, r0 = valor esperado
 error:  mov r0, -(sp)
@@ -65,7 +65,7 @@ error:  mov r0, -(sp)
         mov #crlf, r0
         jsr pc, puts
         cmp (sp)+, (sp)+
-        jmp @#172002
+        jmp @#174002
 
 ; llenar: cada palabra de los rangos = dirección XOR r3. Cambia r0, r1, r2, r5.
 llenar: mov #rangos, r5

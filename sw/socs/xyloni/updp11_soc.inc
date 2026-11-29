@@ -65,3 +65,18 @@ SPI_CS1 = 01000                 / CS1 activa
 SPI_CS2 = 02000                 / CS2 activa
 SPI_CS3 = 04000                 / CS3 activa
 
+/ registros de mapeo en 172340 (F4E0) y 177572 (FF7A)
+KISAR0 = 0172340                / página 0 (000000): marco de 8 KB en los bits 11-7
+KISAR1 = 0172342                / página 1 (020000): marco de 8 KB en los bits 11-7
+KISAR2 = 0172344                / página 2 (040000): marco de 8 KB en los bits 11-7
+KISAR3 = 0172346                / página 3 (060000): marco de 8 KB en los bits 11-7
+KISAR4 = 0172350                / página 4 (100000): marco de 8 KB en los bits 11-7
+KISAR5 = 0172352                / página 5 (120000): marco de 8 KB en los bits 11-7
+KISAR6 = 0172354                / página 6 (140000): marco de 8 KB en los bits 11-7
+KISAR7 = 0172356                / página 7 (160000): marco de 8 KB en los bits 11-7
+SR0 = 0177572                   / bit 0: habilitar el mapeo
+
+/ Bits y valores del mapeo
+MAP_EN = 01                     / SR0: mapeo habilitado
+MAP_IO = 07600                  / KISAR de la página de E/S (760000)
+

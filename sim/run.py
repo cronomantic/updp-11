@@ -173,6 +173,16 @@ def post_sd_sc():
     return sd_check.check(BUILD, False)
 
 
+def prep_mapeo():
+    import socgen_check
+    return socgen_check.map_gen(BUILD)
+
+
+def post_mapeo():
+    import socgen_check
+    return socgen_check.map_check(BUILD)
+
+
 def post_cargar():
     import cargar_check
     return cargar_check.check()
@@ -224,6 +234,7 @@ TESTS = {
     "cache_1k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=1"]),
     "cache_2k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=2"]),
     "cache_32k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=32"]),
+    "cache_18": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.PAW=18"]),
     # Controlador SPI de tarjeta SD (bloque aparte, aún no está en el SoC)
     # Periféricos genéricos (fase 8)
     "gpio_8": ("tb_updp11_gpio", ["rtl/periph/updp11_gpio.v", "sim/tb/tb_updp11_gpio.v"], None,
@@ -273,6 +284,8 @@ TESTS = {
     # Generador de SoCs: lo generado está al día y un SoC con todos los periféricos
     # (sim/socs/completo.toml) pasa sim/tests_soc/perifericos.s
     "socgen": ("tb_soc_perif", None, prep_socgen, [], post_socgen),
+    # Registros de mapeo (updp11_map) con la SRAM serie: 18 bits, 248 KB de RAM
+    "mapeo": ("tb_soc_mapeo", "mapeo", prep_mapeo, [], post_mapeo),
     # SD por software (sw/c/lib/sd.c) por el SPI de un SoC generado (necesita la toolchain de C)
     "sd_hc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=1"], post_sd_hc),
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
@@ -315,6 +328,9 @@ def run(name):
     if srcs is None:                    # fuentes de un SoC generado en la preparación
         import socgen_check
         srcs = socgen_check.sources()
+    elif srcs == "mapeo":
+        import socgen_check
+        srcs = socgen_check.map_sources()
     elif srcs == "sd":
         import sd_check
         srcs = sd_check.sources()

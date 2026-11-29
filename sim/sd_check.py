@@ -30,7 +30,7 @@ def gen(d):
     if socgen.main([SOC]) != 0:
         print("FAIL: no se genera sim/socs/sd.toml")
         return None
-    mkrom.build(ROM, 0o172000, 512, os.path.join(d, "arranque"))
+    mkrom.build(ROM, 0o174000, 512, os.path.join(d, "arranque"))
     s = socgen.Soc(SOC)
     cc.SOC_DIRS[:] = [os.path.dirname(s.outputs()["c"])]
     try:

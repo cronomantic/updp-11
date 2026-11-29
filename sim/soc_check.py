@@ -29,7 +29,7 @@ w:      tstb @#177564
         bpl w
         movb r0, @#177566
         br lp
-fin:    jmp @#172002
+fin:    jmp @#174002
 msg:    .asciz /Hola, mundo/
         .even
 """
@@ -51,7 +51,7 @@ w2:     wait
         mov #100, @#177564      ; XCSR: IE -> interrumpe ya (READY)
 w3:     tst @#ptr
         bne w3
-        jmp @#172002
+        jmp @#174002
 tick:   inc @#cnt
         rti
 txint:  mov r0, -(sp)
@@ -97,8 +97,8 @@ def plan():
     d1, w1 = deposits(HOLA)
     d2, _ = deposits(IRQ)
     cmds, expect = [], []
-    cmds.append("E 172000 2")
-    expect += ["uPDP-11 monitor", fmt(0o172000, mon[0o172000]), fmt(0o172002, mon[0o172002])]
+    cmds.append("E 174000 2")
+    expect += ["uPDP-11 monitor", fmt(0o174000, mon[0o174000]), fmt(0o174002, mon[0o174002])]
     cmds += d1 + d2
     cmds.append("E 1000 3")
     expect += [fmt(0o1000 + 2 * k, w1[0o1000 + 2 * k]) for k in range(3)]
@@ -115,7 +115,7 @@ def plan():
 
 def gen(d):
     os.makedirs(d, exist_ok=True)
-    used, _ = mkrom.build(MONITOR, 0o172000, 512, os.path.join(d, "monitor"))
+    used, _ = mkrom.build(MONITOR, 0o174000, 512, os.path.join(d, "monitor"))
     cmds, _ = plan()
     with open(os.path.join(d, "soc_input.txt"), "w", newline="\n") as f:
         for c in cmds:

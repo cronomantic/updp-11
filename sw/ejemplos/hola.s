@@ -13,7 +13,7 @@ espera: tstb @#XCSR             ; bit 7: listo para transmitir
         bpl espera
         movb r0, @#XBUF
         br bucle
-fin:    jmp @#172002            ; vuelta al monitor
+fin:    jmp @#174002            ; vuelta al monitor
 
 msg:    .byte 15, 12
         .ascii /Hola desde el uPDP-11/

@@ -27,7 +27,7 @@ lazo:   mov r4, r1
         inc r4
         cmp r4, #12.
         blos lazo               ; hasta n = 12
-        jmp @#172002            ; vuelta al monitor
+        jmp @#174002            ; vuelta al monitor
 
 ; putdec: escribe r1 (0..32767) en decimal. Cambia r0 y r1.
 putdec: clr r0                  ; dividendo de 32 bits r0:r1 = r1

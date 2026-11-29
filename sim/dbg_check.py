@@ -42,7 +42,7 @@ def steps():
     s.append(("B", None, "BREAK + firma"))
     p(D.PING, check=ok(0x5501), what="PING")
     p(D.HALT, check=ok(), what="HALT")
-    p(D.STATUS, check=lambda r: ([] if r.halted and r.cause == 0 and 0o172000 <= r.value < 0o174000
+    p(D.STATUS, check=lambda r: ([] if r.halted and r.cause == 0 and 0o174000 <= r.value < 0o176000
                                  else [f"{r}: se esperaba parada en la ROM"]), what="STATUS tras HALT")
     for a, w in ((0o1000, 0o012700), (0o1002, 0o001234), (0o1004, 0o005200), (0o1006, 0o000000)):
         p(D.WMEM, a, w, ok(), f"WMEM {a:o}")
@@ -84,7 +84,7 @@ def steps():
     s.append(("D 80", None, "pausa: se descarta la orden a medias"))
     p(D.PING, check=ok(0x5501), what="PING tras resincronizar")
     p(D.WREG, 8, 0o000340, ok(), "PSW = 340")
-    p(D.WREG, 7, 0o172002, ok(), "PC = 172002 (monitor)")
+    p(D.WREG, 7, 0o174002, ok(), "PC = 174002 (monitor)")
     p(D.RUN, check=ok(), what="RUN monitor")
     p(D.RREG, 0, check=ok(status=D.ST_RUNNING), what="RREG con la CPU en marcha")
     p(D.EXIT, check=ok(), what="EXIT")

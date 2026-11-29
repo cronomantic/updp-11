@@ -58,7 +58,8 @@ está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyect
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
 | `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché (la última, de 1 KB) |
-| `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`), contra el modelo de la 23AA02M |
+| `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`; direcciones de 18 bits en `cache_18`), contra el modelo de la 23AA02M |
+| `mapeo` | Registros de mapeo (KISAR0-7, SR0) con la SRAM: los 248 KB, en un SoC generado |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch` | GPIO, temporizador, SPI e I²C de la biblioteca de periféricos (docs/soc.md §8) |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
@@ -87,15 +88,15 @@ python tools/efx_build.py           # bitstream de la Xyloni (boards/xyloni/outf
 ## En la placa
 
 La Xyloni lleva el SoC de ejemplo [socs/xyloni.toml](socs/xyloni.toml): el perfil clásico
-con la RAM en una SRAM serie del Pmod J3, GPIO (LEDs y BTN2), temporizador y SPI a la
-microSD ([docs/soc.md](docs/soc.md) §5.2).
+con la RAM en una SRAM serie del Pmod J3 (248 KB con los registros de mapeo), GPIO (LEDs y
+BTN2), temporizador y SPI a la microSD ([docs/soc.md](docs/soc.md) §5.2).
 
 1. Construir: `python tools/efx_build.py`.
 2. Programar la FPGA por JTAG (se pierde al apagar) o la flash de configuración, con el
    Programmer de Efinity, o desde `boards/xyloni` tras ejecutar el `setup.bat` de Efinity:
    `efx_run.bat updp11_xyloni.xml --flow program --pgm_opts mode=jtag`.
 3. Abrir el tercer puerto COM de la Xyloni (interfaz 2 del FT4232H) a 115200 8N1 y pulsar BTN1.
-   Aparece el monitor: `E 172000 4`, `D 1000 ...`, `G 1000`.
+   Aparece el monitor: `E 174000 4`, `D 1000 ...`, `G 1000`.
 
 ### Cargar programas
 

@@ -53,7 +53,7 @@ def gen(d):
         ok = False
     soc = socgen.Soc(TEST_SOC)
     inc = os.path.dirname(soc.outputs()["asm11"])
-    used, _ = mkrom.build(PROG, 0o172000, 512, os.path.join(d, "perif"), [inc])
+    used, _ = mkrom.build(PROG, 0o174000, 512, os.path.join(d, "perif"), [inc])
     print(f"perifericos.s: {used} de 512 palabras en la ROM")
     return [] if ok else None
 
@@ -65,4 +65,35 @@ def check(d):
         print("PASS: periféricos en el SoC generado")
         return True
     print(f"FAIL: periféricos en el SoC generado: {out.strip()!r}")
+    return False
+
+
+# ---------------------------------------------------------------------------
+# Registros de mapeo (prueba "mapeo"): sim/socs/mapeo.toml con la SRAM serie
+MAP_SOC = os.path.join(ROOT, "sim", "socs", "mapeo.toml")
+MAP_PROG = os.path.join(ROOT, "sim", "tests_soc", "mapeo.s")
+
+
+def map_sources():
+    return socgen.Soc(MAP_SOC).rtl_files() + ["sim/tb/sram_23aa02m.v", "sim/tb/tb_soc_mapeo.v"]
+
+
+def map_gen(d):
+    os.makedirs(d, exist_ok=True)
+    if socgen.main([MAP_SOC]) != 0:
+        print("FAIL: no se genera sim/socs/mapeo.toml")
+        return None
+    inc = os.path.dirname(socgen.Soc(MAP_SOC).outputs()["asm11"])
+    used, _ = mkrom.build(MAP_PROG, 0o174000, 512, os.path.join(d, "mapeo"), [inc])
+    print(f"mapeo.s: {used} de 512 palabras en la ROM")
+    return []
+
+
+def map_check(d):
+    path = os.path.join(d, "soc_output.txt")
+    out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""
+    if out.strip() == "bien":
+        print("PASS: registros de mapeo")
+        return True
+    print(f"FAIL: registros de mapeo: {out.strip()!r}")
     return False

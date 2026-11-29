@@ -17,7 +17,7 @@
         .include "updp11_soc.mac"
 PSW     = 177776
 
-        . = 172000
+        . = 174000
 start:  mov #1000, sp
         mtps #340
         clr r5                          ; prueba en curso

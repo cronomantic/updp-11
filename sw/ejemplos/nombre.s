@@ -42,7 +42,7 @@ fin:    cmp r3, #buf            ; línea vacía: salir
         mov #cierre, r0
         jsr pc, puts
         br  inicio
-salir:  jmp @#172002
+salir:  jmp @#174002
 
 ; getc: espera un carácter y lo deja en r0 (7 bits).
 getc:   tstb @#RCSR             ; N = bit 7 = DONE

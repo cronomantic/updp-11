@@ -77,4 +77,19 @@
 #define SPI_CS2        02000                  /* CS2 activa */
 #define SPI_CS3        04000                  /* CS3 activa */
 
+/* registros de mapeo en 172340 (F4E0) y 177572 (FF7A) */
+#define KISAR0         UPDP11_REG(0172340)    /* página 0 (000000): marco de 8 KB en los bits 11-7 */
+#define KISAR1         UPDP11_REG(0172342)    /* página 1 (020000): marco de 8 KB en los bits 11-7 */
+#define KISAR2         UPDP11_REG(0172344)    /* página 2 (040000): marco de 8 KB en los bits 11-7 */
+#define KISAR3         UPDP11_REG(0172346)    /* página 3 (060000): marco de 8 KB en los bits 11-7 */
+#define KISAR4         UPDP11_REG(0172350)    /* página 4 (100000): marco de 8 KB en los bits 11-7 */
+#define KISAR5         UPDP11_REG(0172352)    /* página 5 (120000): marco de 8 KB en los bits 11-7 */
+#define KISAR6         UPDP11_REG(0172354)    /* página 6 (140000): marco de 8 KB en los bits 11-7 */
+#define KISAR7         UPDP11_REG(0172356)    /* página 7 (160000): marco de 8 KB en los bits 11-7 */
+#define SR0            UPDP11_REG(0177572)    /* bit 0: habilitar el mapeo */
+
+/* Bits y valores del mapeo */
+#define MAP_EN         01                     /* SR0: mapeo habilitado */
+#define MAP_IO         07600                  /* KISAR de la página de E/S (760000) */
+
 #endif

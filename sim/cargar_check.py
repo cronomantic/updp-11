@@ -91,7 +91,7 @@ def boot():
     for a, w in mon.items():
         cpu.mem[a] = w & 0xFF
         cpu.mem[a + 1] = w >> 8
-    cpu.r[7] = 0o172000
+    cpu.r[7] = 0o174000
     cpu.psw = 0o340
     return cpu
 

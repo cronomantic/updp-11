@@ -297,6 +297,20 @@ class I2C(NewDevice):
 
 TYPES = {c.tipo: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C)}
 
+# Registros de mapeo (updp11_map), en las direcciones de la KT11
+MAP_PAR = 0o172340              # KISAR0-7
+MAP_SR0 = 0o177572              # SR0
+
+
+def phys(a, paw):
+    """Dirección de 16 bits con el mapeo apagado -> física: la página 7 es la de E/S."""
+    return a | 0o600000 if paw == 18 and a >= 0o160000 else a
+
+
+def physmask(mask, paw):
+    """Máscara de una ventana de la página de E/S, con los bits físicos de más."""
+    return mask | 0o600000 if paw == 18 else mask
+
 
 # ---------------------------------------------------------------------------
 # Descripción
@@ -316,18 +330,27 @@ class Soc:
 
         c = self.sec("cpu", {"eis", "reset_pc"})
         self.eis = c.get("eis", True)
-        self.reset_pc = c.get("reset_pc", 0o172000)
+        self.reset_pc = c.get("reset_pc", 0o174000)
 
-        m = self.sec("memoria", {"sram", "ram_kb", "cache_kb", "sram_hasta", "sqi_half"})
+        m = self.sec("memoria", {"sram", "ram_kb", "cache_kb", "sram_hasta", "sqi_half", "mapeo"})
         self.sram = m.get("sram", False)
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
-        self.sram_top = m.get("sram_hasta", 0o160000)
+        # Registros de mapeo (updp11_map): direcciones físicas de 18 bits
+        self.mapeo = m.get("mapeo", False)
+        self.paw = 18 if self.mapeo else 16
+        # Fin de la RAM con SRAM, en direcciones físicas: con mapeo, toda la SRAM
+        # salvo la página de E/S (248 KB)
+        self.sram_top = m.get("sram_hasta", 0o760000 if self.mapeo else 0o160000)
         self.sqi_half = m.get("sqi_half", 1)
         log2(self.ram_kb)
+        if self.sram_top > (0o760000 if self.mapeo else 0o160000):
+            raise SocError("sram_hasta pasa de la página de E/S")
+        if self.mapeo and self.sram_top != 0o760000:
+            raise SocError("con mapeo, la SRAM llega siempre hasta la página de E/S (760000)")
 
         r = self.sec("rom", {"base", "kb", "fichero"})
-        self.rom_base = r.get("base", 0o172000)
+        self.rom_base = r.get("base", 0o174000)
         self.rom_kb = r.get("kb", 1)
         self.rom_file = r.get("fichero", "monitor")
         log2(self.rom_kb)
@@ -412,9 +435,12 @@ class Soc:
 
         # Ventanas: sin solapes entre sí ni con la ROM, el PSW o la RAM
         wins = [(self.rom_base, self.rom_kb * 1024, "ROM"), (0o177776, 2, "PSW")]
-        ram_end = self.sram_top if self.sram else self.ram_kb * 1024
+        if self.mapeo:
+            wins += [(MAP_PAR, 16, "KISAR"), (MAP_SR0, 2, "SR0")]
+        # En el espacio de 16 bits (con el mapeo apagado)
+        ram_end = min(self.sram_top, 0o160000) if self.sram else self.ram_kb * 1024
         wins.append((0, ram_end, "RAM"))
-        if self.sram and self.ram_kb * 1024 > self.sram_top:
+        if self.sram and self.ram_kb * 1024 > min(self.sram_top, 0o160000):
             raise SocError("la RAM de bloques no cabe por debajo de sram_hasta")
         for d in [self.con] + self.devs:
             wins.append((d.base, d.window, d.nombre))
@@ -448,6 +474,8 @@ class Soc:
         for d in self.devs:
             f += [x for x in d.rtl if x not in f]
         f += ["rtl/soc/updp11_dbg.v", "rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v"]
+        if self.mapeo:
+            f.append("rtl/soc/updp11_map.v")
         f.append(os.path.relpath(self.outputs()["verilog"], ROOT).replace("\\", "/"))
         return f
 
@@ -459,10 +487,19 @@ class Soc:
         rows = []
         rk = self.ram_kb * 1024
         rows.append((0, rk - 1, f"RAM, {self.ram_kb} KB de bloques (HAS_SRAM = 0)"))
-        rows.append((0, self.sram_top - 1,
-                     f"RAM, {self.sram_top // 1024} KB en la SRAM serie, con caché (HAS_SRAM = 1)"))
+        top16 = min(self.sram_top, 0o160000)
+        if self.mapeo:
+            rows.append((0, top16 - 1,
+                         f"RAM en la SRAM serie, con caché (HAS_SRAM = 1): {self.sram_top // 1024} KB "
+                         f"físicos, 56 KB a la vez por los registros de mapeo"))
+        else:
+            rows.append((0, top16 - 1,
+                         f"RAM, {top16 // 1024} KB en la SRAM serie, con caché (HAS_SRAM = 1)"))
         rows.append((self.rom_base, self.rom_base + self.rom_kb * 1024 - 1,
                      f"ROM ({self.rom_file}), {self.rom_kb} KB"))
+        if self.mapeo:
+            rows.append((MAP_PAR, MAP_PAR + 15, "registros de mapeo KISAR0-7"))
+            rows.append((MAP_SR0, MAP_SR0 + 1, "SR0: habilitar el mapeo"))
         for d in [self.con] + self.devs:
             v = ", ".join(f"vector {o6(i[2])[3:]} ({i[2]:02X})" for i in d.irqs)
             pr = sorted({i[3] for i in d.irqs})
@@ -496,6 +533,8 @@ def gen_verilog(s):
     devs = s.devs
     # Esclavos del decodificador: 0 RAM, 1 ROM, 2 consola, luego los dispositivos
     slaves = [("RAM", None), ("ROM", None), ("CON", s.con)] + [(d.up, d) for d in devs]
+    if s.mapeo:                         # registros de mapeo: los dos últimos
+        slaves += [("KISAR", None), ("SR0", None)]
     ns = len(slaves)
     has_lclk = any(isinstance(d, KW11L) for d in devs)
     has_swr = any(isinstance(d, SWR) for d in devs)
@@ -555,18 +594,28 @@ def gen_verilog(s):
     a(_decl(ports))
     a(");\n\n")
 
-    # Ventanas
-    ram_mask = 0xFFFF & ~(s.ram_kb * 1024 - 1)
-    rom_mask = 0xFFFF & ~(s.rom_kb * 1024 - 1)
-    a(f"    localparam [15:0] RAM_BASE = 16'o000000, RAM_MASK = 16'o{ram_mask:06o};"
-      f"   // {s.ram_kb} KB (sin SRAM)\n")
-    a(f"    localparam [15:0] RAM_TOP  = 16'o{s.sram_top:06o};"
-      f"                          // fin de la RAM con SRAM\n")
-    a(f"    localparam [15:0] ROM_BASE = 16'o{s.rom_base:06o}, ROM_MASK = 16'o{rom_mask:06o};"
-      f"   // {s.rom_kb} KB\n")
+    # Ventanas, en direcciones físicas de PAW bits
+    P = s.paw
+    full = (1 << P) - 1
+
+    def lp(name, base, mask, com):
+        a(f"    localparam [{P - 1}:0] {name}_BASE = {P}'o{base:0{(P + 2) // 3}o}, "
+          f"{name}_MASK = {P}'o{mask:0{(P + 2) // 3}o};   // {com}\n")
+
+    if s.mapeo:
+        a("    // Direcciones físicas de 18 bits (registros de mapeo): la página de E/S está\n"
+          "    // en 760000-777777\n")
+    lp("RAM", 0, full & ~(s.ram_kb * 1024 - 1), f"{s.ram_kb} KB (sin SRAM)")
+    a(f"    localparam [{P - 1}:0] RAM_TOP  = {P}'o{s.sram_top:0{(P + 2) // 3}o};"
+      f"   // fin de la RAM con SRAM\n")
+    lp("ROM", phys(s.rom_base, P), physmask(0xFFFF & ~(s.rom_kb * 1024 - 1), P), f"{s.rom_kb} KB")
     for nm, d in slaves[2:]:
-        a(f"    localparam [15:0] {nm}_BASE = 16'o{d.base:06o}, {nm}_MASK = 16'o{d.mask():06o};"
-          f"   // {d.window} bytes\n")
+        if d is None:
+            continue
+        lp(nm, phys(d.base, P), physmask(d.mask(), P), f"{d.window} bytes")
+    if s.mapeo:
+        lp("KISAR", phys(MAP_PAR, P), physmask(0o177760, P), "registros de mapeo, 16 bytes")
+        lp("SR0", phys(MAP_SR0, P), physmask(0o177776, P), "habilitar el mapeo, 2 bytes")
     a("\n    // Reset del sistema: externo o instrucción RESET (INIT del Unibus)\n"
       "    wire init = rst | bus_init;\n\n")
 
@@ -578,7 +627,7 @@ def gen_verilog(s):
     wire [1:0]  b_sel;
     wire [15:0] b_wdat, b_rdat;
     wire        c_cyc, c_stb, c_we, c_ack, c_err, c_stall;  // hacia el decodificador
-    wire [15:1] c_adr;
+    wire [@PAW1@:1] c_adr;               // física
     wire [1:0]  c_sel;
     wire [15:0] c_wdat, c_rdat;
     // Depuración
@@ -640,6 +689,14 @@ def gen_verilog(s):
 
 """)
 
+    # Dirección física: de los registros de mapeo, o la misma
+    if s.mapeo:
+        a("    wire [17:1] p_adr;                      // física, de los registros de mapeo (updp11_map)\n"
+          "    wire        p_io;                       // ... y si es de la página de E/S\n\n")
+    else:
+        a("    wire [15:1] p_adr = b_adr;              // física: sin mapeo, la misma\n"
+          "    wire        p_io = 1'b0;                // (solo con mapeo)\n\n")
+
     # Caché y SRAM
     a("""    // ------------------------------------------------ Caché de la SRAM serie
     generate if (HAS_SRAM) begin : g_sram
@@ -647,13 +704,14 @@ def gen_verilog(s):
         wire [17:0] q_addr;
         wire [15:0] q_wdata, q_rdata;
         wire        cm_cyc, cm_stb, cm_we;
-        wire [15:1] cm_adr;
+        wire [@PAW1@:1] cm_adr;
         wire [1:0]  cm_sel;
         wire [15:0] cm_dat;
 
-        updp11_cache #(.TOP(RAM_TOP), .KB(CACHE_KB)) cache (
+        updp11_cache #(.PAW(@PAW@), .TOP(RAM_TOP), .KB(CACHE_KB)) cache (
             .clk(clk), .rst(rst),
-            .s_cyc_i(b_cyc), .s_stb_i(b_stb), .s_we_i(b_we), .s_adr_i(b_adr), .s_sel_i(b_sel),
+            .s_cyc_i(b_cyc), .s_stb_i(b_stb), .s_we_i(b_we), .s_adr_i(p_adr), .s_io_i(p_io),
+            .s_sel_i(b_sel),
             .s_dat_i(b_wdat), .s_dat_o(b_rdat), .s_ack_o(b_ack), .s_err_o(b_err),
             .s_stall_o(b_stall),
             .m_cyc_o(cm_cyc), .m_stb_o(cm_stb), .m_we_o(cm_we), .m_adr_o(cm_adr),
@@ -674,7 +732,7 @@ def gen_verilog(s):
             .sio_i(sram_sio_i)
         );
     end else begin : g_nosram
-        assign c_cyc = b_cyc, c_stb = b_stb, c_we = b_we, c_adr = b_adr,
+        assign c_cyc = b_cyc, c_stb = b_stb, c_we = b_we, c_adr = p_adr,
                c_sel = b_sel, c_wdat = b_wdat;
         assign b_rdat = c_rdat, b_ack = c_ack, b_err = c_err, b_stall = c_stall;
         assign sram_cs_n = 1'b1, sram_sck = 1'b0, sram_sio_o = 4'b1111, sram_sio_oe = 4'b0000;
@@ -689,13 +747,13 @@ def gen_verilog(s):
     a(f"    localparam NS = {ns};\n")
     a("""    wire          s_cyc, s_we;
     wire [NS-1:0] s_stb, s_ack, s_err, s_stall;
-    wire [15:1]   s_adr;
+    wire [@PAW1@:1]   s_adr;
     wire [1:0]    s_sel;
     wire [15:0]   s_wdat;
     wire [NS*16-1:0] s_rdat;
 
     updp11_wb_dec #(
-        .N(NS), .PAW(16),
+        .N(NS), .PAW(@PAW@),
 """)
     a("        .BASES({" + ", ".join(f"{n}_BASE" for n in reversed(names)) + "}),\n")
     a("        .MASKS({" + ", ".join(f"{n}_MASK" for n in reversed(names)) + "}),\n")
@@ -797,6 +855,22 @@ def gen_verilog(s):
         a(d.instance(k))
         a("\n")
 
+    # Registros de mapeo: los dos últimos esclavos
+    if s.mapeo:
+        k = ns - 2
+        a(f"""    // ------------------------------------------------- Registros de mapeo
+    updp11_map map (
+        .clk(clk), .rst(rst), .init(init),
+        .va(b_adr), .pa(p_adr), .io(p_io),
+        .cyc_i(s_cyc), .par_stb(s_stb[{k}]), .sr0_stb(s_stb[{k + 1}]), .we_i(s_we),
+        .adr_i(s_adr[3:1]), .sel_i(s_sel), .dat_i(s_wdat),
+        .par_dat_o(s_rdat[{k}*16 +: 16]), .par_ack(s_ack[{k}]),
+        .sr0_dat_o(s_rdat[{k + 1}*16 +: 16]), .sr0_ack(s_ack[{k + 1}])
+    );
+    assign s_err[{k}] = 1'b0, s_err[{k + 1}] = 1'b0, s_stall[{k}] = 1'b0, s_stall[{k + 1}] = 1'b0;
+
+""")
+
     # Interrupciones
     irqs = [i for d in [s.con] + devs for i in d.irqs]
     a("    // ------------------------------------------------------- Interrupciones\n")
@@ -810,7 +884,7 @@ def gen_verilog(s):
     a("        .req({" + ", ".join(i[0] for i in reversed(irqs)) + "}), .ack(irq_acks),\n")
     a("        .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack)\n")
     a("    );\n\nendmodule\n")
-    return "".join(L)
+    return "".join(L).replace("@PAW1@", str(P - 1)).replace("@PAW@", str(P))
 
 
 # ---------------------------------------------------------------------------
@@ -828,6 +902,15 @@ def symbols(s):
         if d.bits and d.tipo not in seen:
             seen.add(d.tipo)
             groups.append((f"Bits del {d.descr}", list(d.bits), "bit"))
+    if s.mapeo:
+        rows = [(f"KISAR{n}", MAP_PAR + 2 * n,
+                 f"página {n} ({n * 0o20000:06o}): marco de 8 KB en los bits 11-7")
+                for n in range(8)]
+        rows.append(("SR0", MAP_SR0, "bit 0: habilitar el mapeo"))
+        groups.append((f"registros de mapeo en {oh(MAP_PAR)} y {oh(MAP_SR0)}", rows, "reg"))
+        groups.append(("Bits y valores del mapeo",
+                       [("MAP_EN", 1, "SR0: mapeo habilitado"),
+                        ("MAP_IO", 0o7600, "KISAR de la página de E/S (760000)")], "bit"))
     return groups
 
 

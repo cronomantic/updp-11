@@ -102,29 +102,47 @@ asunto del perfil (el vídeo suele necesitar la más alta).
   en simulación se comprueba que de verdad responden al ciclo siguiente sin `stall`.
 - Una dirección que no cae en ningún esclavo termina con `err` (trap a `004 (04)` en el core).
 
-### 4.2 Registros de mapeo (previsto, no implementado aún)
+### 4.2 Registros de mapeo (`updp11_map`)
 
-El bus del SoC tiene un ancho de dirección física `PAW` que puede ser mayor que los 16 bits
-del core. Entre el árbitro y el decodificador hay un **punto de inserción para un mapeador**:
+[rtl/soc/updp11_map.v](../rtl/soc/updp11_map.v). Pasan las direcciones de 16 bits del core
+a direcciones físicas de 18 bits (256 KB: toda la SRAM serie, §6). Van entre el árbitro y la
+caché (o el decodificador); el generador los pone con `mapeo = true` ([socgen.md](socgen.md)).
 
 ```
- maestros --> árbitro --> [ mapeador opcional ] --> decodificador --> esclavos
-              16 bits      registros de mapeo        PAW bits
+ maestros --> árbitro --> registros de mapeo --> caché --> decodificador --> esclavos
+              16 bits                           18 bits
 ```
 
-- Sin mapeador: la dirección pasa tal cual (`PAW = 16`).
-- Con mapeador: unos registros (accesibles como un esclavo más) traducen páginas del espacio
-  de 16 bits a direcciones físicas de `PAW` bits. Sirve para cambio de bancos en una consola
-  (cartuchos de más de 64 KB) o para dar más memoria a un sistema sin MMU.
-- Es independiente de la MMU KT11, que irá dentro del core (`HAS_MMU`) y entrega ya
-  direcciones de 18/22 bits.
+Son compatibles con los registros de página del **modo núcleo de la KT11**, sin modos ni
+protección y con páginas de 8 KB alineadas:
 
-Para no cerrar esta puerta: el decodificador y los esclavos se escriben desde el principio
-con el ancho `PAW` como parámetro, y el mapeador solo se inserta en la ruta de direcciones.
+| Dirección | Registro | |
+|---|---|---|
+| `172340`–`172356` (`F4E0`–`F4EE`) | KISAR0–7 | la página n (`n × 020000`) va al marco de 8 KB de los bits 11–7 (dirección física = registro × 64, como en la KT11; los bits 6–0 se ignoran y se leen a 0) |
+| `177572` (`FF7A`) | SR0 | bit 0: habilitar el mapeo; los demás, 0 |
+
+- **Sin habilitar** (tras el reset): las páginas 0–6 van a sí mismas y la 7 a la página de
+  E/S, `760000`–`777777` física, como en un PDP-11 con la MMU apagada. Se ven 56 KB de RAM.
+- **Habilitado**: cada página va a su marco: 0–30 son los 248 KB de RAM y 31 (`7600`,
+  `MAP_IO`) la página de E/S. La página 7 tiene que seguir en `7600` para ver la E/S y la
+  ROM; dos páginas pueden ir al mismo marco.
+- La instrucción RESET quita la habilitación; los KISAR se conservan. Tras el reset del
+  sistema, todos a 0: **antes de habilitar hay que cargar los ocho**.
+- El depurador pasa por los mismos registros: con el mapeo habilitado ve lo mismo que la CPU.
+- Para no alargar el camino crítico, el mapeador da a la caché, ya calculado por página, si
+  un acceso va a la página de E/S; la caché no compara la dirección física.
+- No es la MMU KT11: sin modo usuario, longitudes de página, protección ni trap 250. Si un
+  día hace falta, se amplía sin cambiar lo que ya ve el software.
+
+Prueba `mapeo`: el programa [sim/tests_soc/mapeo.s](../sim/tests_soc/mapeo.s), en un SoC con
+la SRAM y el mapeo ([sim/socs/mapeo.toml](../sim/socs/mapeo.toml)), prueba los registros,
+recorre los marcos de 56 a 248 KB, dos páginas en el mismo marco y la vuelta sin mapeo, y que
+RESET lo apaga. En la placa, [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c) escribe y
+comprueba los 192 KB de los marcos 7–30 por la página 5.
 
 ### 4.3 Ejemplos de perfil
 
-Solo como ilustración de lo que fijaría cada perfil. Los perfiles reales salen de una descripción del generador ([socgen.md](socgen.md)): el clásico implementado (§5) pone la ROM en `172000` y lleva también los interruptores en `177570`.
+Solo como ilustración de lo que fijaría cada perfil. Los perfiles reales salen de una descripción del generador ([socgen.md](socgen.md)): el clásico implementado (§5) pone la ROM en `174000` y lleva también los interruptores en `177570`.
 
 *Perfil "PDP-11 clásico"* (compatible con software DEC):
 
@@ -154,7 +172,7 @@ generado, en [socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 |---|---|---|
 | `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`), con `HAS_SRAM = 0` | 16 bloques; `017400`–`017777` los usa el monitor |
 | `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB en la SRAM serie, con `HAS_SRAM = 1` | Caché de `CACHE_KB` (8 KB en la Xyloni) delante (§6) |
-| `172000`–`173777` (`F400`–`F7FF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `172000` |
+| `174000`–`175777` (`F800`–`FBFF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `174000` (antes en `172000`: ahí van los registros de mapeo) |
 | `177546` (`FF66`) | Reloj de línea KW11-L (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
 | `177570` (`FF78`) | Interruptores / visualización (`updp11_swr`) | Unidos al panel virtual (§7) |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11 (`updp11_dl11`) | 115200 8N1; vectores `060`/`064` (`30`/`34`), BR4 |
@@ -178,8 +196,8 @@ bases: `001000: 012700 15C0`.
 | `D dir v1 v2 ...` | Deposita palabras consecutivas |
 | `G dir` | Ejecuta en `dir` con SP = `017400` |
 
-Entradas: `172000` (arranque, con mensaje) y `172002` (vuelta al monitor: un programa puede
-acabar con `JMP @#172002`).
+Entradas: `174000` (arranque, con mensaje) y `174002` (vuelta al monitor: un programa puede
+acabar con `JMP @#174002`).
 
 `tools/cargar.py` carga programas a través del monitor: ensambla, deposita con `D` (líneas de
 hasta 60 caracteres), verifica con `E`, ejecuta con `G` en la dirección de `.end` y hace de
@@ -195,8 +213,9 @@ completo.
 
 La placa lleva el **SoC de ejemplo** [socs/xyloni.toml](../socs/xyloni.toml) (generado en
 `rtl/soc/updp11_soc_xyloni.v`; mapa en [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
-este perfil clásico más un GPIO de 5 bits en `176000 (FC00)`, el temporizador en
-`176010 (FC08)` y el SPI en `176020 (FC10)` (§8). Las cabeceras para programarlo están en
+este perfil clásico más los registros de mapeo (§4.2: los 248 KB de RAM de la SRAM), un GPIO
+de 5 bits en `176000 (FC00)`, el temporizador en `176010 (FC08)` y el SPI en `176020 (FC10)`
+(§8). Las cabeceras para programarlo están en
 [sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pines:
 
 | Señal | Pin | Uso |
@@ -210,13 +229,15 @@ este perfil clásico más un GPIO de 5 bits en `176000 (FC00)`, el temporizador 
 | `tim_out` | `GPIOL_12` (G1), J3 pin 3 (IO0) | onda del temporizador |
 | `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 por el SPI |
 
-Con los periféricos de ejemplo: 6.596 de 7.384 LEs (89 %), 19 bloques de RAM, máximo
-31,93 MHz (cumple). Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
+Con los registros de mapeo (§4.2) y los periféricos de ejemplo: 6.796 de 7.384 LEs (92 %),
+19 bloques de RAM, máximo 31,37 MHz (cumple, con solo 0,13 ns de margen). Sin el mapeo:
+6.596 LEs y 31,93 MHz. Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
 periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cumple** por poco
 (máximo 30,84 MHz); no es la configuración de la placa. **Probado en la placa**:
 [sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (barrido de los LEDs con interrupciones del
 temporizador, BTN2 con interrupción por cambio, y una microSD SDHC: inicialización, bloque 0
-y escritura, lectura y restauración de un bloque), los diagnósticos y `reloj.c`. Las cifras
+y escritura, lectura y restauración de un bloque), [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c)
+(los 248 KB de RAM por los registros de mapeo), los diagnósticos y `reloj.c`. Las cifras
 de abajo son de antes de los periféricos de ejemplo.
 
 Con la RAM de bloques (`HAS_SRAM = 0`), con EIS (multiplicador de la FPGA, DIV de 1 bit/ciclo, desplazamientos de
@@ -240,8 +261,10 @@ habría que partir también EX.
 Con `HAS_SRAM = 1` (el valor de la placa Xyloni) toda la RAM, `000000`–`157777`
 (`0000`–`DFFF`, 56 KB), está en una SRAM serie Microchip **23AA02M** (256 KB, SPI y SQI,
 1,7–3,6 V) en un Pmod, y una caché de 8 KB (`CACHE_KB`) en bloques de RAM la hace casi tan rápida como la
-RAM interna. Con `HAS_SRAM = 0` vuelve a ser la RAM de bloques de 8 KB y los pines quedan
-sin usar.
+RAM interna. Con los registros de mapeo (§4.2, la Xyloni) se usan 248 KB de los 256: la
+caché trabaja con direcciones físicas de 18 bits y los 56 KB que se ven a la vez se eligen
+por páginas de 8 KB. Con `HAS_SRAM = 0` vuelve a ser la RAM de bloques de 8 KB y los pines
+quedan sin usar.
 
 ```
 CPU ──┐

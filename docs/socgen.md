@@ -47,7 +47,7 @@ vector_libre = 0o300            # desde aquí, sus vectores
 
 [cpu]
 eis      = true                 # MUL, DIV, ASH, ASHC
-reset_pc = 0o172000             # dentro de la ROM
+reset_pc = 0o174000             # dentro de la ROM
 
 [memoria]
 sram       = true               # HAS_SRAM: RAM en la SRAM serie con caché
@@ -55,9 +55,10 @@ ram_kb     = 8                  # RAM de bloques (sin SRAM)
 cache_kb   = 8                  # caché de la SRAM: 1 a 32 KB
 sram_hasta = 0o160000           # fin de la RAM con SRAM (el resto, E/S y ROM)
 sqi_half   = 1
+mapeo      = false              # registros de mapeo: direcciones físicas de 18 bits
 
 [rom]
-base    = 0o172000
+base    = 0o174000
 kb      = 1
 fichero = "monitor"             # monitor_lo.hex, monitor_hi.hex (tools/mkrom.py)
 
@@ -82,6 +83,11 @@ doc     = "..."
 
 Los números van en octal con `0o` delante (sintaxis de TOML). Una clave que el generador no
 conoce es un error, para que una errata no pase desapercibida.
+
+**Con `mapeo = true`** van los registros de mapeo ([soc.md](soc.md) §4.2) entre el árbitro y
+la caché: el decodificador y la caché trabajan con direcciones físicas de 18 bits, la página
+de E/S queda en `760000`–`777777` y la SRAM da 248 KB (`sram_hasta` es entonces `0o760000`,
+y no se puede cambiar). Las direcciones de la descripción son las de 16 bits.
 
 **Siempre están** la CPU (`updp11_core_unified`), la RAM, la ROM y la consola DL11 en
 `177560 (FF70)`, con los vectores `060 (30)` y `064 (34)`, BR4. Con depurador, este comparte
@@ -120,7 +126,8 @@ Los de DEC llevan sus nombres (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DI
 bits, por tipo: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS1024`,
 `TIM_OUT`, `TIM_IE`, `TIM_DONE`, `TIM_OVF`; `SPI_CPHA`, `SPI_CPOL`, `SPI_LSB`, `SPI_IE`,
 `SPI_DONE`, `SPI_CS0`…`SPI_CS3`; `I2C_START`, `I2C_STOP`, `I2C_WRITE`, `I2C_READ`,
-`I2C_NAK`, `I2C_RXNAK`, `I2C_IE`, `I2C_DONE`.
+`I2C_NAK`, `I2C_RXNAK`, `I2C_IE`, `I2C_DONE`. Con mapeo: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
+y `MAP_IO`.
 
 En C son macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` es el reloj de la descripción.
 

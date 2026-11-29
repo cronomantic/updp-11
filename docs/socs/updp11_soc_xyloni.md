@@ -1,11 +1,11 @@
 # SoC `updp11_soc_xyloni`
 
-SoC de ejemplo de la Xyloni: perfil clásico con GPIO, temporizador y SPI. **Generado** por `tools/socgen.py` desde [socs/xyloni.toml](../../socs/xyloni.toml); ver [socgen.md](../socgen.md).
+SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador y SPI. **Generado** por `tools/socgen.py` desde [socs/xyloni.toml](../../socs/xyloni.toml); ver [socgen.md](../socgen.md).
 
 | | |
 |---|---|
 | Reloj | 31250000 Hz (parámetro `CLK_HZ`) |
-| CPU | updp11_core_unified, con EIS, arranque en `172000 (F400)` |
+| CPU | updp11_core_unified, con EIS, arranque en `174000 (F800)` |
 | Memoria | SRAM serie con caché de 8 KB por defecto (`HAS_SRAM = 1`) |
 | Consola | DL11 a 115200 baudios, con el depurador |
 
@@ -14,8 +14,10 @@ SoC de ejemplo de la Xyloni: perfil clásico con GPIO, temporizador y SPI. **Gen
 | Direcciones | | |
 |---|---|---|
 | `000000`–`017777` | `0000`–`1FFF` | RAM, 8 KB de bloques (HAS_SRAM = 0) |
-| `000000`–`157777` | `0000`–`DFFF` | RAM, 56 KB en la SRAM serie, con caché (HAS_SRAM = 1) |
-| `172000`–`173777` | `F400`–`F7FF` | ROM (monitor), 1 KB |
+| `000000`–`157777` | `0000`–`DFFF` | RAM en la SRAM serie, con caché (HAS_SRAM = 1): 248 KB físicos, 56 KB a la vez por los registros de mapeo |
+| `174000`–`175777` | `F800`–`FBFF` | ROM (monitor), 1 KB |
+| `172340`–`172357` | `F4E0`–`F4EF` | registros de mapeo KISAR0-7 |
+| `177572`–`177573` | `FF7A`–`FF7B` | SR0: habilitar el mapeo |
 | `177560`–`177567` | `FF70`–`FF77` | consola DL11 «con»  vector 060 (30), vector 064 (34), BR4 |
 | `177546`–`177547` | `FF66`–`FF67` | reloj de línea KW11-L «lclk»  vector 100 (40), BR6 |
 | `177570`–`177571` | `FF78`–`FF79` | interruptores / visualización de la consola «swr» |
@@ -127,6 +129,27 @@ A igual prioridad gana la que está antes en la tabla.
 | `SPI_CS1` | `001000 (0200)` | CS1 activa |
 | `SPI_CS2` | `002000 (0400)` | CS2 activa |
 | `SPI_CS3` | `004000 (0800)` | CS3 activa |
+
+**registros de mapeo en 172340 (F4E0) y 177572 (FF7A)**
+
+| Símbolo | Valor | |
+|---|---|---|
+| `KISAR0` | `172340 (F4E0)` | página 0 (000000): marco de 8 KB en los bits 11-7 |
+| `KISAR1` | `172342 (F4E2)` | página 1 (020000): marco de 8 KB en los bits 11-7 |
+| `KISAR2` | `172344 (F4E4)` | página 2 (040000): marco de 8 KB en los bits 11-7 |
+| `KISAR3` | `172346 (F4E6)` | página 3 (060000): marco de 8 KB en los bits 11-7 |
+| `KISAR4` | `172350 (F4E8)` | página 4 (100000): marco de 8 KB en los bits 11-7 |
+| `KISAR5` | `172352 (F4EA)` | página 5 (120000): marco de 8 KB en los bits 11-7 |
+| `KISAR6` | `172354 (F4EC)` | página 6 (140000): marco de 8 KB en los bits 11-7 |
+| `KISAR7` | `172356 (F4EE)` | página 7 (160000): marco de 8 KB en los bits 11-7 |
+| `SR0` | `177572 (FF7A)` | bit 0: habilitar el mapeo |
+
+**Bits y valores del mapeo**
+
+| Símbolo | Valor | |
+|---|---|---|
+| `MAP_EN` | `000001 (0001)` | SR0: mapeo habilitado |
+| `MAP_IO` | `007600 (0F80)` | KISAR de la página de E/S (760000) |
 
 ## Pines de los periféricos
 
