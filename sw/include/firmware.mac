@@ -1,31 +1,31 @@
-; firmware.mac - Servicios del firmware de la Xyloni (asm11)
+; firmware.mac - Services of the Xyloni firmware (asm11)
 ;
-; Uso: .include "firmware.mac" y  emt E_PUTC  (docs/firmware.md). Argumentos y
-; resultados en R0 y R1; C = 1 para "no" o error; lo demás se conserva.
+; Usage: .include "firmware.mac" and  emt E_PUTC  (docs/firmware.md). Arguments
+; and results in R0 and R1; C = 1 for "no" or error; everything else is preserved.
 
-E_PUTC   = 0                    ; escribe el carácter R0 (00-0F son órdenes)
-E_GETC   = 1                    ; espera una tecla -> R0
-E_TECLA  = 2                    ; R0 = tecla, o C = 1 si no hay (no espera)
-E_LINEA  = 3                    ; edita hasta Intro: la línea a R0 (81 bytes) -> R0 = longitud
-E_PUTS   = 4                    ; escribe la cadena terminada en 0 de R0
-E_PARAR  = 5                    ; C = 1 si se pulsó Esc o Ctrl+C
-E_DISTR  = 6                    ; teclado: R0 = 0 español, 1 estadounidense
-E_CURSOR = 7                    ; cursor a la fila R0 (0-29), columna R1 (0-39)
-E_DONDE  = 10                   ; R0 = fila, R1 = columna del cursor
+E_PUTC   = 0                    ; write the character R0 (00-0F are commands)
+E_GETC   = 1                    ; wait for a key -> R0
+E_KEY    = 2                    ; R0 = key, or C = 1 if there is none (no wait)
+E_LINE   = 3                    ; edit until Enter: the line to R0 (81 bytes) -> R0 = length
+E_PUTS   = 4                    ; write the zero-terminated string at R0
+E_BREAK  = 5                    ; C = 1 if Esc or Ctrl+C was pressed
+E_LAYOUT = 6                    ; keyboard: R0 = 0 Spanish, 1 US
+E_CURSOR = 7                    ; cursor to row R0 (0-29), column R1 (0-39)
+E_WHERE  = 10                   ; R0 = row, R1 = column of the cursor
 
-; Órdenes de la consola (caracteres 00-0F)
-C_ARRIBA = 1                    ; cursor arriba
-C_ABAJO  = 2                    ; cursor abajo
-C_IZQ    = 3                    ; cursor a la izquierda
-C_DER    = 4                    ; cursor a la derecha
-C_INICIO = 5                    ; cursor arriba a la izquierda
-C_COLOR  = 6                    ; el byte siguiente es el color: fondo (7-4) y tinta (3-0)
-C_PITIDO = 7                    ; pitido
-C_RETRO  = 10                   ; retroceso
-C_TAB    = 11                   ; tabulador (columnas de 8)
-C_NUEVA  = 12                   ; nueva línea
-C_SUPR   = 13                   ; suprime en el cursor
-C_BORRAR = 14                   ; borra la pantalla
-C_RETORNO = 15                  ; columna 0
-C_INSERT = 16                   ; inserta un espacio en el cursor
-C_LITERAL = 17                  ; el byte siguiente se escribe tal cual
+; Console commands (characters 00-0F)
+C_UP     = 1                    ; cursor up
+C_DOWN   = 2                    ; cursor down
+C_LEFT   = 3                    ; cursor left
+C_RIGHT  = 4                    ; cursor right
+C_HOME   = 5                    ; cursor to the top left corner
+C_COLOR  = 6                    ; the next byte is the color: background (7-4) and ink (3-0)
+C_BELL   = 7                    ; beep
+C_BS     = 10                   ; backspace
+C_TAB    = 11                   ; tab (8-column stops)
+C_NL     = 12                   ; new line
+C_DEL    = 13                   ; delete at the cursor
+C_CLS    = 14                   ; clear the screen
+C_CR     = 15                   ; column 0
+C_INS    = 16                   ; insert a space at the cursor
+C_LIT    = 17                   ; the next byte is written as is

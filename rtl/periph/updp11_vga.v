@@ -3,7 +3,7 @@
 // Ver docs/soc.md §8. 640x480 a 60 Hz, con píxeles cuadrados. El reloj del
 // sistema es el de píxel: tiene que ir a 25 MHz (25,175 nominal). Caracteres
 // de 8x8 puntos dibujados al doble (16x16 píxeles), de la fuente FONT (2 KB:
-// tools/fuente.py), y color de 2 bits por componente.
+// tools/font.py), y color de 2 bits por componente.
 //
 // Pantalla (ventana de 4 KB): una palabra por carácter, de izquierda a derecha y
 // de arriba abajo (fila x 40 + columna; 1.200 usadas, el resto es memoria normal):
@@ -30,7 +30,7 @@
 //           escribir, y UADR avanza. Al encender, los 64 a 0
 
 module updp11_vga #(
-    parameter FONT = "fuente.hex"
+    parameter FONT = "font.hex"
 ) (
     input  wire        clk,             // sistema y píxel: 25 MHz
     input  wire        rst,

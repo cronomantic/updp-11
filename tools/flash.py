@@ -3,7 +3,7 @@
 La flash (128 Mbit) va en el CS1 del SPI. El bitstream ocupa el principio; el
 firmware que arranca la ROM (sw/monitor/xyloni.s) va en FL_FW = 0x200000, con
 la cabecera de tools/firmware.py. Para usarla, la herramienta para la CPU, carga
-sw/flash/escritor.s y el búfer en la RAM con el depurador y lo deja correr.
+sw/flash/writer.s y el búfer en la RAM con el depurador y lo deja correr.
 
   python tools/flash.py [-p COMn] id                 fabricante, tipo y capacidad
   python tools/flash.py grabar prog.s [--arrancar]   firmware (asm11) en FL_FW
@@ -34,7 +34,7 @@ from asm11 import Assembler, AsmError  # noqa: E402
 from updp11dbg import Debugger, DebugError  # noqa: E402
 
 INC = os.path.join(ROOT, "sw", "socs", "xyloni")
-ESCRITOR = os.path.join(ROOT, "sw", "flash", "escritor.s")
+ESCRITOR = os.path.join(ROOT, "sw", "flash", "writer.s")
 BUF = 0o10000                   # búfer en la RAM: 010000-157777 (la pantalla está en 160000)
 BUF_MAX = 0o150000              # 53.248 bytes
 SECTOR = 4096
@@ -153,22 +153,22 @@ def volcado(adr, data):
 def main():
     ap = argparse.ArgumentParser(description="Flash de configuración de la Xyloni")
     ap.add_argument("-p", "--port", help="puerto serie (si no, se busca la Xyloni)")
-    ap.add_argument("orden", choices=["id", "grabar", "borrar", "leer", "escribir", "orden"])
+    ap.add_argument("command", choices=["id", "program", "erase", "read", "write", "cmd"])
     ap.add_argument("args", nargs="*")
-    ap.add_argument("--arrancar", action="store_true",
+    ap.add_argument("--boot", action="store_true",
                     help="grabar: arrancar el firmware al terminar")
     o = ap.parse_args()
-    import cargar
+    import load
     try:
-        port = o.port or cargar.find_port()
+        port = o.port or load.find_port()
         with Debugger(port) as d:
             f = Flash(d)
-            if o.orden == "id":
+            if o.command == "id":
                 m, tc = f.ident()
                 cap = tc & 0xFF
                 txt = f" ({(1 << cap) * 8 // 1024 // 1024} Mbit)" if 16 <= cap <= 28 else ""
                 print(f"JEDEC ID: {m:02X} {tc >> 8:02X} {cap:02X}{txt}")
-            elif o.orden == "grabar":
+            elif o.command == "program":
                 if len(o.args) != 1:
                     ap.error("grabar FICHERO.s")
                 words, _, entry = ensamblar(o.args[0])
@@ -178,26 +178,26 @@ def main():
                 f.escribir(firmware.FL_FW, img)
                 print(f"firmware: {len(img) - 10} bytes de {min(words):06o} a {max(words) + 2:06o},"
                       f" entrada {entry:06o}, en 0x{firmware.FL_FW:06X}; verificado")
-                if o.arrancar:
+                if o.boot:
                     f.arrancar()
                     print("arrancando")
-            elif o.orden == "borrar":
+            elif o.command == "erase":
                 f.borrar_fw()
                 print("firmware borrado: la ROM entrará en el monitor")
-            elif o.orden == "leer":
+            elif o.command == "read":
                 adr = hexnum(o.args[0])
                 n = int(o.args[1], 0) if len(o.args) > 1 else 256
                 volcado(adr, f.leer(adr, n))
-            elif o.orden == "orden":
+            elif o.command == "cmd":
                 data = bytes(hexnum(x) for x in o.args)
                 print(" ".join(f"{b:02X}" for b in f.orden(data)[:len(data)]))
-            elif o.orden == "escribir":
+            elif o.command == "write":
                 if len(o.args) != 2:
                     ap.error("escribir DIR FICHERO")
                 data = open(o.args[1], "rb").read()
                 f.escribir(hexnum(o.args[0]), data)
                 print(f"{len(data)} bytes en 0x{hexnum(o.args[0]):06X}; verificado")
-    except (FlashError, DebugError, cargar.LoadError) as e:
+    except (FlashError, DebugError, load.LoadError) as e:
         print(f"error: {e}")
         return 1
     return 0

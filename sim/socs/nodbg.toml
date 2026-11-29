@@ -1,0 +1,44 @@
+# sindbg.toml - SoC de prueba con todos los periféricos (prueba "socgen")
+
+[soc]
+module      = "updp11_soc_sindbg"
+description = "SoC de prueba con todos los periféricos de la biblioteca"
+
+[memory]
+sram = false
+
+[console]
+debugger  = false
+
+[[device]]
+type = "kw11l"
+
+[[device]]
+type = "swr"
+
+[[device]]
+type = "gpio"
+bits = 8
+
+[[device]]
+type = "gpio"
+name   = "botones"
+bits = 2
+priority  = 5
+
+[[device]]
+type = "timer"
+
+[[device]]
+type = "spi"
+cs = 2
+
+[[device]]
+type = "i2c"
+
+[output]
+verilog = "sim/build/socgen/sindbg/updp11_soc_sindbg.v"
+c       = "sim/build/socgen/sindbg/updp11_soc.h"
+gnu     = "sim/build/socgen/sindbg/updp11_soc.inc"
+asm11   = "sim/build/socgen/sindbg/updp11_soc.mac"
+doc     = "sim/build/socgen/sindbg/updp11_soc_sindbg.md"

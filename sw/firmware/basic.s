@@ -251,7 +251,7 @@ t_ilegal: mov #18., r0
 ; Error r0: mensaje (y la línea, si corre un programa) y "Listo."
 error:  mov #PILA, sp
         mtps #0
-        clr @#SONIDO_VOL
+        clr @#SOUND_VOL
         clr tmpsp
         clr cont_lin
         mov r0, r1
@@ -1126,36 +1126,29 @@ semilla: .word 1                ; RND
 m_bienv: .byte 14, 6, 036
         .ascii /uPDP-11 BASIC/
         .byte 6, 037, 12, 0
-m_libres: .ascii / bytes libres/
+m_libres: .ascii / BYTES FREE/
         .byte 12, 0
-m_listo: .ascii /Listo./
+m_listo: .ascii /READY./
         .byte 12, 0
-m_en:   .asciz / en /
-m_parado: .asciz /Parado/
-m_err:  .asciz /Error de sintaxis/
-        .asciz /Sin memoria/
-        .byte 'L, 22
-        .asciz /nea inexistente/
-        .asciz /RETURN sin GOSUB/
-        .asciz /NEXT sin FOR/
-        .asciz /Fuera de datos/
-        .ascii /Valor no v/
-        .byte 20
-        .asciz /lido/
-        .asciz /Desbordamiento/
-        .ascii /Divisi/
-        .byte 23
-        .asciz /n por cero/
-        .asciz /Tipos distintos/
-        .asciz /Indice fuera de rango/
-        .asciz /Matriz ya dimensionada/
-        .asciz /Cadena demasiado larga/
-        .asciz /No se puede continuar/
-        .asciz /No disponible/
-        .asciz /Nombre demasiado largo/
-        .asciz /Error de bus/
-        .ascii /Instrucci/
-        .byte 23
-        .asciz /n ilegal/
-        .asciz /Fichero no encontrado/
+m_en:   .asciz / IN /
+m_parado: .asciz /BREAK/
+m_err:  .asciz /SYNTAX ERROR/
+        .asciz /OUT OF MEMORY/
+        .asciz /UNDEFINED LINE/
+        .asciz /RETURN WITHOUT GOSUB/
+        .asciz /NEXT WITHOUT FOR/
+        .asciz /OUT OF DATA/
+        .asciz /ILLEGAL QUANTITY/
+        .asciz /OVERFLOW/
+        .asciz /DIVISION BY ZERO/
+        .asciz /TYPE MISMATCH/
+        .asciz /BAD SUBSCRIPT/
+        .asciz /REDIM'D ARRAY/
+        .asciz /STRING TOO LONG/
+        .asciz /CAN'T CONTINUE/
+        .asciz /NOT AVAILABLE/
+        .asciz /NAME TOO LONG/
+        .asciz /BUS ERROR/
+        .asciz /ILLEGAL INSTRUCTION/
+        .asciz /FILE NOT FOUND/
         .even

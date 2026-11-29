@@ -5,7 +5,7 @@ Uso:
 
 Pasos, en boards/<placa>/:
   1. Ensambla el monitor y genera monitor_lo.hex / monitor_hi.hex (ROM), y la
-     fuente de la pantalla (fuente.hex, tools/fuente.py).
+     fuente de la pantalla (font.hex, tools/font.py).
   2. Crea <proyecto>.peri.xml a partir de <proyecto>.isf (API de Efinity).
   3. Ejecuta efx_run --flow compile (síntesis, colocación y rutado, bitstream).
   4. Resume recursos y tiempos (outflow/).
@@ -26,7 +26,7 @@ from efx_synth import efinity_home, env_for  # noqa: E402
 BOARDS = {
     "xyloni": {"project": "updp11_xyloni", "device": "T8F81",
                "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/xyloni"]),
-               "fuente": True},
+               "font": True},
     # Prueba aislada de la SRAM serie (sin CPU): docs/soc.md §6.5
     "xyloni_sramtest": {"project": "sramtest", "device": "T8F81", "rom": None},
 }
@@ -106,10 +106,10 @@ def main():
         used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix),
                               [os.path.join(ROOT, d) for d in inc])
         print(f"ROM: {src}: {used} de {words} palabras")
-    if cfg.get("fuente"):                   # fuente de la pantalla de texto (updp11_vga)
-        import fuente
-        data, names = fuente.leer()
-        fuente.escribir_hex(os.path.join(bdir, "fuente.hex"), data)
+    if cfg.get("font"):                   # fuente de la pantalla de texto (updp11_vga)
+        import font
+        data, names = font.leer()
+        font.escribir_hex(os.path.join(bdir, "font.hex"), data)
         print(f"Fuente: {len(names)} caracteres")
 
     # 2. peri.xml

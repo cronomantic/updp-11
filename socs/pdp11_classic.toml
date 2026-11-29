@@ -1,0 +1,42 @@
+# pdp11_classic.toml - SoC mínimo, perfil «PDP-11 clásico» (el de la Xyloni)
+#
+#   python tools/socgen.py socs/pdp11_classic.toml
+#
+# Formato: docs/socgen.md. Números en octal con 0o delante, como en TOML.
+
+[soc]
+module      = "updp11_soc_pdp11"
+description = "SoC mínimo, perfil «PDP-11 clásico»"
+clock_hz    = 33333333          # CLK_HZ por defecto (la placa lo cambia)
+
+[cpu]
+eis      = true
+reset_pc = 0o174000             # el monitor de la ROM
+
+[memory]
+sram     = false                # HAS_SRAM por defecto (la Xyloni pone 1)
+ram_kb   = 8                    # RAM de bloques sin SRAM
+cache_kb = 8
+
+[rom]
+base    = 0o174000
+kb      = 1
+file    = "monitor"             # monitor_lo.hex y monitor_hi.hex
+
+[console]
+baud      = 115200
+debugger  = true
+
+[[device]]
+type = "kw11l"                  # reloj de línea: 177546, vector 100, BR6
+hz   = 50
+
+[[device]]
+type = "swr"                    # interruptores / visualización: 177570
+
+[output]
+verilog = "rtl/soc/updp11_soc_pdp11.v"
+c       = "sw/c/include/updp11_soc.h"
+gnu     = "sw/c/include/updp11_soc.inc"
+asm11   = "sw/include/updp11_soc.mac"
+doc     = "docs/socs/updp11_soc_pdp11.md"

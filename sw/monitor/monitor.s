@@ -4,7 +4,7 @@
 ; interrupciones) y la zona alta de la RAM 017400-017777 (1F00-1FFF) para su
 ; pila y su búfer de línea.
 ;
-; El monitor está en nucleo.s; aquí, las entradas.
+; El monitor está en core.s; aquí, las entradas.
 ;
 ; Entradas:
 ;   174000 (F800)  arranque en frío (tras reset)
@@ -27,4 +27,4 @@ XBUF = 177566
 cold:   br  init
 warm:   br  prompt
 
-        .include "nucleo.s"
+        .include "core.s"

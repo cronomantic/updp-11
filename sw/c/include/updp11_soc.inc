@@ -1,6 +1,6 @@
 / updp11_soc.inc - Registros y vectores del SoC updp11_soc_pdp11 (GNU as)
 /
-/ GENERADO por tools/socgen.py desde socs/pdp11_clasico.toml: no editar a mano.
+/ GENERADO por tools/socgen.py desde socs/pdp11_classic.toml: no editar a mano.
 / Uso: .include "updp11_soc.inc". Con 0 delante, en octal.
 
 / consola DL11 «con» en 177560 (FF70)

@@ -43,17 +43,17 @@ VGA_CSR = 0176030               / 7 VBL (escribir 0 lo borra), 6 IE, 0 UCH
 VGA_FRM = 0176032               / cuadros desde el reset (solo lectura)
 VGA_UADR = 0176034              / caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT
 VGA_UDAT = 0176036              / fila de UADR (8 bits)
-VGA_PANT = 0160000              / pantalla: fila x 40 + columna; byte bajo carácter, alto color
+VGA_SCREEN = 0160000            / pantalla: fila x 40 + columna; byte bajo carácter, alto color
 VEC_VGA = 0314                  / vector, BR4
 
-/ teclado PS/2 «teclado» en 176040 (FC20)
-TECLADO_CSR = 0176040           / 7 DONE (leer BUF lo borra), 6 IE
-TECLADO_BUF = 0176042           / 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING
-VEC_TECLADO = 0320              / vector, BR4
+/ teclado PS/2 «kbd» en 176040 (FC20)
+KBD_CSR = 0176040               / 7 DONE (leer BUF lo borra), 6 IE
+KBD_BUF = 0176042               / 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING
+VEC_KBD = 0320                  / vector, BR4
 
-/ sonido «sonido» en 176050 (FC28)
-SONIDO_FRQ = 0176050            / nota: f = reloj / (16 x (FRQ + 1))
-SONIDO_VOL = 0176052            / volumen: 0 (silencio) a 15
+/ sonido «sound» en 176050 (FC28)
+SOUND_FRQ = 0176050             / nota: f = reloj / (16 x (FRQ + 1))
+SOUND_VOL = 0176052             / volumen: 0 (silencio) a 15
 
 / Bits y valores: GPIO
 GPIO_CHG = 0200                 / alguna entrada ha cambiado (escribir 0 lo borra)
@@ -86,25 +86,25 @@ SPI_CS3 = 04000                 / CS3 activa
 VGA_VBL = 0200                  / empezó el retrazo vertical (60 por segundo)
 VGA_IE = 0100                   / interrupción en cada retrazo
 VGA_UCH = 01                    / códigos C0-FF de los caracteres de usuario
-VGA_USUARIO = 0300              / primer código de los caracteres de usuario
-VGA_COLUMNAS = 050              / caracteres por fila
-VGA_FILAS = 036                 / filas
-COLOR_NEGRO = 00                / color 0
-COLOR_AZUL = 01                 / color 1
-COLOR_VERDE = 02                / color 2
-COLOR_CIAN = 03                 / color 3
-COLOR_ROJO = 04                 / color 4
+VGA_USER = 0300                 / primer código de los caracteres de usuario
+VGA_COLS = 050                  / caracteres por fila
+VGA_ROWS = 036                  / filas
+COLOR_BLACK = 00                / color 0
+COLOR_BLUE = 01                 / color 1
+COLOR_GREEN = 02                / color 2
+COLOR_CYAN = 03                 / color 3
+COLOR_RED = 04                  / color 4
 COLOR_MAGENTA = 05              / color 5
-COLOR_MARRON = 06               / color 6
-COLOR_GRIS_CLARO = 07           / color 7
-COLOR_GRIS_OSCURO = 010         / color 8
-COLOR_AZUL_CLARO = 011          / color 9
-COLOR_VERDE_CLARO = 012         / color 10
-COLOR_CIAN_CLARO = 013          / color 11
-COLOR_ROJO_CLARO = 014          / color 12
-COLOR_MAGENTA_CLARO = 015       / color 13
-COLOR_AMARILLO = 016            / color 14
-COLOR_BLANCO = 017              / color 15
+COLOR_BROWN = 06                / color 6
+COLOR_LIGHT_GRAY = 07           / color 7
+COLOR_DARK_GRAY = 010           / color 8
+COLOR_LIGHT_BLUE = 011          / color 9
+COLOR_LIGHT_GREEN = 012         / color 10
+COLOR_LIGHT_CYAN = 013          / color 11
+COLOR_LIGHT_RED = 014           / color 12
+COLOR_LIGHT_MAGENTA = 015       / color 13
+COLOR_YELLOW = 016              / color 14
+COLOR_WHITE = 017               / color 15
 
 / Bits y valores: teclado PS/2
 PS2_DONE = 0200                 / hay un byte en BUF

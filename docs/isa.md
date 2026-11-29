@@ -8,7 +8,7 @@ un PDP-11/40 tal como la implementa SIMH. El RTL se verifica contra ese modelo
 ([plan.md](plan.md)).
 
 Cómo está hecho el core por dentro: [core.md](core.md). El sistema concreto (mapa de memoria,
-periféricos, monitor) y cómo programarlo: [programar.md](programar.md).
+periféricos, monitor) y cómo programarlo: [programar.md](programming.md).
 
 **Notación:** números en octal, como en DEC, con el hexadecimal entre paréntesis:
 `177776 (FFFE)`. En los formatos de instrucción, cada letra es una cifra octal:
@@ -65,7 +65,7 @@ también se lee y se escribe como memoria en `177776 (FFFE)` (§6.4).
   impar, o buscar una instrucción en una dirección impar, provoca un trap a `004 (04)`. Los
   accesos de byte pueden ir a cualquier dirección.
 - Qué hay en cada dirección lo decide el SoC. Un acceso donde no hay nada termina en error de
-  bus: trap a `004`. Mapa del sistema de la Xyloni: [programar.md](programar.md) §1.
+  bus: trap a `004`. Mapa del sistema de la Xyloni: [programar.md](programming.md) §1.
 - `000000`–`000777` (`0000`–`01FF`): zona de vectores de trap e interrupción (§6.2); tiene que
   ser RAM.
 
@@ -305,7 +305,7 @@ Al entrar al manejador la pila queda así:
 
 Los traps de instrucción (`004` por modo 0, `010` a `034`) ocurren **antes de cualquier efecto
 lateral**: no se aplican autoincrementos ni se escribe nada. Los vectores de las
-interrupciones los fija el SoC ([programar.md](programar.md) §2.3).
+interrupciones los fija el SoC ([programar.md](programming.md) §2.3).
 
 ### 6.3 Interrupciones
 
@@ -454,7 +454,7 @@ emtvec: mov r0, -(sp)
 - Un `WAIT` con la prioridad del PSW igual o mayor que la de todas las fuentes que pueden
   pedir no termina nunca.
 - `RTI` puede bajar la prioridad y dejar entrar una interrupción pendiente justo después.
-- Qué reinicia `RESET` en el SoC de la Xyloni: [programar.md](programar.md) §2.4.
+- Qué reinicia `RESET` en el SoC de la Xyloni: [programar.md](programming.md) §2.4.
 
 ---
 

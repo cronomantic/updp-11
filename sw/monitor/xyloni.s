@@ -10,7 +10,7 @@
 ; Si es válida, copia las palabras a la RAM, comprueba la suma y salta a la
 ; entrada (con SP = 017400 y la flash deseleccionada). Si no hay firmware, la
 ; suma falla o se arranca con BTN2 pulsado, entra en el monitor por la UART
-; (nucleo.s), que dice por qué. 174002 vuelve al monitor como en el perfil clásico.
+; (core.s), que dice por qué. 174002 vuelve al monitor como en el perfil clásico.
 
         .include "updp11_soc.mac"
 
@@ -23,7 +23,7 @@ cold:   br  cold1
 warm:   br  prompt
 cold1:  jmp boot
 
-        .include "nucleo.s"
+        .include "core.s"
 
 ; ------------------------------------------------------ arranque en frío
 boot:   reset                   ; INIT: periféricos y mapeo como tras el reset
@@ -95,9 +95,9 @@ fx_w:   tstb @#SPI0_CSR
         rts pc
 
 fw_btn:  .byte 15, 12
-         .asciz /BTN2: sin firmware/
+         .asciz /BTN2: no firmware/
 fw_none: .byte 15, 12
-         .asciz /No hay firmware en la flash/
+         .asciz /No firmware in flash/
 fw_bad:  .byte 15, 12
-         .asciz /Firmware: la suma no cuadra/
+         .asciz /Firmware: bad checksum/
         .even

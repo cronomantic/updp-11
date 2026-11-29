@@ -268,8 +268,8 @@ def main():
     o = ap.parse_args()
     port = o.port
     if not port:
-        import cargar
-        port = cargar.find_port()
+        import load
+        port = load.find_port()
     with Debugger(port, o.baud) as d:
         c, a = o.orden.lower(), o.args
         if c == "regs":

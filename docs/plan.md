@@ -22,7 +22,7 @@ Unix V6): ya hay muchos proyectos que lo hacen.
 | 1 | Core: ALU, banco de registros, árbitro Wishbone | Testbenches contra modelos de referencia — **hecho** |
 | 2 | Core: pipeline completo, juego base sin EIS, traps | Programas aleatorios y dirigidos en lockstep con el modelo ISA — **hecho** |
 | 3 | SoC mínimo: decodificador, RAM, ROM, UART, timer, intc; síntesis en Xyloni | "Hola" por la consola a ≥ 33 MHz — **hecho en la placa a 33,33 MHz** (máximo 34,80): monitor, programa de carga y "Hola, mundo" |
-| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/ejemplos/cuadrados.s`); **depuración y panel frontal hechos y probados en la placa**; diagnósticos de instrucciones pasan en el modelo, en el core y **en la placa** — **hecha** |
+| 4 | Core: EIS, interfaz de depuración. SoC: panel frontal | Diagnósticos de instrucciones pasan — **EIS hecho y probado en la placa** (`sw/examples/squares.s`); **depuración y panel frontal hechos y probados en la placa**; diagnósticos de instrucciones pasan en el modelo, en el core y **en la placa** — **hecha** |
 | 5 | SoC: SRAM serie por Pmod (23AA02M, SQI) + caché write-back de 8 KB | `memtest` en la placa — **hecha**: 56 KB de RAM ([soc.md](soc.md) §6) |
 | 6 | Diagnósticos propios: programas autocomprobables generados con el modelo ISA (instrucciones, modos, códigos de condición, traps, interrupciones), en simulación y en la placa | Batería propia en el modelo, el RTL y la placa, sin depender de diagnósticos ajenos — **hecha** ([diag.md](diag.md)): 7 grupos con 2.909 casos más 10 pruebas de interrupciones, en el modelo, en el RTL en lockstep y **en la placa** |
 | 7 | Toolchain moderna: GCC y binutils `pdp11-aout` con arranque, enlazado y biblioteca mínima para el SoC | Programas en C compilados, cargados y depurados en la placa — **hecha** ([c.md](c.md)): GCC 16.2 con correcciones propias (tres; otras tres salieron en la fase 8), libc mínima, `tools/cc.py`; probado en el modelo, en el core en lockstep y **en la placa**, con y sin EIS (la coma flotante por software, sin probar). C es **opcional**: nada más depende de GCC |
@@ -101,9 +101,9 @@ se pueden ampliar sin cambiar lo que ve el software.
   variables.
 - Los diagnósticos de DEC no se usan en el repositorio público (solo en privado, como prueba
   local); la batería propia los sustituye.
-- **Programa de carga** (`sim/cargar_check.py`, prueba `cargar`): el binario del monitor corre
-  en el modelo ISA con una DL11 emulada; `tools/cargar.py` carga, verifica y ejecuta
-  `sw/ejemplos/hola.s`, carga un programa de varios tramos y detecta un error de transmisión.
+- **Programa de carga** (`sim/load_check.py`, prueba `cargar`): el binario del monitor corre
+  en el modelo ISA con una DL11 emulada; `tools/load.py` carga, verifica y ejecuta
+  `sw/examples/hello.s`, carga un programa de varios tramos y detecta un error de transmisión.
 - **SoC** (`sim/soc_check.py`, `tb_soc_pdp11.v`): un terminal serie simulado teclea órdenes
   al monitor de la ROM, carga dos programas con `D` y los ejecuta: uno escribe por sondeo y otro
   usa las interrupciones del reloj de línea (con WAIT) y de transmisión de la consola. Se

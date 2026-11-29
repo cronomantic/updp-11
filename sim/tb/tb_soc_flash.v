@@ -8,7 +8,7 @@
 //   2  flash borrada: el monitor dice que no hay firmware
 //   3  firmware con una palabra cambiada: el monitor dice que la suma no cuadra
 //   4  firmware válido y BTN2 pulsado: el monitor
-//   5  como firmware, sw/flash/escritor.s pidiendo el JEDEC ID (fw_id.hex)
+//   5  como firmware, sw/flash/writer.s pidiendo el JEDEC ID (fw_id.hex)
 //   6  el escritor grabando 600 bytes en 0x280000 (fw_gr.hex): borra, graba por
 //      páginas y verifica; el sector siguiente no se toca
 // Lo comprueba sim/flash_check.py (la consola) y este banco (lo demás).
@@ -42,7 +42,7 @@ module tb_soc_flash;
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
         .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),          // sin tarjeta en el CS0
         .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
-        .teclado_clk(1'b1), .teclado_dat(1'b1), .sonido_out()
+        .kbd_clk(1'b1), .kbd_dat(1'b1), .sound_out()
     );
 
     assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;

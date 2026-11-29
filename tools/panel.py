@@ -382,8 +382,8 @@ def main():
     o = ap.parse_args()
     port = o.port
     if not port:
-        import cargar
-        port = cargar.find_port()
+        import load
+        port = load.find_port()
     root = tk.Tk()
     Panel(root, Link(port))
     root.mainloop()

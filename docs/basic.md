@@ -2,7 +2,7 @@
 
 El micro de la Xyloni arranca en un BASIC propio, en el firmware de la flash
 ([firmware.md](firmware.md)), escrito en ensamblador ([sw/firmware/](../sw/firmware/):
-`basic.s`, `bexpr.s`, `bvar.s`, `bes.s`). Se parece al de los micros de los 80 (el PET, el
+`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`). Se parece al de los micros de los 80 (el PET, el
 C64): líneas numeradas, palabras clave en inglés y edición a pantalla completa; los mensajes,
 en español.
 
@@ -117,7 +117,7 @@ la izquierda (57344 = `160000` octal).
 ## 7. Pruebas
 
 Prueba `basic` ([sim/basic_check.py](../sim/basic_check.py)): el firmware en un modelo de la
-Xyloni en Python ([sim/xyloni_modelo.py](../sim/xyloni_modelo.py): pantalla, teclado PS/2 con
+Xyloni en Python ([sim/xyloni_model.py](../sim/xyloni_model.py): pantalla, teclado PS/2 con
 interrupciones, sonido, SPI y flash), que teclea y compara la pantalla: aritmética, PRINT,
 control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funciones, matrices,
 DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a

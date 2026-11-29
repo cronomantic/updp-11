@@ -1,6 +1,6 @@
-// tb_soc_perif.v - SoC generado con todos los periféricos (sim/socs/completo.toml)
+// tb_soc_perif.v - SoC generado con todos los periféricos (sim/socs/full.toml)
 //
-// El programa de prueba (sim/tests_soc/perifericos.s) va en la ROM. Alrededor:
+// El programa de prueba (sim/tests_soc/peripherals.s) va en la ROM. Alrededor:
 // gpio0 con sus salidas unidas a sus entradas y A en los 4 bits altos; botones[0]
 // cambia cada 3000 ciclos; MOSI unido a MISO; una EEPROM I²C en 50 con pull-up;
 // la VGA (con el reloj del banco: un cuadro en 4,2 ms) y un teclado PS/2 que
@@ -64,7 +64,7 @@ module tb_soc_perif;
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_miso(s_mosi), .spi0_cs_n(s_cs_n),
         .i2c0_scl_i(scl), .i2c0_scl_oe(scl_oe), .i2c0_sda_i(sda), .i2c0_sda_oe(sda_oe),
         .vga_r(vr), .vga_g(vg), .vga_b(vb), .vga_hs(vhs), .vga_vs(vvs),
-        .teclado_clk(kclk), .teclado_dat(kdat), .sonido_out(snd)
+        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(snd)
     );
 
     i2c_eeprom #(.ADDR(7'h50)) eep (.scl(scl), .sda(sda), .scl_low(e_scl), .sda_low(e_sda));

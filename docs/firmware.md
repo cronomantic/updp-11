@@ -63,7 +63,7 @@ española), Ctrl y AltGr; el teclado numérico da cifras. En la española, AltGr
 [ ] { }` (y `€` con E), y la tilde y la diéresis son muertas: ´ seguido de una vocal da
 á é í ó ú (de una mayúscula, la letra sin tilde), ¨ seguido de u da ü, y seguidas de un espacio
 dan ' y ". Esc o Ctrl+C no se leen como tecla: encienden un indicador (`EMT E_PARAR`). Las
-tablas salen de [tools/teclado.py](../tools/teclado.py) (`sw/firmware/teclas.s`).
+tablas salen de [tools/keyboard.py](../tools/keyboard.py) (`sw/firmware/keymaps.s`).
 
 Solo escucha: no enciende los LEDs del teclado (tampoco el de Bloq Mayús).
 

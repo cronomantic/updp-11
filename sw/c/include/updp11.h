@@ -1,6 +1,6 @@
 /* updp11.h - Periféricos del SoC uPDP-11 (perfil PDP-11) para programas en C
  *
- * Ver docs/programar.md §2 y docs/c.md. Direcciones en octal, como en DEC.
+ * Ver docs/programming.md §2 y docs/c.md. Direcciones en octal, como en DEC.
  * Los registros de los periféricos vienen de updp11_soc.h (generado).
  */
 #ifndef UPDP11_H

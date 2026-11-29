@@ -4,17 +4,17 @@
 # del SPI en sd_init. La ROM solo salta al programa en C de la RAM.
 
 [soc]
-modulo      = "updp11_soc_sd"
-descripcion = "SoC de prueba con un SPI para la tarjeta SD"
-reloj_hz    = 100000000
+module      = "updp11_soc_sd"
+description = "SoC de prueba con un SPI para la tarjeta SD"
+clock_hz    = 100000000
 
 [rom]
-fichero = "arranque"
+file    = "boot"
 
-[[dispositivo]]
-tipo = "spi"
+[[device]]
+type = "spi"
 
-[salida]
+[output]
 verilog = "sim/build/socgen/sd/updp11_soc_sd.v"
 c       = "sim/build/socgen/sd/updp11_soc.h"
 gnu     = "sim/build/socgen/sd/updp11_soc.inc"

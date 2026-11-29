@@ -1,6 +1,6 @@
 /* updp11_soc.h - Registros y vectores del SoC updp11_soc_pdp11
  *
- * GENERADO por tools/socgen.py desde socs/pdp11_clasico.toml: no editar a mano.
+ * GENERADO por tools/socgen.py desde socs/pdp11_classic.toml: no editar a mano.
  * Lo incluye updp11.h; direcciones en octal, como en DEC.
  */
 #ifndef UPDP11_SOC_H

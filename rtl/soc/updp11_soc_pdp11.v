@@ -1,6 +1,6 @@
 // updp11_soc_pdp11.v - SoC mínimo, perfil «PDP-11 clásico»
 //
-// GENERADO por tools/socgen.py desde socs/pdp11_clasico.toml: no editar a mano.
+// GENERADO por tools/socgen.py desde socs/pdp11_classic.toml: no editar a mano.
 // Ver docs/socgen.md y docs/soc.md. Mapa:
 //
 //   000000-017777 (0000-1FFF)  RAM, 8 KB de bloques (HAS_SRAM = 0)

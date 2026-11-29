@@ -16,8 +16,8 @@
 //   176020-176027 (FC10-FC17)  SPI «spi0»  vector 310 (C8), BR4
 //   176030-176037 (FC18-FC1F)  pantalla de texto VGA «vga»  vector 314 (CC), BR4
 //   160000-167777 (E000-EFFF)  pantalla de texto VGA «vga»: pantalla (40 x 30 palabras: carácter y color)
-//   176040-176047 (FC20-FC27)  teclado PS/2 «teclado»  vector 320 (D0), BR4
-//   176050-176057 (FC28-FC2F)  sonido «sonido»
+//   176040-176047 (FC20-FC27)  teclado PS/2 «kbd»  vector 320 (D0), BR4
+//   176050-176057 (FC28-FC2F)  sonido «sound»
 //   177776        (FFFE)       PSW (dentro del core)
 //
 // CPU: updp11_core_unified (un solo bus). Depuración (updp11_dbg): comparte la UART de la
@@ -76,12 +76,12 @@ module updp11_soc_xyloni #(
     output wire vga_hs,
     output wire vga_vs,
 
-    // teclado PS/2 «teclado»
-    input  wire teclado_clk,
-    input  wire teclado_dat,
+    // teclado PS/2 «kbd»
+    input  wire kbd_clk,
+    input  wire kbd_dat,
 
-    // sonido «sonido»
-    output wire sonido_out
+    // sonido «sound»
+    output wire sound_out
 );
 
     // Direcciones físicas de 18 bits (registros de mapeo): la página de E/S está
@@ -96,9 +96,9 @@ module updp11_soc_xyloni #(
     localparam [17:0] TIM0_BASE = 18'o776010, TIM0_MASK = 18'o777770;   // 8 bytes
     localparam [17:0] SPI0_BASE = 18'o776020, SPI0_MASK = 18'o777770;   // 8 bytes
     localparam [17:0] VGA_BASE = 18'o776030, VGA_MASK = 18'o777770;   // 8 bytes
-    localparam [17:0] VGA_PANT_BASE = 18'o760000, VGA_PANT_MASK = 18'o770000;   // 4096 bytes
-    localparam [17:0] TECLADO_BASE = 18'o776040, TECLADO_MASK = 18'o777770;   // 8 bytes
-    localparam [17:0] SONIDO_BASE = 18'o776050, SONIDO_MASK = 18'o777770;   // 8 bytes
+    localparam [17:0] VGA_SCREEN_BASE = 18'o760000, VGA_SCREEN_MASK = 18'o770000;   // 4096 bytes
+    localparam [17:0] KBD_BASE = 18'o776040, KBD_MASK = 18'o777770;   // 8 bytes
+    localparam [17:0] SOUND_BASE = 18'o776050, SOUND_MASK = 18'o777770;   // 8 bytes
     localparam [17:0] KISAR_BASE = 18'o772340, KISAR_MASK = 18'o777760;   // registros de mapeo, 16 bytes
     localparam [17:0] SR0_BASE = 18'o777572, SR0_MASK = 18'o777776;   // habilitar el mapeo, 2 bytes
 
@@ -203,7 +203,7 @@ module updp11_soc_xyloni #(
     end endgenerate
 
     // ------------------------------------------------------- Decodificador
-    // Esclavos: 0 RAM, 1 ROM, 2 CON, 3 LCLK, 4 SWR, 5 GPIO0, 6 TIM0, 7 SPI0, 8 VGA, 9 VGA_PANT, 10 TECLADO, 11 SONIDO, 12 KISAR, 13 SR0
+    // Esclavos: 0 RAM, 1 ROM, 2 CON, 3 LCLK, 4 SWR, 5 GPIO0, 6 TIM0, 7 SPI0, 8 VGA, 9 VGA_SCREEN, 10 KBD, 11 SOUND, 12 KISAR, 13 SR0
     localparam NS = 14;
     wire          s_cyc, s_we;
     wire [NS-1:0] s_stb, s_ack, s_err, s_stall;
@@ -214,8 +214,8 @@ module updp11_soc_xyloni #(
 
     updp11_wb_dec #(
         .N(NS), .PAW(18),
-        .BASES({SR0_BASE, KISAR_BASE, SONIDO_BASE, TECLADO_BASE, VGA_PANT_BASE, VGA_BASE, SPI0_BASE, TIM0_BASE, GPIO0_BASE, SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
-        .MASKS({SR0_MASK, KISAR_MASK, SONIDO_MASK, TECLADO_MASK, VGA_PANT_MASK, VGA_MASK, SPI0_MASK, TIM0_MASK, GPIO0_MASK, SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
+        .BASES({SR0_BASE, KISAR_BASE, SOUND_BASE, KBD_BASE, VGA_SCREEN_BASE, VGA_BASE, SPI0_BASE, TIM0_BASE, GPIO0_BASE, SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
+        .MASKS({SR0_MASK, KISAR_MASK, SOUND_MASK, KBD_MASK, VGA_SCREEN_MASK, VGA_MASK, SPI0_MASK, TIM0_MASK, GPIO0_MASK, SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
         .VAR_LAT(14'b00000000000000)         // todos de latencia fija: ack al ciclo siguiente, sin stall
     ) dec (
         .clk(clk), .rst(rst),
@@ -248,7 +248,7 @@ module updp11_soc_xyloni #(
     );
 
     // ---------------------------------------------------------- Periféricos
-    wire con_rx_irq, con_tx_irq, lclk_irq, gpio0_irq, tim0_irq, spi0_irq, vga_irq, teclado_irq;
+    wire con_rx_irq, con_tx_irq, lclk_irq, gpio0_irq, tim0_irq, spi0_irq, vga_irq, kbd_irq;
     wire [7:0] irq_acks;
 
     // UART de la consola, compartida con la depuración
@@ -331,7 +331,7 @@ module updp11_soc_xyloni #(
         .sck(spi0_sck), .mosi(spi0_mosi), .miso(spi0_miso), .cs_n(spi0_cs_n)
     );
 
-    updp11_vga #(.FONT("fuente.hex")) vga (
+    updp11_vga #(.FONT("font.hex")) vga (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .scr_stb(s_stb[9]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .scr_dat_o(s_rdat[9*16 +: 16]), .scr_ack(s_ack[9]),
@@ -342,21 +342,21 @@ module updp11_soc_xyloni #(
     );
     assign s_err[8] = 1'b0, s_err[9] = 1'b0, s_stall[8] = 1'b0, s_stall[9] = 1'b0;
 
-    updp11_ps2 #(.CLK_HZ(CLK_HZ)) teclado (
+    updp11_ps2 #(.CLK_HZ(CLK_HZ)) kbd (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[10]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[10*16 +: 16]), .ack_o(s_ack[10]), .err_o(s_err[10]),
         .stall_o(s_stall[10]),
-        .irq(teclado_irq), .irq_ack(irq_acks[7]),
-        .ps2_clk(teclado_clk), .ps2_dat(teclado_dat)
+        .irq(kbd_irq), .irq_ack(irq_acks[7]),
+        .ps2_clk(kbd_clk), .ps2_dat(kbd_dat)
     );
 
-    updp11_sonido sonido (
+    updp11_sound sound (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[11]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[11*16 +: 16]), .ack_o(s_ack[11]), .err_o(s_err[11]),
         .stall_o(s_stall[11]),
-        .snd(sonido_out)
+        .snd(sound_out)
     );
 
     // ------------------------------------------------- Registros de mapeo
@@ -371,13 +371,13 @@ module updp11_soc_xyloni #(
     assign s_err[12] = 1'b0, s_err[13] = 1'b0, s_stall[12] = 1'b0, s_stall[13] = 1'b0;
 
     // ------------------------------------------------------- Interrupciones
-    // Fuentes: 0 con_rx_irq (060, BR4); 1 con_tx_irq (064, BR4); 2 lclk_irq (100, BR6); 3 gpio0_irq (300, BR4); 4 tim0_irq (304, BR6); 5 spi0_irq (310, BR4); 6 vga_irq (314, BR4); 7 teclado_irq (320, BR4)
+    // Fuentes: 0 con_rx_irq (060, BR4); 1 con_tx_irq (064, BR4); 2 lclk_irq (100, BR6); 3 gpio0_irq (300, BR4); 4 tim0_irq (304, BR6); 5 spi0_irq (310, BR4); 6 vga_irq (314, BR4); 7 kbd_irq (320, BR4)
     updp11_intc #(
         .N(8),
         .PRIS({3'd4, 3'd4, 3'd4, 3'd6, 3'd4, 3'd6, 3'd4, 3'd4}),
         .VECS({9'o320, 9'o314, 9'o310, 9'o304, 9'o300, 9'o100, 9'o064, 9'o060})
     ) intc (
-        .req({teclado_irq, vga_irq, spi0_irq, tim0_irq, gpio0_irq, lclk_irq, con_tx_irq, con_rx_irq}), .ack(irq_acks),
+        .req({kbd_irq, vga_irq, spi0_irq, tim0_irq, gpio0_irq, lclk_irq, con_tx_irq, con_rx_irq}), .ack(irq_acks),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack)
     );
 

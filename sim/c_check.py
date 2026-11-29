@@ -3,7 +3,7 @@
 gen(dir): genera sw/c/build/pruebas/aritmetica.c (operaciones de 8, 16 y 32 bits
 y lecturas y escrituras de long por puntero,
 con y sin signo, con operandos al azar y resultados calculados aquí) y compila
-ella y sw/c/pruebas/*.c con EIS (-m40) y sin EIS (-m10). Cada programa
+ella y sw/c/tests/*.c con EIS (-m40) y sin EIS (-m10). Cada programa
 autocomprobable va al testbench del core (prog_<k>.hex, sin dispositivos: la
 consola es memoria y 177564 está a "listo").
 check(dir): cada programa acaba con exit 0 en el modelo (sin EIS, en un modelo
@@ -23,8 +23,8 @@ import pdp11_isa  # noqa: E402
 import cc  # noqa: E402
 from lockstep import compare  # noqa: E402
 
-PRUEBAS = os.path.join(ROOT, "sw", "c", "pruebas")
-GEN = os.path.join(ROOT, "sw", "c", "build", "pruebas")
+PRUEBAS = os.path.join(ROOT, "sw", "c", "tests")
+GEN = os.path.join(ROOT, "sw", "c", "build", "tests")
 SEED = 1102
 N_OPS = 450
 
@@ -143,7 +143,7 @@ def gen_arith(path, seed=SEED, n=N_OPS):
 
 def programs():
     """[(nombre, fuente, eis)]"""
-    src = [os.path.join(GEN, "aritmetica.c")] + sorted(
+    src = [os.path.join(GEN, "arith.c")] + sorted(
         os.path.join(PRUEBAS, f) for f in os.listdir(PRUEBAS) if f.endswith(".c"))
     return [(f"{os.path.splitext(os.path.basename(s))[0]}_{'eis' if e else 'sineis'}", s, e)
             for s in src for e in (True, False)]
@@ -159,7 +159,7 @@ def image(words):
 
 def gen(d):
     os.makedirs(d, exist_ok=True)
-    gen_arith(os.path.join(GEN, "aritmetica.c"))
+    gen_arith(os.path.join(GEN, "arith.c"))
     progs = programs()
     for k, (name, src, eis) in enumerate(progs):
         out = os.path.join(cc.BUILD, "obj", name)

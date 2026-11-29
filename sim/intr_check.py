@@ -1,4 +1,4 @@
-"""Diagnóstico de interrupciones (sw/diag/interrupciones.s) en el SoC.
+"""Diagnóstico de interrupciones (sw/diag/interrupts.s) en el SoC.
 
 gen(dir): ensambla el monitor (ROM) y el diagnóstico, que se precarga en la RAM
 de bloques del SoC (ram_lo.hex, ram_hi.hex) y se lanza con "G 1000" desde el
@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 from asm11 import assemble  # noqa: E402
 import mkrom  # noqa: E402
 
-PROG = os.path.join(ROOT, "sw", "diag", "interrupciones.s")
+PROG = os.path.join(ROOT, "sw", "diag", "interrupts.s")
 MONITOR = os.path.join(ROOT, "sw", "monitor", "monitor.s")
 
 

@@ -17,7 +17,7 @@ python sim/run.py diag diag_irq            # en el RTL
 ```
 
 En la placa, `placa` sin grupos ejecuta todos más `interrupciones`. Cada grupo se carga por
-el depurador ([programar.md](programar.md) §5.1), se ejecuta con la consola libre y acaba en
+el depurador ([programar.md](programming.md) §5.1), se ejecuta con la consola libre y acaba en
 HALT. La herramienta muestra «bien» o el informe del fallo.
 
 ## 2. Grupos
@@ -35,7 +35,7 @@ HALT. La herramienta muestra «bien» o el informe del fallo.
 
 ## 3. Cómo funciona
 
-Cada grupo es un programa: el **motor** ([sw/diag/motor.s](../sw/diag/motor.s)) más una
+Cada grupo es un programa: el **motor** ([sw/diag/engine.s](../sw/diag/engine.s)) más una
 **tabla de casos** que genera [tools/diag.py](../tools/diag.py).
 
 | Zona | Uso |
@@ -99,7 +99,7 @@ escribe el programa con un comentario `; caso n` delante de cada uno.
 
 ## 5. Interrupciones
 
-[sw/diag/interrupciones.s](../sw/diag/interrupciones.s), escrito a mano porque depende de los
+[sw/diag/interrupts.s](../sw/diag/interrupts.s), escrito a mano porque depende de los
 periféricos. Usa el reloj de línea (BR6) y la transmisión de la consola (BR4):
 
 1. el reloj hace tics;

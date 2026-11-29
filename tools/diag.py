@@ -7,7 +7,7 @@ Uso:
                                                    (más "interrupciones", solo en la placa)
   python tools/diag.py fuente GRUPO salida.s       el programa en ensamblador
 
-Ver docs/diag.md. Cada grupo es un programa: el motor (sw/diag/motor.s) más
+Ver docs/diag.md. Cada grupo es un programa: el motor (sw/diag/engine.s) más
 una tabla de casos. Los casos se generan con una semilla fija y lo esperado
 se calcula con el modelo ISA (model/pdp11_isa.py); se descartan los que
 leerían o escribirían fuera de la ventana de datos (en la placa ahí está el
@@ -26,7 +26,7 @@ sys.path.insert(0, HERE)
 import pdp11_isa  # noqa: E402
 from asm11 import assemble  # noqa: E402
 
-MOTOR = os.path.join(ROOT, "sw", "diag", "motor.s")
+MOTOR = os.path.join(ROOT, "sw", "diag", "engine.s")
 SLOT, RET, WIN, WINT = 0o3000, 0o3100, 0o4000, 0o4100
 WINW = 32
 SLOTMAX = 30                            # palabras de la ranura (más el JMP @#RET)
@@ -697,7 +697,7 @@ def run_model(name, max_steps=20_000_000):
 # --------------------------------------------------------------------------
 # Ejecución en la placa (depurador)
 # --------------------------------------------------------------------------
-INTR = os.path.join(ROOT, "sw", "diag", "interrupciones.s")
+INTR = os.path.join(ROOT, "sw", "diag", "interrupts.s")
 BOARD_ONLY = {"interrupciones": "reloj de línea y consola: prioridades, WAIT, RESET, RTI, SPL"}
 LKS, RCSR = 0o177546, 0o177560
 
@@ -749,28 +749,28 @@ def run_board(dbg, name, log=print, timeout=120.0):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Diagnósticos propios del uPDP-11")
-    ap.add_argument("orden", choices=["lista", "modelo", "placa", "fuente"])
-    ap.add_argument("grupos", nargs="*")
-    ap.add_argument("-p", "--puerto")
+    ap.add_argument("command", choices=["list", "model", "board", "source"])
+    ap.add_argument("groups", nargs="*")
+    ap.add_argument("-p", "--port")
     a = ap.parse_args(argv)
-    known = list(GROUPS) + (list(BOARD_ONLY) if a.orden == "placa" else [])
-    names = a.grupos or known
-    for g in names if a.orden != "fuente" else names[:1]:
+    known = list(GROUPS) + (list(BOARD_ONLY) if a.command == "board" else [])
+    names = a.groups or known
+    for g in names if a.command != "source" else names[:1]:
         if g not in known:
             ap.error(f"grupo desconocido: {g} (hay: {', '.join(known)})")
 
-    if a.orden == "lista":
+    if a.command == "list":
         for g in names:
             words, n = program(g)
             print(f"{g:11s} {n:4d} casos, hasta {max(words):06o}  {GROUPS[g][0]}")
         return 0
-    if a.orden == "fuente":
-        if len(a.grupos) != 2:
+    if a.command == "source":
+        if len(a.groups) != 2:
             ap.error("fuente GRUPO salida.s")
-        open(a.grupos[1], "w", encoding="utf-8").write(source(a.grupos[0]))
+        open(a.groups[1], "w", encoding="utf-8").write(source(a.groups[0]))
         return 0
     bad = 0
-    if a.orden == "modelo":
+    if a.command == "model":
         for g in names:
             r0, out, steps, n = run_model(g)
             ok = r0 == 0
@@ -780,8 +780,8 @@ def main(argv=None):
                 print(out)
         return 1 if bad else 0
     from updp11dbg import Debugger
-    import cargar
-    with Debugger(a.puerto or cargar.find_port()) as dbg:
+    import load
+    with Debugger(a.port or load.find_port()) as dbg:
         for g in names:
             r0, n, tl, tr, out = run_board(dbg, g)
             what = "pruebas" if g in BOARD_ONLY else "casos"

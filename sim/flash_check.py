@@ -1,7 +1,7 @@
 """Arranque de la Xyloni desde la flash (sim/tb/tb_soc_flash.v).
 
 gen(dir): ensambla la ROM de la placa (sw/monitor/xyloni.s), el firmware de
-prueba (sim/tests_soc/firmware.s) y el escritor de la flash (sw/flash/escritor.s)
+prueba (sim/tests_soc/firmware.s) y el escritor de la flash (sw/flash/writer.s)
 con los parámetros puestos (JEDEC ID; grabar 600 bytes en 0x280000); sus
 imágenes (tools/firmware.py) van a fw.hex, fw_id.hex y fw_gr.hex. Escribe la
 fuente de la pantalla.
@@ -14,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import firmware  # noqa: E402
-import fuente  # noqa: E402
+import font  # noqa: E402
 import mkrom  # noqa: E402
 import socgen  # noqa: E402
 from asm11 import Assembler  # noqa: E402
@@ -22,7 +22,7 @@ from asm11 import Assembler  # noqa: E402
 SOC = os.path.join(ROOT, "socs", "xyloni.toml")
 ROM = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
 FW = os.path.join(ROOT, "sim", "tests_soc", "firmware.s")
-ESC = os.path.join(ROOT, "sw", "flash", "escritor.s")
+ESC = os.path.join(ROOT, "sw", "flash", "writer.s")
 INC = os.path.join(ROOT, "sw", "socs", "xyloni")
 
 
@@ -57,16 +57,16 @@ def gen(d):
               sym["P_BUF"]: buf})
     put(d, "fw_gr.hex", firmware.imagen(w, sym["INICIO"]))
 
-    data, _ = fuente.leer()
-    fuente.escribir_hex(os.path.join(d, "fuente.hex"), data)
+    data, _ = font.leer()
+    font.escribir_hex(os.path.join(d, "font.hex"), data)
     return []
 
 
 WANT = {
     1: ["firmware"],
-    2: ["No hay firmware en la flash", "uPDP-11 monitor"],
-    3: ["Firmware: la suma no cuadra", "uPDP-11 monitor"],
-    4: ["BTN2: sin firmware", "uPDP-11 monitor"],
+    2: ["No firmware in flash", "uPDP-11 monitor"],
+    3: ["Firmware: bad checksum", "uPDP-11 monitor"],
+    4: ["BTN2: no firmware", "uPDP-11 monitor"],
 }
 
 

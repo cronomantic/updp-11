@@ -21,7 +21,7 @@ module tb_soc_sd;
     wire       s_sck, s_mosi, s_miso, s_cs_n;
 
     updp11_soc_sd #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
-                    .ROM_LO("arranque_lo.hex"), .ROM_HI("arranque_hi.hex")) soc (
+                    .ROM_LO("boot_lo.hex"), .ROM_HI("boot_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
         .sram_cs_n(cs_n), .sram_sck(sck), .sram_sio_o(sio_o), .sram_sio_oe(sio_oe),

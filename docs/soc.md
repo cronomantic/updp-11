@@ -134,10 +134,10 @@ protección y con páginas de 8 KB alineadas:
 - No es la MMU KT11: sin modo usuario, longitudes de página, protección ni trap 250. Si un
   día hace falta, se amplía sin cambiar lo que ya ve el software.
 
-Prueba `mapeo`: el programa [sim/tests_soc/mapeo.s](../sim/tests_soc/mapeo.s), en un SoC con
-la SRAM y el mapeo ([sim/socs/mapeo.toml](../sim/socs/mapeo.toml)), prueba los registros,
+Prueba `mapeo`: el programa [sim/tests_soc/mapping.s](../sim/tests_soc/mapping.s), en un SoC con
+la SRAM y el mapeo ([sim/socs/mapping.toml](../sim/socs/mapping.toml)), prueba los registros,
 recorre los marcos de 56 a 248 KB, dos páginas en el mismo marco y la vuelta sin mapeo, y que
-RESET lo apaga. En la placa, [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c) escribe y
+RESET lo apaga. En la placa, [sw/c/examples/mapping.c](../sw/c/examples/mapping.c) escribe y
 comprueba los 192 KB de los marcos 7–30 por la página 5.
 
 ### 4.3 Ejemplos de perfil
@@ -165,7 +165,7 @@ registros de vídeo, sonido y mandos donde convenga; el PSW mapeado puede desact
 [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v): `updp11_core_unified`, decodificador
 `updp11_wb_dec` (`VAR_LAT = 0`: hoy todos los esclavos son de latencia fija) y estos esclavos.
 Ese fichero lo **genera** [tools/socgen.py](../tools/socgen.py) desde
-[socs/pdp11_clasico.toml](../socs/pdp11_clasico.toml) ([socgen.md](socgen.md)); el mapa
+[socs/pdp11_classic.toml](../socs/pdp11_classic.toml) ([socgen.md](socgen.md)); el mapa
 generado, en [socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 
 | Rango, octal (hex) | Esclavo | Detalle |
@@ -199,12 +199,12 @@ bases: `001000: 012700 15C0`.
 Entradas: `174000` (arranque, con mensaje) y `174002` (vuelta al monitor: un programa puede
 acabar con `JMP @#174002`).
 
-El monitor está en [sw/monitor/nucleo.s](../sw/monitor/nucleo.s); `monitor.s` (el perfil
+El monitor está en [sw/monitor/core.s](../sw/monitor/core.s); `monitor.s` (el perfil
 clásico) solo pone las entradas. La ROM de la Xyloni, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s),
 lleva el mismo núcleo y, en el arranque en frío, antes busca el firmware en la flash de
 configuración (§8.9); ocupa 974 de los 1.024 bytes.
 
-`tools/cargar.py` carga programas a través del monitor: ensambla, deposita con `D` (líneas de
+`tools/load.py` carga programas a través del monitor: ensambla, deposita con `D` (líneas de
 hasta 60 caracteres), verifica con `E`, ejecuta con `G` en la dirección de `.end` y hace de
 terminal. A 115200 baudios el monitor sigue el ritmo de una línea entera sin perder
 caracteres; la herramienta espera el prompt entre líneas.
@@ -270,10 +270,10 @@ pequeño mueve unos cientos. Antes, a
 abajo son de antes. Con la RAM de bloques (`HAS_SRAM = 0` en el top) y los mismos
 periféricos: 5.841 LEs (79 %), 18 bloques, y en la última compilación **no cumple** por poco
 (máximo 30,84 MHz); no es la configuración de la placa. **Probado en la placa**:
-[sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (barrido de los LEDs con interrupciones del
+[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (barrido de los LEDs con interrupciones del
 temporizador, BTN2 con interrupción por cambio, y una microSD SDHC: inicialización, bloque 0
-y escritura, lectura y restauración de un bloque), [sw/c/ejemplos/pantalla.c](../sw/c/ejemplos/pantalla.c)
-(la pantalla y el teclado), el arranque desde la flash (§8.9), [sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c)
+y escritura, lectura y restauración de un bloque), [sw/c/examples/screen.c](../sw/c/examples/screen.c)
+(la pantalla y el teclado), el arranque desde la flash (§8.9), [sw/c/examples/mapping.c](../sw/c/examples/mapping.c)
 (los 248 KB de RAM por los registros de mapeo), los diagnósticos y `reloj.c`. Las cifras
 de abajo son de antes de los periféricos de ejemplo.
 
@@ -290,7 +290,7 @@ bloques de RAM (16 de datos y 1 de etiquetas de la caché, 2 de la ROM), máximo
 en el árbitro, no en la caché). **Probado en la placa**: `memtest` y los diagnósticos ([diag.md](diag.md)) con la RAM en la
 SRAM.
 **Probado en la placa** (con la RAM de bloques): monitor, programa de carga, "Hola, mundo" y EIS
-(`sw/ejemplos/cuadrados.s`, con MUL y DIV). Para 50 MHz
+(`sw/examples/squares.s`, con MUL y DIV). Para 50 MHz
 habría que partir también EX.
 
 ## 6. RAM en una SRAM serie, con caché
@@ -425,7 +425,7 @@ SCK en un pin sin usar (con *pull-up*: se medía 3,3 V en reposo) y la SRAM no c
   de byte y de palabra, peticiones seguidas, conflictos en pocos índices con víctimas
   sucias, accesos sin caché a un esclavo con stall y latencia aleatorios) contra un espejo.
 - `soc_sram`, `soc_dbg_sram`: las pruebas de consola y de depuración del SoC con la SRAM.
-- En la placa: `python tools/cargar.py sw/ejemplos/memtest.s` escribe y comprueba los
+- En la placa: `python tools/load.py sw/examples/memtest.s` escribe y comprueba los
   56 KB (menos el programa y la zona del monitor) en cinco pasadas; al ocupar 48 KB más que la
   caché, cada línea sale sucia a la SRAM y vuelve a leerse de ella. **Pasa en la placa**
   (0,9 s por ejecución).
@@ -507,7 +507,7 @@ mientras se ejecuta (los bytes que llegan entonces se ignoran).
 **En el PC**: [tools/updp11dbg.py](../tools/updp11dbg.py) es la biblioteca y una línea de
 órdenes (`regs`, `halt`, `run`, `step`, `mem`, `dep`, `set`, `bp`, `load`), y
 [tools/panel.py](../tools/panel.py) el panel frontal (Tkinter) con consola integrada; ver
-[programar.md](programar.md). En la placa, el LED1 parpadea más rápido en modo depuración.
+[programar.md](programming.md). En la placa, el LED1 parpadea más rápido en modo depuración.
 
 ## 8. Biblioteca de periféricos
 
@@ -643,8 +643,8 @@ nominal; los monitores aceptan 25,0).
 
 - **Colores**: 16, paleta fija tipo CGA (0 negro, 1 azul, 2 verde, 3 cian, 4 rojo, 5 magenta,
   6 marrón, 7 gris claro, 8 gris oscuro, 9–14 las versiones claras, 15 blanco).
-- **Fuente** propia, [sw/fuente/fuente8x8.txt](../sw/fuente/fuente8x8.txt): texto editable (cada
-  carácter, 8 filas de `#` y `.`), que [tools/fuente.py](../tools/fuente.py) convierte en la
+- **Fuente** propia, [sw/font/font8x8.txt](../sw/font/font8x8.txt): texto editable (cada
+  carácter, 8 filas de `#` y `.`), que [tools/font.py](../tools/font.py) convierte en la
   ROM de 2 KB (`fuente.hex`; `efx_build.py` la genera) y en una muestra en PNG. `00` vacío;
   `01`–`0F` flechas, palos y signos; `10`–`1F` á é í ó ú ñ Ñ ü ¿ ¡ ª º ç Ç € π; `20`–`7E` ASCII;
   `7F` bloque; `80`–`8F` cuadrantes 2×2; `90`–`9F` líneas de marcos; `A0`–`AF` tramas, mitades
@@ -684,9 +684,9 @@ estable) y una trama a medias se descarta tras 200 µs sin flancos (`CLK_HZ`). S
 contra un teclado modelado, con bytes buenos, errores de paridad y de parada, dato perdido,
 trama cortada y rebotes en el reloj.
 
-### 8.8 Sonido (`updp11_sonido`)
+### 8.8 Sonido (`updp11_sound`)
 
-[rtl/periph/updp11_sonido.v](../rtl/periph/updp11_sonido.v). Una voz de onda cuadrada con
+[rtl/periph/updp11_sound.v](../rtl/periph/updp11_sound.v). Una voz de onda cuadrada con
 volumen, sin interrupciones (las duraciones, con el reloj de línea o el temporizador).
 
 | Desplazamiento | Registro | |
@@ -703,7 +703,7 @@ volumen, sin interrupciones (las duraciones, con el reloj de línea o el tempori
 
 Síntesis: 51 LUT, 17 ADD y 59 FF. Prueba `sonido`: desde el pin mide el periodo de la onda y la
 proporción de tiempo encendido (½ × VOL/16) con varios FRQ y VOL. Ejemplo:
-[sw/c/ejemplos/sonido.c](../sw/c/ejemplos/sonido.c).
+[sw/c/examples/sound.c](../sw/c/examples/sound.c).
 
 ### 8.9 Flash de configuración (Xyloni)
 
@@ -751,7 +751,7 @@ Si no hay firmware, la suma no cuadra o se arranca con BTN2 pulsado, lo dice por
 en el monitor. Copiar 8 KB cuesta unos 20 ms.
 
 **Grabar.** [tools/flash.py](../tools/flash.py), con el depurador (§7): para la CPU, carga en
-la RAM [sw/flash/escritor.s](../sw/flash/escritor.s) y los datos (hasta 52 KB por tanda, en
+la RAM [sw/flash/writer.s](../sw/flash/writer.s) y los datos (hasta 52 KB por tanda, en
 `010000`), y lo deja correr hasta su HALT. El escritor borra por sectores de 4 KB (`20h`),
 graba por páginas de 256 bytes (`02h`, cada una tras `06h`, esperando a que baje BUSY con
 `05h`) y verifica leyendo. La herramienta no escribe por debajo de `0x200000`, para no tocar el

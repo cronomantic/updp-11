@@ -1,6 +1,6 @@
 """Prueba de la SD por software (sw/c/lib/sd.c) en un SoC generado con SPI.
 
-gen(dir, hc): genera sim/socs/sd.toml, pone en su ROM sim/tests_soc/arranque.s
+gen(dir, hc): genera sim/socs/sd.toml, pone en su ROM sim/tests_soc/boot.s
 (salta a 1000) y compila sim/tests_soc/sd.c contra su updp11_soc.h, con la pila
 en la RAM de bloques de 8 KB; el programa se precarga en la RAM.
 check(dir, hc): la consola dice "tipo 2" (SDHC) o "tipo 1" (SDSC) y "bien".
@@ -17,7 +17,7 @@ import mkrom  # noqa: E402
 import socgen  # noqa: E402
 
 SOC = os.path.join(ROOT, "sim", "socs", "sd.toml")
-ROM = os.path.join(ROOT, "sim", "tests_soc", "arranque.s")
+ROM = os.path.join(ROOT, "sim", "tests_soc", "boot.s")
 PROG = os.path.join(ROOT, "sim", "tests_soc", "sd.c")
 
 
@@ -30,7 +30,7 @@ def gen(d):
     if socgen.main([SOC]) != 0:
         print("FAIL: no se genera sim/socs/sd.toml")
         return None
-    mkrom.build(ROM, 0o174000, 512, os.path.join(d, "arranque"))
+    mkrom.build(ROM, 0o174000, 512, os.path.join(d, "boot"))
     s = socgen.Soc(SOC)
     cc.SOC_DIRS[:] = [os.path.dirname(s.outputs()["c"])]
     try:

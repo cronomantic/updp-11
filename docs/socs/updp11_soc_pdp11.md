@@ -1,6 +1,6 @@
 # SoC `updp11_soc_pdp11`
 
-SoC mínimo, perfil «PDP-11 clásico». **Generado** por `tools/socgen.py` desde [socs/pdp11_clasico.toml](../../socs/pdp11_clasico.toml); ver [socgen.md](../socgen.md).
+SoC mínimo, perfil «PDP-11 clásico». **Generado** por `tools/socgen.py` desde [socs/pdp11_classic.toml](../../socs/pdp11_classic.toml); ver [socgen.md](../socgen.md).
 
 | | |
 |---|---|

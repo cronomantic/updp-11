@@ -26,8 +26,8 @@ SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SP
 | `176020`–`176027` | `FC10`–`FC17` | SPI «spi0»  vector 310 (C8), BR4 |
 | `176030`–`176037` | `FC18`–`FC1F` | pantalla de texto VGA «vga»  vector 314 (CC), BR4 |
 | `160000`–`167777` | `E000`–`EFFF` | pantalla de texto VGA «vga»: pantalla (40 x 30 palabras: carácter y color) |
-| `176040`–`176047` | `FC20`–`FC27` | teclado PS/2 «teclado»  vector 320 (D0), BR4 |
-| `176050`–`176057` | `FC28`–`FC2F` | sonido «sonido» |
+| `176040`–`176047` | `FC20`–`FC27` | teclado PS/2 «kbd»  vector 320 (D0), BR4 |
+| `176050`–`176057` | `FC28`–`FC2F` | sonido «sound» |
 | `177776`–`177777` | `FFFE`–`FFFF` | PSW (dentro del core) |
 
 ## Interrupciones
@@ -41,7 +41,7 @@ SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SP
 | tim0_irq | `000304 (00C4)` | BR6 |
 | spi0_irq | `000310 (00C8)` | BR4 |
 | vga_irq | `000314 (00CC)` | BR4 |
-| teclado_irq | `000320 (00D0)` | BR4 |
+| kbd_irq | `000320 (00D0)` | BR4 |
 
 A igual prioridad gana la que está antes en la tabla.
 
@@ -108,23 +108,23 @@ A igual prioridad gana la que está antes en la tabla.
 | `VGA_FRM` | `176032 (FC1A)` | cuadros desde el reset (solo lectura) |
 | `VGA_UADR` | `176034 (FC1C)` | caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT |
 | `VGA_UDAT` | `176036 (FC1E)` | fila de UADR (8 bits) |
-| `VGA_PANT` | `160000 (E000)` | pantalla: fila x 40 + columna; byte bajo carácter, alto color |
+| `VGA_SCREEN` | `160000 (E000)` | pantalla: fila x 40 + columna; byte bajo carácter, alto color |
 | `VEC_VGA` | `000314 (00CC)` | vector, BR4 |
 
-**teclado PS/2 «teclado» en 176040 (FC20)**
+**teclado PS/2 «kbd» en 176040 (FC20)**
 
 | Símbolo | Valor | |
 |---|---|---|
-| `TECLADO_CSR` | `176040 (FC20)` | 7 DONE (leer BUF lo borra), 6 IE |
-| `TECLADO_BUF` | `176042 (FC22)` | 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING |
-| `VEC_TECLADO` | `000320 (00D0)` | vector, BR4 |
+| `KBD_CSR` | `176040 (FC20)` | 7 DONE (leer BUF lo borra), 6 IE |
+| `KBD_BUF` | `176042 (FC22)` | 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING |
+| `VEC_KBD` | `000320 (00D0)` | vector, BR4 |
 
-**sonido «sonido» en 176050 (FC28)**
+**sonido «sound» en 176050 (FC28)**
 
 | Símbolo | Valor | |
 |---|---|---|
-| `SONIDO_FRQ` | `176050 (FC28)` | nota: f = reloj / (16 x (FRQ + 1)) |
-| `SONIDO_VOL` | `176052 (FC2A)` | volumen: 0 (silencio) a 15 |
+| `SOUND_FRQ` | `176050 (FC28)` | nota: f = reloj / (16 x (FRQ + 1)) |
+| `SOUND_VOL` | `176052 (FC2A)` | volumen: 0 (silencio) a 15 |
 
 **Bits y valores: GPIO**
 
@@ -169,25 +169,25 @@ A igual prioridad gana la que está antes en la tabla.
 | `VGA_VBL` | `000200 (0080)` | empezó el retrazo vertical (60 por segundo) |
 | `VGA_IE` | `000100 (0040)` | interrupción en cada retrazo |
 | `VGA_UCH` | `000001 (0001)` | códigos C0-FF de los caracteres de usuario |
-| `VGA_USUARIO` | `000300 (00C0)` | primer código de los caracteres de usuario |
-| `VGA_COLUMNAS` | `000050 (0028)` | caracteres por fila |
-| `VGA_FILAS` | `000036 (001E)` | filas |
-| `COLOR_NEGRO` | `000000 (0000)` | color 0 |
-| `COLOR_AZUL` | `000001 (0001)` | color 1 |
-| `COLOR_VERDE` | `000002 (0002)` | color 2 |
-| `COLOR_CIAN` | `000003 (0003)` | color 3 |
-| `COLOR_ROJO` | `000004 (0004)` | color 4 |
+| `VGA_USER` | `000300 (00C0)` | primer código de los caracteres de usuario |
+| `VGA_COLS` | `000050 (0028)` | caracteres por fila |
+| `VGA_ROWS` | `000036 (001E)` | filas |
+| `COLOR_BLACK` | `000000 (0000)` | color 0 |
+| `COLOR_BLUE` | `000001 (0001)` | color 1 |
+| `COLOR_GREEN` | `000002 (0002)` | color 2 |
+| `COLOR_CYAN` | `000003 (0003)` | color 3 |
+| `COLOR_RED` | `000004 (0004)` | color 4 |
 | `COLOR_MAGENTA` | `000005 (0005)` | color 5 |
-| `COLOR_MARRON` | `000006 (0006)` | color 6 |
-| `COLOR_GRIS_CLARO` | `000007 (0007)` | color 7 |
-| `COLOR_GRIS_OSCURO` | `000010 (0008)` | color 8 |
-| `COLOR_AZUL_CLARO` | `000011 (0009)` | color 9 |
-| `COLOR_VERDE_CLARO` | `000012 (000A)` | color 10 |
-| `COLOR_CIAN_CLARO` | `000013 (000B)` | color 11 |
-| `COLOR_ROJO_CLARO` | `000014 (000C)` | color 12 |
-| `COLOR_MAGENTA_CLARO` | `000015 (000D)` | color 13 |
-| `COLOR_AMARILLO` | `000016 (000E)` | color 14 |
-| `COLOR_BLANCO` | `000017 (000F)` | color 15 |
+| `COLOR_BROWN` | `000006 (0006)` | color 6 |
+| `COLOR_LIGHT_GRAY` | `000007 (0007)` | color 7 |
+| `COLOR_DARK_GRAY` | `000010 (0008)` | color 8 |
+| `COLOR_LIGHT_BLUE` | `000011 (0009)` | color 9 |
+| `COLOR_LIGHT_GREEN` | `000012 (000A)` | color 10 |
+| `COLOR_LIGHT_CYAN` | `000013 (000B)` | color 11 |
+| `COLOR_LIGHT_RED` | `000014 (000C)` | color 12 |
+| `COLOR_LIGHT_MAGENTA` | `000015 (000D)` | color 13 |
+| `COLOR_YELLOW` | `000016 (000E)` | color 14 |
+| `COLOR_WHITE` | `000017 (000F)` | color 15 |
 
 **Bits y valores: teclado PS/2**
 
@@ -237,7 +237,7 @@ A igual prioridad gana la que está antes en la tabla.
 | vga | `output wire [1:0] vga_b` |
 | vga | `output wire vga_hs` |
 | vga | `output wire vga_vs` |
-| teclado | `input  wire teclado_clk` |
-| teclado | `input  wire teclado_dat` |
-| sonido | `output wire sonido_out` |
+| kbd | `input  wire kbd_clk` |
+| kbd | `input  wire kbd_dat` |
+| sound | `output wire sound_out` |
 

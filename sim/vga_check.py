@@ -1,6 +1,6 @@
 """Comprobación de la salida VGA (prueba "vga", tb_updp11_vga.v).
 
-gen(dir): la fuente (sw/fuente/fuente8x8.txt) en dir/fuente.hex.
+gen(dir): la fuente (sw/font/font8x8.txt) en dir/font.hex.
 check(dir): de vga_muestras.txt ({hs, vs, r, g, b} por píxel, dos cuadros) saca
 las sincronías y comprueba la temporización de 640x480 a 60 Hz (línea de 800,
 pulso de 96; cuadro de 525 líneas, pulso de 2; las dos activas a 0); reconstruye
@@ -16,7 +16,7 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "tools"))
-import fuente  # noqa: E402
+import font  # noqa: E402
 
 W, H, HT, VT = 640, 480, 800, 525
 HSW, HBP, VSW, VBP = 96, 48, 2, 33
@@ -28,8 +28,8 @@ PAL = [0b000000, 0b000010, 0b001000, 0b001010, 0b100000, 0b100010, 0b100100, 0b1
 
 def gen(d):
     os.makedirs(d, exist_ok=True)
-    data, _ = fuente.leer()
-    fuente.escribir_hex(os.path.join(d, "fuente.hex"), data)
+    data, _ = font.leer()
+    font.escribir_hex(os.path.join(d, "font.hex"), data)
     return []
 
 
@@ -57,7 +57,7 @@ def check(d):
     except OSError as e:
         print(f"FAIL: VGA: {e}")
         return False
-    font, _ = fuente.leer()
+    glyphs, _ = font.leer()
     # Caracteres de usuario (UCH a 1 durante la captura): los códigos C0-FF, de la RAM
     up = os.path.join(d, "vga_usuario.txt")
     user = [int(x, 16) for x in open(up).read().split()] if os.path.isfile(up) else None
@@ -107,7 +107,7 @@ def check(d):
             if user is not None and code >= 0xC0:
                 row = user[(code - 0xC0) * 8 + (y % 16) // 2]
             else:
-                row = font[code * 8 + (y % 16) // 2]
+                row = glyphs[code * 8 + (y % 16) // 2]
             dot = (row >> (7 - (x % 16) // 2)) & 1
             want = PAL[(col & 15) if dot else (col >> 4)]
             if got != want:

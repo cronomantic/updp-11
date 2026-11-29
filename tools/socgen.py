@@ -1,9 +1,9 @@
 """Generador de SoCs uPDP-11 a partir de una descripción en TOML.
 
 Uso:
-  python tools/socgen.py socs/pdp11_clasico.toml            # genera todo
-  python tools/socgen.py socs/pdp11_clasico.toml --comprobar  # ¿está al día lo generado?
-  python tools/socgen.py socs/pdp11_clasico.toml --fuentes    # ficheros RTL que necesita
+  python tools/socgen.py socs/pdp11_classic.toml            # genera todo
+  python tools/socgen.py socs/pdp11_classic.toml --comprobar  # ¿está al día lo generado?
+  python tools/socgen.py socs/pdp11_classic.toml --fuentes    # ficheros RTL que necesita
 
 De una descripción salen (ver docs/socgen.md):
   - el Verilog del SoC entero (CPU, depurador, memoria, decodificador,
@@ -59,14 +59,14 @@ class Device:
 
     def __init__(self, d, idx):
         self.d = d
-        self.nombre = d.get("nombre", self.default_name(idx))
+        self.nombre = d.get("name", self.default_name(idx))
         if not self.nombre.isidentifier():
             raise SocError(f"nombre de dispositivo no válido: {self.nombre!r}")
         self.base = d.get("base", self.fixed_base)
-        self.prio = d.get("prioridad")
+        self.prio = d.get("priority")
         self.vec = d.get("vector")
         self.irqs = []          # (señal de petición, señal de ack, vector, prioridad, símbolo)
-        known = {"tipo", "nombre", "base", "prioridad", "vector"} | set(self.params())
+        known = {"type", "name", "base", "priority", "vector"} | set(self.params())
         extra = set(d) - known
         if extra:
             raise SocError(f"{self.nombre}: claves desconocidas: {', '.join(sorted(extra))}")
@@ -301,9 +301,9 @@ class I2C(NewDevice):
                 f" .sda_oe({n}_sda_oe)\n    );\n")
 
 
-COLORES = ("NEGRO", "AZUL", "VERDE", "CIAN", "ROJO", "MAGENTA", "MARRON", "GRIS_CLARO",
-           "GRIS_OSCURO", "AZUL_CLARO", "VERDE_CLARO", "CIAN_CLARO", "ROJO_CLARO",
-           "MAGENTA_CLARO", "AMARILLO", "BLANCO")
+COLORES = ("BLACK", "BLUE", "GREEN", "CYAN", "RED", "MAGENTA", "BROWN", "LIGHT_GRAY",
+           "DARK_GRAY", "LIGHT_BLUE", "LIGHT_GREEN", "LIGHT_CYAN", "LIGHT_RED",
+           "LIGHT_MAGENTA", "YELLOW", "WHITE")
 
 
 class VGA(NewDevice):
@@ -315,9 +315,9 @@ class VGA(NewDevice):
     bits = (("VGA_VBL", 0o200, "empezó el retrazo vertical (60 por segundo)"),
             ("VGA_IE", 0o100, "interrupción en cada retrazo"),
             ("VGA_UCH", 0o1, "códigos C0-FF de los caracteres de usuario"),
-            ("VGA_USUARIO", 0o300, "primer código de los caracteres de usuario"),
-            ("VGA_COLUMNAS", 40, "caracteres por fila"),
-            ("VGA_FILAS", 30, "filas")) + tuple(
+            ("VGA_USER", 0o300, "primer código de los caracteres de usuario"),
+            ("VGA_COLS", 40, "caracteres por fila"),
+            ("VGA_ROWS", 30, "filas")) + tuple(
         (f"COLOR_{c}", i, f"color {i}") for i, c in enumerate(COLORES))
     rtl = ("rtl/periph/updp11_vga.v",)
     descr = "pantalla de texto VGA"
@@ -326,19 +326,19 @@ class VGA(NewDevice):
         return "vga" if idx == 0 else f"vga{idx}"
 
     def params(self):
-        return {"pantalla": 0o160000, "fuente": "fuente.hex"}
+        return {"screen": 0o160000, "font": "font.hex"}
 
     def __init__(self, d, idx):
         super().__init__(d, idx)
-        self.screen = d.get("pantalla", 0o160000)
+        self.screen = d.get("screen", 0o160000)
         if self.screen & 0o7777 or not 0o160000 <= self.screen < 0o170000:
             raise SocError(f"{self.nombre}: la pantalla va en 160000 (4 KB alineados, página de E/S)")
 
     def extra(self):
-        return [("_PANT", self.screen, 4096, "pantalla (40 x 30 palabras: carácter y color)")]
+        return [("_SCREEN", self.screen, 4096, "pantalla (40 x 30 palabras: carácter y color)")]
 
     def header_regs(self):
-        return super().header_regs() + [(self.sym("PANT"), self.screen,
+        return super().header_regs() + [(self.sym("SCREEN"), self.screen,
                                          "pantalla: fila x 40 + columna; byte bajo carácter, alto color")]
 
     def ports(self):
@@ -348,7 +348,7 @@ class VGA(NewDevice):
 
     def instance(self, k):
         n = self.nombre
-        font = self.d.get("fuente", "fuente.hex")
+        font = self.d.get("font", "font.hex")
         return f"""    updp11_vga #(.FONT("{font}")) {n} (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .scr_stb(s_stb[{k + 1}]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
@@ -374,7 +374,7 @@ class PS2(NewDevice):
     descr = "teclado PS/2"
 
     def default_name(self, idx):
-        return "teclado" if idx == 0 else f"teclado{idx}"
+        return "kbd" if idx == 0 else f"kbd{idx}"
 
     def ports(self):
         n = self.nombre
@@ -388,21 +388,21 @@ class PS2(NewDevice):
 
 class Sonido(Device):
     """Una voz de onda cuadrada con volumen; sin interrupciones."""
-    tipo = "sonido"
+    tipo = "sound"
     regs = (("FRQ", 0, "nota: f = reloj / (16 x (FRQ + 1))"),
             ("VOL", 2, "volumen: 0 (silencio) a 15"))
-    rtl = ("rtl/periph/updp11_sonido.v",)
+    rtl = ("rtl/periph/updp11_sound.v",)
     descr = "sonido"
 
     def default_name(self, idx):
-        return "sonido" if idx == 0 else f"sonido{idx}"
+        return "sound" if idx == 0 else f"sound{idx}"
 
     def ports(self):
         return [f"output wire {self.nombre}_out"]
 
     def instance(self, k):
         n = self.nombre
-        return f"""    updp11_sonido {n} (
+        return f"""    updp11_sound {n} (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
@@ -438,27 +438,27 @@ class Soc:
         with open(path, "rb") as f:
             t = tomllib.load(f)
         self.t = t
-        s = self.sec("soc", {"modulo", "descripcion", "reloj_hz", "bloque_es", "vector_libre"})
-        self.modulo = s.get("modulo", os.path.splitext(os.path.basename(path))[0])
-        self.descripcion = s.get("descripcion", "SoC uPDP-11")
-        self.clk_hz = s.get("reloj_hz", 33333333)
-        self.io_block = s.get("bloque_es", 0o176000)
-        self.vec_free = s.get("vector_libre", 0o300)
+        s = self.sec("soc", {"module", "description", "clock_hz", "io_block", "free_vector"})
+        self.modulo = s.get("module", os.path.splitext(os.path.basename(path))[0])
+        self.descripcion = s.get("description", "SoC uPDP-11")
+        self.clk_hz = s.get("clock_hz", 33333333)
+        self.io_block = s.get("io_block", 0o176000)
+        self.vec_free = s.get("free_vector", 0o300)
 
         c = self.sec("cpu", {"eis", "reset_pc"})
         self.eis = c.get("eis", True)
         self.reset_pc = c.get("reset_pc", 0o174000)
 
-        m = self.sec("memoria", {"sram", "ram_kb", "cache_kb", "sram_hasta", "sqi_half", "mapeo"})
+        m = self.sec("memory", {"sram", "ram_kb", "cache_kb", "sram_top", "sqi_half", "mapping"})
         self.sram = m.get("sram", False)
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
         # Registros de mapeo (updp11_map): direcciones físicas de 18 bits
-        self.mapeo = m.get("mapeo", False)
+        self.mapeo = m.get("mapping", False)
         self.paw = 18 if self.mapeo else 16
         # Fin de la RAM con SRAM, en direcciones físicas: con mapeo, toda la SRAM
         # salvo la página de E/S (248 KB)
-        self.sram_top = m.get("sram_hasta", 0o760000 if self.mapeo else 0o160000)
+        self.sram_top = m.get("sram_top", 0o760000 if self.mapeo else 0o160000)
         self.sqi_half = m.get("sqi_half", 1)
         log2(self.ram_kb)
         if self.sram_top > (0o760000 if self.mapeo else 0o160000):
@@ -466,26 +466,26 @@ class Soc:
         if self.mapeo and self.sram_top != 0o760000:
             raise SocError("con mapeo, la SRAM llega siempre hasta la página de E/S (760000)")
 
-        r = self.sec("rom", {"base", "kb", "fichero"})
+        r = self.sec("rom", {"base", "kb", "file"})
         self.rom_base = r.get("base", 0o174000)
         self.rom_kb = r.get("kb", 1)
-        self.rom_file = r.get("fichero", "monitor")
+        self.rom_file = r.get("file", "monitor")
         log2(self.rom_kb)
         if self.rom_base & (self.rom_kb * 1024 - 1):
             raise SocError("la ROM no está alineada a su tamaño")
 
-        k = self.sec("consola", {"baudios", "depurador"})
-        self.baud = k.get("baudios", 115200)
-        self.dbg = k.get("depurador", True)
+        k = self.sec("console", {"baud", "debugger"})
+        self.baud = k.get("baud", 115200)
+        self.dbg = k.get("debugger", True)
 
-        self.salida = self.sec("salida", {"verilog", "c", "asm11", "gnu", "doc"})
+        self.salida = self.sec("output", {"verilog", "c", "asm11", "gnu", "doc"})
 
         # Dispositivos: la consola primero (sus interrupciones también)
         self.con = DL11({}, 0)
         self.devs = []
         count = {}
-        for d in t.get("dispositivo", []):
-            tp = d.get("tipo")
+        for d in t.get("device", []):
+            tp = d.get("type")
             if tp not in TYPES:
                 raise SocError(f"tipo de dispositivo desconocido: {tp!r} "
                                f"(hay {', '.join(TYPES)})")
@@ -1133,23 +1133,23 @@ GENS = {"verilog": gen_verilog, "c": gen_c, "asm11": gen_asm11, "gnu": gen_gnu, 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Generador de SoCs uPDP-11")
-    ap.add_argument("descripcion", help="fichero .toml")
-    ap.add_argument("--comprobar", action="store_true",
+    ap.add_argument("description", help="fichero .toml")
+    ap.add_argument("--check", action="store_true",
                     help="no escribir: fallar si lo generado no coincide con lo que hay")
-    ap.add_argument("--fuentes", action="store_true", help="ficheros RTL del SoC")
+    ap.add_argument("--sources", action="store_true", help="ficheros RTL del SoC")
     o = ap.parse_args(argv)
     try:
-        s = Soc(o.descripcion)
+        s = Soc(o.description)
     except (SocError, tomllib.TOMLDecodeError) as e:
-        sys.exit(f"{o.descripcion}: {e}")
-    if o.fuentes:
+        sys.exit(f"{o.description}: {e}")
+    if o.sources:
         print("\n".join(s.rtl_files()))
         return 0
     bad = 0
     for key, path in s.outputs().items():
         txt = GENS[key](s)
         rel = os.path.relpath(path, ROOT)
-        if o.comprobar:
+        if o.check:
             cur = open(path, encoding="utf-8").read() if os.path.isfile(path) else None
             if cur != txt:
                 print(f"desfasado: {rel}")
@@ -1159,9 +1159,9 @@ def main(argv=None):
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 f.write(txt)
             print(f"escrito: {rel}")
-    if o.comprobar:
+    if o.check:
         print("al día" if not bad else f"{bad} ficheros desfasados: python tools/socgen.py "
-              f"{o.descripcion}")
+              f"{o.description}")
     return 1 if bad else 0
 
 

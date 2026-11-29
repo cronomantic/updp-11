@@ -12,10 +12,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import firmware  # noqa: E402
-import fuente  # noqa: E402
+import font  # noqa: E402
 import mkrom  # noqa: E402
 import socgen  # noqa: E402
-import teclado  # noqa: E402
+import keyboard  # noqa: E402
 from asm11 import Assembler  # noqa: E402
 
 SOC = os.path.join(ROOT, "socs", "xyloni.toml")
@@ -46,7 +46,7 @@ def con(mod, inner, ext=False):
 
 def texto(s):
     """Bytes del teclado para escribir s con la distribución española."""
-    t = teclado.tablas()
+    t = keyboard.tablas()
     n, sh, ag = t["TK_ESN"], t["TK_ESS"], t["TK_ESA"]
     agudas = {"á": "a", "é": "e", "í": "i", "ó": "o", "ú": "u"}
     out = []
@@ -54,7 +54,7 @@ def texto(s):
         if ch in agudas:
             out += tecla(0x52) + texto(agudas[ch])
             continue
-        c = teclado.code(ch)
+        c = keyboard.code(ch)
         if c in n:
             out += tecla(n.index(c))
         elif c in sh:
@@ -77,9 +77,9 @@ GUION = (texto(P + 'hola"') + tecla(ENTER)
          + texto(P + 'Hola"') + tecla(ENTER)
          + texto(P) + tecla(CAPS) + texto("abc") + tecla(CAPS) + texto('d"') + tecla(ENTER))
 
-LISTO = "Listo."
+LISTO = "READY."
 ESPERADO = ["uPDP-11 BASIC",
-            None,                       # "NNNNN bytes libres"
+            None,                       # "NNNNN BYTES FREE"
             LISTO,
             P + 'hola"', "hola", LISTO,
             P + 'ñé!@"', "ñé!@", LISTO,
@@ -102,8 +102,8 @@ def gen(d):
         f.write("".join(f"{b:02x}\n" for b in img))
     with open(os.path.join(d, "teclas.hex"), "w", newline="\n") as f:
         f.write("".join(f"{b:02x}\n" for b in GUION))
-    data, _ = fuente.leer()
-    fuente.escribir_hex(os.path.join(d, "fuente.hex"), data)
+    data, _ = font.leer()
+    font.escribir_hex(os.path.join(d, "font.hex"), data)
     print(f"firmware: {len(img) - 10} bytes; {len(GUION)} bytes de teclado")
     return []
 
@@ -119,7 +119,7 @@ def leer(d):
 
 
 def fila_texto(row):
-    inv = {v: k for k, v in teclado.ES.items()}
+    inv = {v: k for k, v in keyboard.ES.items()}
     s = "".join(inv.get(c, chr(c)) for c in row)
     return s.rstrip(" ")
 
@@ -134,7 +134,7 @@ def check(d):
     for i, want in enumerate(ESPERADO):
         got = fila_texto(ch[i])
         if want is None:
-            if not got.endswith(" bytes libres"):
+            if not got.endswith(" BYTES FREE"):
                 print(f"FAIL: fila {i}: {got!r}")
                 ok = False
             continue

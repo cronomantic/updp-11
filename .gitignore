@@ -19,8 +19,8 @@ abc.history
 # Placas: ficheros generados por tools/efx_build.py
 boards/*/*.peri.xml
 boards/*/monitor_*.hex
-boards/*/fuente.hex
+boards/*/font.hex
 boards/*/import_issue.csv
 
 # Material propio no publicado (pruebas locales: ver sim/run.py)
-privado/
+private/

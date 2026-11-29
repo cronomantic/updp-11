@@ -23,19 +23,19 @@ python tools/cc.py placa prog.c [-p COMn]              # en la placa, por el dep
 - `--soc DIR`: compila contra el `updp11_soc.h` de otro SoC ([socgen.md](socgen.md)); el de
   la Xyloni está en `sw/socs/xyloni`. Sin él, el del perfil clásico. En `modelo` solo hay
   consola (sin interrupciones): los demás periféricos son memoria normal.
-- En la placa, el programa se carga por el depurador ([programar.md](programar.md) §5.1), se
+- En la placa, el programa se carga por el depurador ([programar.md](programming.md) §5.1), se
   ejecuta con la consola libre y se muestra su salida hasta el HALT, con el código de salida.
 
-Ejemplos: [sw/c/ejemplos/hola.c](../sw/c/ejemplos/hola.c),
-[sw/c/ejemplos/reloj.c](../sw/c/ejemplos/reloj.c) (interrupción del reloj de línea en C) y
-[sw/c/ejemplos/xyloni.c](../sw/c/ejemplos/xyloni.c) (los periféricos de la Xyloni: LEDs,
+Ejemplos: [sw/c/examples/hello.c](../sw/c/examples/hello.c),
+[sw/c/examples/clock.c](../sw/c/examples/clock.c) (interrupción del reloj de línea en C) y
+[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (los periféricos de la Xyloni: LEDs,
 temporizador, BTN2 y microSD; con `--soc sw/socs/xyloni`) y
-[sw/c/ejemplos/mapeo.c](../sw/c/ejemplos/mapeo.c) (los 248 KB de RAM con los registros de
-mapeo), [sw/c/ejemplos/pantalla.c](../sw/c/ejemplos/pantalla.c) (la pantalla VGA y el teclado)
-y [sw/c/ejemplos/sonido.c](../sw/c/ejemplos/sonido.c) (el periférico de sonido: notas y volumen).
+[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) (los 248 KB de RAM con los registros de
+mapeo), [sw/c/examples/screen.c](../sw/c/examples/screen.c) (la pantalla VGA y el teclado)
+y [sw/c/examples/sound.c](../sw/c/examples/sound.c) (el periférico de sonido: notas y volumen).
 
 ```
-$ python tools/cc.py placa sw/c/ejemplos/hola.c
+$ python tools/cc.py placa sw/c/examples/hello.c
 Hola desde C en el uPDP-11
 1 al cuadrado es 1, en octal 1 y en hex 1
 ...
@@ -45,15 +45,15 @@ long: 123456789 / 1000 = 123456, resto 789
 
 ## 2. La toolchain
 
-Se compila una vez con [tools/toolchain/construir.sh](../tools/toolchain/construir.sh), en
+Se compila una vez con [tools/toolchain/build.sh](../tools/toolchain/build.sh), en
 Linux o en WSL (Ubuntu). Ese script baja binutils y GCC de `ftp.gnu.org`, aplica los parches
-de [tools/toolchain/parches/](../tools/toolchain/parches/) y compila solo C, con libgcc y sin
+de [tools/toolchain/patches/](../tools/toolchain/patches/) y compila solo C, con libgcc y sin
 libc (la nuestra va aparte):
 
 ```
-sh tools/toolchain/construir.sh deps     # comprueba los paquetes (build-essential, libgmp-dev,
+sh tools/toolchain/build.sh deps     # comprueba los paquetes (build-essential, libgmp-dev,
                                          # libmpfr-dev, libmpc-dev, flex, bison, texinfo)
-sh tools/toolchain/construir.sh todo     # fuentes, binutils y GCC (unos 20 minutos)
+sh tools/toolchain/build.sh todo     # fuentes, binutils y GCC (unos 20 minutos)
 ```
 
 Se instala en `$HOME/opt/pdp11` (`PDP11_PREFIX`). En Windows, `tools/cc.py` la llama por
@@ -160,16 +160,16 @@ int main(void)
 
 El destino PDP-11 de GCC 16.2 generaba código incorrecto en seis casos. Los encontraron la
 prueba `gcc` (§6), al comparar con el modelo, y la SD (§4.1). Los parches están en
-[tools/toolchain/parches/](../tools/toolchain/parches/) y `construir.sh` los aplica:
+[tools/toolchain/patches/](../tools/toolchain/patches/) y `build.sh` los aplica:
 
 1. **`gcc-pdp11-mulhisi3.patch`**: multiplicación de 16 × 16 bits con resultado de 32
    (`(long)a * b`, y la multiplicación de 32 bits que se construye con ella). `MUL src,R`
    con R par multiplica el contenido de R, pero GCC dejaba el multiplicando en R+1. Ahora
    lo copia a R.
-2. **`gcc-pdp11-lshr-cero.patch`**: desplazamiento lógico a la derecha con cuenta variable.
+2. **`gcc-pdp11-lshr-zero.patch`**: desplazamiento lógico a la derecha con cuenta variable.
    Se hacía como «1 a la derecha y luego `n − 1` aritmético», y con `n = 0` perdía el bit 0
    (`x >> 0 ≠ x`).
-3. **`gcc-pdp11-cmp-signo.patch`**: comparaciones con signo de 32 y 64 bits. Con las palabras
+3. **`gcc-pdp11-cmp-sign.patch`**: comparaciones con signo de 32 y 64 bits. Con las palabras
    altas iguales, el salto con signo miraba una comparación con signo de las palabras bajas
    (`0x00008000 < 1` daba cierto). Ahora, tras las palabras bajas, N y V reflejan la
    comparación sin signo, la correcta.
@@ -178,20 +178,20 @@ prueba `gcc` (§6), al comparar con el modelo, y la SD (§4.1). Los parches est�
    daba 0, y GCC borraba luego el código que dependía de ello (`hc = (ocr & 0x40) != 0` no
    llegaba a guardarse). El aritmético extendía el byte con ceros, y un `signed char`
    negativo perdía el signo.
-5. **`gcc-pdp11-campo-palabra.patch`**: campos de bits en valores de 32 bits
+5. **`gcc-pdp11-word-field.patch`**: campos de bits en valores de 32 bits
    (`extract_bit_field`, `store_bit_field`, en `expmed.cc`). Para quedarse con la palabra
    del campo, GCC supone que bits y palabras se numeran en el mismo orden; en el PDP-11 los
    bits van desde el bajo y las palabras desde la alta (es el único destino así), y
    `(a & 64L) != 0` miraba el bit 6 de la palabra alta. Ahora la palabra se cuenta en orden
    de memoria.
-6. **`gcc-pdp11-mov-solape.patch`**: cargar un valor de 32 o 64 bits en registros desde
+6. **`gcc-pdp11-mov-overlap.patch`**: cargar un valor de 32 o 64 bits en registros desde
    memoria direccionada por el primero de ellos. Con `long *p` en R0, `return *p` salía
    `mov (r0),r0` y `mov 02(r0),r1`: la palabra alta machacaba el puntero. Ahora se carga
    antes la palabra baja.
 
 Los parches 2 y 3 rompían la división de 32 bits de libgcc. Además, la libgcc del destino no
 trae algunas rutinas que GCC llama sin EIS (`__mulhi3`, `__mulsi3`, `__divhi3`, `__modhi3`,
-`__xorhi3`, `__xorsi3`): están en la libc ([sw/c/lib/aritmetica.c](../sw/c/lib/aritmetica.c),
+`__xorhi3`, `__xorsi3`): están en la libc ([sw/c/lib/arith.c](../sw/c/lib/arith.c),
 [sw/c/lib/xor.s](../sw/c/lib/xor.s)).
 
 ## 6. Pruebas
@@ -201,7 +201,7 @@ trae algunas rutinas que GCC llama sin EIS (`__mulhi3`, `__mulsi3`, `__divhi3`, 
   (aritmética, desplazamientos con cuenta variable y constante, lógicas, comparaciones,
   pruebas de un bit y `long` leídos y escritos por puntero), con lo esperado calculado en
   Python;
-- [sw/c/pruebas/libc.c](../sw/c/pruebas/libc.c): `printf`, `sprintf`, cadenas, `strtol`.
+- [sw/c/tests/libc.c](../sw/c/tests/libc.c): `printf`, `sprintf`, cadenas, `strtol`.
 
 Cada programa se ejecuta en el modelo ISA (sin EIS, en un modelo sin EIS) y en el core, en
 lockstep con el modelo, y tiene que acabar con `exit 0`.

@@ -128,8 +128,8 @@ module updp11_xyloni (
         .tim0_out(tim_out),
         .spi0_sck(spi_sck), .spi0_mosi(spi_mosi), .spi0_miso(spi_miso), .spi0_cs_n(spi_cs_n),
         .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs(vga_hs),
-        .vga_vs(vga_vs), .teclado_clk(kbd_clk), .teclado_dat(kbd_dat),
-        .sonido_out(snd)
+        .vga_vs(vga_vs), .kbd_clk(kbd_clk), .kbd_dat(kbd_dat),
+        .sound_out(snd)
     );
 
     // Latido: ~1,4 Hz

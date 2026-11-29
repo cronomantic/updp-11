@@ -30,7 +30,7 @@
         <efx:design_file name="../../rtl/periph/updp11_spi.v" version="default" library="default" />
         <efx:design_file name="../../rtl/periph/updp11_vga.v" version="default" library="default" />
         <efx:design_file name="../../rtl/periph/updp11_ps2.v" version="default" library="default" />
-        <efx:design_file name="../../rtl/periph/updp11_sonido.v" version="default" library="default" />
+        <efx:design_file name="../../rtl/periph/updp11_sound.v" version="default" library="default" />
         <efx:design_file name="../../rtl/soc/updp11_map.v" version="default" library="default" />
         <efx:design_file name="../../rtl/soc/updp11_soc_xyloni.v" version="default" library="default" />
         <efx:design_file name="updp11_xyloni.v" version="default" library="default" />

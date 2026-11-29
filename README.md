@@ -13,7 +13,7 @@ Documentación:
 - [docs/socgen.md](docs/socgen.md) — generador de SoCs: de una descripción en TOML, el Verilog, las cabeceras para C y ensamblador y la documentación.
 - [docs/plan.md](docs/plan.md) — fases y verificación.
 - [docs/isa.md](docs/isa.md) — arquitectura y juego de instrucciones (visión del programador).
-- [docs/programar.md](docs/programar.md) — programar el sistema: mapa de memoria, periféricos, monitor, ensamblador, carga y ejemplos.
+- [docs/programming.md](docs/programming.md) — programar el sistema: mapa de memoria, periféricos, monitor, ensamblador, carga y ejemplos.
 - [docs/diag.md](docs/diag.md) — diagnósticos propios: batería autocomprobable para el modelo, el RTL y la placa.
 - [docs/c.md](docs/c.md) — programar en C: GCC `pdp11-aout` (con correcciones propias), libc mínima, carga y ejecución.
 - [docs/firmware.md](docs/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
@@ -73,7 +73,7 @@ está instalada la toolchain ([docs/c.md](docs/c.md) §2). Nada más del proyect
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
 | `gcc` | Programas en C (aritmética de 8, 16 y 32 bits al azar, `long` por puntero, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/c.md](docs/c.md)) |
-| `cargar` | `tools/cargar.py` contra el monitor real ejecutándose en el modelo ISA |
+| `cargar` | `tools/load.py` contra el monitor real ejecutándose en el modelo ISA |
 | `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
 | `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |
 
@@ -108,7 +108,7 @@ J2) y sonido, a 25 MHz ([docs/soc.md](docs/soc.md) §5.2).
 ### Cargar programas
 
 ```
-python tools/cargar.py sw/ejemplos/hola.s
+python tools/load.py sw/examples/hello.s
 ```
 
 Ensambla el programa, lo deposita con órdenes `D` del monitor, lo relee con `E` para
@@ -119,7 +119,7 @@ debe usar la ROM ni la zona `017400`–`017777` (pila y búfer del monitor).
 
 Más rápido, por el depurador: `python tools/diag.py placa` (diagnósticos) y
 `python tools/cc.py placa prog.c` (C; con los periféricos de la placa,
-`--soc sw/socs/xyloni`; por ejemplo `sw/c/ejemplos/xyloni.c`).
+`--soc sw/socs/xyloni`; por ejemplo `sw/c/examples/xyloni.c`).
 
 Para que la placa arranque sola un programa, se graba como firmware en la flash de
 configuración: `python tools/flash.py grabar prog.s --arrancar`. La ROM lo copia a la RAM y

@@ -219,8 +219,8 @@ def post_basic():
 
 
 def post_cargar():
-    import cargar_check
-    return cargar_check.check()
+    import load_check
+    return load_check.check()
 
 
 CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
@@ -288,7 +288,7 @@ TESTS = {
                     ["-Ptb_updp11_i2c.STRETCH=2000"]),
     "vga": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga, [],
             post_vga),
-    "sonido": ("tb_updp11_sonido", ["rtl/periph/updp11_sonido.v", "sim/tb/tb_updp11_sonido.v"], None, []),
+    "sound": ("tb_updp11_sound", ["rtl/periph/updp11_sound.v", "sim/tb/tb_updp11_sound.v"], None, []),
     "ps2": ("tb_updp11_ps2", ["rtl/periph/updp11_ps2.v", "sim/tb/tb_updp11_ps2.v"], None, []),
     "sdspi_hc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=1"]),
     "sdspi_sc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=0"]),
@@ -321,10 +321,10 @@ TESTS = {
     "soc_sram_1k": ("tb_soc_pdp11", SOC_SRC, prep_soc,
                     ["-Ptb_soc_pdp11.HAS_SRAM=1", "-Ptb_soc_pdp11.CACHE_KB=1"], post_soc),
     # Generador de SoCs: lo generado está al día y un SoC con todos los periféricos
-    # (sim/socs/completo.toml) pasa sim/tests_soc/perifericos.s
+    # (sim/socs/full.toml) pasa sim/tests_soc/peripherals.s
     "socgen": ("tb_soc_perif", None, prep_socgen, [], post_socgen),
     # Registros de mapeo (updp11_map) con la SRAM serie: 18 bits, 248 KB de RAM
-    "mapeo": ("tb_soc_mapeo", "mapeo", prep_mapeo, [], post_mapeo),
+    "mapping": ("tb_soc_mapping", "mapping", prep_mapeo, [], post_mapeo),
     # SD por software (sw/c/lib/sd.c) por el SPI de un SoC generado (necesita la toolchain de C)
     "sd_hc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=1"], post_sd_hc),
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
@@ -332,9 +332,9 @@ TESTS = {
     "flash": ("tb_soc_flash", "flash", prep_flash, [], post_flash),
     # Firmware de la Xyloni (sw/firmware/): consola en la pantalla y el teclado
     "firmware": ("tb_firmware", "firmware", prep_firmware, [], post_firmware),
-    # Solo Python: tools/cargar.py contra el monitor en el modelo ISA
-    "cargar": (None, [], None, [], post_cargar),
-    # Solo Python: el BASIC del firmware en el modelo de la Xyloni (sim/xyloni_modelo.py)
+    # Solo Python: tools/load.py contra el monitor en el modelo ISA
+    "load": (None, [], None, [], post_cargar),
+    # Solo Python: el BASIC del firmware en el modelo de la Xyloni (sim/xyloni_model.py)
     "basic": (None, [], None, [], post_basic),
     # Mismas pruebas con updp11_core_unified (un solo puerto de bus)
     "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
@@ -345,10 +345,10 @@ TESTS = {
                               ["-DUNIFIED", "-Ptb_updp11_core.FAST=1"], post_directed),
 }
 
-# Pruebas locales no publicadas: privado/pruebas.py (ignorado por git) puede
+# Pruebas locales no publicadas: private/tests.py (ignorado por git) puede
 # definir tests(entorno) -> {nombre: (top, fuentes, preparación, argumentos, comprobación)},
 # con este módulo como entorno (BUILD, CORE_U_SRC...).
-_LOCAL = os.path.join(ROOT, "privado", "pruebas.py")
+_LOCAL = os.path.join(ROOT, "private", "tests.py")
 if os.path.isfile(_LOCAL):
     import importlib.util
     _spec = importlib.util.spec_from_file_location("pruebas_locales", _LOCAL)
@@ -373,7 +373,7 @@ def run(name):
     if srcs is None:                    # fuentes de un SoC generado en la preparación
         import socgen_check
         srcs = socgen_check.sources()
-    elif srcs == "mapeo":
+    elif srcs == "mapping":
         import socgen_check
         srcs = socgen_check.map_sources()
     elif srcs == "sd":

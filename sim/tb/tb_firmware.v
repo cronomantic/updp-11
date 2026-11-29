@@ -39,7 +39,7 @@ module tb_firmware;
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
         .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
         .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
-        .teclado_clk(kclk), .teclado_dat(kdat), .sonido_out()
+        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out()
     );
 
     assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
@@ -85,7 +85,7 @@ module tb_firmware;
         repeat (5) @(posedge clk);
         @(negedge clk) rst = 0;
         i = 0;
-        while (soc.vga.ram_ch[80] !== "L" && i < 6000000) begin
+        while (soc.vga.ram_ch[80] !== "R" && i < 6000000) begin
             @(posedge clk);
             i = i + 1;
         end

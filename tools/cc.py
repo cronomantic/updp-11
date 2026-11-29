@@ -5,7 +5,7 @@ Uso:
   python tools/cc.py modelo prog.c|prog.srec [--entrada TEXTO]   en el modelo ISA, con consola
   python tools/cc.py placa prog.c|prog.srec [-p COMn]            en la placa, por el depurador
 
-Ver docs/c.md. La toolchain (tools/toolchain/construir.sh) está en WSL (Ubuntu)
+Ver docs/c.md. La toolchain (tools/toolchain/build.sh) está en WSL (Ubuntu)
 o, en Linux, en el sistema: PDP11_PREFIX (por defecto $HOME/opt/pdp11) y, en
 Windows, UPDP11_WSL (la distribución, por defecto Ubuntu). La libc del proyecto
 (sw/c) se compila sola la primera vez en sw/c/build/<variante>, con EIS (-m40)
@@ -285,40 +285,40 @@ def run_board(dbg, words, timeout=60.0, echo=True):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="C para el uPDP-11 (GCC pdp11-aout)")
-    ap.add_argument("orden", choices=["compilar", "modelo", "placa"])
-    ap.add_argument("fuentes", nargs="+")
-    ap.add_argument("-o", "--salida")
-    ap.add_argument("--sin-eis", action="store_true", help="código sin MUL/DIV/ASH/ASHC (-m10)")
-    ap.add_argument("--pila", help="dirección inicial de la pila (octal; por defecto 160000)")
+    ap.add_argument("command", choices=["compile", "model", "board"])
+    ap.add_argument("sources", nargs="+")
+    ap.add_argument("-o", "--output")
+    ap.add_argument("--no-eis", action="store_true", help="código sin MUL/DIV/ASH/ASHC (-m10)")
+    ap.add_argument("--stack", help="dirección inicial de la pila (octal; por defecto 160000)")
     ap.add_argument("-O", dest="opt", help="optimización (-O0, -O2...; por defecto -Os)")
-    ap.add_argument("--entrada", default="", help="modelo: texto para la consola")
-    ap.add_argument("-p", "--puerto")
+    ap.add_argument("--input", default="", help="modelo: texto para la consola")
+    ap.add_argument("-p", "--port")
     ap.add_argument("--soc", action="append", default=[],
                     help="directorio con el updp11_soc.h de otro SoC (tools/socgen.py)")
     a = ap.parse_args(argv)
     SOC_DIRS[:] = [os.path.abspath(d) for d in a.soc]
-    eis = not a.sin_eis
-    stack = int(a.pila, 8) if a.pila else None
+    eis = not a.no_eis
+    stack = int(a.stack, 8) if a.stack else None
     try:
-        if a.orden == "compilar":
-            out = a.salida or os.path.splitext(a.fuentes[0])[0]
-            srec = compile_program(a.fuentes, out, eis, stack, f"-O{a.opt}" if a.opt else None)
+        if a.command == "compile":
+            out = a.output or os.path.splitext(a.sources[0])[0]
+            srec = compile_program(a.sources, out, eis, stack, f"-O{a.opt}" if a.opt else None)
             words = load_srec(srec)
             lo, hi = min(words), max(words)
             print(f"{srec}: {len(words)} palabras, {lo:06o}-{hi:06o} ({lo:04X}-{hi:04X})")
             return 0
-        if len(a.fuentes) != 1:
+        if len(a.sources) != 1:
             ap.error("modelo y placa: un solo fichero (.c, .s o .srec)")
-        words = program(a.fuentes[0], eis, stack)
-        if a.orden == "modelo":
-            r0, out, steps = run_model(words, a.entrada.encode("latin-1"), eis=eis)
+        words = program(a.sources[0], eis, stack)
+        if a.command == "model":
+            r0, out, steps = run_model(words, a.input.encode("latin-1"), eis=eis)
             sys.stdout.write(out.replace("\r", ""))
             print(f"\n[{steps} instrucciones; " +
                   (f"exit {r0} ({r0:06o})]" if r0 is not None else "no llegó al HALT]"))
             return 0 if r0 == 0 else 1
         from updp11dbg import Debugger
-        import cargar
-        with Debugger(a.puerto or cargar.find_port()) as dbg:
+        import load
+        with Debugger(a.port or load.find_port()) as dbg:
             r0, _ = run_board(dbg, words)
         print(f"\n[" + (f"exit {r0} ({r0:06o})]" if r0 is not None else "no llegó al HALT]"))
         return 0 if r0 == 0 else 1

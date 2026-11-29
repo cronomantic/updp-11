@@ -55,17 +55,17 @@
 #define VGA_FRM        UPDP11_REG(0176032)    /* cuadros desde el reset (solo lectura) */
 #define VGA_UADR       UPDP11_REG(0176034)    /* caracteres de usuario: (código - C0) x 8 + fila; avanza con UDAT */
 #define VGA_UDAT       UPDP11_REG(0176036)    /* fila de UADR (8 bits) */
-#define VGA_PANT       UPDP11_REG(0160000)    /* pantalla: fila x 40 + columna; byte bajo carácter, alto color */
+#define VGA_SCREEN     UPDP11_REG(0160000)    /* pantalla: fila x 40 + columna; byte bajo carácter, alto color */
 #define VEC_VGA        0314                   /* vector, BR4 */
 
-/* teclado PS/2 «teclado» en 176040 (FC20) */
-#define TECLADO_CSR    UPDP11_REG(0176040)    /* 7 DONE (leer BUF lo borra), 6 IE */
-#define TECLADO_BUF    UPDP11_REG(0176042)    /* 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING */
-#define VEC_TECLADO    0320                   /* vector, BR4 */
+/* teclado PS/2 «kbd» en 176040 (FC20) */
+#define KBD_CSR        UPDP11_REG(0176040)    /* 7 DONE (leer BUF lo borra), 6 IE */
+#define KBD_BUF        UPDP11_REG(0176042)    /* 7-0 byte del teclado; 15 ERROR, 14 OVERRUN, 13 FRAMING */
+#define VEC_KBD        0320                   /* vector, BR4 */
 
-/* sonido «sonido» en 176050 (FC28) */
-#define SONIDO_FRQ     UPDP11_REG(0176050)    /* nota: f = reloj / (16 x (FRQ + 1)) */
-#define SONIDO_VOL     UPDP11_REG(0176052)    /* volumen: 0 (silencio) a 15 */
+/* sonido «sound» en 176050 (FC28) */
+#define SOUND_FRQ      UPDP11_REG(0176050)    /* nota: f = reloj / (16 x (FRQ + 1)) */
+#define SOUND_VOL      UPDP11_REG(0176052)    /* volumen: 0 (silencio) a 15 */
 
 /* Bits y valores: GPIO */
 #define GPIO_CHG       0200                   /* alguna entrada ha cambiado (escribir 0 lo borra) */
@@ -98,25 +98,25 @@
 #define VGA_VBL        0200                   /* empezó el retrazo vertical (60 por segundo) */
 #define VGA_IE         0100                   /* interrupción en cada retrazo */
 #define VGA_UCH        01                     /* códigos C0-FF de los caracteres de usuario */
-#define VGA_USUARIO    0300                   /* primer código de los caracteres de usuario */
-#define VGA_COLUMNAS   050                    /* caracteres por fila */
-#define VGA_FILAS      036                    /* filas */
-#define COLOR_NEGRO    0                      /* color 0 */
-#define COLOR_AZUL     01                     /* color 1 */
-#define COLOR_VERDE    02                     /* color 2 */
-#define COLOR_CIAN     03                     /* color 3 */
-#define COLOR_ROJO     04                     /* color 4 */
+#define VGA_USER       0300                   /* primer código de los caracteres de usuario */
+#define VGA_COLS       050                    /* caracteres por fila */
+#define VGA_ROWS       036                    /* filas */
+#define COLOR_BLACK    0                      /* color 0 */
+#define COLOR_BLUE     01                     /* color 1 */
+#define COLOR_GREEN    02                     /* color 2 */
+#define COLOR_CYAN     03                     /* color 3 */
+#define COLOR_RED      04                     /* color 4 */
 #define COLOR_MAGENTA  05                     /* color 5 */
-#define COLOR_MARRON   06                     /* color 6 */
-#define COLOR_GRIS_CLARO 07                     /* color 7 */
-#define COLOR_GRIS_OSCURO 010                    /* color 8 */
-#define COLOR_AZUL_CLARO 011                    /* color 9 */
-#define COLOR_VERDE_CLARO 012                    /* color 10 */
-#define COLOR_CIAN_CLARO 013                    /* color 11 */
-#define COLOR_ROJO_CLARO 014                    /* color 12 */
-#define COLOR_MAGENTA_CLARO 015                    /* color 13 */
-#define COLOR_AMARILLO 016                    /* color 14 */
-#define COLOR_BLANCO   017                    /* color 15 */
+#define COLOR_BROWN    06                     /* color 6 */
+#define COLOR_LIGHT_GRAY 07                     /* color 7 */
+#define COLOR_DARK_GRAY 010                    /* color 8 */
+#define COLOR_LIGHT_BLUE 011                    /* color 9 */
+#define COLOR_LIGHT_GREEN 012                    /* color 10 */
+#define COLOR_LIGHT_CYAN 013                    /* color 11 */
+#define COLOR_LIGHT_RED 014                    /* color 12 */
+#define COLOR_LIGHT_MAGENTA 015                    /* color 13 */
+#define COLOR_YELLOW   016                    /* color 14 */
+#define COLOR_WHITE    017                    /* color 15 */
 
 /* Bits y valores: teclado PS/2 */
 #define PS2_DONE       0200                   /* hay un byte en BUF */

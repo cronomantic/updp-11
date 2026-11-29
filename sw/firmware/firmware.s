@@ -26,8 +26,8 @@ inicio: mtps #340
         mov #1000, sp
         mov #emt_isr, @#30      ; EMT, con prioridad 0: se atiende el teclado
         clr @#32
-        mov #kb_isr, @#VEC_TECLADO
-        mov #340, @#VEC_TECLADO+2
+        mov #kb_isr, @#VEC_KBD
+        mov #340, @#VEC_KBD+2
         jsr pc, p_init
         jsr pc, k_init
         mtps #0
@@ -166,13 +166,13 @@ linea_desde:
         clc
         rts pc
 
-        .include "pantalla.s"
-        .include "teclado.s"
-        .include "teclas.s"
+        .include "screen.s"
+        .include "keyboard.s"
+        .include "keymaps.s"
         .include "basic.s"
         .include "bexpr.s"
         .include "bvar.s"
-        .include "bes.s"
+        .include "bio.s"
 
 linbuf: .blkb 82.
 tokbuf: .blkb 84.

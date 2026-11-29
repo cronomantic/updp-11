@@ -19,9 +19,9 @@ generado y conecta sus puertos.
 ## 1. Uso
 
 ```
-python tools/socgen.py socs/pdp11_clasico.toml              # genera todas las salidas
-python tools/socgen.py socs/pdp11_clasico.toml --comprobar  # falla si lo generado no está al día
-python tools/socgen.py socs/pdp11_clasico.toml --fuentes    # ficheros RTL que necesita el SoC
+python tools/socgen.py socs/pdp11_classic.toml              # genera todas las salidas
+python tools/socgen.py socs/pdp11_classic.toml --comprobar  # falla si lo generado no está al día
+python tools/socgen.py socs/pdp11_classic.toml --fuentes    # ficheros RTL que necesita el SoC
 ```
 
 Lo generado se guarda en el repositorio, para que la simulación y Efinity no dependan de
@@ -30,7 +30,7 @@ se cambia la descripción y se vuelve a generar.
 
 El SoC de la Xyloni es [socs/xyloni.toml](../socs/xyloni.toml): el perfil clásico con GPIO,
 temporizador y SPI ([soc.md](soc.md) §5.2). El perfil clásico
-([socs/pdp11_clasico.toml](../socs/pdp11_clasico.toml)), el que usan las simulaciones del SoC,
+([socs/pdp11_classic.toml](../socs/pdp11_classic.toml)), el que usan las simulaciones del SoC,
 genera [rtl/soc/updp11_soc_pdp11.v](../rtl/soc/updp11_soc_pdp11.v), las cabeceras de
 [sw/c/include](../sw/c/include/) y [sw/include/updp11_soc.mac](../sw/include/updp11_soc.mac),
 y [docs/socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
@@ -160,13 +160,13 @@ perfil clásico).
 `python sim/run.py socgen` ([sim/socgen_check.py](../sim/socgen_check.py)):
 
 - lo generado desde cada descripción de `socs/` está al día;
-- [sim/socs/completo.toml](../sim/socs/completo.toml): un SoC con todos los periféricos
+- [sim/socs/full.toml](../sim/socs/full.toml): un SoC con todos los periféricos
   (dos GPIO, uno de 2 bits a BR5, temporizador, SPI con 2 CS e I²C). El programa
-  [sim/tests_soc/perifericos.s](../sim/tests_soc/perifericos.s), en su ROM y con su mapa
+  [sim/tests_soc/peripherals.s](../sim/tests_soc/peripherals.s), en su ROM y con su mapa
   generado, prueba el GPIO (y su interrupción por cambio), el temporizador (interrupciones,
   repetición y parada), el SPI en eco en dos modos y una EEPROM I²C
   ([sim/tb/i2c_eeprom.v](../sim/tb/i2c_eeprom.v)), y que no hubo interrupciones inesperadas;
-- [sim/socs/sindbg.toml](../sim/socs/sindbg.toml): el mismo sin depurador tiene que compilar.
+- [sim/socs/nodbg.toml](../sim/socs/nodbg.toml): el mismo sin depurador tiene que compilar.
 
 Las pruebas del SoC de siempre (`soc`, `soc_sram`, `soc_dbg`, `diag_irq`, `gcc`…) usan el SoC
 generado desde el perfil clásico.

@@ -14,56 +14,56 @@
 #   teclado     PS/2, en el mismo adaptador
 
 [soc]
-modulo      = "updp11_soc_xyloni"
-descripcion = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido"
-reloj_hz    = 25000000          # PLL de la placa (también el píxel de la VGA)
+module      = "updp11_soc_xyloni"
+description = "SoC de la Xyloni: perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido"
+clock_hz    = 25000000          # PLL de la placa (también el píxel de la VGA)
 
 [cpu]
 eis      = true
 reset_pc = 0o174000
 
-[memoria]
+[memory]
 sram     = true                 # SRAM 23AA02M en el Pmod J3
 cache_kb = 4                    # 4 KB: los bloques de RAM que quedan, para la pantalla y la fuente
-mapeo    = true                 # registros de mapeo: los 256 KB de la SRAM (248 de RAM)
+mapping  = true                 # registros de mapeo: los 256 KB de la SRAM (248 de RAM)
 
 [rom]
 base    = 0o174000
 kb      = 1
-fichero = "monitor"
+file    = "monitor"
 
-[consola]
-baudios   = 115200
-depurador = true
+[console]
+baud      = 115200
+debugger  = true
 
-[[dispositivo]]
-tipo = "kw11l"
+[[device]]
+type = "kw11l"
 hz   = 50
 
-[[dispositivo]]
-tipo = "swr"
+[[device]]
+type = "swr"
 
-[[dispositivo]]
-tipo   = "gpio"                 # 176000, vector 300
+[[device]]
+type   = "gpio"                 # 176000, vector 300
 bits   = 5
 
-[[dispositivo]]
-tipo = "timer"                  # 176010, vector 304, BR6
+[[device]]
+type = "timer"                  # 176010, vector 304, BR6
 
-[[dispositivo]]
-tipo = "spi"                    # 176020, vector 310
+[[device]]
+type = "spi"                    # 176020, vector 310
 cs   = 2                        # 0 microSD, 1 flash de configuración
 
-[[dispositivo]]
-tipo = "vga"                    # registros en 176030, vector 314; pantalla en 160000
+[[device]]
+type = "vga"                    # registros en 176030, vector 314; pantalla en 160000
 
-[[dispositivo]]
-tipo = "ps2"                    # teclado: 176040, vector 320
+[[device]]
+type = "ps2"                    # teclado: 176040, vector 320
 
-[[dispositivo]]
-tipo = "sonido"                 # 176050: una voz con volumen
+[[device]]
+type = "sound"                 # 176050: una voz con volumen
 
-[salida]
+[output]
 verilog = "rtl/soc/updp11_soc_xyloni.v"
 c       = "sw/socs/xyloni/updp11_soc.h"
 gnu     = "sw/socs/xyloni/updp11_soc.inc"
