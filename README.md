@@ -55,6 +55,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché (la última, de 1 KB) |
 | `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`), contra el modelo de la 23AA02M |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
+| `gpio_8`, `gpio_16`, `timer` | GPIO y temporizador de la biblioteca de periféricos (docs/soc.md §8) |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
 | `gcc` | Programas en C (aritmética de 16 y 32 bits al azar, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/c.md](docs/c.md)) |

@@ -51,6 +51,8 @@ BLOCKS = {
     "cache_16k": ("updp11_cache", ["rtl/soc/updp11_cache.v"], {"KB": 16}),
     "sdspi":   ("updp11_sdspi",   ["rtl/periph/updp11_sdspi.v"]),
     "dbg":     ("updp11_dbg",     ["rtl/soc/updp11_dbg.v"]),
+    "gpio":    ("updp11_gpio",    ["rtl/periph/updp11_gpio.v"]),
+    "timer":   ("updp11_timer",   ["rtl/periph/updp11_timer.v"]),
 }
 
 

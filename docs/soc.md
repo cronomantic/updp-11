@@ -429,9 +429,64 @@ mientras se ejecuta (los bytes que llegan entonces se ignoran).
 [tools/panel.py](../tools/panel.py) el panel frontal (Tkinter) con consola integrada; ver
 [programar.md](programar.md). En la placa, el LED1 parpadea más rápido en modo depuración.
 
-## 8. Periféricos previstos
+## 8. Biblioteca de periféricos
 
-- GPIO (LEDs/botones), temporizador genérico, SPI, I²C.
+Periféricos genéricos para montar SoCs (fase 8). Siguen las costumbres de DEC: un CSR con
+el bit 7 de «hecho» o «listo», que se borra escribiendo 0, y el bit 6 IE; un vector por
+fuente; al poner IE con el bit 7 ya a 1 se pide la interrupción. La petición se mantiene
+hasta el ack de la CPU, y se retira al quitar IE o borrar el bit 7; un suceso nuevo en el
+mismo ciclo que el ack vuelve a pedir. Ventana de 8 bytes cada uno, sin estados de espera.
+
+**Direcciones y vectores**: no hay estándar de DEC que valga (el KW11-P iría en `172540`,
+dentro de la ROM del monitor). Los periféricos nuevos van en un bloque propio de la página
+de E/S y con vectores flotantes desde `300 (C0)`, como los opcionales de DEC; los asignará
+el generador de SoCs.
+
+### 8.1 GPIO (`updp11_gpio`)
+
+[rtl/periph/updp11_gpio.v](../rtl/periph/updp11_gpio.v). `W` bits (1 a 16), cada uno
+entrada o salida.
+
+| Desplazamiento | Registro | |
+|---|---|---|
+| `+0` | CSR | bit 7 CHG: alguna entrada ha cambiado; bit 6 IE |
+| `+2` | DIR | 1 = salida |
+| `+4` | OUT | valor de las salidas |
+| `+6` | IN | pines, sincronizados (solo lectura; las salidas se leen como están en el pin) |
+
+Solo los bits de entrada cuentan para CHG; con IE, cada cambio pide una interrupción. Los
+bits por encima de `W` se leen a 0. Salidas al exterior: `gpio_o` y `gpio_oe` (para un pin
+bidireccional, o solo `gpio_o` si el pin es de salida). Síntesis con 8 bits: 56 LUT, 52 FF.
+Pruebas: `gpio_8`, `gpio_16`.
+
+### 8.2 Temporizador (`updp11_timer`)
+
+[rtl/periph/updp11_timer.v](../rtl/periph/updp11_timer.v). Un KW11-P simplificado:
+contador descendente de 16 bits con prescaler y una salida de onda cuadrada (sonido sencillo,
+PWM de un bit).
+
+| Desplazamiento | Registro | |
+|---|---|---|
+| `+0` | CSR | bit 0 RUN, bit 1 REP, bits 3–2 prescaler, bit 5 OUT, bit 6 IE, bit 7 DONE, bit 15 OVF |
+| `+2` | CSB | valor de recarga; escribirlo carga también la cuenta |
+| `+4` | CTR | cuenta actual (solo lectura) |
+| `+6` | — | se lee 0 |
+
+- **RUN**: al ponerlo se carga la cuenta desde CSB y el prescaler vuelve a empezar.
+- **Prescaler**: un paso cada 1, 8, 64 o 1024 ciclos. **Periodo**: CSB pasos (0 = 65536).
+- **Fin de cuenta** (de 1 a 0): DONE a 1 y OUT cambia. Con **REP** recarga desde CSB y
+  sigue; sin REP para (RUN a 0, cuenta a 0).
+- **OVF**: fin de cuenta con DONE todavía a 1 (una interrupción perdida); se borra
+  escribiendo 0 en el bit 15.
+- **OUT** sale por `tout`; se puede escribir para fijar el nivel. Una onda de `f` Hz: REP,
+  `CSB = CLK_HZ / (2 · f · prescaler)`.
+
+Ojo: `MOV #RUN,CSR` también borra DONE y pone OUT a 0; para conservarlos,
+`BIS`/`BIC`. Síntesis: 109 LUT, 26 ADD, 68 FF. Prueba: `timer`.
+
+### 8.3 Previstos
+
+- SPI, I²C.
 - **SD por bloques** (diseño propio, opcional). Ya existe el controlador SPI de la tarjeta,
   [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v), fuera del SoC: inicialización
   (CMD0, CMD8, ACMD41, CMD58; SDHC/SDXC y SDSC) y lectura y escritura de bloques de 512

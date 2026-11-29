@@ -200,6 +200,12 @@ TESTS = {
     "cache_2k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=2"]),
     "cache_32k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=32"]),
     # Controlador SPI de tarjeta SD (bloque aparte, aún no está en el SoC)
+    # Periféricos genéricos (fase 8)
+    "gpio_8": ("tb_updp11_gpio", ["rtl/periph/updp11_gpio.v", "sim/tb/tb_updp11_gpio.v"], None,
+               ["-Ptb_updp11_gpio.W=8"]),
+    "gpio_16": ("tb_updp11_gpio", ["rtl/periph/updp11_gpio.v", "sim/tb/tb_updp11_gpio.v"], None,
+                ["-Ptb_updp11_gpio.W=16"]),
+    "timer": ("tb_updp11_timer", ["rtl/periph/updp11_timer.v", "sim/tb/tb_updp11_timer.v"], None, []),
     "sdspi_hc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=1"]),
     "sdspi_sc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=0"]),
     "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),
