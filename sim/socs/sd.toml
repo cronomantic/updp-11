@@ -1,0 +1,22 @@
+# sd.toml - SoC de prueba con un SPI para la tarjeta SD (pruebas "sd_hc", "sd_sc")
+#
+# El reloj es el del banco de pruebas (100 MHz): de él salen las velocidades
+# del SPI en sd_init. La ROM solo salta al programa en C de la RAM.
+
+[soc]
+modulo      = "updp11_soc_sd"
+descripcion = "SoC de prueba con un SPI para la tarjeta SD"
+reloj_hz    = 100000000
+
+[rom]
+fichero = "arranque"
+
+[[dispositivo]]
+tipo = "spi"
+
+[salida]
+verilog = "sim/build/socgen/sd/updp11_soc_sd.v"
+c       = "sim/build/socgen/sd/updp11_soc.h"
+gnu     = "sim/build/socgen/sd/updp11_soc.inc"
+asm11   = "sim/build/socgen/sd/updp11_soc.mac"
+doc     = "sim/build/socgen/sd/updp11_soc_sd.md"

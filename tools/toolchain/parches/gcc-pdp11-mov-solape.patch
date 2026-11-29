@@ -1,0 +1,30 @@
+Corrige la carga de 32 o 64 bits en registros desde memoria direccionada por el primero de ellos (pdp11, uPDP-11).
+
+Con long *p en R0, return *p salía mov (r0),r0; mov 02(r0),r1: la palabra
+alta machacaba el puntero antes de leer la baja. pdp11_expand_operands
+elegía el orden de las palabras mirando solo los solapes entre registros;
+ahora, si el destino es un registro y el origen está en memoria direccionada
+a través del registro de la palabra alta, mueve antes la baja.
+
+--- a/gcc/config/pdp11/pdp11.cc
++++ b/gcc/config/pdp11/pdp11.cc
+@@ -525,7 +525,18 @@
+      (If it matters to the caller, constraints need to be used to
+      ensure this case doesn't occur).  */
+   if (order == either)
+-    order = (useorder == either) ? big : useorder;
++    {
++      order = (useorder == either) ? big : useorder;
++      /* Register destination loaded from memory addressed through the
++	 register of its high-order word (the first one): with that word
++	 first the address is lost before the low-order word is read, so
++	 do the low-order word first.  */
++      if (useorder == either && opcount == 2
++	  && REG_P (operands[0]) && MEM_P (operands[1])
++	  && refers_to_regno_p (REGNO (operands[0]), REGNO (operands[0]) + 1,
++				XEXP (operands[1], 0), NULL))
++	order = little;
++    }
+   else
+     gcc_assert (useorder == either || useorder == order);
+ 

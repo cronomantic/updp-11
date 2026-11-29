@@ -57,6 +57,7 @@ python sim/run.py alu       # solo una (o por prefijo: fetch, wb, core...)
 | `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`), contra el modelo de la 23AA02M |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch` | GPIO, temporizador, SPI e I²C de la biblioteca de periféricos (docs/soc.md §8) |
+| `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/diag.md](docs/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |

@@ -536,16 +536,17 @@ Síntesis: 93 LUT, 9 ADD, 55 FF. Pruebas `i2c`, `i2c_div0`, `i2c_stretch`: contr
 tipo EEPROM modelado aparte (escritura de varios bytes, lectura con START repetido, NACK
 de una dirección que no existe, el esclavo alargando el reloj).
 
-### 8.5 Previstos
+### 8.5 Tarjeta SD
 
-- **SD por bloques** sobre el SPI (§8.3), por software: inicialización y lectura y escritura
-  de bloques de 512 bytes como rutinas de la libc. Ya existe un controlador SPI de la tarjeta,
-  [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v), fuera del SoC: inicialización
-  (CMD0, CMD8, ACMD41, CMD58; SDHC/SDXC y SDSC) y lectura y escritura de bloques de 512
-  bytes con control de flujo, probado contra un modelo de tarjeta
-  ([sim/tb/sdcard_model.v](../sim/tb/sdcard_model.v); pruebas `sdspi_hc` y `sdspi_sc`).
-  Ocupa demasiado (unos 740 LUTs) y lo sustituirá la versión por software. En la
-  Xyloni, el zócalo SD1 va a `GPIOL_00` (G5, CS), `GPIOL_03` (G4, DI), `GPIOL_09` (J2, SCLK) y
-  `GPIOL_05` (J3, DO).
+Por software, sobre el SPI (§8.3): `sd_init`, `sd_read` y `sd_write` en la libc
+([c.md](c.md) §4.1), sin hardware propio. En la Xyloni, el zócalo SD1 va a `GPIOL_00` (G5, CS),
+`GPIOL_03` (G4, DI), `GPIOL_09` (J2, SCLK) y `GPIOL_05` (J3, DO).
+
+El controlador por hardware de antes, [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v)
+(inicialización y bloques de 512 bytes; pruebas `sdspi_hc` y `sdspi_sc`), queda como
+referencia, fuera del SoC: ocupa unos 740 LUTs, frente a los 69 del SPI.
+
+### 8.6 Previstos
+
 - Puente a Wishbone classic para IP de terceros.
 - La consola (vídeo de tiles/sprites, sonido, mandos) irá en su propio proyecto.

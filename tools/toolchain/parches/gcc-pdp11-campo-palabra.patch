@@ -1,0 +1,74 @@
+Corrige la palabra que se toma de un registro de varias palabras en los campos de bits (pdp11, uPDP-11).
+
+extract_bit_field y store_bit_field reducían un registro de 32 bits a la
+palabra del campo con el desplazamiento bitnum / BITS_PER_WORD * UNITS_PER_WORD.
+Eso supone que bits y palabras se numeran en el mismo orden, y en el PDP-11
+no: los bits se cuentan desde el bajo (BYTES_BIG_ENDIAN = 0) y las palabras
+van de la alta a la baja (WORDS_BIG_ENDIAN = 1). (a & 64L) != 0 con un long
+miraba el bit 6 de la palabra alta. Igual en extract_split_bit_field y
+store_split_bit_field. Ahora la palabra se cuenta en orden de memoria.
+
+--- a/gcc/expmed.cc
++++ b/gcc/expmed.cc
+@@ -346,6 +346,21 @@
+   return result;
+ }
+ 
++/* Word number, in memory order (as operand_subword and subreg offsets use
++   it), of the word of a multi-word value of mode MODE that holds bit BITNUM.
++   Bit numbers follow BYTES_BIG_ENDIAN; when the words do not (pdp11: bits
++   from the least significant end, words from the most significant one),
++   the word order has to be reversed.  */
++
++static unsigned int
++bit_field_word (machine_mode mode, unsigned HOST_WIDE_INT bitnum)
++{
++  unsigned int word = bitnum / BITS_PER_WORD;
++  if (WORDS_BIG_ENDIAN != BYTES_BIG_ENDIAN)
++    word = GET_MODE_SIZE (mode).to_constant () / UNITS_PER_WORD - 1 - word;
++  return word;
++}
++
+ /* Whether reverse storage order is supported on the target.  */
+ static int reverse_storage_order_supported = -1;
+ 
+@@ -1065,7 +1080,7 @@
+ 	  return true;
+ 	}
+       op0 = simplify_gen_subreg (word_mode, op0, op0_mode.require (),
+-				 bitnum / BITS_PER_WORD * UNITS_PER_WORD);
++				 bit_field_word (op0_mode.require (), bitnum) * UNITS_PER_WORD);
+       gcc_assert (op0);
+       op0_mode = word_mode;
+       bitnum %= BITS_PER_WORD;
+@@ -1502,7 +1517,8 @@
+ 	  else
+ 	    {
+ 	      op0_piece = operand_subword_force (op0,
+-						 offset * unit / BITS_PER_WORD,
++						 bit_field_word (GET_MODE (op0),
++								 offset * unit),
+ 						 GET_MODE (op0));
+ 	      op0_piece_mode = word_mode;
+ 	    }
+@@ -2017,7 +2033,7 @@
+       if (REG_P (op0) && HARD_REGISTER_P (op0))
+ 	op0 = copy_to_reg (op0);
+       op0 = force_subreg (word_mode, op0, op0_mode.require (),
+-			  bitnum / BITS_PER_WORD * UNITS_PER_WORD);
++			  bit_field_word (op0_mode.require (), bitnum) * UNITS_PER_WORD);
+       op0_mode = word_mode;
+       bitnum %= BITS_PER_WORD;
+     }
+@@ -2356,7 +2372,10 @@
+       opt_scalar_int_mode op0_piece_mode = op0_mode;
+       if (SUBREG_P (op0) || REG_P (op0))
+ 	{
+-	  op0_piece = operand_subword_force (op0, offset, op0_mode.require ());
++	  op0_piece = operand_subword_force (op0,
++					     bit_field_word (op0_mode.require (),
++							     offset * unit),
++					     op0_mode.require ());
+ 	  op0_piece_mode = word_mode;
+ 	  offset = 0;
+ 	}

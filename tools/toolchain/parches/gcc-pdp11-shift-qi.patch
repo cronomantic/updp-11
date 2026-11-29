@@ -1,0 +1,32 @@
+Corrige los desplazamientos de bytes (QImode) a la derecha con ASH (pdp11, uPDP-11).
+
+lshr con un byte lo extendía a 16 bits y lo desplazaba con ASH con la cuenta
+tal cual: ASH desplaza a la izquierda con cuenta positiva, así que
+(x & 0x40) >> 6 salía 0 y GCC borraba después el código que dependía de él.
+Ahora la cuenta va negada, como en ashr. Y ashr extendía el byte con ceros:
+con un byte negativo, los bits que entraban eran 0 en vez de 1; ahora se
+extiende con signo.
+
+--- a/gcc/config/pdp11/pdp11.md
++++ b/gcc/config/pdp11/pdp11.md
+@@ -1784,7 +1784,8 @@
+       operands[2] = negate_rtx (HImode, operands[2]);
+       if (<QHSint:e_mname> == E_QImode)
+         {
+-          r = copy_to_mode_reg (HImode, gen_rtx_ZERO_EXTEND (HImode, operands[1]));
++          /* Arithmetic: the sign of the byte must reach the shifted bits.  */
++          r = copy_to_mode_reg (HImode, gen_rtx_SIGN_EXTEND (HImode, operands[1]));
+           emit_insn (gen_aslhi_op (r, r, operands[2]));
+           emit_insn (gen_movqi (operands[0], gen_rtx_SUBREG (QImode, r, 0)));
+         }
+@@ -1809,8 +1810,9 @@
+     {
+       if (<QHSint:e_mname> == E_QImode)
+         {
++          /* ASH shifts right with a negative count.  */
+           r = copy_to_mode_reg (HImode, gen_rtx_ZERO_EXTEND (HImode, operands[1]));
+-          emit_insn (gen_aslhi_op (r, r, operands[2]));
++          emit_insn (gen_aslhi_op (r, r, negate_rtx (HImode, operands[2])));
+           emit_insn (gen_movqi (operands[0], gen_rtx_SUBREG (QImode, r, 0)));
+         }
+       else

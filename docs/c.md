@@ -1,7 +1,7 @@
 # uPDP-11 — Programar en C
 
 Compilador **GCC 16.2** y **binutils 2.47** para el destino `pdp11-aout`, compilados
-desde las fuentes oficiales con tres correcciones propias (§5), más una libc mínima escrita
+desde las fuentes oficiales con seis correcciones propias (§5), más una libc mínima escrita
 para el proyecto ([sw/c/](../sw/c/)).
 
 **Notación:** direcciones en octal, con el hexadecimal entre paréntesis.
@@ -81,13 +81,49 @@ Escrita para el proyecto, pequeña y sin dependencias ([sw/c/include/](../sw/c/i
 | `stdio.h` | `putchar`, `getchar`, `puts`, `fputs_con`, `gets_s` (con eco y retroceso), `printf`, `sprintf`, `snprintf`, `vprintf`, `vsnprintf`. Por la consola DL11, por sondeo; `"\n"` sale como CR LF |
 | `string.h` | `memcpy`, `memmove`, `memset`, `memcmp`, `memchr`, `strlen`, `strcpy`, `strncpy`, `strcat`, `strcmp`, `strncmp`, `strchr`, `strrchr` |
 | `stdlib.h` | `exit`, `abort`, `abs`, `labs`, `atoi`, `atol`, `strtol`, `strtoul`, `rand`, `srand` |
+| `sd.h` | Tarjeta SD por el SPI de la biblioteca: `sd_init(&SPI0_CSR, SPI_CS0)`, `sd_read(bloque, buf)`, `sd_write(bloque, buf)` (§4.1) |
 | `updp11.h` | `PSW`, `set_vector`, `spl`, `cpu_wait`, `cpu_halt`, `INTERRUPCION`; incluye `updp11_soc.h`, generado por [tools/socgen.py](../tools/socgen.py) ([socgen.md](socgen.md)) con los registros y vectores del SoC (`RCSR`, `RBUF`, `XCSR`, `XBUF`, `LKS`, `SWR`, `DISP`, `VEC_CLOCK`…). Para otro SoC: `cc.py --soc DIR` |
 | `stdint.h`, `stddef.h`, `stdarg.h` | Los de GCC |
 
 `printf`: `%d %i %u %o %x %X %c %s %p %%`, con `l` (long), ancho, `-` y `0`; sin coma
 flotante. No hay `malloc` ni ficheros.
 
-**Interrupciones en C.** GCC no tiene atributo `interrupt` para el PDP-11;
+### 4.1 Tarjeta SD
+
+[sw/c/include/sd.h](../sw/c/include/sd.h), [sw/c/lib/sd.c](../sw/c/lib/sd.c) y
+[sw/c/lib/sdspi.s](../sw/c/lib/sdspi.s): la tarjeta en modo SPI, por el SPI de la biblioteca
+([soc.md](soc.md) §8.3), en un SoC generado que lo tenga ([socgen.md](socgen.md)):
+
+```c
+#include <sd.h>
+static uint8_t buf[512];
+
+int t = sd_init(&SPI0_CSR, SPI_CS0);    /* SD_SDHC (2), SD_SDSC (1) o un error < 0 */
+if (t > 0 && sd_read(0, buf) == 0) ...  /* bloque 0 */
+sd_write(1, buf);
+```
+
+- **`sd_init(spi_csr, cs)`**: el CSR del SPI y el bit de CS de la tarjeta; las demás rutinas
+  usan los de la última `sd_init`. Es una macro de `sd_init_clk(spi_csr, cs, clk_hz)` con
+  `UPDP11_CLK_HZ`, el reloj del SoC: con él pone el SPI a 400 kHz como mucho para
+  inicializar y a 25 MHz como mucho después.
+- **Tarjetas**: SDHC/SDXC (dirección en bloques) y SDSC (en bytes; pone bloques de 512 con
+  CMD16). Bloques de 512 bytes, de uno en uno; sin interrupciones.
+- **Errores**: `SD_ERR_NOCARD` (no responde), `SD_ERR_VOLT` (CMD8), `SD_ERR_INIT` (no termina
+  de inicializarse en ~1 s), `SD_ERR_CMD`, `SD_ERR_TOKEN` (no llega el bloque),
+  `SD_ERR_WRITE`, `SD_ERR_NOINIT`.
+- El bucle de los 512 bytes va en ensamblador (`sdspi.s`); el resto, en C.
+- No hay sistema de ficheros: bloques sin más.
+
+Pruebas `sd_hc` y `sd_sc` ([sim/sd_check.py](../sim/sd_check.py)): el programa
+[sim/tests_soc/sd.c](../sim/tests_soc/sd.c), en un SoC generado con un SPI
+([sim/socs/sd.toml](../sim/socs/sd.toml)), contra el modelo de tarjeta
+[sim/tb/sdcard_model.v](../sim/tb/sdcard_model.v), SDHC y SDSC: inicializa, lee un bloque sin
+escribir, escribe dos y los vuelve a leer.
+
+### 4.2 Interrupciones en C
+
+GCC no tiene atributo `interrupt` para el PDP-11;
 `INTERRUPCION(nombre, funcion)` crea la entrada en ensamblador (guarda R0 y R1, llama a la
 función de C y vuelve con RTI):
 
@@ -110,8 +146,8 @@ int main(void)
 
 ## 5. Correcciones a GCC
 
-El destino PDP-11 de GCC 16.2 generaba código incorrecto en tres casos, que la prueba `gcc`
-(§6) encontró al comparar con el modelo. Los tres parches están en
+El destino PDP-11 de GCC 16.2 generaba código incorrecto en seis casos. Los encontraron la
+prueba `gcc` (§6), al comparar con el modelo, y la SD (§4.1). Los parches están en
 [tools/toolchain/parches/](../tools/toolchain/parches/) y `construir.sh` los aplica:
 
 1. **`gcc-pdp11-mulhisi3.patch`**: multiplicación de 16 × 16 bits con resultado de 32
@@ -125,8 +161,23 @@ El destino PDP-11 de GCC 16.2 generaba código incorrecto en tres casos, que la 
    altas iguales, el salto con signo miraba una comparación con signo de las palabras bajas
    (`0x00008000 < 1` daba cierto). Ahora, tras las palabras bajas, N y V reflejan la
    comparación sin signo, la correcta.
+4. **`gcc-pdp11-shift-qi.patch`**: desplazamientos de bytes (`char`) a la derecha con `ASH`.
+   El lógico desplazaba a la izquierda (`ASH` con la cuenta sin negar): `(x & 0x40) >> 6`
+   daba 0, y GCC borraba luego el código que dependía de ello (`hc = (ocr & 0x40) != 0` no
+   llegaba a guardarse). El aritmético extendía el byte con ceros, y un `signed char`
+   negativo perdía el signo.
+5. **`gcc-pdp11-campo-palabra.patch`**: campos de bits en valores de 32 bits
+   (`extract_bit_field`, `store_bit_field`, en `expmed.cc`). Para quedarse con la palabra
+   del campo, GCC supone que bits y palabras se numeran en el mismo orden; en el PDP-11 los
+   bits van desde el bajo y las palabras desde la alta (es el único destino así), y
+   `(a & 64L) != 0` miraba el bit 6 de la palabra alta. Ahora la palabra se cuenta en orden
+   de memoria.
+6. **`gcc-pdp11-mov-solape.patch`**: cargar un valor de 32 o 64 bits en registros desde
+   memoria direccionada por el primero de ellos. Con `long *p` en R0, `return *p` salía
+   `mov (r0),r0` y `mov 02(r0),r1`: la palabra alta machacaba el puntero. Ahora se carga
+   antes la palabra baja.
 
-Los dos últimos rompían la división de 32 bits de libgcc. Además, la libgcc del destino no
+Los parches 2 y 3 rompían la división de 32 bits de libgcc. Además, la libgcc del destino no
 trae algunas rutinas que GCC llama sin EIS (`__mulhi3`, `__mulsi3`, `__divhi3`, `__modhi3`,
 `__xorhi3`, `__xorsi3`): están en la libc ([sw/c/lib/aritmetica.c](../sw/c/lib/aritmetica.c),
 [sw/c/lib/xor.s](../sw/c/lib/xor.s)).
@@ -134,8 +185,10 @@ trae algunas rutinas que GCC llama sin EIS (`__mulhi3`, `__mulsi3`, `__divhi3`, 
 ## 6. Pruebas
 
 `python sim/run.py gcc` ([sim/c_check.py](../sim/c_check.py)) compila, con y sin EIS:
-- un programa generado con unas 360 operaciones al azar de 16 y 32 bits, con y sin signo
-  (aritmética, desplazamientos, lógicas y comparaciones), con lo esperado calculado en Python;
+- un programa generado con unas 550 operaciones al azar de 8, 16 y 32 bits, con y sin signo
+  (aritmética, desplazamientos con cuenta variable y constante, lógicas, comparaciones,
+  pruebas de un bit y `long` leídos y escritos por puntero), con lo esperado calculado en
+  Python;
 - [sw/c/pruebas/libc.c](../sw/c/pruebas/libc.c): `printf`, `sprintf`, cadenas, `strtol`.
 
 Cada programa se ejecuta en el modelo ISA (sin EIS, en un modelo sin EIS) y en el core, en

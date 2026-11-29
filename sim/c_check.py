@@ -1,6 +1,7 @@
 """Programas en C (tools/cc.py, GCC pdp11-aout) en el modelo y en el core.
 
-gen(dir): genera sw/c/build/pruebas/aritmetica.c (operaciones de 16 y 32 bits,
+gen(dir): genera sw/c/build/pruebas/aritmetica.c (operaciones de 8, 16 y 32 bits
+y lecturas y escrituras de long por puntero,
 con y sin signo, con operandos al azar y resultados calculados aquí) y compila
 ella y sw/c/pruebas/*.c con EIS (-m40) y sin EIS (-m10). Cada programa
 autocomprobable va al testbench del core (prog_<k>.hex, sin dispositivos: la
@@ -25,7 +26,12 @@ from lockstep import compare  # noqa: E402
 PRUEBAS = os.path.join(ROOT, "sw", "c", "pruebas")
 GEN = os.path.join(ROOT, "sw", "c", "build", "pruebas")
 SEED = 1102
-N_OPS = 300
+N_OPS = 450
+
+
+def s8(v):
+    v &= 0xFF
+    return v - 0x100 if v & 0x80 else v
 
 
 def s16(v):
@@ -60,19 +66,35 @@ def gen_arith(path, seed=SEED, n=N_OPS):
              "static int f(long got, long want) { k++; if (got != want) {",
              '  printf("FALLO %d: %ld, esperado %ld\\n", k, got, want); return 1; } return 0; }',
              "int main(void) {"]
-    types = [("int", 16, True), ("unsigned", 16, False), ("long", 32, True), ("unsigned long", 32, False)]
+    types = [("int", 16, True), ("unsigned", 16, False), ("long", 32, True), ("unsigned long", 32, False),
+             ("signed char", 8, True), ("unsigned char", 8, False)]
+    sx = {8: s8, 16: s16, 32: s32}
     for _ in range(n):
         t, bits, signed = rnd.choice(types)
         mask = (1 << bits) - 1
         op = rnd.choice(["+", "-", "*", "/", "%", "<<", ">>", "&", "|", "^", "*", "/",
-                         "<", "<=", ">", ">=", "==", "!="])
-        a, b = edge(rnd, bits), edge(rnd, bits)
-        sa = (s16(a) if bits == 16 else s32(a)) if signed else a
-        sb = (s16(b) if bits == 16 else s32(b)) if signed else b
+                         "<", "<=", ">", ">=", "==", "!=", ">>k", "<<k", "bit"])
+        a, b = edge(rnd, bits) & mask, edge(rnd, bits) & mask
+        sa = sx[bits](a) if signed else a
+        sb = sx[bits](b) if signed else b
+        expr = None
         if op in ("/", "%"):
             if sb == 0 or (signed and sa == -(1 << (bits - 1)) and sb == -1):
                 sb = b = 7
             r = cdiv(sa, sb) if op == "/" else cmod(sa, sb)
+        elif op == "bit":                   # (a & (1 << k)) != 0, con k constante
+            kk = rnd.randrange(bits)
+            r = int(bool(a & (1 << kk)))
+            expr = f"(a & {1 << kk}{'L' if bits == 32 else ''}) != 0"
+        elif op in (">>k", "<<k"):          # cuenta constante
+            kk = rnd.randrange(bits)
+            if op == "<<k":
+                if signed and sa < 0:
+                    sa = a = a & (mask >> 1)
+                r = sa << kk
+            else:
+                r = (sa >> kk) if signed else (a >> kk)
+            expr = f"a {op[:2]} {kk}"
         elif op in ("<<", ">>"):
             sb = b = rnd.randrange(bits)
             if op == "<<":
@@ -86,23 +108,33 @@ def gen_arith(path, seed=SEED, n=N_OPS):
         elif op in ("<", "<=", ">", ">=", "==", "!="):
             if rnd.random() < 0.3:                                    # palabra alta igual
                 b = (a & ~0xFFFF & mask) | rnd.getrandbits(16) if bits == 32 else a
-                sb = (s16(b) if bits == 16 else s32(b)) if signed else b
+                sb = sx[bits](b) if signed else b
             r = int({"<": sa < sb, "<=": sa <= sb, ">": sa > sb, ">=": sa >= sb,
                      "==": sa == sb, "!=": sa != sb}[op])
         else:
             r = {"+": sa + sb, "-": sa - sb, "*": sa * sb, "&": a & b, "|": a | b, "^": a ^ b}[op]
         r &= mask
         if signed:
-            r = s16(r) if bits == 16 else s32(r)
+            r = sx[bits](r)
         suf = "L" if bits == 32 else ""
         uns = "U" if not signed else ""
         lit = lambda v: f"({t})({v}{uns}{suf})" if v >= 0 else f"({t})({v}{suf})"   # noqa: E731
+        if expr is None:
+            expr = f"a {op} b"
         lines.append(f"  {{ volatile {t} a = {lit(sa)}, b = {lit(sb)};"
-                     f" if (f((long)({t})(a {op} b), (long)({t}){lit(r)})) return k; }}")
+                     f" if (f((long)({t})({expr}), (long)({t}){lit(r)})) return k; }}")
     for _ in range(60):                                   # (long)int * int: MUL con 32 bits
         a, b = s16(edge(rnd, 16)), s16(edge(rnd, 16))
         lines.append(f"  {{ volatile int a = {a}, b = {b};"
                      f" if (f((long)a * b, {a * b}L)) return k; }}")
+    for _ in range(40):                                   # long por puntero: carga e índice, escritura
+        t = rnd.choice(["long", "unsigned long"])
+        v = rnd.getrandbits(32)
+        lit = f"({t})({s32(v)}L)" if t == "long" else f"({t})({v}UL)"
+        j = rnd.randrange(4)
+        lines.append(f"  {{ static {t} v[4]; {t} *volatile pp = v; v[{j}] = {lit};"
+                     f" if (f((long)pp[{j}], (long){lit})) return k;"
+                     f" pp[{3 - j}] = {lit}; if (f((long)v[{3 - j}], (long){lit})) return k; }}")
     lines += ['  printf("bien: %d operaciones\\n", k);', "  return 0;", "}"]
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", newline="\n") as f:
