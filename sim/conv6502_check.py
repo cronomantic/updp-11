@@ -637,6 +637,65 @@ def check_cfg():
     return errs
 
 
+PET_SRC = """
+; the PET support library (sw/include/conv6502/pet.s)
+CHROUT = $FFD2
+GETIN  = $FFE4
+start:  ldx #0
+@p:     lda msg,x
+        beq @k
+        jsr CHROUT
+        inx
+        bne @p
+@k:     jsr GETIN
+        beq @k
+        jsr CHROUT              ; the key, echoed
+        lda #$51                ; a ball, into the screen memory
+        sta $8000+120
+        lda #$D1                ; reversed
+        sta $8000+121
+        lda #$0C
+        sta $E84C               ; the graphics set
+        rts
+msg:    .byte 147, "HELLO", 13, 0
+"""
+
+
+def check_support_pet():
+    """--support on the Xyloni model: the screen, CHROUT, GETIN with the
+    keyboard, the jiffy clock and the return to sup_exit."""
+    import firmware_check as fc
+    import xyloni_model
+    d = tempfile.mkdtemp(prefix="conv6502_")
+    path = os.path.join(d, "pet.s")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(PET_SRC)
+    text = conv6502.convert(path, platform="pet", support=True)[0]
+    a = Assembler()
+    words, sym = a.run(text)
+    m = xyloni_model.Xyloni()
+    m.load(words, a.entry)
+    m.run_for(300000)
+    m.type_keys(fc.text("a"))
+    m.run_for(400000)
+    p = m.screen()
+    errs = []
+    want = {(2, k): 0x0A00 | ord(c) for k, c in enumerate("HELLO")}
+    want.update({(2, 5): 0x0A20, (3, 0): 0x0A41, (5, 0): 0x0A09, (5, 1): 0xA009})
+    for (r, c), v in want.items():
+        if p[r][c] != v:
+            errs.append(f"VGA row {r} column {c}: {p[r][c]:04X}, expected {v:04X}")
+    if m.mem[0x5000 + 0x8F] < 20:
+        errs.append("the jiffy clock does not go")
+    ex, pcs = sym["SUP_EXIT"], set()
+    for _ in range(30000):
+        m.tick()
+        pcs.add(m.r[7])
+    if not any(ex <= pc <= ex + 4 for pc in pcs):
+        errs.append("the program does not end in sup_exit")
+    return errs
+
+
 def check_selfmod():
     """A store into the code is marked (the translation cannot follow it)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -672,6 +731,9 @@ def check(seed=1, nrandom=40):
         ok = False
     for e in check_cfg():
         print(f"FAIL: conv6502 cfg: {e}")
+        ok = False
+    for e in check_support_pet():
+        print(f"FAIL: conv6502 support pet: {e}")
         ok = False
     for e in check_selfmod():
         print(f"FAIL: conv6502 selfmod: {e}")

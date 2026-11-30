@@ -1455,6 +1455,13 @@ FRONTENDS = {"ca65": Ca65, "dasm": Dasm, "beebasm": Beebasm}
 
 
 # ------------------------------------------------------------- the PDP-11
+# The support libraries (--support): the file and the routines it gives
+SUPPORT = {
+    "pet": ("conv6502/pet.s", {"sys_chrout", "sys_getin", "sys_chrin", "sys_stop",
+                               "hwrd6", "hwwr6"}),
+}
+
+
 class Translator:
     def __init__(self, stmts, sym, kinds, base, size, platform, source, code_org=0o1000,
                  entry=None):
@@ -1473,6 +1480,8 @@ class Translator:
         self.sys_used = {}
         self.hw_used = False
         self.notes = []
+        self.support = False            # --support: the platform's library
+        self.todo = {}                  # system calls left to the programmer
         self.sym_notes = {}             # constant -> its comment (from the front-end)
         self.tail_notes = []            # comments after the last statement
 
@@ -1709,13 +1718,24 @@ class Translator:
         self.emit("")
         self.emit(f"        . = {self.code_org:o}")
         entry = self.entry_index()
-        self.emit("start6: mov #B6+0x1FF, s6      ; S = $FF")
+        if self.support:
+            self.emit("start6: mov #1000, sp")
+            self.ins_line("jsr pc, sup_init", f"(the support: {SUPPORT[self.platform][0]})")
+            self.ins_line("mov #B6+0x1FF, s6", "S = $FF")
+        else:
+            self.emit("start6: mov #B6+0x1FF, s6      ; S = $FF")
         for r in ("r0", "r1", "r2", "r3", "r4"):
             self.ins_line(f"clr {r}")
         self.ins_line("clr v6")
         self.ins_line("clr i6")
         self.ins_line("clr d6")
-        self.ins_line(f"jmp {self.code_label(entry)}")
+        if self.support:                        # called as from BASIC: its RTS ends
+            self.used_helpers |= {"call6", "rts6"}
+            self.ins_line("jsr r5, call6")
+            self.ins_line(f".word {self.code_label(entry)}")
+            self.ins_line("jmp sup_exit")
+        else:
+            self.ins_line(f"jmp {self.code_label(entry)}")
         self.emit("")
         self.nz, self.nzcc = "r3", False
         self.local = 0
@@ -2199,6 +2219,11 @@ class Translator:
         self.sys_used[label] = (v, name)
         return label, name
 
+    def sys_comment(self, label, name, v):
+        if self.support and label in SUPPORT[self.platform][1]:
+            return f"{name} (${v:04X}): {os.path.basename(SUPPORT[self.platform][0])}"
+        return f"*** {name} (${v:04X}): system"
+
     def op_jmp(self, s, live):
         if s.mode == "ind":
             self.used_helpers.add("jmpi6")
@@ -2219,7 +2244,7 @@ class Translator:
             self.ins_line(f"jbr {self.code_label(k)}")
             return
         label, name = self.system(s.value)
-        self.ins_line(f"jsr pc, {label}", f"*** {name} (${s.value:04X}): system")
+        self.ins_line(f"jsr pc, {label}", self.sys_comment(label, name, s.value))
         self.used_helpers.add("rts6")
         self.ins_line("jmp rts6")
 
@@ -2233,7 +2258,7 @@ class Translator:
             self.nz, self.nzcc = "r3", False
             return
         label, name = self.system(s.value)
-        self.ins_line(f"jsr pc, {label}", f"*** {name} (${s.value:04X}): system")
+        self.ins_line(f"jsr pc, {label}", self.sys_comment(label, name, s.value))
         self.nz, self.nzcc = "r3", False
 
     def op_rts(self, s, live):
@@ -2476,20 +2501,27 @@ jmpi6:  mov r4, -(sp)
                     self.ins_line(f".word {self.hexv(s.addr)}, {self.code_label(k)}")
             self.ins_line(".word 0")
             self.emit("")
-        if self.sys_used or self.hw_used:
+        given = SUPPORT[self.platform][1] if self.support else set()
+        if self.support:
+            self.emit(f"        .include \"{SUPPORT[self.platform][0]}\"")
+            self.emit("")
+        todo = {k: v for k, v in self.sys_used.items() if k not in given}
+        self.todo = todo
+        if todo or (self.hw_used and "hwrd6" not in given):
             self.emit("; ------------------------------------------- *** to be written by hand")
-        for label, (v, name) in sorted(self.sys_used.items()):
+        for label, (v, name) in sorted(todo.items()):
             where = f"${v:04X} " if v else ""
             self.emit(f"{label}:" + " " * max(1, 24 - len(label)) +
                       f"; *** {where}{name}: A = R0, X = R1, Y = R2; flags R3, R4")
             self.ins_line("halt")
             self.ins_line("rts pc")
-        if self.hw_used:
+        if self.hw_used and "hwrd6" not in given:
             self.emit("hwrd6:                          ; *** read the 6502 address R5 -> R5")
             self.ins_line("clr r5")
             self.ins_line("rts pc")
             self.emit("hwwr6:                          ; *** write hwv6 at the 6502 address R5")
             self.ins_line("rts pc")
+        if self.hw_used or self.support:
             self.emit("hwv6:   .word 0")
         self.emit("s6:     .word 0")
         self.emit("v6:     .word 0")
@@ -2533,7 +2565,7 @@ jmpi6:  mov r4, -(sp)
 
 # ------------------------------------------------------------------ command
 def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, segs=None,
-            include=(), code_org=0o1000, entry=None, dialect="ca65", cfg=None):
+            include=(), code_org=0o1000, entry=None, dialect="ca65", cfg=None, support=False):
     """-> (asm11 source, the 6502 statements, the symbols, the translator)."""
     p = PLATFORMS[platform]
     fe = FRONTENDS[dialect](include, segs, org, zp, cfg)
@@ -2544,6 +2576,9 @@ def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, se
     t = Translator(stmts, fe.sym, fe.kinds, base if base is not None else p["base"],
                    size if size is not None else p["size"], platform, path, code_org, e)
     t.sym_notes, t.tail_notes = fe.sym_notes, fe.pending_notes
+    if support and platform not in SUPPORT:
+        raise ConvError(f"there is no support library for --platform {platform} (yet)")
+    t.support = support
     return t.translate(), stmts, fe.sym, t
 
 
@@ -2568,6 +2603,8 @@ def main():
     ap.add_argument("--zp", type=num, default=0x00, help="start of the zero page segment")
     ap.add_argument("--seg", action="append", default=[], help="NAME=address of a segment")
     ap.add_argument("--cfg", help="an ld65 configuration that places the segments (ca65)")
+    ap.add_argument("--support", action="store_true",
+                    help="include the platform's support library (screen, system calls)")
     ap.add_argument("--code", type=num, default=0o1000, help="origin of the PDP-11 code")
     ap.add_argument("--entry", help="entry label or address (default: the first instruction)")
     ap.add_argument("-I", dest="include", action="append", default=[])
@@ -2581,14 +2618,15 @@ def main():
         entry = num(o.entry) if o.entry[0] in "$0123456789" else o.entry
     try:
         text, _, _, t = convert(o.source, o.platform, o.base, o.size, o.org, o.zp, segs,
-                                o.include, o.code, entry, o.dialect, o.cfg)
+                                o.include, o.code, entry, o.dialect, o.cfg, o.support)
     except ConvError as e:
         sys.exit(f"{o.source}:\n{e}")
     out = o.output or os.path.splitext(o.source)[0] + "11.s"
     with open(out, "w", encoding="utf-8") as f:
         f.write(text)
-    print(f"{out}: {len(t.ins)} instructions; {len(t.sys_used)} system calls to write"
-          + (", hardware accesses" if t.hw_used else "")
+    hw = t.hw_used and not (t.support and "hwrd6" in SUPPORT[t.platform][1])
+    print(f"{out}: {len(t.ins)} instructions; {len(t.todo)} system calls to write"
+          + (", hardware accesses to write" if hw else "")
           + (f"; not translated: {', '.join(t.notes)}" if t.notes else ""))
 
 
