@@ -9,7 +9,7 @@ C64): numbered lines, English keywords and messages, and full-screen editing.
 
 ```
 uPDP-11 BASIC
-38736 BYTES FREE
+38728 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
