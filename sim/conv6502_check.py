@@ -695,14 +695,15 @@ old:    .word 0
 """
 
 
-def run_pet(src, keys=b"", steps=(300000, 400000)):
-    """A PET program with --support on the Xyloni model -> (model, symbols, 6502 symbols)."""
+def run_pet(src, keys=b"", steps=(300000, 400000), platform="pet", dialect="ca65"):
+    """A program with --support on the Xyloni model -> (model, symbols, 6502 symbols)."""
     import xyloni_model
     d = tempfile.mkdtemp(prefix="conv6502_")
-    path = os.path.join(d, "pet.s")
+    path = os.path.join(d, "prog.s")
     with open(path, "w", encoding="utf-8") as f:
         f.write(src)
-    text, _, sym6, _ = conv6502.convert(path, platform="pet", support=True)
+    text, _, sym6, _ = conv6502.convert(path, platform=platform, support=True,
+                                        dialect=dialect)
     a = Assembler()
     words, sym = a.run(text)
     m = xyloni_model.Xyloni()
@@ -768,6 +769,81 @@ def check_support_kbd():
         errs.append(f"row 9 with no key: {m.mem[0x5000 + 0x10]:02X}")
     if not ends_in_exit(m, sym):
         errs.append("the program does not end in sup_exit")
+    return errs
+
+
+BBC_SRC = r"""
+\ the BBC support library (sw/include/conv6502/bbc.s)
+oswrch = &FFEE
+osbyte = &FFF4
+osword = &FFF1
+ORG &1900
+.start
+    LDA #22 : JSR oswrch : LDA #7 : JSR oswrch      \ MODE 7
+    LDX #0
+.loop LDA msg,X : BEQ done : JSR oswrch : INX : BNE loop
+.done
+    LDA #19 : JSR osbyte                            \ the vertical sync
+    LDA #&81 : STA &7C00+80                         \ red
+    LDA #ASC("R") : STA &7C00+81
+    LDA #&92 : STA &7C00+82                         \ green graphics
+    LDA #&7F : STA &7C00+83
+    LDA #&35 : STA &7C00+84
+.wk LDA #129 : LDX #(-98 AND &FF) : LDY #&FF : JSR osbyte : CPX #&FF : BNE wk
+    LDA #ASC("Z") : JSR oswrch                      \ INKEY-98 is Z
+    LDX #LO(snd) : LDY #HI(snd) : LDA #7 : JSR osword
+    RTS
+.msg EQUS "HELLO", 13, 10, 0
+.snd EQUW 1, -15, 89, 20
+SAVE "T", start, P%
+"""
+
+BBC_EV_SRC = r"""
+\ the vertical sync event, the system VIA and its keyboard
+osbyte = &FFF4
+evntv = &220
+ORG &1900
+.start
+    LDA #LO(event) : STA evntv : LDA #HI(event) : STA evntv+1
+    LDA #14 : LDX #4 : JSR osbyte                   \ the event on
+.w  LDA count : CMP #5 : BCC w
+    LDA #13 : LDX #4 : JSR osbyte                   \ and off
+    LDA #2 : STA &FE4D                              \ CA1: the vertical sync
+.v  LDA &FE4D : AND #2 : BEQ v
+    LDA #&61 : STA &FE4F                            \ the Z key, at the VIA
+.k  LDA &FE4F : BPL k
+    LDA #1 : STA &70
+    RTS
+.event INC count : RTS
+.count EQUB 0
+SAVE "E", start, P%
+"""
+
+
+def check_support_bbc():
+    """--support for the BBC on the Xyloni model: mode 7, OSWRCH, INKEY, SOUND,
+    the vertical sync event and the system VIA."""
+    import firmware_check as fc
+    errs = []
+    m, sym, _ = run_pet(BBC_SRC, keys=fc.text("z"), platform="bbc", dialect="beebasm")
+    p = m.screen()
+    want = {(2, k): 0x0F00 | ord(c) for k, c in enumerate("HELLO")}
+    want.update({(3, 0): 0x0F5A, (4, 0): 0x0F20, (4, 1): 0x0C52, (4, 2): 0x0C20,
+                 (4, 3): 0x0AFF, (4, 4): 0x0AD5, (4, 5): 0x0AC0})
+    for (r, c), v in want.items():
+        if p[r][c] != v:
+            errs.append(f"VGA row {r} column {c}: {p[r][c]:04X}, expected {v:04X}")
+    if (3550, 15) not in [(f, v) for _, f, v in m.sounds]:
+        errs.append(f"SOUND: {m.sounds[-3:]}")
+    if not ends_in_exit(m, sym):
+        errs.append("the program does not end in sup_exit")
+    m, sym, sym6 = run_pet(BBC_EV_SRC, keys=fc.text("z"), platform="bbc", dialect="beebasm")
+    if m.mem[0x6000 + sym6["count"]] < 5:
+        errs.append(f"the event ran {m.mem[0x6000 + sym6['count']]} times")
+    if m.mem[0x6000 + 0x70] != 1:
+        errs.append("the system VIA: the vertical sync or the Z key not seen")
+    if not ends_in_exit(m, sym):
+        errs.append("the event program does not end in sup_exit")
     return errs
 
 
@@ -850,6 +926,9 @@ def check(seed=1, nrandom=40):
         ok = False
     for e in check_support_kbd():
         print(f"FAIL: conv6502 support keyboard: {e}")
+        ok = False
+    for e in check_support_bbc():
+        print(f"FAIL: conv6502 support bbc: {e}")
         ok = False
     for e in check_selfmod():
         print(f"FAIL: conv6502 selfmod: {e}")

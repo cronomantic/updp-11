@@ -1459,6 +1459,8 @@ FRONTENDS = {"ca65": Ca65, "dasm": Dasm, "beebasm": Beebasm}
 SUPPORT = {
     "pet": ("conv6502/pet.s", {"sys_chrout", "sys_getin", "sys_chrin", "sys_stop",
                                "sys_e455", "sys_e62e", "sys_e685", "hwrd6", "hwwr6"}),
+    "bbc": ("conv6502/bbc.s", {"sys_oswrch", "sys_osasci", "sys_osnewl", "sys_osrdch",
+                               "sys_osbyte", "sys_osword", "sys_oscli", "hwrd6", "hwwr6"}),
 }
 
 
