@@ -19,9 +19,9 @@ The 6502 machine on the PDP-11
   The flags are only computed where something may read them (a liveness
   analysis over the program), so CMP + BNE is a CMPB and a branch.
 
-Not translated (each is marked in the output): decimal mode (SED), code that
-modifies itself, timing loops counted in cycles, and code that reads the return
-address on the stack as data. JSR and RTS keep the 6502 stack, so PHA/PLA
+Not translated: code that modifies itself (marked in the output), timing loops
+counted in cycles, and code that reads the return address on the stack as data.
+Decimal mode, the zero page wrap and the JMP ($xxFF) bug are as on the 6502. JSR and RTS keep the 6502 stack, so PHA/PLA
 around them and TSX/TXS work.
 """
 import argparse
@@ -1408,6 +1408,20 @@ class Translator:
                 self.targets.add(self.by_addr[s.addr])
         self.targets.add(self.entry_index())
         self.uses_v = any(s.op in ("BVC", "BVS", "PHP", "BRK") for s in self.ins)
+        self.uses_d = any(s.op == "SED" for s in self.ins)
+        # the code bytes go to the 6502 memory too if the program reads or writes them
+        self.selfmod = set()
+        code = [(a, b) for a, b in self.code_ranges]
+
+        def in_code(v):
+            return any(a <= v < b for a, b in code)
+        self.code_in_memory = False
+        for k, s in enumerate(self.ins):
+            if s.mode in ("zp", "abs", "absx", "absy") and s.op not in ("JMP", "JSR") \
+                    and in_code(s.value):
+                self.code_in_memory = True
+                if s.op in ("STA", "STX", "STY", "INC", "DEC", "ASL", "LSR", "ROL", "ROR"):
+                    self.selfmod.add(k)
         self.liveness()
 
     def target(self, s):
@@ -1507,7 +1521,7 @@ class Translator:
         return self.hexv((s.value + delta) & 0xFFFF)
 
     def is_hw(self, s):
-        return s.mode in ("zp", "abs", "zpx", "absx", "zpy", "absy") and s.value >= self.size
+        return s.mode in ("abs", "absx", "absy") and s.value >= self.size
 
     def mem(self, s, delta=0):
         """Setup lines and the operand for the memory byte of s."""
@@ -1515,9 +1529,12 @@ class Translator:
         m = s.mode
         if m in ("zp", "abs"):
             return [], f"@#B6+{a}"
-        if m in ("zpx", "absx"):
+        if m in ("zpx", "zpy"):                 # (zp + index) & $FF, as the 6502
+            r = "r1" if m == "zpx" else "r2"
+            return [f"mov {r}, r5", f"add #{a}, r5", "bic #177400, r5"], "B6(r5)"
+        if m == "absx":
             return [], f"B6+{a}(r1)"
-        if m in ("zpy", "absy"):
+        if m == "absy":
             return [], f"B6+{a}(r2)"
         if m == "izx":
             return ["clr r5", f"bisb B6+{self.addr_text(s, 1) if not s.render else a + '+1'}(r1), r5",
@@ -1570,7 +1587,7 @@ class Translator:
                   f"(platform {self.platform})")
         self.emit("; Every 6502 instruction is a comment followed by its PDP-11 code.")
         self.emit("; R0 = A, R1 = X, R2 = Y, R3 = N and Z, R4 = C, R5 scratch;")
-        self.emit("; v6 = V, i6 = I, s6 = the next free byte of the 6502 stack.")
+        self.emit("; v6 = V, i6 = I, d6 = D, s6 = the next free byte of the 6502 stack.")
         self.emit("; Lines with *** need a hand: system calls and hardware.")
         self.emit("")
         self.emit(f"B6 = {self.hexv(self.base)}                   ; the 6502 memory "
@@ -1596,6 +1613,7 @@ class Translator:
             self.ins_line(f"clr {r}")
         self.ins_line("clr v6")
         self.ins_line("clr i6")
+        self.ins_line("clr d6")
         self.ins_line(f"jmp {self.code_label(entry)}")
         self.emit("")
         self.nz, self.nzcc = "r3", False
@@ -1659,6 +1677,10 @@ class Translator:
                 (k + 1) not in self.targets and "NZ" not in self.live_out[k + 1] and
                 nxt.addr == s.addr + len(s.code))
         self.fast = fast
+        if k in self.selfmod:
+            self.emit(f"        ; *** it writes into the code (${s.value:04X}): "
+                      "the translation does not change")
+            self.notes.append(f"{s.where}: {s.op} into the code (${s.value:04X})")
         getattr(self, "op_" + s.op.lower(), self.op_generic)(s, live)
         # N and Z into R3 when someone may read them later
         if "NZ" in self.reads_writes(s)[1] and "NZ" in live and not fast and self.nz != "r3":
@@ -1849,6 +1871,11 @@ class Translator:
     # ---- arithmetic
     def op_adc(self, s, live):
         self.operand_r5(s)
+        if self.uses_d:                         # binary or decimal, by D (adc6)
+            self.used_helpers.add("adc6")
+            self.ins_line("jsr pc, adc6")
+            self.set_nz("r0", False)
+            return
         v = "V" in live
         if v:
             self.ins_line("mov r0, -(sp)")      # A, for V
@@ -1870,6 +1897,11 @@ class Translator:
 
     def op_sbc(self, s, live):
         self.operand_r5(s)
+        if self.uses_d:
+            self.used_helpers.add("sbc6")
+            self.ins_line("jsr pc, sbc6")
+            self.set_nz("r0", False)
+            return
         v = "V" in live
         if v:
             self.ins_line("mov r0, -(sp)")      # A, for V
@@ -1996,11 +2028,11 @@ class Translator:
             self.ins_line("clr v6")
 
     def op_cld(self, s, live):
-        pass
+        if self.uses_d:
+            self.ins_line("clr d6")
 
     def op_sed(self, s, live):
-        self.ins_line("halt", "*** SED: decimal mode is not translated")
-        self.notes.append(f"{s.where}: SED (decimal mode)")
+        self.ins_line("mov #10, d6")
 
     def op_cli(self, s, live):
         self.ins_line("clr i6", "(only the flag: interrupts are not translated)")
@@ -2071,6 +2103,10 @@ class Translator:
             self.used_helpers.add("jmpi6")
             a = self.addr_text(s)
             a1 = (a + "+1") if s.render else self.hexv(s.value + 1)
+            if s.value & 0xFF == 0xFF:          # the 6502 bug: the high byte from $xx00
+                a1 = self.hexv(s.value & 0xFF00)
+                self.emit("        ; (the pointer ends a page: the 6502 reads its high byte"
+                          f" from ${s.value & 0xFF00:04X})")
             self.ins_line("clr r5")
             self.ins_line(f"bisb @#B6+{a1}, r5")
             self.ins_line("swab r5")
@@ -2153,6 +2189,7 @@ php6:   mov #60, r5             ; bits 5 and 4
         bpl 4$
         bis #200, r5
 4$:     bis i6, r5              ; I
+        bis d6, r5              ; D
         movb r5, @s6
         dec s6
         rts pc""",
@@ -2166,6 +2203,8 @@ plp6:   inc s6
         bic #177677, v6         ; V
         mov r5, i6
         bic #177773, i6         ; I
+        mov r5, d6
+        bic #177767, d6         ; D
         mov #1, r3              ; Z: a low byte of 0
         bit #2, r5
         beq 1$
@@ -2174,6 +2213,135 @@ plp6:   inc s6
         bpl 2$
         bis #100000, r3
 2$:     rts pc""",
+        "adc6": """; ADC with D (R5 = the operand): binary, or decimal as the NMOS 6502 (the
+; result and C; N and Z from the result)
+adc6:   tst d6
+        bne 10$
+        mov r0, -(sp)           ; binary: A, for V
+        add r4, r0
+        add r5, r0
+        mov r0, r4
+        swab r4
+        bic #177776, r4         ; C
+        xor r0, (sp)            ; V = (A ^ result) & (M ^ result) & 80
+        xor r0, r5
+        com r5
+        bic r5, (sp)
+        mov (sp)+, v6
+        bic #177577, v6
+        bic #177400, r0
+        rts pc
+10$:    mov r1, -(sp)           ; decimal
+        mov r2, -(sp)
+        mov r0, r1              ; low digit: A + M + C, + 6 over 9
+        bic #177760, r1
+        mov r5, r2
+        bic #177760, r2
+        add r2, r1
+        add r4, r1
+        cmp r1, #9.
+        blos 11$
+        add #6, r1
+11$:    mov r0, r2              ; high digit, + 1 if the low one carried
+        asr r2
+        asr r2
+        asr r2
+        asr r2
+        mov r5, r4
+        asr r4
+        asr r4
+        asr r4
+        asr r4
+        add r4, r2
+        cmp r1, #15.
+        blos 12$
+        inc r2
+12$:    clr v6
+        cmp r2, #9.
+        blos 13$
+        add #6, r2
+13$:    clr r4                  ; C: a third digit
+        cmp r2, #15.
+        blos 14$
+        inc r4
+14$:    asl r2
+        asl r2
+        asl r2
+        asl r2
+        bic #177760, r1
+        bis r1, r2
+        bic #177400, r2
+        mov r2, r0
+        mov (sp)+, r2
+        mov (sp)+, r1
+        rts pc""",
+        "sbc6": """; SBC with D (R5 = the operand): binary, or decimal as the NMOS 6502
+sbc6:   tst d6
+        bne 10$
+        mov r0, -(sp)           ; binary: A, for V
+        sub r5, r0
+        add r4, r0
+        dec r0
+        mov r0, r4              ; C = no borrow
+        swab r4
+        com r4
+        bic #177776, r4
+        mov (sp), v6            ; V = (A ^ M) & (A ^ result) & 80
+        xor r0, v6
+        xor r5, (sp)
+        com (sp)
+        bic (sp)+, v6
+        bic #177577, v6
+        bic #177400, r0
+        rts pc
+10$:    mov r1, -(sp)           ; decimal
+        mov r2, -(sp)
+        mov r0, r1              ; C as in binary
+        sub r5, r1
+        add r4, r1
+        dec r1
+        mov r1, -(sp)
+        mov r0, r1              ; low digit: A - M - 1 + C
+        bic #177760, r1
+        mov r5, r2
+        bic #177760, r2
+        sub r2, r1
+        add r4, r1
+        dec r1
+        mov r0, r2              ; high digit
+        asr r2
+        asr r2
+        asr r2
+        asr r2
+        mov r5, r4
+        asr r4
+        asr r4
+        asr r4
+        asr r4
+        sub r4, r2
+        tst r1
+        bge 11$
+        sub #6, r1              ; the low digit borrowed
+        dec r2
+11$:    tst r2
+        bge 12$
+        sub #6, r2
+12$:    asl r2
+        asl r2
+        asl r2
+        asl r2
+        bic #177760, r1
+        bis r1, r2
+        bic #177400, r2
+        mov r2, r0
+        clr v6
+        clr r4
+        tst (sp)+               ; (the binary result: C if not negative)
+        bmi 13$
+        inc r4
+13$:    mov (sp)+, r2
+        mov (sp)+, r1
+        rts pc""",
         "rti6": """; RTI: the flags, then the return address (not + 1)
 rti6:   jsr pc, plp6
         jmp rts6""",
@@ -2196,7 +2364,7 @@ jmpi6:  mov r4, -(sp)
         if "rti6" in self.used_helpers:
             self.used_helpers |= {"plp6", "rts6"}
         self.emit("; ---------------------------------------------------------- helpers")
-        for h in ("call6", "rts6", "php6", "plp6", "rti6", "jmpi6"):
+        for h in ("call6", "rts6", "php6", "plp6", "rti6", "jmpi6", "adc6", "sbc6"):
             if h in self.used_helpers:
                 self.emit(self.HELPERS[h])
                 self.emit("")
@@ -2225,13 +2393,23 @@ jmpi6:  mov r4, -(sp)
         self.emit("s6:     .word 0")
         self.emit("v6:     .word 0")
         self.emit("i6:     .word 0                 ; I (bit 2), for PHP and PLP")
+        self.emit("d6:     .word 0                 ; D (bit 3): decimal ADC and SBC")
 
     # ---------------------------------------------------------- data
     def data(self):
         self.emit("")
         self.emit("; ---------------------------------------------------------- the 6502 memory")
         pc = None
+        if self.code_in_memory:
+            self.emit("; (the program reads or writes its own code: the 6502 code bytes"
+                      " are here too)")
         for s in self.stmts:
+            if s.kind == "ins" and self.code_in_memory:
+                if pc != s.addr:
+                    self.emit(f"        . = B6+{self.hexv(s.addr)}")
+                self.ins_line(".byte " + ", ".join(f"0x{x:02X}" for x in s.code), s.text)
+                pc = s.addr + len(s.code)
+                continue
             if s.kind != "data" or not s.data:
                 continue
             if s.addr + len(s.data) > self.size:

@@ -295,6 +295,85 @@ tab:    .byte $10, $40, $41, $FF, $00
         brk
 tab:    .byte $5A, 0
 """,
+    "decimal": """
+        sed
+        clc
+        lda #$19
+        adc #$28
+        sta $10
+        lda #$99
+        adc #$01
+        sta $11
+        lda #$00
+        adc #$00
+        sta $12
+        sec
+        lda #$50
+        sbc #$25
+        sta $13
+        lda #$10
+        sbc #$01
+        sta $14
+        clc
+        lda #$00
+        sbc #$01
+        sta $15
+        lda #0
+        rol a
+        sta $16
+        cld
+        clc
+        lda #$45
+        adc #$45
+        sta $17
+        sed
+        clc
+        lda #1
+        php
+        pla
+        sta $18
+        cld
+        lda #1
+        clc
+        brk
+""",
+    "zp_wrap": """
+        lda #$AB
+        sta $00
+        lda #$CD
+        sta $7F
+        ldx #$FF
+        lda $01,x
+        sta $10
+        ldy #$80
+        ldx $FF,y
+        stx $11
+        ldx #$F0
+        lda #$EE
+        sta $20,x
+        inc $20,x
+        brk
+""",
+    "jmp_bug": """
+        lda #<target
+        sta $02FF
+        lda #>target
+        sta $0200
+        lda #0
+        sta $0300
+        jmp ($02FF)
+        brk
+target: lda #$77
+        sta $10
+        brk
+""",
+    "code_read": """
+        lda patch+1
+        sta $10
+patch:  lda #$12
+        sta $11
+        brk
+""",
     "jump_table": """
         ldx #2
         lda vec,x
@@ -482,6 +561,28 @@ ORG &0400
 }
 
 
+# The values that show each fix (the comparison alone would also pass a
+# front-end that read the source wrong)
+EXPECT = {"decimal": {0x10: 0x47, 0x11: 0x00, 0x12: 0x01, 0x13: 0x25, 0x14: 0x09, 0x15: 0x98,
+                      0x16: 0x00, 0x17: 0x8A},
+          "zp_wrap": {0x10: 0xEF, 0x11: 0xCD},
+          "jmp_bug": {0x10: 0x77},
+          "code_read": {0x10: 0x12, 0x11: 0x12}}
+
+
+def check_selfmod():
+    """A store into the code is marked (the translation cannot follow it)."""
+    d = tempfile.mkdtemp(prefix="conv6502_")
+    path = os.path.join(d, "m.s")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("        lda #$34\n        sta patch+1\npatch:  lda #$12\n        brk\n")
+    text, _, _, t = conv6502.convert(path)
+    errs = []
+    if "*** it writes into the code ($0406)" not in text or not t.notes:
+        errs.append("a store into the code is not marked")
+    return errs
+
+
 def check_comments():
     errs = []
     for dialect, (src, want) in COMMENTS.items():
@@ -502,9 +603,12 @@ def check(seed=1, nrandom=40):
     for e in check_comments():
         print(f"FAIL: conv6502 comments: {e}")
         ok = False
+    for e in check_selfmod():
+        print(f"FAIL: conv6502 selfmod: {e}")
+        ok = False
     for name, src in PROGRAMS.items():
         try:
-            errs = run_both(src, name)
+            errs = run_both(src, name, expect=EXPECT.get(name))
         except Exception as e:                  # noqa: BLE001
             errs = [f"{type(e).__name__}: {e}"]
         for e in errs:
