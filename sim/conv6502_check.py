@@ -661,6 +661,116 @@ msg:    .byte 147, "HELLO", 13, 0
 """
 
 
+PET_IRQ_SRC = """
+CINV = $0090
+start:  sei
+        lda CINV
+        sta old
+        lda CINV+1
+        sta old+1
+        lda #<irq
+        sta CINV
+        lda #>irq
+        sta CINV+1
+        cli
+        ldx #$33                ; X must survive the interrupts
+wait:   lda count
+        cmp #5
+        bcc wait
+        sei
+        lda old                 ; the vector back
+        sta CINV
+        lda old+1
+        sta CINV+1
+        cli
+        stx $11
+        lda #$51
+        sta $8000
+        rts
+irq:    inc count               ; the program's interrupt routine
+        lda #$EE                ; (A comes back from the stack)
+        jmp (old)
+count:  .byte 0
+old:    .word 0
+"""
+
+
+def run_pet(src, keys=b"", steps=(300000, 400000)):
+    """A PET program with --support on the Xyloni model -> (model, symbols, 6502 symbols)."""
+    import xyloni_model
+    d = tempfile.mkdtemp(prefix="conv6502_")
+    path = os.path.join(d, "pet.s")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(src)
+    text, _, sym6, _ = conv6502.convert(path, platform="pet", support=True)
+    a = Assembler()
+    words, sym = a.run(text)
+    m = xyloni_model.Xyloni()
+    m.load(words, a.entry)
+    m.run_for(steps[0])
+    if keys:
+        m.type_keys(keys)
+    m.run_for(steps[1])
+    return m, sym, sym6
+
+
+def ends_in_exit(m, sym):
+    ex, pcs = sym["SUP_EXIT"], set()
+    for _ in range(30000):
+        m.tick()
+        pcs.add(m.r[7])
+    return any(ex <= pc <= ex + 4 for pc in pcs)
+
+
+def check_support_irq():
+    """The program's interrupt routine (CINV), chained with JMP (old)."""
+    m, sym, sym6 = run_pet(PET_IRQ_SRC)
+    errs = []
+    if m.mem[0x5000 + sym6["count"]] < 5:
+        errs.append(f"the routine ran {m.mem[0x5000 + sym6['count']]} times")
+    if m.mem[0x5000 + 0x11] != 0x33:
+        errs.append(f"X after the interrupts: {m.mem[0x5000 + 0x11]:02X}")
+    if m.screen()[2][0] != 0x0A09:
+        errs.append("no ball at the end")
+    if not ends_in_exit(m, sym):
+        errs.append("the program does not end in sup_exit")
+    return errs
+
+
+PET_KBD_SRC = """
+; the keyboard read through the PIA matrix, as games do
+start:  lda #4                  ; row 4
+        sta $E810
+        lda $E812
+        and #$01                ; A: row 4, bit 0 (0 = pressed)
+        bne start
+        lda #$01                ; A, into the screen
+        sta $8000
+@up:    lda $E812               ; until it is released
+        and #$01
+        beq @up
+        lda #9                  ; row 9: STOP is bit 4
+        sta $E810
+        lda $E812
+        sta $10
+        rts
+"""
+
+
+def check_support_kbd():
+    """The PET keyboard matrix from the PS/2 keys."""
+    import firmware_check as fc
+    m, sym, _ = run_pet(PET_KBD_SRC, keys=fc.text("a"))
+    errs = []
+    if m.screen()[2][0] != 0x0A01 | 0x40:
+        errs.append(f"the A pressed was not seen: {m.screen()[2][0]:04X}")
+    if m.mem[0x5000 + 0x10] != 0xFF:
+        errs.append(f"row 9 with no key: {m.mem[0x5000 + 0x10]:02X}")
+    if not ends_in_exit(m, sym):
+        errs.append("the program does not end in sup_exit")
+    return errs
+
+
 def check_support_pet():
     """--support on the Xyloni model: the screen, CHROUT, GETIN with the
     keyboard, the jiffy clock and the return to sup_exit."""
@@ -734,6 +844,12 @@ def check(seed=1, nrandom=40):
         ok = False
     for e in check_support_pet():
         print(f"FAIL: conv6502 support pet: {e}")
+        ok = False
+    for e in check_support_irq():
+        print(f"FAIL: conv6502 support irq: {e}")
+        ok = False
+    for e in check_support_kbd():
+        print(f"FAIL: conv6502 support keyboard: {e}")
         ok = False
     for e in check_selfmod():
         print(f"FAIL: conv6502 selfmod: {e}")

@@ -1458,7 +1458,7 @@ FRONTENDS = {"ca65": Ca65, "dasm": Dasm, "beebasm": Beebasm}
 # The support libraries (--support): the file and the routines it gives
 SUPPORT = {
     "pet": ("conv6502/pet.s", {"sys_chrout", "sys_getin", "sys_chrin", "sys_stop",
-                               "hwrd6", "hwwr6"}),
+                               "sys_e455", "sys_e62e", "sys_e685", "hwrd6", "hwwr6"}),
 }
 
 
@@ -1730,7 +1730,7 @@ class Translator:
         self.ins_line("clr i6")
         self.ins_line("clr d6")
         if self.support:                        # called as from BASIC: its RTS ends
-            self.used_helpers |= {"call6", "rts6"}
+            self.used_helpers |= {"call6", "rts6", "jmpi6", "rti6", "plp6", "php6"}
             self.ins_line("jsr r5, call6")
             self.ins_line(f".word {self.code_label(entry)}")
             self.ins_line("jmp sup_exit")
@@ -2492,7 +2492,13 @@ jmpi6:  mov r4, -(sp)
         self.emit("; ---------------------------------------------------------- helpers")
         for h in ("call6", "rts6", "php6", "plp6", "rti6", "jmpi6", "adc6", "sbc6"):
             if h in self.used_helpers:
-                self.emit(self.HELPERS[h])
+                text = self.HELPERS[h]
+                if h == "jmpi6" and self.support:   # the library knows a few more
+                    text = text.replace("3$:     halt                    ; *** JMP to an "
+                                        "address with no translated code (R5)",
+                                        "3$:     mov (sp)+, r4\n        jmp sup_jmpx"
+                                        "              ; (the support library)")
+                self.emit(text)
                 self.emit("")
         if "jmpi6" in self.used_helpers:
             self.emit("ctab6:                          ; 6502 address, PDP-11 code")

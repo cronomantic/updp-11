@@ -68,7 +68,10 @@ u gives ü, and followed by a space they give ' and ". Esc or Ctrl+C are not rea
 they set a flag (`EMT E_BREAK`). The tables come from [tools/keyboard.py](../tools/keyboard.py)
 (`sw/firmware/keymaps.s`).
 
-Listen-only: it does not turn on the keyboard LEDs (not even Caps Lock's).
+Listen-only: it does not turn on the keyboard LEDs (not even Caps Lock's). If `kb_hook` is not 0,
+the interrupt calls it with every key code (R0, before it is translated; `kb_prefix` bit 0 for
+an E0 code, bit 1 for a release): the PET support library of the 6502 converter builds the
+keyboard matrix with it ([conv6502.md](conv6502.md) §8).
 
 ## 4. Editor
 

@@ -6,15 +6,20 @@
 ;   - the screen: the VBL interrupt copies the 1,000 bytes at $8000 (screen
 ;     codes) to 40 x 25 cells of the VGA from its third row, through a table of
 ;     the graphics (upper case) or text (lower case) set, reversed from $80 on;
-;   - the jiffy clock TI ($8D-$8F, high byte first), 60 times a second;
+;   - the jiffy clock TI ($8D-$8F, high byte first), 60 times a second, and
+;     the program's interrupt routine if it sets CINV ($90), as the PET's IRQ
+;     (A, X and Y pushed; back with RTI or JMP $E455/$E62E/$E685);
 ;   - CHROUT ($FFD2) with the PET control codes (clear, home, cursor, reverse,
 ;     return, delete, the two character sets) and the cursor in $C6 (column)
 ;     and $D8 (row), and the reverse flag in $9F, as the PET keeps them;
 ;   - GETIN ($FFE4), CHRIN ($FFCF) and STOP ($FFE1, Esc), with the keyboard
 ;     driver of the firmware (sw/firmware/keyboard.s, Spanish layout);
-;   - the hardware: the VIA PCR ($E84C) chooses the character set (12
-;     graphics, 14 text), and VIA port B bit 5 ($E840, the retrace) changes at
-;     every frame. Other registers read $FF and ignore writes.
+;   - the hardware: the keyboard matrix (PIA 1: the row written at $E810, its
+;     keys read at $E812, 0 = pressed), from the PS/2 keys by position (the
+;     cursor up and left are shift + down and right; Esc is STOP, Tab RVS);
+;     the VIA PCR ($E84C) chooses the character set (12 graphics, 14 text),
+;     and VIA port B bit 5 ($E840, the retrace) changes at every frame. Other
+;     registers read $FF and ignore writes.
 ; Uses B6 (the 6502 memory) and hwv6 from the converted program.
 
         .include "../../socs/xyloni/updp11_soc.mac"
@@ -24,6 +29,8 @@ P_TI   = 0x8D                   ; jiffy clock, 3 bytes, high first
 P_COL  = 0xC6                   ; cursor column
 P_ROW  = 0xD8                   ; cursor row
 P_RVS  = 0x9F                   ; reverse on (not 0)
+P_CINV = 0x90                   ; the IRQ vector, 2 bytes
+P_IRQ  = 0xE455                 ; its value at the start: the PET's IRQ continuation
 P_ROW0 = 2                      ; first VGA row of the PET screen
 P_INK  = 0x0A                   ; light green on black; reversed, black on green
 
@@ -36,6 +43,12 @@ sup_init:
         mov #340, @#VEC_KBD+2
         clr kb_layout
         jsr pc, k_init
+        mov #p_khook, kb_hook           ; the keys themselves, for the matrix
+        mov #p_kmat, r5
+        mov #10., r4
+3$:     movb #377, (r5)+                ; no key pressed
+        sob r4, 3$
+        clr p_krow
         mov #VGA_SCREEN, r5             ; the VGA screen, black
         mov #1200., r4
 1$:     clr (r5)+
@@ -47,6 +60,8 @@ sup_init:
         clrb @#B6+P_COL
         clrb @#B6+P_ROW
         clrb @#B6+P_RVS
+        movb #P_IRQ&377, @#B6+P_CINV
+        movb #P_IRQ/400, @#B6+P_CINV+1
         mov #pt_gfx, pset
         jsr pc, p_build
         mov #VGA_IE, @#VGA_CSR
@@ -98,14 +113,44 @@ sup_vbl:
         incb @#B6+P_TI+1
         bne 1$
         incb @#B6+P_TI
-1$:     mov #B6+P_SCR, r1               ; the screen: both are 40 wide
+1$:     tst i6                          ; the program's routine (CINV), as the
+        bne 4$                          ; PET's IRQ, unless I is set
+        cmpb @#B6+P_CINV, #P_IRQ&377
+        bne 2$
+        cmpb @#B6+P_CINV+1, #P_IRQ/400
+        beq 4$
+2$:     mov r3, -(sp)
+        mov r5, -(sp)
+        mov #3$, r5                     ; where its RTI comes back
+        swab r5
+        movb r5, @s6
+        dec s6
+        swab r5
+        movb r5, @s6
+        dec s6
+        jsr pc, php6                    ; P
+        mov #4, i6                      ; I while it runs
+        movb r0, @s6                    ; the PET pushes A, X and Y
+        dec s6
+        movb r1, @s6
+        dec s6
+        movb r2, @s6
+        dec s6
+        clr r5
+        bisb @#B6+P_CINV+1, r5
+        swab r5
+        bisb @#B6+P_CINV, r5
+        jmp jmpi6
+3$:     mov (sp)+, r5
+        mov (sp)+, r3
+4$:     mov #B6+P_SCR, r1               ; the screen: both are 40 wide
         mov #VGA_SCREEN+<P_ROW0*80.>, r2
         mov #1000., r0
-2$:     clr r4
+5$:     clr r4
         bisb (r1)+, r4
         asl r4
         mov p_cells(r4), (r2)+
-        sob r0, 2$
+        sob r0, 5$
         mov (sp)+, r4
         mov (sp)+, r2
         mov (sp)+, r1
@@ -268,6 +313,34 @@ sys_chrin:
         clr r4
         rts pc
 
+; JMP $E455 (the PET's IRQ continuation; also $E62E and $E685): Y, X and A off
+; the 6502 stack, and RTI
+sys_e455:
+sys_e62e:
+sys_e685:
+        tst (sp)+                       ; (the JSR of the translation)
+p_irqret:
+        inc s6
+        clr r2
+        bisb @s6, r2
+        inc s6
+        clr r1
+        bisb @s6, r1
+        inc s6
+        clr r0
+        bisb @s6, r0
+        jmp rti6
+
+; JMP (ind) to an address with no translated code (R5): the IRQ continuation
+sup_jmpx:
+        cmp r5, #0xE455
+        beq p_irqret
+        cmp r5, #0xE62E
+        beq p_irqret
+        cmp r5, #0xE685
+        beq p_irqret
+        halt                            ; *** a JMP to an address with no code (R5)
+
 ; STOP: Z = 1 if Esc (or Ctrl+C) was pressed
 sys_stop:
         mov #1, r3
@@ -279,7 +352,20 @@ sys_stop:
 
 ; ------------------------------------------------------------- hardware
 ; hwrd6: the byte at the 6502 address R5 -> R5
-hwrd6:  cmp r5, #0xE840                 ; VIA port B: bit 5, the retrace
+hwrd6:  cmp r5, #0xE812                 ; PIA 1 port B: the keys of the row
+        bne 2$
+        mov p_krow, r5
+        cmp r5, #10.
+        bhis 1$
+        movb p_kmat(r5), r5
+        bic #177400, r5
+        rts pc
+2$:     cmp r5, #0xE810                 ; PIA 1 port A: the row
+        bne 3$
+        mov p_krow, r5
+        bis #360, r5
+        rts pc
+3$:     cmp r5, #0xE840                 ; VIA port B: bit 5, the retrace
         bne 1$
         mov @#VGA_FRM, r5
         bic #177776, r5
@@ -294,7 +380,12 @@ hwrd6:  cmp r5, #0xE840                 ; VIA port B: bit 5, the retrace
         rts pc
 
 ; hwwr6: the byte hwv6 at the 6502 address R5
-hwwr6:  cmp r5, #0xE84C                 ; VIA PCR: 12 graphics, 14 text set
+hwwr6:  cmp r5, #0xE810                 ; PIA 1 port A: the keyboard row
+        bne 2$
+        movb hwv6, p_krow
+        bic #177760, p_krow
+        rts pc
+2$:     cmp r5, #0xE84C                 ; VIA PCR: 12 graphics, 14 text set
         bne 9$
         mov #pt_gfx, pset
         cmpb hwv6, #16
@@ -302,6 +393,55 @@ hwwr6:  cmp r5, #0xE84C                 ; VIA PCR: 12 graphics, 14 text set
         mov #pt_txt, pset
 1$:     jsr pc, p_build
 9$:     rts pc
+
+; Every key code from the keyboard driver (R0; kb_prefix: bit 0 E0, bit 1
+; released): its place in the matrix, pressed (0) or released (1)
+p_khook:
+        mov r0, -(sp)
+        mov r1, -(sp)
+        bit #1, kb_prefix
+        bne 1$
+        movb p_kmap(r0), r1
+        br  3$
+1$:     mov #p_kext, r1                 ; with E0
+2$:     tstb (r1)
+        beq 9$
+        cmpb r0, (r1)+
+        beq 21$
+        inc r1
+        br  2$
+21$:    movb (r1), r1
+3$:     cmp r1, #-1
+        beq 9$
+        bit #200, r1                    ; up and left: with shift
+        beq 4$
+        mov r1, -(sp)
+        mov #100, r1                    ; (left shift: row 8, bit 0)
+        jsr pc, p_kset
+        mov (sp)+, r1
+        bic #177600, r1
+4$:     jsr pc, p_kset
+9$:     mov (sp)+, r1
+        mov (sp)+, r0
+        rts pc
+
+; The key at matrix place R1 (row x 8 + bit), pressed or released
+p_kset: mov r1, -(sp)
+        mov r2, -(sp)
+        mov r1, r2
+        bic #177770, r2
+        movb p_bits(r2), r2
+        asr r1
+        asr r1
+        asr r1
+        bit #2, kb_prefix
+        bne 1$
+        bicb r2, p_kmat(r1)
+        br  2$
+1$:     bisb r2, p_kmat(r1)
+2$:     mov (sp)+, r2
+        mov (sp)+, r1
+        rts pc
 
 ; The cursor routines the keyboard driver refers to (not used here)
 cur_blink:
@@ -313,6 +453,28 @@ cur_hide:
 
 ; ---------------------------------------------------------------- tables
 pset:   .word pt_gfx
+p_krow: .word 0                         ; the keyboard row (PIA 1 port A)
+p_kmat: .blkb 10.                       ; the keyboard matrix, 0 = pressed
+p_bits: .byte 1, 2, 4, 10, 20, 40, 100, 200
+
+; PS/2 key code (by position) -> PET matrix place (row x 8 + bit; 200 + place:
+; with shift; 377 none). The PET 2001 matrix (masswerk.at, "PET Keys"): the
+; letters, the digits (row and keypad), space, RETURN, DEL (Backspace,
+; Delete), STOP (Esc), RVS (Tab), the shifts, - = , . / ; ' [ ] \ and @ (`).
+p_kmap:
+        .byte 377, 377, 377, 377, 377, 377, 377, 377, 377, 377, 377, 377
+        .byte 377, 110, 101, 377, 377, 377, 100, 377, 377, 20, 66, 377
+        .byte 377, 377, 60, 50, 40, 30, 76, 377, 377, 61, 70, 41
+        .byte 21, 46, 67, 377, 377, 112, 71, 51, 22, 31, 56, 377
+        .byte 377, 72, 62, 52, 42, 32, 47, 377, 377, 377, 63, 43
+        .byte 23, 26, 36, 377, 377, 73, 53, 33, 24, 106, 27, 377
+        .byte 377, 116, 37, 44, 64, 34, 107, 377, 377, 377, 12, 377
+        .byte 111, 117, 377, 377, 377, 105, 65, 102, 377, 13, 377, 377
+        .byte 377, 377, 377, 377, 377, 377, 17, 377, 377, 66, 377, 46
+        .byte 26, 377, 377, 377, 106, 116, 76, 56, 47, 36, 114, 377
+        .byte 377, 77, 67, 107, 57, 27, 377, 377, 377, 377, 377, 377
+p_kext: .byte 0x4A, 37, 0x5A, 65, 0x6B, 207, 0x6C, 6, 0x71, 17, 0x72, 16, 0x74, 7, 0x75, 216, 0                  ; with E0: code, place
+        .even
 p_cells: .blkw 256.                      ; screen code -> VGA word (p_build)
 
 ; Screen code (0-127) -> Xyloni character, graphics set and text set. 00-1F

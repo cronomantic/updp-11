@@ -67,7 +67,10 @@ española), Ctrl y AltGr; el teclado numérico da cifras. En la española, AltGr
 dan ' y ". Esc o Ctrl+C no se leen como tecla: encienden un indicador (`EMT E_BREAK`). Las
 tablas salen de [tools/keyboard.py](../../tools/keyboard.py) (`sw/firmware/keymaps.s`).
 
-Solo escucha: no enciende los LEDs del teclado (tampoco el de Bloq Mayús).
+Solo escucha: no enciende los LEDs del teclado (tampoco el de Bloq Mayús). Si `kb_hook` no es
+0, la interrupción lo llama con cada código de tecla (R0, antes de traducirlo; el bit 0 de
+`kb_prefix` para un código E0, el bit 1 para una tecla que se suelta): la biblioteca de soporte
+del PET del conversor de 6502 construye con él la matriz del teclado ([conv6502.md](conv6502.md) §8).
 
 ## 4. Editor
 

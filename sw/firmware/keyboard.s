@@ -52,7 +52,10 @@ kb_isr: mov r0, -(sp)
         br  9$
 5$:     cmp r0, #0x84           ; keyboard replies (AA, FA...): ignored
         bhis 8$
-        bit #1, kb_prefix
+        tst kb_hook             ; a program that wants the keys themselves
+        beq 51$
+        jsr pc, @kb_hook        ; R0 = the code; kb_prefix: bit 0 E0, bit 1 released
+51$:    bit #1, kb_prefix
         bne 6$
         jsr pc, kb_normal
         br  8$
@@ -285,3 +288,4 @@ kb_skip: .word 0                ; Pause bytes still to come
 kb_dead: .word 0                ; FE acute, FD diaeresis, or 0
 kb_break: .word 0               ; 1: Esc or Ctrl+C was pressed
 kb_layout: .word 0                ; 0 Spanish, 1 US
+kb_hook: .word 0                ; if not 0, called with every key code (keeps R0, R1)
