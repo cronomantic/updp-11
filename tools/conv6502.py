@@ -2,7 +2,7 @@
 
   python tools/conv6502.py game.s -o game11.s [--platform pet|bbc] [options]
 
-It reads 6502 source (the ca65 dialect, for now), assembles it like the
+It reads 6502 source (ca65, DASM or beebasm: --dialect), assembles it like the
 original assembler would (to know every address) and writes asm11 source in
 which every 6502 instruction is a comment followed by its PDP-11 code. It only
 translates: the calls to the system (KERNAL, MOS) and the accesses to hardware
@@ -106,7 +106,18 @@ NAMECH = r"[A-Za-z_][A-Za-z0-9_]*"
 
 
 class Ca65:
-    """The subset of ca65 described in docs/conv6502.md."""
+    """The subset of ca65 described in docs/conv6502.md. Dasm and Beebasm change
+    what is theirs (words, labels, expressions)."""
+    NAME = "ca65"
+    COND = {".if": "if", ".ifdef": "ifdef", ".ifndef": "ifndef", ".ifblank": "ifblank",
+            ".ifnblank": "ifnblank", ".ifconst": "ifconst", ".else": "else",
+            ".elseif": "elseif", ".endif": "endif"}
+    BLOCKS = {".macro": ((".macro", ".mac"), (".endmacro", ".endmac"), "define_macro"),
+              ".mac": ((".macro", ".mac"), (".endmacro", ".endmac"), "define_macro"),
+              ".repeat": ((".repeat", ".rep"), (".endrepeat", ".endrep"), "repeat"),
+              ".rep": ((".repeat", ".rep"), (".endrepeat", ".endrep"), "repeat")}
+    INCLUDE = {".include"}
+    FORWARD_ZP = False      # a symbol defined further on can give a zero page address
 
     def __init__(self, include_dirs=(), segs=None, org=0x0400, zp=0x00):
         self.include_dirs = list(include_dirs)
@@ -166,6 +177,8 @@ class Ca65:
         self.nunnamed = 0
         self.pending = []               # labels waiting for the next statement
         self.nexp = 0
+        self.ended = False              # (END in DASM)
+        self.src_entry = None           # an entry address given by the source (beebasm SAVE)
         self.place_segments()
         self.seg = "CODE"
         self.process(lines)
@@ -214,31 +227,33 @@ class Ca65:
             try:
                 text = self.strip(raw)
                 text = self.apply_defines(text)
-                word = text.split(None, 1)[0].lower() if text.strip() else ""
-                rest = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ""
-                if word in (".if", ".ifdef", ".ifndef", ".ifblank", ".ifnblank", ".ifconst",
-                            ".else", ".elseif", ".endif"):
-                    self.conditional(word, rest)
+                word, rest = self.head(text)
+                if word in self.COND:
+                    self.conditional(self.COND[word], rest)
                     continue
                 if not self.active():
                     continue
-                if word in (".macro", ".mac"):
-                    body, i = self.collect(lines, i, (".macro", ".mac"), (".endmacro", ".endmac"))
-                    self.define_macro(rest, body)
+                if word in self.BLOCKS:
+                    opens, closes, method = self.BLOCKS[word]
+                    body, i = self.collect(lines, i, opens, closes)
+                    getattr(self, method)(rest, body)
                     continue
-                if word in (".repeat", ".rep"):
-                    body, i = self.collect(lines, i, (".repeat", ".rep"), (".endrepeat", ".endrep"))
-                    self.repeat(rest, body)
-                    continue
-                if word == ".include":
+                if word in self.INCLUDE:
                     f = self.find(self.string(rest), here)
                     self.process(self.read(f))
                     continue
+                if self.ended:
+                    return
                 self.line(text, where, raw, here)
             except ConvError as e:
                 self.error(where, raw, e)
             except (KeyError, IndexError, ValueError, ZeroDivisionError) as e:
                 self.error(where, raw, f"{type(e).__name__}: {e}")
+
+    def head(self, text):
+        """The first word (lower case) and the rest of a line."""
+        t = text.split(None, 1)
+        return (t[0].lower() if t else ""), (t[1].strip() if len(t) > 1 else "")
 
     @staticmethod
     def strip(raw):
@@ -268,8 +283,7 @@ class Ca65:
         while i < len(lines):
             w, raw, here = lines[i]
             i += 1
-            t = self.strip(raw).split(None, 1)
-            k = t[0].lower() if t else ""
+            k, _ = self.head(self.strip(raw))
             if k in opens:
                 depth += 1
             elif k in closes:
@@ -280,27 +294,27 @@ class Ca65:
         raise ConvError(f"{opens[0]} without {closes[0]}")
 
     def conditional(self, word, rest):
-        if word in (".if", ".ifdef", ".ifndef", ".ifblank", ".ifnblank", ".ifconst"):
+        if word in ("if", "ifdef", "ifndef", "ifblank", "ifnblank", "ifconst"):
             parent = self.active()
             v = False
             if parent:
-                if word == ".if":
+                if word == "if":
                     v = self.expr(rest) != 0
-                elif word in (".ifdef", ".ifndef"):
+                elif word in ("ifdef", "ifndef"):
                     d = self.lookup_name(rest.strip()) is not None
-                    v = d if word == ".ifdef" else not d
-                elif word in (".ifblank", ".ifnblank"):
-                    v = (rest.strip() == "") == (word == ".ifblank")
+                    v = d if word == "ifdef" else not d
+                elif word in ("ifblank", "ifnblank"):
+                    v = (rest.strip() == "") == (word == "ifblank")
                 else:
                     v = True
             self.cond.append([parent, v, v])
             return
         if not self.cond:
-            raise ConvError(f"{word} without .if")
+            raise ConvError(f"{word} without if")
         c = self.cond[-1]
-        if word == ".endif":
+        if word == "endif":
             self.cond.pop()
-        elif word == ".else":
+        elif word == "else":
             c[1] = not c[2]
             c[2] = True
         else:                                   # .elseif
@@ -553,11 +567,7 @@ class Ca65:
     # ---------------------------------------------------------- instructions
     def instruction(self, op, rest, where, raw):
         modes = OPC[op]
-        o = rest.strip()
-        force = None
-        m = re.match(r"([azfAZF]):(?!:)(.*)", o)
-        if m:
-            force, o = m.group(1).lower(), m.group(2).strip()
+        o, force = self.force(rest.strip())
         expr_text = None
         if op in BRANCHES:
             mode, expr_text = "rel", o
@@ -578,6 +588,8 @@ class Ca65:
             mode = idx                          # "", "x" or "y": zp or absolute below
         value, known = (self.expr(expr_text, need_known=True) if expr_text is not None
                         else (0, True))
+        if self.FORWARD_ZP and self.last_exists:
+            known = True
         if mode in ("", "x", "y"):
             zp = {"": "zp", "x": "zpx", "y": "zpy"}[mode]
             ab = {"": "abs", "x": "absx", "y": "absy"}[mode]
@@ -608,6 +620,13 @@ class Ca65:
         self.flush_labels("code")
         self.stmts.append(s)
         self.pc += len(code)
+
+    def force(self, o):
+        """ca65: a:expr is absolute, z:expr zero page."""
+        m = re.match(r"([azfAZF]):(?!:)(.*)", o)
+        if m:
+            return m.group(2).strip(), m.group(1).lower()
+        return o, None
 
     def render(self, text):
         """The operand as a symbol, a symbol + number or a number: else None."""
@@ -641,31 +660,35 @@ class Ca65:
         return None
 
     def expr(self, text, need_known=False):
-        p = _Expr(self, text)
+        p = self.EXPR(self, text)
         v = p.parse()
+        self.last_exists = p.exists
         if need_known:
             return v & 0xFFFF, p.known
         return v & 0xFFFF if v >= 0 else v & 0xFFFF
 
 
 class _Expr:
-    """ca65 expressions (Pratt parser)."""
+    """ca65 expressions (Pratt parser); the other dialects change the tables."""
     BIN = [("||", 1), (".or", 1), ("&&", 2), (".and", 2), (".xor", 2),
            ("==", 3), ("<>", 3), ("<=", 3), (">=", 3), ("=", 3), ("<", 3), (">", 3),
            ("+", 4), ("-", 4), ("|", 4), (".bitor", 4),
            ("*", 5), ("/", 5), (".mod", 5), ("&", 5), (".bitand", 5), ("^", 5),
            (".bitxor", 5), ("<<", 5), (".shl", 5), (">>", 5), (".shr", 5)]
 
+    TOKEN = (r"\s*(\$[0-9A-Fa-f]+|%[01]+|[0-9]+|'(?:[^']|'')'|\"[^\"]*\"|"
+             r":[+]+|:[-]+|\.[A-Za-z_]+|::|@?[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_]"
+             r"[A-Za-z0-9_]*)*|\|\||&&|<<|>>|<>|<=|>=|==|[-+*/&|^~!<>=(),])")
+    OPEN, CLOSE = "(", ")"
+
     def __init__(self, asm, text):
-        self.asm, self.known = asm, True
+        self.asm, self.known, self.exists = asm, True, True
         self.toks = self.tokens(text)
         self.i = 0
 
-    @staticmethod
-    def tokens(s):
-        rx = re.compile(r"\s*(\$[0-9A-Fa-f]+|%[01]+|[0-9]+|'(?:[^']|'')'|\"[^\"]*\"|"
-                        r":[+]+|:[-]+|\.[A-Za-z_]+|::|@?[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_]"
-                        r"[A-Za-z0-9_]*)*|\|\||&&|<<|>>|<>|<=|>=|==|[-+*/&|^~!<>=(),])")
+    @classmethod
+    def tokens(cls, s):
+        rx = re.compile(cls.TOKEN)
         out, i = [], 0
         s = s.rstrip()
         while i < len(s):
@@ -697,7 +720,7 @@ class _Expr:
         while True:
             t = self.peek()
             tl = t.lower() if t else None
-            prec = next((p for o, p in self.BIN if o == tl), None)
+            prec = dict(self.BIN).get(tl)
             if prec is None or prec <= minp:
                 return v
             self.take()
@@ -764,10 +787,13 @@ class _Expr:
             return (self.unary() >> 8) & 0xFF
         if t == "^" or tl == ".bankbyte":
             return (self.unary() >> 16) & 0xFF
-        if t == "(":
+        if t in self.OPEN:
             v = self.binary(0)
-            if self.take() != ")":
+            if self.take() not in self.CLOSE:
                 raise ConvError("unbalanced parentheses")
+            return v
+        v = self.special(t, tl)
+        if v is not None:
             return v
         if tl == ".defined":
             self.take()
@@ -788,6 +814,13 @@ class _Expr:
             return ord(t[1]) if len(t) > 2 else 0
         if t.startswith(":"):
             return self.unnamed(t)
+        return self.symbol(t)
+
+    def special(self, t, tl):
+        """A term of the dialect (None if not)."""
+        return None
+
+    def symbol(self, t):
         name = self.asm.lookup_name(t)
         if name is not None:
             if name not in self.asm.defined:    # defined later: not known yet (ca65)
@@ -795,7 +828,7 @@ class _Expr:
             return self.asm.sym[name]
         if self.asm.final:
             raise ConvError(f"undefined symbol: {t}")
-        self.known = False
+        self.known = self.exists = False
         return 0
 
     def unnamed(self, t):
@@ -824,6 +857,7 @@ def _unnamed_all(self):
 
 
 Ca65.unnamed_all = _unnamed_all
+Ca65.EXPR = _Expr
 
 _orig_one_pass = Ca65.one_pass
 
@@ -834,6 +868,423 @@ def _one_pass(self, lines, final):
 
 
 Ca65.one_pass = _one_pass
+
+
+# ------------------------------------------------------------ DASM front-end
+class _DasmExpr(_Expr):
+    TOKEN = (r"\s*(\$[0-9A-Fa-f]+|%[01]+|0[0-7]+|[0-9]+|'.|\"[^\"]*\"|"
+             r"\.[A-Za-z_][A-Za-z0-9_]*|[A-Za-z_][A-Za-z0-9_]*|"
+             r"\|\||&&|<<|>>|<=|>=|==|!=|[-+*/%&|^~!<>=()\[\].,])")
+    OPEN, CLOSE = "([", ")]"
+    BIN = [("||", 1), ("&&", 2), ("|", 3), ("^", 4), ("&", 5), ("==", 6), ("=", 6),
+           ("!=", 6), ("<", 7), ("<=", 7), (">", 7), (">=", 7), (">>", 8), ("<<", 8),
+           ("+", 9), ("-", 9), ("*", 10), ("/", 10), ("%", 10)]
+
+    def apply(self, o, a, b):
+        if o == "%":
+            return a % b if b else 0
+        if o == "!=":
+            return int(a != b)
+        if o == "^":
+            return a ^ b
+        return super().apply(o, a, b)
+
+    def special(self, t, tl):
+        if t == ".":
+            return self.asm.pc
+        if re.fullmatch(r"0[0-7]+", t):
+            return int(t, 8)
+        if t.startswith(".") and len(t) > 1:
+            return self.symbol(t)
+        return None
+
+
+class Dasm(Ca65):
+    """The subset of DASM described in docs/conv6502.md: labels in column 1, .name
+    local to a SUBROUTINE, directives with or without a dot."""
+    NAME = "dasm"
+    COND = {"if": "if", "ifconst": "ifdef", "ifnconst": "ifndef", "else": "else",
+            "endif": "endif", "eif": "endif"}
+    BLOCKS = {"mac": (("mac", "macro"), ("endm",), "define_macro"),
+              "macro": (("mac", "macro"), ("endm",), "define_macro"),
+              "repeat": (("repeat",), ("repend",), "repeat")}
+    INCLUDE = {"include"}
+    FORWARD_ZP = True           # DASM repeats its passes until the sizes settle
+    EXPR = _DasmExpr
+
+    def one_pass(self, lines, final):
+        self.sub = "__s0"
+        self.rorg = None
+        self._force = None
+        super().one_pass(lines, final)
+
+    def head(self, text):
+        t = text
+        if t and not t[0].isspace():            # a label in column 1
+            parts = t.split(None, 1)
+            t = parts[1] if len(parts) > 1 else ""
+        parts = t.split(None, 1)
+        if not parts:
+            return "", ""
+        return parts[0].lower().lstrip("."), (parts[1].strip() if len(parts) > 1 else "")
+
+    def full(self, name):
+        return f"{self.sub}{name}" if name.startswith(".") else name
+
+    def lookup_name(self, name):
+        n = self.full(name)
+        return n if n in self.sym else None
+
+    def force(self, o):
+        return o, self._force
+
+    def line(self, text, where, raw, here):
+        label = None
+        t = text
+        if t and not t[0].isspace():
+            m = re.match(r"([^\s:=]+):?\s*(.*)", t)
+            label, t = m.group(1), m.group(2)
+        t = t.strip()
+        m = re.match(r"(?i)(=|equ\b|set\b)\s*(.+)", t)
+        if label and m:
+            kw = m.group(1).lower()
+            self.set_symbol(self.full(label), self.expr(m.group(2)), "const", where,
+                            redefine=kw == "set")
+            return
+        if label:
+            self.label(label, where)
+        if not t:
+            return
+        parts = t.split(None, 1)
+        w = parts[0]
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        wl = w.lower().lstrip(".")
+        base, _, ext = w.partition(".")
+        if base.upper() in OPC and w[0] != ".":
+            self._force = {"z": "z", "b": "z", "w": "a", "a": "a"}.get(ext.lower())
+            self.instruction(base.upper(), rest, where, raw)
+            self._force = None
+        elif wl in self.macros:
+            self.call_macro(wl, rest, where)
+        else:
+            self.dasm_directive(wl, rest, where, raw, here)
+
+    def dasm_directive(self, d, rest, where, raw, here):
+        a = self.split_args(rest) if rest else []
+        if d in ("processor", "list", "trace", "echo", "incdir", "eqm"):
+            return
+        if d == "org":
+            self.flush_labels("data")
+            self.pc = self.expr(a[0])
+        elif d == "rorg":
+            self.rorg = (self.pc, self.expr(a[0]))
+            self.pc = self.rorg[1]
+        elif d == "rend":
+            if self.rorg:
+                self.pc = self.rorg[0] + (self.pc - self.rorg[1])
+                self.rorg = None
+        elif d in ("seg", "seg.u"):
+            self.flush_labels("data")
+            self.switch((rest.strip() or "CODE").upper())
+        elif d in ("dc", "dc.b", "byte", "db", ".byte"):
+            out = bytearray()
+            for x in a:
+                if x.startswith('"'):
+                    out += self.string(x).encode("latin-1")
+                else:
+                    out.append(self.expr(x) & 0xFF)
+            self.data(bytes(out), where, raw)
+        elif d in ("dc.w", "word", "dw"):
+            out = bytearray()
+            for x in a:
+                v = self.expr(x)
+                out += bytes((v & 0xFF, (v >> 8) & 0xFF))
+            self.data(bytes(out), where, raw)
+        elif d in ("dc.l", "long"):
+            out = bytearray()
+            for x in a:
+                v = self.expr(x)
+                out += bytes((v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF))
+            self.data(bytes(out), where, raw)
+        elif d in ("ds", "ds.b", "ds.w", "ds.l"):
+            n = self.expr(a[0]) * {"ds": 1, "ds.b": 1, "ds.w": 2, "ds.l": 4}[d]
+            fill = self.expr(a[1]) & 0xFF if len(a) > 1 else 0
+            self.data(bytes([fill]) * n, where, raw)
+        elif d == "hex":
+            digits = re.sub(r"\s+", "", rest)
+            if len(digits) % 2 or not re.fullmatch(r"[0-9A-Fa-f]*", digits):
+                raise ConvError("HEX needs pairs of hexadecimal digits")
+            self.data(bytes.fromhex(digits), where, raw)
+        elif d == "incbin":
+            data = open(self.find(self.string(a[0]), here), "rb").read()
+            self.data(data, where, raw)
+        elif d == "subroutine":
+            self.nexp += 1
+            self.sub = f"__s{self.nexp}"
+        elif d == "align":
+            n = self.expr(a[0])
+            fill = self.expr(a[1]) & 0xFF if len(a) > 1 else 0
+            pad = (-self.pc) % n if n else 0
+            self.data(bytes([fill]) * pad, where, raw)
+        elif d == "err":
+            raise ConvError("ERR")
+        elif d == "end":
+            self.ended = True
+        else:
+            raise ConvError(f"directive or instruction not supported: {d}")
+
+    def define_macro(self, rest, body):
+        name = rest.split()[0].lower() if rest.strip() else ""
+        if not name:
+            raise ConvError("MAC needs a name")
+        self.macros[name] = ([], body)
+
+    def call_macro(self, name, rest, where):
+        _, body = self.macros[name]
+        args = self.split_args(rest) if rest.strip() else []
+        out = []
+        for w, raw, here in body:
+            raw = re.sub(r"\{(\d)\}", lambda m: (rest if m.group(1) == "0" else
+                                                  args[int(m.group(1)) - 1]
+                                                  if int(m.group(1)) <= len(args) else ""), raw)
+            out.append((f"{where} ({name})", raw, here))
+        self.process(out)
+
+
+# --------------------------------------------------------- beebasm front-end
+class _BeebExpr(_Expr):
+    TOKEN = (r"\s*(&[0-9A-Fa-f]+|\$[0-9A-Fa-f]+|%[01]+|[0-9]+(?:\.[0-9]+)?|'.'|\"[^\"]*\"|"
+             r"[Pp]%|[A-Za-z_][A-Za-z0-9_]*\$?|<<|>>|<>|<=|>=|[-+*/^<>=(),])")
+    BIN = [("or", 1), ("eor", 1), ("and", 2), ("=", 3), ("<>", 3), ("<", 3), (">", 3),
+           ("<=", 3), (">=", 3), ("+", 4), ("-", 4), ("*", 5), ("/", 5), ("div", 5),
+           ("mod", 5), ("<<", 5), (">>", 5), ("^", 6)]
+    FUNCS = {"lo": lambda v: v & 0xFF, "hi": lambda v: (v >> 8) & 0xFF,
+             "int": int, "abs": abs, "sgn": lambda v: (v > 0) - (v < 0)}
+
+    def apply(self, o, a, b):
+        if o == "div":
+            return int(a / b) if b else 0
+        if o == "mod":
+            return int(a - b * int(a / b)) if b else 0
+        if o == "/":
+            return int(a / b) if b else 0
+        if o == "and":
+            return a & b
+        if o == "or":
+            return a | b
+        if o == "eor":
+            return a ^ b
+        if o == "^":
+            return a ** b
+        if o in ("=", "<>", "<", ">", "<=", ">="):
+            return -super().apply(o, a, b)       # TRUE is -1, as in BBC BASIC
+        return super().apply(o, a, b)
+
+    def special(self, t, tl):
+        if t.startswith("&"):
+            return int(t[1:], 16)
+        if tl == "p%":
+            return self.asm.pc
+        if tl == "true":
+            return -1
+        if tl == "false":
+            return 0
+        if tl == "not":
+            return ~self.unary()
+        if re.fullmatch(r"[0-9]+\.[0-9]+", t):
+            return int(float(t))
+        if tl in self.FUNCS or tl == "asc":
+            if self.take() != "(":
+                raise ConvError(f"{t} needs (")
+            if tl == "asc":
+                s = self.take()
+                v = ord(s[1]) if s and s.startswith('"') and len(s) > 2 else 0
+            else:
+                v = self.FUNCS[tl](self.binary(0))
+            if self.take() != ")":
+                raise ConvError(f"{t}( without )")
+            return v
+        return None
+
+
+class Beebasm(Ca65):
+    """The subset of beebasm described in docs/conv6502.md: statements separated
+    by :, .label, { } and FOR loops as scopes, BBC BASIC expressions."""
+    NAME = "beebasm"
+    COND = {"if": "if", "elif": "elseif", "else": "else", "endif": "endif"}
+    BLOCKS = {"macro": (("macro",), ("endmacro",), "define_macro"),
+              "for": (("for",), ("next",), "for_loop")}
+    INCLUDE = {"include"}
+    FORWARD_ZP = True
+    EXPR = _BeebExpr
+
+    def read(self, path, depth=0):
+        """Each statement on its own (: separates them; a backslash or ; starts a comment)."""
+        out = []
+        for where, raw, here in super().read(path, depth):
+            for st in self.statements(raw):
+                out.append((where, st, here))
+        return out
+
+    @staticmethod
+    def statements(raw):
+        out, cur, q = [], [], None
+        for ch in raw:
+            if q:
+                cur.append(ch)
+                if ch == q:
+                    q = None
+                continue
+            if ch == '"':
+                q = ch
+            elif ch in "\\;":
+                break
+            elif ch == ":":
+                out.append("".join(cur))
+                cur = []
+                continue
+            elif ch in "{}":
+                out += ["".join(cur), ch]
+                cur = []
+                continue
+            cur.append(ch)
+        out.append("".join(cur))
+        return [x.strip() for x in out if x.strip()]
+
+    @staticmethod
+    def strip(raw):
+        return raw
+
+    def head(self, text):
+        t = text.strip()
+        if t.startswith("."):                   # after a label
+            parts = t.split(None, 1)
+            t = parts[1] if len(parts) > 1 else ""
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_$]*)\s*(.*)", t)
+        if not m:
+            return "", t
+        return m.group(1).lower(), m.group(2).strip()
+
+    def one_pass(self, lines, final):
+        self.nscope = 0
+        super().one_pass(lines, final)
+
+    def lookup_name(self, name):
+        name = name.lstrip("*")
+        return super().lookup_name(name)
+
+    def line(self, text, where, raw, here):
+        t = text.strip()
+        if t == "{":
+            self.nscope += 1
+            self.scope.append(f"__b{self.nscope}")
+            return
+        if t == "}":
+            if not self.scope:
+                raise ConvError("} without {")
+            self.scope.pop()
+            return
+        m = re.match(r"\.(\*?[A-Za-z_][A-Za-z0-9_]*)\s*(.*)", t)
+        if m:
+            name = m.group(1)
+            if name.startswith("*"):            # a global label from inside a scope
+                saved, self.scope = self.scope, []
+                self.label(name[1:], where)
+                self.scope = saved
+            else:
+                self.label(name, where)
+            t = m.group(2).strip()
+        if not t:
+            return
+        m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)", t)
+        if m and m.group(1).lower() not in ("a",):
+            self.set_symbol(self.full(m.group(1)), self.expr(m.group(2)), "const", where,
+                            redefine=True)
+            return
+        w, rest = self.head(t)
+        if w.upper() in OPC and len(w) == 3:
+            self.instruction(w.upper(), rest, where, raw)
+        elif w in self.macros:
+            self.call_macro(w, rest, where)
+        else:
+            self.beeb_directive(w, rest, where, raw, here)
+
+    def beeb_directive(self, d, rest, where, raw, here):
+        a = self.split_args(rest) if rest else []
+        if d in ("guard", "clear", "print", "randomize", "mapchar", "putfile", "putbasic",
+                 "puttext"):
+            return
+        if d == "cpu":
+            if self.expr(a[0]) != 0:
+                raise ConvError("CPU 1 (65C02) is not translated")
+        elif d == "org":
+            self.flush_labels("data")
+            self.pc = self.expr(a[0])
+        elif d == "save":
+            if len(a) >= 3:
+                self.src_entry = self.expr(a[3]) if len(a) >= 4 else self.expr(a[1])
+        elif d in ("equb", "equs"):
+            out = bytearray()
+            for x in a:
+                if x.startswith('"'):
+                    out += self.string(x).encode("latin-1")
+                elif x.lower().startswith("chr$("):
+                    out.append(self.expr(x[5:-1]) & 0xFF)
+                else:
+                    out.append(self.expr(x) & 0xFF)
+            self.data(bytes(out), where, raw)
+        elif d == "equw":
+            out = bytearray()
+            for x in a:
+                v = self.expr(x)
+                out += bytes((v & 0xFF, (v >> 8) & 0xFF))
+            self.data(bytes(out), where, raw)
+        elif d == "equd":
+            out = bytearray()
+            for x in a:
+                v = self.expr(x)
+                out += bytes((v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF))
+            self.data(bytes(out), where, raw)
+        elif d == "skip":
+            self.data(bytes(self.expr(a[0])), where, raw)
+        elif d == "skipto":
+            n = self.expr(a[0]) - self.pc
+            if n < 0:
+                raise ConvError("SKIPTO backwards")
+            self.data(bytes(n), where, raw)
+        elif d == "align":
+            n = self.expr(a[0])
+            self.data(bytes((-self.pc) % n if n else 0), where, raw)
+        elif d == "incbin":
+            self.data(open(self.find(self.string(a[0]), here), "rb").read(), where, raw)
+        elif d == "error":
+            raise ConvError(f"ERROR {rest}")
+        elif d == "assert":
+            if self.final and any(self.expr(x) == 0 for x in a):
+                raise ConvError(f"ASSERT failed: {rest}")
+        else:
+            raise ConvError(f"directive or instruction not supported: {d}")
+
+    def for_loop(self, rest, body):
+        a = self.split_args(rest)
+        var = a[0].strip()
+        first, last = self.expr(a[1]), self.expr(a[2])
+        last = last - 0x10000 if last & 0x8000 else last
+        step = self.expr(a[3]) if len(a) > 3 else 1
+        step = step - 0x10000 if step & 0x8000 else step
+        if step == 0:
+            raise ConvError("FOR with STEP 0")
+        k = first
+        while (k <= last) if step > 0 else (k >= last):
+            self.nscope += 1
+            self.scope.append(f"__f{self.nscope}")
+            self.set_symbol(self.full(var), k & 0xFFFF, "const", "", redefine=True)
+            self.process(body)
+            self.scope.pop()
+            k += step
+
+
+FRONTENDS = {"ca65": Ca65, "dasm": Dasm, "beebasm": Beebasm}
 
 
 # ------------------------------------------------------------- the PDP-11
@@ -1723,12 +2174,12 @@ jmpi6:  mov r4, -(sp)
 
 # ------------------------------------------------------------------ command
 def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, segs=None,
-            include=(), code_org=0o1000, entry=None):
-    """-> (asm11 source, the 6502 statements, the symbols)."""
+            include=(), code_org=0o1000, entry=None, dialect="ca65"):
+    """-> (asm11 source, the 6502 statements, the symbols, the translator)."""
     p = PLATFORMS[platform]
-    fe = Ca65(include, segs, org, zp)
+    fe = FRONTENDS[dialect](include, segs, org, zp)
     stmts = fe.assemble(path)
-    e = None
+    e = fe.src_entry
     if entry is not None:
         e = entry if isinstance(entry, int) else fe.sym[entry]
     t = Translator(stmts, fe.sym, fe.kinds, base if base is not None else p["base"],
@@ -1744,9 +2195,12 @@ def num(s):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="6502 assembler source (ca65) to asm11")
+    ap = argparse.ArgumentParser(description="6502 assembler source (ca65, DASM, beebasm) "
+                                 "to asm11")
     ap.add_argument("source")
     ap.add_argument("-o", "--output", help="the asm11 source (default: <source>11.s)")
+    ap.add_argument("--dialect", choices=sorted(FRONTENDS), default="ca65",
+                    help="the 6502 assembler the source is written for")
     ap.add_argument("--platform", choices=sorted(PLATFORMS), default="none")
     ap.add_argument("--base", type=num, help="where the 6502 memory goes on the PDP-11")
     ap.add_argument("--size", type=num, help="bytes of 6502 memory (the rest is hardware)")
@@ -1766,7 +2220,7 @@ def main():
         entry = num(o.entry) if o.entry[0] in "$0123456789" else o.entry
     try:
         text, _, _, t = convert(o.source, o.platform, o.base, o.size, o.org, o.zp, segs,
-                                o.include, o.code, entry)
+                                o.include, o.code, entry, o.dialect)
     except ConvError as e:
         sys.exit(f"{o.source}:\n{e}")
     out = o.output or os.path.splitext(o.source)[0] + "11.s"

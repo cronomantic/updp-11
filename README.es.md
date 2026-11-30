@@ -21,7 +21,7 @@ Documentación:
 - [docs/es/firmware.md](docs/es/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
 - [docs/es/basic.md](docs/es/basic.md) — el BASIC de la Xyloni: órdenes, funciones, datos y memoria.
 - [docs/es/emu.md](docs/es/emu.md) — el emulador para PC (C y SDL3): la máquina desde la misma descripción, ventana, depurador y perfilador.
-- [docs/es/conv6502.md](docs/es/conv6502.md) — el conversor de fuentes de 6502 a PDP-11 (fuentes de ca65, para programas del PET y del BBC Micro).
+- [docs/es/conv6502.md](docs/es/conv6502.md) — el conversor de fuentes de 6502 a PDP-11 (fuentes de ca65, DASM y beebasm, para programas del PET y del BBC Micro).
 
 ## Estructura
 

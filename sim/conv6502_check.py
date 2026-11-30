@@ -26,13 +26,14 @@ from asm11 import Assembler  # noqa: E402
 VERBOSE = False
 
 
-def run_both(src, name, org=0x0400):
-    """-> list of differences ([] if the same)."""
+def run_both(src, name, org=0x0400, dialect="ca65", expect=None):
+    """-> list of differences ([] if the same). expect: {6502 address: byte} that the
+    6502 must leave (the comparison alone would not see the source misread)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
     path = os.path.join(d, name + ".s")
     with open(path, "w", encoding="utf-8") as f:
         f.write(src)
-    text, stmts, sym, t = conv6502.convert(path, org=org)
+    text, stmts, sym, t = conv6502.convert(path, org=org, dialect=dialect)
     if VERBOSE:
         print(text)
     # the 6502
@@ -40,11 +41,15 @@ def run_both(src, name, org=0x0400):
     for s in stmts:
         b = s.code if s.kind == "ins" else s.data
         cpu.mem[s.addr:s.addr + len(b)] = b
-    cpu.reset(t.ins[0].addr)
+    cpu.reset(t.entry if t.entry is not None else t.ins[0].addr)
     cpu.I = 0                                   # (as the translation starts)
     why = cpu.run(200000)
     if why != "brk":
         return [f"the 6502 did not reach BRK ({why})"]
+    bad = [f"${a:04X} = {cpu.mem[a]:02X}, expected {v:02X}" for a, v in (expect or {}).items()
+           if cpu.mem[a] != v]
+    if bad:
+        return ["the source was read wrong: " + ", ".join(bad)]
     # the PDP-11
     a = Assembler()
     words, psym = a.run(text)
@@ -308,6 +313,93 @@ vec:    .word one, two
 }
 
 
+# The other dialects: what is theirs, with the same comparison
+DIALECT_PROGRAMS = {
+    "dasm": ("dasm", r"""
+        processor 6502
+        seg code
+        org $0400
+CHAR    equ 'A
+TABLE   = $0300
+start   ldx #0
+.loop   lda msg,x
+        beq .done
+        sta TABLE,x
+        inx
+        bne .loop
+.done   SUBROUTINE
+        jsr double
+        sta $10
+        lda #[2+3]*4
+        sta $11
+        lda #>words
+        sta $12
+        lda #<words
+        sta $13
+        REPEAT 3
+        inc $14
+        REPEND
+        IF CHAR == $41
+        lda #1
+        ELSE
+        lda #2
+        ENDIF
+        sta $15
+        MAC store
+        lda #{1}
+        sta {2}
+        ENDM
+        store $5A, $16
+        lda.w $0010             ; forced absolute
+        sta $17
+        lda #017                ; octal
+        sta $18
+        brk
+double  SUBROUTINE
+        asl
+.x      rts
+msg     dc.b "HI",0
+words   dc.w $1234, start
+        hex 01 02 FF
+        ds 3, $EE
+""", {0x10: 0, 0x11: 0x14, 0x12: 0x04, 0x13: 0x3B, 0x14: 3, 0x15: 1, 0x16: 0x5A,
+          0x18: 0x0F, 0x300: 0x48, 0x301: 0x49, 0x43B: 0x34, 0x43C: 0x12, 0x43E: 0x04,
+          0x43F: 1, 0x441: 0xFF, 0x442: 0xEE}),
+    "beebasm": ("beebasm", r"""
+\ beebasm test
+ORG &0400
+.start
+    LDX #0
+.loop LDA msg,X : BEQ done : STA &0300,X : INX : BNE loop
+.done
+    JSR double : STA &10
+    LDA #LO(words) : STA &11
+    LDA #HI(words) : STA &12
+    FOR n, 0, 2
+      INC &13
+    NEXT
+    FOR n, 1, 3 : LDA #n*2 : STA &20+n : NEXT
+    { .x : LDA #7 : STA &14 : JMP x2 : .x2 }
+    IF 3*2 = 6
+      LDA #1
+    ELSE
+      LDA #2
+    ENDIF
+    STA &15                  ; a comment
+    LDA #P% AND &FF : STA &16
+    LDA #ASC("Z") : STA &17
+    BRK
+.double ASL A : RTS
+.msg EQUS "HI", 0
+.words EQUW &1234, start
+    EQUB 1, 2, &FF
+    SKIP 3
+SAVE "TEST", start, P%
+""", {0x11: 0x45, 0x12: 0x04, 0x13: 3, 0x14: 7, 0x15: 1, 0x17: 0x5A, 0x21: 2, 0x22: 4,
+          0x23: 6, 0x300: 0x48, 0x301: 0x49, 0x445: 0x34, 0x446: 0x12, 0x449: 1}),
+}
+
+
 def random_program(rng, n=40):
     """Straight-line code over most instructions and modes (no branches)."""
     lines = ["        cld"]
@@ -374,6 +466,14 @@ def check(seed=1, nrandom=40):
         for e in errs:
             print(f"FAIL: conv6502 {name}: {e}")
             ok = False
+    for name, (dialect, src, expect) in DIALECT_PROGRAMS.items():
+        try:
+            errs = run_both(src, name, dialect=dialect, expect=expect)
+        except Exception as e:                  # noqa: BLE001
+            errs = [f"{type(e).__name__}: {e}"]
+        for e in errs:
+            print(f"FAIL: conv6502 {name}: {e}")
+            ok = False
     rng = random.Random(seed)
     for k in range(nrandom):
         src = random_program(rng)
@@ -388,7 +488,8 @@ def check(seed=1, nrandom=40):
             print(src)
             break
     if ok:
-        print(f"PASS: conv6502 ({len(PROGRAMS)} programs, {nrandom} random)")
+        print(f"PASS: conv6502 ({len(PROGRAMS)} ca65 programs, "
+              f"{len(DIALECT_PROGRAMS)} in other dialects, {nrandom} random)")
     return ok
 
 
