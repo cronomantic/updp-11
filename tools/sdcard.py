@@ -170,9 +170,15 @@ def check_device(path):
 
 # ------------------------------------------------------------------- slots
 class Store:
-    def __init__(self, target, layout):
+    """The slots of a target. The target reads and writes bytes; if it has
+    write_slot(offset, data) (the flash through the debugger: whole erased
+    sectors), a program is written with it in one go. quick: read only the 24
+    bytes of each header (a slow target), without checking the free ones."""
+
+    def __init__(self, target, layout, quick=False):
         self.t = target
         self.base, self.slots, self.empty = layout
+        self.quick = quick
 
     def at(self, k):
         return self.base + k * SLOT
@@ -184,7 +190,7 @@ class Store:
         """[(slot, name, length, sum)] of the used slots; ours: does it look like our format?"""
         used, ours = [], True
         for k in range(self.slots):
-            h = self.t.read(self.at(k), HDR)
+            h = self.t.read(self.at(k), 24 if self.quick else HDR)
             if h[:4] == MAGIC:
                 name = h[4:20].rstrip(b"\0").decode("latin-1")
                 used.append((k, name, int.from_bytes(h[20:22], "little"),
@@ -219,6 +225,9 @@ class Store:
         h[4:20] = name.encode("latin-1").ljust(16, b"\0")
         h[20:22] = len(data).to_bytes(2, "little")
         h[22:24] = (sum(data) & 0xFFFF).to_bytes(2, "little")
+        if hasattr(self.t, "write_slot"):
+            self.t.write_slot(self.at(k), bytes(h) + data)
+            return k
         if self.empty == 0xFF:              # flash: the slot is erased first
             self.t.write(self.at(k), b"\xff" * SLOT)
         self.t.write(self.at(k) + HDR, data)
@@ -226,7 +235,10 @@ class Store:
         return k
 
     def kill(self, k):
-        self.t.write(self.at(k), bytes([self.empty]) * HDR)
+        if hasattr(self.t, "write_slot"):
+            self.t.write_slot(self.at(k), bytes([self.empty]) * 16)
+        else:
+            self.t.write(self.at(k), bytes([self.empty]) * HDR)
 
 
 # ---------------------------------------------------------------- commands

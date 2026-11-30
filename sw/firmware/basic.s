@@ -172,6 +172,7 @@ basic:  mov #STACK, sp
         jsr pc, pnum_u
         mov #m_free, r0
         jsr pc, puts
+        jmp autoboot            ; BOOT program (storage.s), then READY.
 
 ; ------------------------------------------------------------- "READY."
 ready:  mov #STACK, sp
@@ -258,7 +259,12 @@ error:  mov #STACK, sp
         mtps #0
         clr outhook             ; SAVE stopped half way: back to the screen
         clr @#SPI0_CSR          ; and no SPI device left selected
-        clr @#SOUND_VOL
+        tst errjmp              ; an error that is expected (autoboot): quietly there
+        beq 5$
+        mov errjmp, r0
+        clr errjmp
+        jmp (r0)
+5$:     clr @#SOUND_VOL
         clr tmpsp
         clr cont_line
         mov r0, r1
@@ -700,14 +706,14 @@ s_run:  jsr pc, clear_vars
         clr cont_line
         mov #STACK, sp
         jsr pc, get_lnum
-        bcs 1$
+        bcs run_all
         jsr pc, find_line
-        br  2$
-1$:     mov #txtbeg, r0
+        br  run_at
+run_all: mov #txtbeg, r0        ; from the first line (also autoboot)
         tst (r0)
-        bne 2$
+        bne run_at
         jmp ready
-2$:     mov r0, curlin
+run_at: mov r0, curlin
         mov r0, r5
         add #4, r5
         jmp next_stmt

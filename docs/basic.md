@@ -147,6 +147,26 @@ of the SPI) and of the card (CS0, SD in SPI mode: SDHC/SDXC and SDSC), the slots
 statements. SAVE writes the listing through an output hook of the console (`p_putc`), so it
 needs no buffer; LOAD feeds every line through the same path as a typed one.
 
+**BOOT.** At power-up, if there is a program called `BOOT` (on the flash, otherwise on the
+card), the BASIC loads and runs it, unless Esc (or Ctrl+C) is pressed within half a second.
+Without a BOOT program, nothing is waited for.
+
+**From the PC, through the debugger** (the USB cable, no card needed):
+
+```
+python tools/flash.py basic dir                     the programs on the flash
+python tools/flash.py basic put game.bas            a text file as a program
+python tools/flash.py basic get GAME game.bas       and back
+python tools/flash.py basic del GAME
+python tools/typein.py game.bas --new --run         typed into the running BASIC
+```
+
+`flash.py basic` uses the same slots as SAVE and LOAD; it halts the CPU and puts its writer
+in the RAM, so the BASIC that was running is lost, and the board boots again when it is done
+(`--noboot`: it stays halted). [tools/typein.py](../tools/typein.py) instead types the
+program into the running BASIC, putting the characters into the keyboard buffer through the
+debugger, as if typed: slower, but the program in memory and the variables stay.
+
 **On the PC**, [tools/sdcard.py](../tools/sdcard.py) reads and writes the programs of a card
 in this format, of an image of one (as the emulator's `emu/build/xyloni/sd.img`) or, with
 `--flash`, of an image of the flash (`emu/build/xyloni/flash.img`). The programs are text

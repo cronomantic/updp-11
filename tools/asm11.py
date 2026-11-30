@@ -316,6 +316,7 @@ class Assembler:
             self.entry = None
             self.ended = False
             self.block = 0              # block of the local labels (n$)
+            self.seen = set()           # local labels defined in this pass
             for where, raw in lines:
                 line = strip_comment(raw).strip()
                 try:
@@ -341,7 +342,11 @@ class Assembler:
                 break
             name = m.group(1)
             if name[0].isdigit():       # local: valid up to the next normal label
-                self.locals[f"{name}@{self.block}"] = self.pc
+                key = f"{name}@{self.block}"
+                if key in self.seen:
+                    raise AsmError(f"local label defined twice in this block: {name}")
+                self.seen.add(key)
+                self.locals[key] = self.pc
             else:
                 self.block += 1
                 self.sym[name.upper()] = self.pc

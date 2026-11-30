@@ -724,9 +724,10 @@ s_save: jsr pc, st_arg
 s_load: jsr pc, st_arg
         jsr pc, st_ready
         jsr pc, st_find
-        bcc 1$
+        bcc ld_found
         jmp e_file
-1$:     mov r1, st_slot
+ld_found:                       ; (autoboot) R1 = slot, header in hdbuf
+        mov r1, st_slot
         mov hdbuf+20., st_len
         mov hdbuf+22., -(sp)    ; expected sum
         clr @#txtbeg            ; NEW
@@ -753,7 +754,12 @@ s_load: jsr pc, st_arg
 6$:     jsr pc, st_rclose
         cmp st_sum, (sp)+
         bne 9$
+        tst st_run              ; autoboot: RUN it
+        bne 7$
         jmp ready
+7$:     clr st_run
+        mov #STACK, sp
+        jmp run_all
 8$:     jsr pc, st_rclose
 9$:     jmp e_badfile
 
@@ -792,6 +798,44 @@ s_kill: jsr pc, st_arg
         bcs 4$
         jmp end_stmt
 4$:     jmp e_device
+
+; At power-up: if there is a program called BOOT (on the flash, otherwise on
+; the card), it is loaded and run, unless Esc (or Ctrl+C) is pressed within
+; half a second. A missing card is not an error here (errjmp)
+autoboot:
+        mov #stname, r0         ; the name: BOOT
+        mov #'O*400+'B, (r0)+     ; "BO"
+        mov #'T*400+'O, (r0)+     ; "OT"
+        mov #6, r1
+1$:     clr (r0)+
+        sob r1, 1$
+        clr st_dev              ; the flash
+        mov #9$, errjmp
+        jsr pc, st_ready
+        jsr pc, st_find
+        bcc 2$
+        inc st_dev              ; the card
+        jsr pc, st_ready
+        jsr pc, st_find
+        bcs 9$
+2$:     clr errjmp
+        mov r1, -(sp)
+        clr kb_break            ; half a second to press Esc
+        mov @#VGA_FRM, r1
+3$:     tst kb_break
+        bne 8$
+        mov @#VGA_FRM, r0
+        sub r1, r0
+        cmp r0, #30.
+        blo 3$
+        mov (sp)+, r1
+        mov #1, st_run
+        jsr pc, st_hdr          ; hdbuf again (st_find may have read further)
+        jmp ld_found
+8$:     clr kb_break
+9$:     clr errjmp
+        clr @#SPI0_CSR
+        jmp ready
 
 ; DIR ["SD:"]: the files (name and bytes) and the free slots
 s_dir:  clr st_dev
@@ -854,6 +898,8 @@ m_slots: .ascii / SLOTS FREE/
         .even
 outhook: .word 0                ; if not 0, p_putc goes there (SAVE)
 st_dev: .word 0                 ; 0 flash, 1 SD
+st_run: .word 0                 ; LOAD then RUN (autoboot)
+errjmp: .word 0                 ; if not 0, an error jumps there quietly
 st_slot: .word 0
 st_pos: .word 0                 ; bytes read or written
 st_len: .word 0                 ; length (reading)

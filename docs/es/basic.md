@@ -148,6 +148,27 @@ flash (CS1 del SPI) y de la tarjeta (CS0, SD en modo SPI: SDHC/SDXC y SDSC), los
 órdenes. SAVE escribe el listado por un gancho de salida de la consola (`p_putc`), así que no
 necesita búfer; LOAD mete cada línea por el mismo camino que una tecleada.
 
+**BOOT.** Al encender, si hay un programa llamado `BOOT` (en la flash; si no, en la tarjeta),
+el BASIC lo carga y lo ejecuta, salvo que se pulse Esc (o Ctrl+C) en el medio segundo
+siguiente. Sin programa BOOT no se espera nada.
+
+**Desde el PC, por el depurador** (el cable USB, sin tarjeta):
+
+```
+python tools/flash.py basic dir                     los programas de la flash
+python tools/flash.py basic put juego.bas           un fichero de texto como programa
+python tools/flash.py basic get JUEGO juego.bas     y de vuelta
+python tools/flash.py basic del JUEGO
+python tools/typein.py juego.bas --new --run        tecleado en el BASIC en marcha
+```
+
+`flash.py basic` usa los mismos huecos que SAVE y LOAD; para la CPU y pone su programa de
+escritura en la RAM, así que el BASIC que corría se pierde, y la placa arranca de nuevo al
+terminar (`--noboot`: se queda parada). [tools/typein.py](../../tools/typein.py), en cambio,
+teclea el programa en el BASIC en marcha, metiendo los caracteres en el búfer del teclado por
+el depurador, como si se tecleara: más lento, pero el programa en memoria y las variables se
+quedan.
+
 **En el PC**, [tools/sdcard.py](../../tools/sdcard.py) lee y escribe los programas de una
 tarjeta con este formato, de una imagen de ella (como la `emu/build/xyloni/sd.img` del
 emulador) o, con `--flash`, de una imagen de la flash (`emu/build/xyloni/flash.img`). Los

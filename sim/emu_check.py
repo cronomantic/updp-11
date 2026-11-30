@@ -537,6 +537,36 @@ def set_sdcard(d):
     return True
 
 
+def set_boot(d):
+    """BOOT: a program called BOOT on the card runs at power-up; Esc skips it."""
+    import emu
+    import sdcard
+    exe = emulator(d)
+    bd = os.path.join(d, "boot")
+    os.makedirs(bd, exist_ok=True)
+    img, src = os.path.join(bd, "card.img"), os.path.join(bd, "boot.bas")
+    if os.path.exists(img):
+        os.remove(img)
+    with open(src, "w", encoding="utf-8") as f:
+        f.write('10 PRINT "BOOTED";6*7\n')
+    if sdcard.main(["create", img, "8"]) or sdcard.main([img, "put", src, "BOOT"]):
+        print("ERROR boot: create / put")
+        return False
+    path = emu.machine_path("xyloni")
+    args = emu.prepare(path, os.path.join(d, "xyloni_boot"), sd=False)
+    out = []
+    for extra in ([], ["--ps2", "76 F0 76 P 76 F0 76 P 76 F0 76"]):    # Esc, again and again
+        r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", "3", "--screen",
+                                           "--sd", img] + extra + [path],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        out.append([x.rstrip() for x in r.stdout.splitlines()])
+    if "BOOTED 42" not in out[0] or "BOOTED 42" in out[1] or "READY." not in out[1]:
+        print("ERROR boot:\n" + "\n".join(out[0]) + "\n----\n" + "\n".join(out[1]))
+        return False
+    print("ok  boot: BOOT on the card runs at power-up; Esc skips it")
+    return True
+
+
 def set_monitor(d):
     import emu
     import soc_check
@@ -587,8 +617,8 @@ def check(d):
         print("SKIP emu: no host C compiler")
         return None
     ok = all([set_config(d), set_dis(d), set_debugger(d), set_monitor(d), set_mapping(d),
-              set_sdcard(d), set_perif(d), set_basic(d), set_directed(exe, d), set_diag(exe, d), set_core(exe, d),
-              set_fuzz(exe, d, True), set_fuzz(exe, d, False)])
+              set_sdcard(d), set_boot(d), set_perif(d), set_basic(d), set_directed(exe, d),
+              set_diag(exe, d), set_core(exe, d), set_fuzz(exe, d, True), set_fuzz(exe, d, False)])
     print("PASS" if ok else "FAIL")
     return ok
 

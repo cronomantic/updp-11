@@ -14,6 +14,15 @@ sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
                                                      from FL_FW up)
   python tools/flash.py cmd B1 B2 ...                raw bytes with CS active
                                                      (hexadecimal); shows what came back
+  python tools/flash.py basic dir                    the BASIC programs on the flash
+  python tools/flash.py basic get NAME [FILE]        a program to a text file (- = screen)
+  python tools/flash.py basic put FILE [NAME]        a text file as a program
+  python tools/flash.py basic del NAME               delete a program
+
+The basic commands use the slots of the firmware (docs/basic.md §7), as
+tools/sdcard.py does on a card. The writer goes into the RAM, so the BASIC
+that was running is lost: when done, the board boots again (the firmware
+starts, and runs BOOT if there is one), unless --noboot.
 
 From the factory, the flash holds a bitstream at 0x000000 and a RISC-V
 application at 0x0E0000-0x13FFFF: the tool does not write below FL_FW.
@@ -138,6 +147,66 @@ class Flash:
         self.d.run()
 
 
+class SlotTarget:
+    """The flash through the debugger, for the slots of tools/sdcard.py"""
+
+    def __init__(self, flash):
+        self.f = flash
+        self.device = False
+
+    def read(self, off, n):
+        return self.f.read(off, n)
+
+    def write_slot(self, off, data):
+        self.f.write(off, data)            # erases the sectors it needs
+
+
+def basic(f, args):
+    """flash.py basic dir | get NAME [FILE] | put FILE [NAME] | del NAME"""
+    import sdcard
+    if not args:
+        raise FlashError("basic dir | get NAME [FILE] | put FILE [NAME] | del NAME")
+    s = sdcard.Store(SlotTarget(f), sdcard.FLASH, quick=True)
+    c = args[0]
+    try:
+        if c == "dir":
+            used, _ = s.scan()
+            for k, name, length, _ in used:
+                print(f'"{name}"'.ljust(20) + f"{length:6}   slot {k}")
+            print(f"{s.slots - len(used)} SLOTS FREE")
+        elif c == "get" and len(args) >= 2:
+            name = sdcard.check_name(args[1])
+            u = s.find(name)
+            if not u:
+                raise FlashError(f'"{name}": FILE NOT FOUND')
+            text = sdcard.to_pc(s.read_text(u[0], u[2], u[3]))
+            dest = args[2] if len(args) > 2 else name.lower() + ".bas"
+            if dest == "-":
+                sys.stdout.reconfigure(encoding="utf-8")
+                sys.stdout.write(text)
+            else:
+                with open(dest, "w", encoding="utf-8", newline="\n") as fo:
+                    fo.write(text)
+                print(f'"{name}" -> {dest} ({u[2]} bytes)')
+        elif c == "put" and len(args) >= 2:
+            name = sdcard.check_name(args[2] if len(args) > 2 else
+                                     os.path.splitext(os.path.basename(args[1]))[0])
+            data = sdcard.to_console(open(args[1], encoding="utf-8").read())
+            k = s.save(name, data)
+            print(f'{args[1]} -> "{name}" ({len(data)} bytes, slot {k}); verified')
+        elif c == "del" and len(args) >= 2:
+            name = sdcard.check_name(args[1])
+            u = s.find(name)
+            if not u:
+                raise FlashError(f'"{name}": FILE NOT FOUND')
+            s.kill(u[0])
+            print(f'"{name}" deleted')
+        else:
+            raise FlashError("basic dir | get NAME [FILE] | put FILE [NAME] | del NAME")
+    except sdcard.CardError as e:
+        raise FlashError(str(e))
+
+
 def hexnum(s):
     s = s.strip().lower()
     return int(s[2:] if s.startswith("0x") else s, 16)
@@ -153,10 +222,12 @@ def dump(adr, data):
 def main():
     ap = argparse.ArgumentParser(description="Xyloni configuration flash")
     ap.add_argument("-p", "--port", help="serial port (otherwise the Xyloni is looked for)")
-    ap.add_argument("command", choices=["id", "program", "erase", "read", "write", "cmd"])
+    ap.add_argument("command", choices=["id", "program", "erase", "read", "write", "cmd", "basic"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--boot", action="store_true",
                     help="program: boot the firmware when done")
+    ap.add_argument("--noboot", action="store_true",
+                    help="basic: leave the CPU halted when done")
     o = ap.parse_args()
     import load
     try:
@@ -191,6 +262,11 @@ def main():
             elif o.command == "cmd":
                 data = bytes(hexnum(x) for x in o.args)
                 print(" ".join(f"{b:02X}" for b in f.command(data)[:len(data)]))
+            elif o.command == "basic":
+                basic(f, o.args)
+                if not o.noboot:
+                    f.boot()
+                    print("booting")
             elif o.command == "write":
                 if len(o.args) != 2:
                     ap.error("write ADDR FILE")
