@@ -165,12 +165,7 @@ b_irq:  tst i6
         cmpb @#B6+B_IRQ1V+1, #377
         beq 9$
 1$:     mov #8$, r5
-        swab r5
-        movb r5, @s6
-        dec s6
-        swab r5
-        movb r5, @s6
-        dec s6
+        jsr pc, pret6           ; (a return on the 6502 stack)
         jsr pc, php6
         mov #4, i6
         movb b_a, @#B6+B_FC
@@ -252,12 +247,7 @@ sup_vbl:
         cmpb @#B6+B_EVNTV+1, #377
         beq 9$
 5$:     mov #6$, r5                     ; called as with JSR, A = 4
-        swab r5
-        movb r5, @s6
-        dec s6
-        swab r5
-        movb r5, @s6
-        dec s6
+        jsr pc, pret6           ; (a return on the 6502 stack)
         mov #4, r0
         clr r5
         bisb @#B6+B_EVNTV+1, r5
@@ -1069,12 +1059,7 @@ sys_brk:
         cmpb @#B6+B_BRKV+1, #377
         beq 5$
 1$:     mov #sup_exit, r5               ; (if it returns: the end)
-        swab r5
-        movb r5, @s6
-        dec s6
-        swab r5
-        movb r5, @s6
-        dec s6
+        jsr pc, pret6           ; (a return on the 6502 stack)
         jsr pc, php6
         mov #4, i6
         movb r0, @#B6+B_FC

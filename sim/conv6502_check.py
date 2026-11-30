@@ -26,7 +26,7 @@ from asm11 import Assembler  # noqa: E402
 VERBOSE = False
 
 
-def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None):
+def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None, real=False):
     """-> list of differences ([] if the same). expect: {6502 address: byte} that the
     6502 must leave (the comparison alone would not see the source misread)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -42,8 +42,9 @@ def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None):
         cfgpath = os.path.join(d, name + ".cfg")
         with open(cfgpath, "w", encoding="utf-8") as f:
             f.write(cfg)
-    text, stmts, sym, t = conv6502.convert(path, org=org, dialect=dialect, cfg=cfgpath)
-    run_both.sym, run_both.stmts = sym, stmts
+    text, stmts, sym, t = conv6502.convert(path, org=org, dialect=dialect, cfg=cfgpath,
+                                           real_returns=real)
+    run_both.sym, run_both.stmts, run_both.t = sym, stmts, t
     if VERBOSE:
         print(text)
     # the 6502
@@ -699,7 +700,8 @@ old:    .word 0
 """
 
 
-def run_pet(src, keys=b"", steps=(300000, 400000), platform="pet", dialect="ca65"):
+def run_pet(src, keys=b"", steps=(300000, 400000), platform="pet", dialect="ca65",
+            real=False):
     """A program with --support on the Xyloni model -> (model, symbols, 6502 symbols)."""
     import xyloni_model
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -707,7 +709,7 @@ def run_pet(src, keys=b"", steps=(300000, 400000), platform="pet", dialect="ca65
     with open(path, "w", encoding="utf-8") as f:
         f.write(src)
     text, _, sym6, _ = conv6502.convert(path, platform=platform, support=True,
-                                        dialect=dialect)
+                                        dialect=dialect, real_returns=real)
     a = Assembler()
     words, sym = a.run(text)
     m = xyloni_model.Xyloni()
@@ -1006,6 +1008,64 @@ def check_modules():
     return errs
 
 
+INLINE_SRC = """
+; a routine that prints the text after its JSR (it reads its return address)
+start:  jsr print
+        .byte "HI", 0
+        jsr print
+        .byte "THERE", 0
+        lda #1
+        sta $20
+        brk
+print:  pla                     ; the return address: the JSR's last byte
+        sta $F0
+        pla
+        sta $F1
+        ldy #1
+@l:     lda ($F0),y
+        beq @d
+        sta $0300,x
+        inx
+        iny
+        bne @l
+@d:     tya                         ; return past the 0
+        clc
+        adc $F0
+        sta $F0
+        lda #0
+        adc $F1
+        pha
+        lda $F0
+        pha
+        rts
+"""
+
+
+def check_real_returns():
+    """--real-returns: a routine that reads the text after its JSR; without the
+    option it is marked; and every hand-written program also in this mode."""
+    errs = run_both(INLINE_SRC, "inline", real=True,
+                    expect={0x300 + k: ord(c) for k, c in enumerate("HITHERE")} | {0x20: 1})
+    d = tempfile.mkdtemp(prefix="conv6502_")
+    path = os.path.join(d, "inline.s")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(INLINE_SRC)
+    text, _, _, t = conv6502.convert(path)
+    if "convert with --real-returns" not in text or not any("PLA" in n for n in t.notes):
+        errs.append("without --real-returns, the routine is not marked")
+    for name, src in PROGRAMS.items():
+        errs += [f"{name}: {e}" for e in run_both(src, name, expect=EXPECT.get(name), real=True)]
+    m, sym, sym6 = run_pet(PET_IRQ_SRC, real=True)
+    if m.mem[0x5000 + sym6["count"]] < 5 or not ends_in_exit(m, sym):
+        errs.append("the PET interrupt routine with --real-returns")
+    m, sym, sym6 = run_pet(BBC_IRQ_SRC, platform="bbc", dialect="beebasm",
+                           steps=(600000, 600000), real=True)
+    got = [m.mem[0x6000 + a] for a in (0x71, 0x72, 0x73, 0x74)]
+    if m.mem[0x6000 + sym6["count"]] < 10 or got != [1, 1, 0x7C, 42] or             not ends_in_exit(m, sym):
+        errs.append(f"the BBC interrupts and BRK with --real-returns: {got}")
+    return errs
+
+
 def check_selfmod():
     """A store into the code is marked (the translation cannot follow it)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -1038,6 +1098,9 @@ def check(seed=1, nrandom=40):
     ok = True
     for e in check_comments():
         print(f"FAIL: conv6502 comments: {e}")
+        ok = False
+    for e in check_real_returns():
+        print(f"FAIL: conv6502 real returns: {e}")
         ok = False
     for e in check_modules():
         print(f"FAIL: conv6502 modules: {e}")

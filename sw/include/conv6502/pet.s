@@ -122,12 +122,7 @@ sup_vbl:
 2$:     mov r3, -(sp)
         mov r5, -(sp)
         mov #3$, r5                     ; where its RTI comes back
-        swab r5
-        movb r5, @s6
-        dec s6
-        swab r5
-        movb r5, @s6
-        dec s6
+        jsr pc, pret6           ; (a return on the 6502 stack)
         jsr pc, php6                    ; P
         mov #4, i6                      ; I while it runs
         movb r0, @s6                    ; the PET pushes A, X and Y

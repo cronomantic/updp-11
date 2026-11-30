@@ -1551,6 +1551,7 @@ class Translator:
         self.hw_used = False
         self.notes = []
         self.support = False            # --support: the platform's library
+        self.real = False               # --real-returns: 6502 addresses on the stack
         self.todo = {}                  # system calls left to the programmer
         self.sym_notes = {}             # constant -> its comment (from the front-end)
         self.tail_notes = []            # comments after the last statement
@@ -1587,6 +1588,34 @@ class Translator:
             if s.labels:
                 self.targets.add(self.by_addr[s.addr])
         self.targets.add(self.entry_index())
+        pos = {id(st): i for i, st in enumerate(self.stmts)}
+        if self.real:                           # RTS finds them by their 6502 address
+            for k, st in enumerate(self.ins):
+                if st.op == "JSR" and st.addr + 3 in self.by_addr:
+                    self.targets.add(self.by_addr[st.addr + 3])
+                i = pos[id(st)]
+                if i and self.stmts[i - 1].kind == "data":
+                    self.targets.add(k)
+        self.retwarn = {}                       # instruction -> why (no --real-returns)
+        for k, st in enumerate(self.ins):
+            if st.op != "JSR" or st.value not in self.by_addr:
+                continue
+            i = pos[id(st)] + 1
+            if i < len(self.stmts) and self.stmts[i].kind == "data":
+                self.retwarn[k] = "data after the JSR: its routine reads them"
+            t = self.by_addr[st.value]
+            for j, r in enumerate(self.ins[t:t + 6]):
+                if r.op in ("PHA", "PHP", "JSR", "RTS", "RTI", "JMP", "BRK"):
+                    break
+                if r.op == "PLA":
+                    self.retwarn[t] = "this routine takes its return address (PLA)"
+                    break
+                if r.op == "TSX" and any(q.mode in ("absx", "zpx") and 0x101 <= q.value <= 0x103
+                                         for q in self.ins[t + j + 1:t + j + 5]):
+                    self.retwarn[t] = "this routine reads its return address (TSX)"
+                    break
+        if self.real:
+            self.retwarn = {}
         self.uses_v = any(s.op in ("BVC", "BVS", "PHP", "BRK") for s in self.ins)
         self.uses_d = any(s.op == "SED" for s in self.ins)
         # the code bytes go to the 6502 memory too if the program reads or writes them
@@ -1800,10 +1829,11 @@ class Translator:
         self.ins_line("clr i6")
         self.ins_line("clr d6")
         if self.support:                        # called as from BASIC: its RTS ends
-            self.used_helpers |= {"call6", "rts6", "jmpi6", "rti6", "plp6", "php6"}
-            self.ins_line("jsr r5, call6")
-            self.ins_line(f".word {self.code_label(entry)}")
-            self.ins_line("jmp sup_exit")
+            self.used_helpers |= {"pret6", "rts6", "jmpi6", "rti6", "plp6", "php6"}
+            self.ins_line("mov #exit6, r5")
+            self.ins_line("jsr pc, pret6")
+            self.ins_line(f"jmp {self.code_label(entry)}")
+            self.emit("exit6:  jmp sup_exit")
         else:
             self.ins_line(f"jmp {self.code_label(entry)}")
         self.emit("")
@@ -1868,6 +1898,9 @@ class Translator:
                 (k + 1) not in self.targets and "NZ" not in self.live_out[k + 1] and
                 nxt.addr == s.addr + len(s.code))
         self.fast = fast
+        if k in self.retwarn:
+            self.emit(f"        ; *** {self.retwarn[k]}: convert with --real-returns")
+            self.notes.append(f"{s.where}: {self.retwarn[k]} (--real-returns)")
         if k in self.selfmod:
             self.emit(f"        ; *** it writes into the code (${s.value:04X}): "
                       "the translation does not change")
@@ -2321,10 +2354,15 @@ class Translator:
     def op_jsr(self, s, live):
         k = self.by_addr.get(s.value)
         if k is not None:
-            self.used_helpers.add("call6")
             self.used_helpers.add("rts6")
-            self.ins_line("jsr r5, call6")
-            self.ins_line(f".word {self.code_label(k)}")
+            if self.real:                       # the 6502's return address (its last byte)
+                self.used_helpers |= {"call6r", "jmpi6"}
+                self.ins_line("jsr r5, call6r")
+                self.ins_line(f".word {self.code_label(k)}, {self.hexv(s.addr + 2)}")
+            else:
+                self.used_helpers.add("call6")
+                self.ins_line("jsr r5, call6")
+                self.ins_line(f".word {self.code_label(k)}")
             self.nz, self.nzcc = "r3", False
             return
         label, name = self.system(s.value)
@@ -2362,6 +2400,72 @@ call6:  tst (sp)+               ; (the R5 that JSR saved)
         movb r5, @s6
         dec s6
         jmp @(sp)+""",
+        "call6r": """; JSR (--real-returns): the 6502 return address (the JSR's last byte) on
+; the 6502 stack, then the target
+call6r: tst (sp)+               ; (the R5 that JSR saved)
+        mov (r5)+, -(sp)        ; the target
+        mov (r5), r5            ; the 6502 return address
+        swab r5
+        movb r5, @s6
+        dec s6
+        swab r5
+        movb r5, @s6
+        dec s6
+        jmp @(sp)+""",
+        "rts6r": """; RTS (--real-returns): the 6502 return address + 1, to its code (ctab6); a
+; return of the PDP-11 side (pret6) is one of the slots
+rts6:   inc s6
+        clr r5
+        bisb @s6, r5            ; low
+        inc s6
+        swab r5
+        bisb @s6, r5            ; high
+        swab r5
+        inc r5
+ret6:   cmp r5, #177700
+        blo 1$
+        bic #177701, r5         ; (slot x 2)
+        mov rslot6(r5), r5
+        jmp (r5)
+1$:     jmp jmpi6""",
+        "rti6r": """; RTI (--real-returns): the flags, then the return address (not + 1)
+rti6:   jsr pc, plp6
+        inc s6
+        clr r5
+        bisb @s6, r5
+        inc s6
+        swab r5
+        bisb @s6, r5
+        swab r5
+        jmp ret6""",
+        "pret6": """; A return to the PDP-11 address R5 on the 6502 stack (the support library,
+; start6), as a JSR would leave it
+pret6:  swab r5
+        movb r5, @s6
+        dec s6
+        swab r5
+        movb r5, @s6
+        dec s6
+        rts pc""",
+        "pret6r": """; A return to the PDP-11 address R5 on the 6502 stack (--real-returns): a
+; slot, and its pseudo address $FFC0 + 2 x slot
+pret6:  mov r4, -(sp)
+        mov rnext6, r4
+        mov r5, rslot6(r4)
+        mov r4, r5
+        add #177700, r5
+        add #2, rnext6
+        bic #177701, rnext6
+        swab r5
+        movb r5, @s6
+        dec s6
+        swab r5
+        movb r5, @s6
+        dec s6
+        mov (sp)+, r4
+        rts pc
+rnext6: .word 0
+rslot6: .blkw 32.""",
         "rts6": """; RTS: the return address from the 6502 stack
 rts6:   inc s6
         clr r5
@@ -2561,9 +2665,12 @@ jmpi6:  mov r4, -(sp)
         if "rti6" in self.used_helpers:
             self.used_helpers |= {"plp6", "rts6"}
         self.emit("; ---------------------------------------------------------- helpers")
-        for h in ("call6", "rts6", "php6", "plp6", "rti6", "jmpi6", "adc6", "sbc6"):
+        if self.real and "rts6" in self.used_helpers:   # (the table and the slots)
+            self.used_helpers |= {"jmpi6", "pret6"}
+        for h in ("call6", "call6r", "rts6", "php6", "plp6", "rti6", "jmpi6", "pret6", "adc6",
+                  "sbc6"):
             if h in self.used_helpers:
-                text = self.HELPERS[h]
+                text = self.HELPERS[h + "r" if self.real and h + "r" in self.HELPERS else h]
                 if h == "jmpi6" and self.support:   # the library knows a few more
                     text = text.replace("3$:     halt                    ; *** JMP to an "
                                         "address with no translated code (R5)",
@@ -2574,7 +2681,7 @@ jmpi6:  mov r4, -(sp)
         if "jmpi6" in self.used_helpers:
             self.emit("ctab6:                          ; 6502 address, PDP-11 code")
             for k, s in enumerate(self.ins):
-                if s.labels:
+                if s.labels or (self.real and k in self.targets):
                     self.ins_line(f".word {self.hexv(s.addr)}, {self.code_label(k)}")
             self.ins_line(".word 0")
             self.emit("")
@@ -2642,7 +2749,8 @@ jmpi6:  mov r4, -(sp)
 
 # ------------------------------------------------------------------ command
 def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, segs=None,
-            include=(), code_org=0o1000, entry=None, dialect="ca65", cfg=None, support=False):
+            include=(), code_org=0o1000, entry=None, dialect="ca65", cfg=None, support=False,
+            real_returns=False):
     """-> (asm11 source, the 6502 statements, the symbols, the translator)."""
     p = PLATFORMS[platform]
     paths = [path] if isinstance(path, str) else list(path)
@@ -2660,6 +2768,7 @@ def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, se
     if support and platform not in SUPPORT:
         raise ConvError(f"there is no support library for --platform {platform} (yet)")
     t.support = support
+    t.real = real_returns
     return t.translate(), stmts, fe.sym, t
 
 
@@ -2684,6 +2793,8 @@ def main():
     ap.add_argument("--zp", type=num, default=0x00, help="start of the zero page segment")
     ap.add_argument("--seg", action="append", default=[], help="NAME=address of a segment")
     ap.add_argument("--cfg", help="an ld65 configuration that places the segments (ca65)")
+    ap.add_argument("--real-returns", action="store_true",
+                    help="6502 return addresses on the stack (for routines that read them)")
     ap.add_argument("--support", action="store_true",
                     help="include the platform's support library (screen, system calls)")
     ap.add_argument("--code", type=num, default=0o1000, help="origin of the PDP-11 code")
@@ -2699,7 +2810,8 @@ def main():
         entry = num(o.entry) if o.entry[0] in "$0123456789" else o.entry
     try:
         text, _, _, t = convert(o.source if len(o.source) > 1 else o.source[0], o.platform, o.base, o.size, o.org, o.zp, segs,
-                                o.include, o.code, entry, o.dialect, o.cfg, o.support)
+                                o.include, o.code, entry, o.dialect, o.cfg, o.support,
+                                o.real_returns)
     except ConvError as e:
         sys.exit(f"{o.source}:\n{e}")
     out = o.output or os.path.splitext(o.source[0])[0] + "11.s"
