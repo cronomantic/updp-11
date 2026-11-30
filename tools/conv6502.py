@@ -102,6 +102,63 @@ class Stmt:
         self.notes = []                 # comment lines before it
 
 
+# ------------------------------------------------------ ld65 configurations
+def parse_cfg(path, start):
+    """An ld65 configuration -> (memory {name: attrs}, [(segment, attrs)], symbols).
+    start is %S (the start address); the expressions take $hex, numbers, %S, the
+    SYMBOLS values and + - * / ( )."""
+    text = re.sub(r"#[^\n]*", "", open(path, encoding="utf-8", errors="replace").read())
+    blocks = {m.group(1).upper(): m.group(2)
+              for m in re.finditer(r"(\w+)\s*\{(.*?)\}", text, re.S)}
+
+    def entries(body):
+        out = []
+        for e in body.split(";"):
+            if ":" not in e:
+                continue
+            name, _, rest = e.partition(":")
+            attrs = {}
+            for a in rest.split(","):
+                if "=" in a:
+                    k, _, v = a.partition("=")
+                    attrs[k.strip().lower()] = v.strip()
+            out.append((name.strip(), attrs))
+        return out
+
+    symbols = {}
+
+    def value(v):
+        t = v.replace("%S", str(start))
+        t = re.sub(r"\$([0-9A-Fa-f]+)", lambda m: str(int(m.group(1), 16)), t)
+        t = re.sub(r"[A-Za-z_][A-Za-z0-9_]*",
+                   lambda m: str(symbols[m.group(0)]) if m.group(0) in symbols else "X", t)
+        if not re.fullmatch(r"[0-9+\-*/() ]+", t):
+            raise ConvError(f"configuration: an expression it cannot evaluate: {v}")
+        return int(eval(t, {"__builtins__": {}}, {}))      # (only numbers and + - * /)
+
+    for name, attrs in entries(blocks.get("SYMBOLS", "")):
+        if "value" in attrs:
+            symbols[name] = value(attrs["value"])
+    memory = {}
+    for name, attrs in entries(blocks.get("MEMORY", "")):
+        m = {"start": value(attrs.get("start", "0")),
+             "size": value(attrs["size"]) if "size" in attrs else 0x10000,
+             "define": attrs.get("define", "no").lower() == "yes",
+             "file": attrs.get("file", "")}
+        memory[name] = m
+    segments = []
+    for name, attrs in entries(blocks.get("SEGMENTS", "")):
+        sg = {"load": attrs.get("load"), "run": attrs.get("run"),
+              "define": attrs.get("define", "no").lower() == "yes",
+              "type": attrs.get("type", "rw").lower()}
+        if "start" in attrs:
+            sg["start"] = value(attrs["start"])
+        if "align" in attrs:
+            sg["align"] = value(attrs["align"])
+        segments.append((name.upper(), sg))
+    return memory, segments, symbols
+
+
 # ------------------------------------------------------------ ca65 front-end
 NAMECH = r"[A-Za-z_][A-Za-z0-9_]*"
 
@@ -120,9 +177,10 @@ class Ca65:
     INCLUDE = {".include"}
     FORWARD_ZP = False      # a symbol defined further on can give a zero page address
 
-    def __init__(self, include_dirs=(), segs=None, org=0x0400, zp=0x00):
+    def __init__(self, include_dirs=(), segs=None, org=0x0400, zp=0x00, cfg=None):
         self.include_dirs = list(include_dirs)
         self.segs = dict(segs or {})
+        self.cfg = parse_cfg(cfg, org) if cfg else None
         self.org = org
         self.zp = zp
 
@@ -193,7 +251,10 @@ class Ca65:
 
     def place_segments(self):
         """Each segment's start: given (--seg), the zero page at --zp, the rest one
-        after another from --org (in the order of the ld65 configurations)."""
+        after another from --org (in the order of the ld65 configurations); or as
+        an ld65 configuration (--cfg) places them."""
+        if self.cfg:
+            return self.place_cfg()
         order = ["EXEHDR", "STARTUP", "CODE", "RODATA", "DATA", "BSS"]
         order += [s for s in self.segsize if s not in order and s not in ("ZEROPAGE", "ZP")]
         state = {}
@@ -207,6 +268,44 @@ class Ca65:
             if s not in self.segs:
                 pc = a + self.segsize.get(s, 0)
         self.segstate = state           # segment -> [pc, absolute .org, start]
+
+    def place_cfg(self):
+        """The segments one after another in their memory areas (the run area if
+        there is one), as ld65; the __NAME_RUN__/_LOAD__/_SIZE__ symbols of those
+        with define = yes, and __AREA_START__/_SIZE__/_LAST__ of the areas."""
+        memory, segments, symbols = self.cfg
+        pcs = {m: v["start"] for m, v in memory.items()}
+        loads = dict(pcs)
+        state, defs = {}, dict(symbols)
+        for name, sg in segments:
+            if name == "LOADADDR":
+                continue
+            area = sg["run"] or sg["load"]
+            if area not in memory:
+                raise ConvError(f"configuration: segment {name} in an unknown area {area}")
+            size = self.segsize.get(name, 0)
+            a = sg.get("start", pcs[area])
+            if sg.get("align"):
+                a = (a + sg["align"] - 1) // sg["align"] * sg["align"]
+            state[name] = [a, False, a]
+            pcs[area] = a + size
+            la = loads.get(sg["load"], a)
+            if sg["load"] in loads and sg["run"]:
+                loads[sg["load"]] = la + size
+            if sg["define"]:
+                defs[f"__{name}_RUN__"] = a
+                defs[f"__{name}_LOAD__"] = la if sg["run"] else a
+                defs[f"__{name}_SIZE__"] = size
+        for m, v in memory.items():
+            if v["define"]:
+                defs[f"__{m}_START__"] = v["start"]
+                defs[f"__{m}_SIZE__"] = v["size"]
+                defs[f"__{m}_LAST__"] = pcs[m]
+        for k, v in defs.items():
+            self.sym[k] = v & 0xFFFF
+            self.kinds[k] = "const"
+            self.defined.add(k)
+        self.segstate = state
 
     @property
     def pc(self):
@@ -443,7 +542,7 @@ class Ca65:
     def line(self, text, where, raw, here):
         t = text.strip()
         while True:                             # labels
-            m = re.match(rf"(@?{NAMECH})\s*:(?!=)\s*(.*)", t)
+            m = re.match(rf"(@?{NAMECH}):(?![=:])\s*(.*)", t)
             if m and not m.group(1).lower() in ("a", "z", "f"):
                 self.label(m.group(1), where)
                 t = m.group(2)
@@ -599,6 +698,8 @@ class Ca65:
         if name == "LOADADDR":                  # the PRG load address: not in memory
             name = "__LOADADDR"
         if name not in self.segstate:
+            if self.cfg and name != "__LOADADDR":
+                raise ConvError(f"segment {name} is not in the configuration")
             self.segstate[name] = [0, False, 0]
             self.segsize.setdefault(name, 0)
         self.seg = name
@@ -2432,10 +2533,10 @@ jmpi6:  mov r4, -(sp)
 
 # ------------------------------------------------------------------ command
 def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, segs=None,
-            include=(), code_org=0o1000, entry=None, dialect="ca65"):
+            include=(), code_org=0o1000, entry=None, dialect="ca65", cfg=None):
     """-> (asm11 source, the 6502 statements, the symbols, the translator)."""
     p = PLATFORMS[platform]
-    fe = FRONTENDS[dialect](include, segs, org, zp)
+    fe = FRONTENDS[dialect](include, segs, org, zp, cfg)
     stmts = fe.assemble(path)
     e = fe.src_entry
     if entry is not None:
@@ -2466,6 +2567,7 @@ def main():
     ap.add_argument("--org", type=num, default=0x0400, help="start of the code segment")
     ap.add_argument("--zp", type=num, default=0x00, help="start of the zero page segment")
     ap.add_argument("--seg", action="append", default=[], help="NAME=address of a segment")
+    ap.add_argument("--cfg", help="an ld65 configuration that places the segments (ca65)")
     ap.add_argument("--code", type=num, default=0o1000, help="origin of the PDP-11 code")
     ap.add_argument("--entry", help="entry label or address (default: the first instruction)")
     ap.add_argument("-I", dest="include", action="append", default=[])
@@ -2479,7 +2581,7 @@ def main():
         entry = num(o.entry) if o.entry[0] in "$0123456789" else o.entry
     try:
         text, _, _, t = convert(o.source, o.platform, o.base, o.size, o.org, o.zp, segs,
-                                o.include, o.code, entry, o.dialect)
+                                o.include, o.code, entry, o.dialect, o.cfg)
     except ConvError as e:
         sys.exit(f"{o.source}:\n{e}")
     out = o.output or os.path.splitext(o.source)[0] + "11.s"

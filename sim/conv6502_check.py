@@ -26,14 +26,20 @@ from asm11 import Assembler  # noqa: E402
 VERBOSE = False
 
 
-def run_both(src, name, org=0x0400, dialect="ca65", expect=None):
+def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None):
     """-> list of differences ([] if the same). expect: {6502 address: byte} that the
     6502 must leave (the comparison alone would not see the source misread)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
     path = os.path.join(d, name + ".s")
     with open(path, "w", encoding="utf-8") as f:
         f.write(src)
-    text, stmts, sym, t = conv6502.convert(path, org=org, dialect=dialect)
+    cfgpath = None
+    if cfg:
+        cfgpath = os.path.join(d, name + ".cfg")
+        with open(cfgpath, "w", encoding="utf-8") as f:
+            f.write(cfg)
+    text, stmts, sym, t = conv6502.convert(path, org=org, dialect=dialect, cfg=cfgpath)
+    run_both.sym = sym
     if VERBOSE:
         print(text)
     # the 6502
@@ -570,6 +576,67 @@ EXPECT = {"decimal": {0x10: 0x47, 0x11: 0x00, 0x12: 0x01, 0x13: 0x25, 0x14: 0x09
           "code_read": {0x10: 0x12, 0x11: 0x12}}
 
 
+CFG = """# a PET style configuration
+MEMORY {
+    ZP:       file = "", start = $0002, size = $001A, define = yes;
+    LOADADDR: file = %O, start = %S - 2, size = $0002;
+    MAIN:     file = %O, start = %S, size = $8000 - %S;
+}
+SEGMENTS {
+    ZEROPAGE: load = ZP,       type = zp;
+    LOADADDR: load = LOADADDR, type = ro;
+    EXEHDR:   load = MAIN,     type = ro, optional = yes;
+    CODE:     load = MAIN,     type = rw;
+    RODATA:   load = MAIN,     type = ro, optional = yes;
+    BSS:      load = MAIN,     type = bss, define = yes;
+}
+"""
+
+CFG_SRC = """
+        .segment "ZEROPAGE"
+ptr:    .res 2
+cnt:    .res 1
+        .segment "LOADADDR"
+        .word $0401
+        .segment "EXEHDR"
+        .word next, 10
+        .byte $9E, "1037", 0    ; SYS 1037
+next:   .word 0
+        .segment "CODE"
+start:  lda #<msg
+        sta ptr
+        lda #>msg
+        sta ptr+1
+        ldy #0
+:       lda (ptr),y
+        sta buf,y
+        beq :+
+        iny
+        bne :-
+:       sty cnt
+        lda #<__BSS_SIZE__
+        sta $10
+        brk
+        .segment "RODATA"
+msg:    .byte "HELLO", 0
+        .segment "BSS"
+buf:    .res 16
+"""
+
+
+def check_cfg():
+    """Segments placed by an ld65 configuration."""
+    errs = run_both(CFG_SRC, "cfg", org=0x0401, cfg=CFG,
+                    expect={0x02: 0x28, 0x03: 0x04, 0x04: 5, 0x10: 16})
+    sym = run_both.sym
+    want = {"ptr": 0x02, "cnt": 0x04, "start": 0x040D, "msg": 0x0428, "buf": 0x042E,
+            "__BSS_RUN__": 0x042E, "__BSS_SIZE__": 16, "__ZP_START__": 2}
+    for k, v in want.items():
+        if sym.get(k) != v:
+            errs.append(f"{k} = {sym.get(k)}, expected {v:#x}")
+    return errs
+
+
 def check_selfmod():
     """A store into the code is marked (the translation cannot follow it)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -602,6 +669,9 @@ def check(seed=1, nrandom=40):
     ok = True
     for e in check_comments():
         print(f"FAIL: conv6502 comments: {e}")
+        ok = False
+    for e in check_cfg():
+        print(f"FAIL: conv6502 cfg: {e}")
         ok = False
     for e in check_selfmod():
         print(f"FAIL: conv6502 selfmod: {e}")
