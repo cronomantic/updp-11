@@ -338,6 +338,101 @@ def emulator(d):
                      sdl=False)
 
 
+def set_dis(d):
+    """The disassembler (emu/src/dis.c): every opcode, with extension words,
+    and random memory, assembled back with asm11 must give the same words."""
+    import random
+    from asm11 import Assembler, AsmError
+    exe = build(d, "dis_dump", [os.path.join(EMU, "src", "dis.c"),
+                                os.path.join(EMU, "test", "dis_dump.c")])
+    hp = os.path.join(d, "dis_mem.hex")
+    rnd = random.Random(5)
+    bad = total = 0
+    chunks = [(k, min(k + 8000, 65536)) for k in range(0, 65536, 8000)]
+    for lo, hi in chunks + [(None, None)]:
+        if lo is None:                      # random memory, disassembled in sequence
+            mem = [rnd.randrange(65536) for _ in range(32768)]
+            args = ["1000", "160000"]
+        else:                               # opcodes lo..hi-1, 3 words apart
+            mem = [0] * 32768
+            for i, ir in enumerate(range(lo, hi)):
+                a = 0o1000 // 2 + 3 * i
+                mem[a:a + 3] = [ir, rnd.randrange(65536), rnd.randrange(65536)]
+            args = ["1000", f"{0o1000 + 6 * (hi - lo):o}", "6"]
+        with open(hp, "w") as f:
+            f.write("".join(f"{w:04x}\n" for w in mem))
+        out = subprocess.run([exe, hp] + args, capture_output=True, text=True).stdout.splitlines()
+        src, exp = [], {}
+        for line in out:
+            a, k, text = line.split(" ", 2)
+            a, k = int(a, 8), int(k)
+            src.append(f". = {a:o}\n        {text}")
+            for i in range(k):
+                exp[a + 2 * i] = mem[(a >> 1) + i]
+        total += len(out)
+        try:
+            got, _ = Assembler().run("\n".join(src) + "\n")
+        except AsmError as e:
+            print(f"ERROR dis: asm11 does not take it: {e}")
+            return False
+        for a in sorted(exp):
+            if got.get(a) != exp[a]:
+                bad += 1
+                if bad <= 5:
+                    line = next(x for x in out if int(x.split()[0], 8) <= a <= int(x.split()[0], 8) + 4)
+                    print(f"ERROR dis: [{a:06o}] {exp[a]:06o} -> {line!r} -> {got.get(a, 0):06o}")
+    print(f"{'ok' if not bad else 'FAIL'}  dis: every opcode and random memory, {total} "
+          f"instructions assembled back with asm11")
+    return bad == 0
+
+
+def set_debugger(d):
+    """The debugger console (emu/src/debug.c) on pdp11_classic, with a script
+    on stdin: breakpoint on a symbol of the ROM, deposit and disassemble a
+    program, watchpoint, HALT, registers, trace and profiler."""
+    import emu
+    exe = emulator(d)
+    path = emu.machine_path("pdp11_classic")
+    bd = os.path.join(d, "pdp11_classic")
+    args = emu.prepare(path, bd)
+    puts = next(int(v, 8) for n, v in (x.split() for x in open(os.path.join(bd, "rom.sym")))
+                if n == "PUTS")
+    tr = os.path.join(d, "dbg_trace.txt")
+    script = "\n".join([
+        "bp puts", "run", "bp del puts",
+        "dep 1000 12737 123 2000 0",            # mov #123, @#2000 / halt
+        "dis 1000 2", "wp 2000 w", "go 1000",
+        "mem 2000 1", "wp clear", "run",
+        f"set r0 5", "regs",
+        f"trace on {tr}", "prof on", "go 1000", "trace off", "prof show 3",
+        "bogus", "quit", ""])
+    r = subprocess.run([exe] + args + ["--headless", "--fast", "--debug", "--seconds", "5", path],
+                       input=script, capture_output=True, text=True)
+    out = r.stdout
+    expect = [f"[breakpoint at {puts:06o} PUTS]",
+              "001000 (0200) 012737 000123 002000  mov #123, @#2000",
+              "001006 (0206) 000000                halt",
+              "[watchpoint: write to 002000 (0400)]",
+              "002000 (0400):  000123 (0053)",
+              "[HALT at 001010 (0208)]",
+              "R0=000005 (0005)",
+              "By address:",
+              "?bogus: unknown command (help)"]
+    pos = 0
+    for e in expect:
+        k = out.find(e, pos)
+        if k < 0:
+            print(f"ERROR debugger: missing {e!r}\n---- output ----\n{out[-2500:]}{r.stderr}")
+            return False
+        pos = k + len(e)
+    trace = open(tr).read().splitlines() if os.path.isfile(tr) else []
+    if len(trace) != 2 or not trace[0].startswith("001000 mov #123, @#2000"):
+        print(f"ERROR debugger: trace {trace!r}")
+        return False
+    print("ok  debugger: breakpoint, deposit, dis, watchpoint, HALT, set, trace, profiler")
+    return True
+
+
 def set_perif(d):
     import socgen
     from asm11 import Assembler
@@ -451,8 +546,8 @@ def check(d):
     if exe is None:
         print("SKIP emu: no host C compiler")
         return None
-    ok = all([set_config(d), set_monitor(d), set_mapping(d), set_perif(d), set_basic(d),
-              set_directed(exe, d), set_diag(exe, d), set_core(exe, d),
+    ok = all([set_config(d), set_dis(d), set_debugger(d), set_monitor(d), set_mapping(d),
+              set_perif(d), set_basic(d), set_directed(exe, d), set_diag(exe, d), set_core(exe, d),
               set_fuzz(exe, d, True), set_fuzz(exe, d, False)])
     print("PASS" if ok else "FAIL")
     return ok

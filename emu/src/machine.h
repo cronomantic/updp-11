@@ -24,6 +24,11 @@
 #define MAX_IRQS 24
 #define NEVER    UINT64_MAX
 
+/* Why machine_run stopped (besides reaching the cycle or the stop flag) */
+enum { BRK_NONE, BRK_BP, BRK_WP, BRK_HALT, BRK_STEPS };
+#define WP_R 1                  /* watchpoint on reads (not fetches) */
+#define WP_W 2                  /* ... on writes */
+
 typedef struct machine machine_t;
 typedef struct dev device_t;
 
@@ -83,6 +88,18 @@ struct machine {
     /* Statistics */
     uint64_t bus_errors;
     uint64_t irqs_taken;
+
+    /* Debugger hooks (all optional: NULL / 0 when not used) */
+    uint8_t *bp;                /* breakpoints: bit per word of the 16-bit space */
+    uint8_t *wp;                /* watchpoints: WP_R / WP_W per word */
+    int bp_skip;                /* do not stop at the breakpoint at the PC once */
+    long steps;                 /* > 0: stop after so many instructions (or interrupt entries) */
+    int brk;                    /* BRK_* of the last stop */
+    uint16_t brk_addr;          /* the watched address */
+    int brk_write;              /* ... written (1) or read (0) */
+    uint64_t *prof_cyc, *prof_cnt;  /* profiler: cycles and instructions per PC word */
+    void (*trace)(machine_t *m, void *ctx);     /* after each instruction */
+    void *trace_ctx;
 };
 
 /* Builds the machine from the file; rom: binary image (little-endian words);
@@ -108,6 +125,11 @@ int machine_add_window(machine_t *m, device_t *d, uint32_t base16, uint32_t size
  * returns non-zero if nothing answers there */
 int machine_peek(machine_t *m, uint32_t pa, uint16_t *v);
 int machine_poke(machine_t *m, uint32_t pa, uint16_t v);
+/* As the CPU sees it (16-bit address through the mapping registers, devices
+ * included, with their side effects, as the board's debugger), without
+ * counting cycles or watchpoints; non-zero: nothing there */
+int machine_vread(machine_t *m, uint16_t a, uint16_t *v);
+int machine_vwrite(machine_t *m, uint16_t a, uint16_t v);
 
 /* Devices (devices.c) */
 int dev_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int errlen);

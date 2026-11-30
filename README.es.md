@@ -20,6 +20,7 @@ Documentación:
 - [docs/es/c.md](docs/es/c.md) — programar en C: GCC `pdp11-aout` (con correcciones propias), libc mínima, carga y ejecución.
 - [docs/es/firmware.md](docs/es/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
 - [docs/es/basic.md](docs/es/basic.md) — el BASIC de la Xyloni: órdenes, funciones, datos y memoria.
+- [docs/es/emu.md](docs/es/emu.md) — el emulador para PC (C y SDL3): la máquina desde la misma descripción, ventana, depurador y perfilador.
 
 ## Estructura
 
@@ -76,6 +77,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `firmware` | El firmware de la Xyloni ([docs/es/firmware.md](docs/es/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea órdenes de BASIC y se compara la pantalla (letras del español, edición, líneas de dos filas, colores) |
 | `basic` | El BASIC ([docs/es/basic.md](docs/es/basic.md)) en un modelo de la Xyloni en Python: 17 pruebas que teclean y comparan la pantalla (también los ficheros en la flash y en la SD) |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
+| `emu` | El emulador ([docs/es/emu.md](docs/es/emu.md)): la CPU en lockstep con el modelo ISA (1,6 millones de pasos), el desensamblador, el depurador, el monitor, el programa de prueba de periféricos y el BASIC de la Xyloni con sus ficheros (necesita un compilador de C del PC) |
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/es/socgen.md](docs/es/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/es/diag.md](docs/es/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |

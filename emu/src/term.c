@@ -12,7 +12,9 @@ static int raw_on;
 
 int term_is_tty(void)
 {
-    return _isatty(_fileno(stdin));
+    /* _isatty is also true for NUL: only a console has a console mode */
+    DWORD mode;
+    return _isatty(_fileno(stdin)) && GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE), &mode);
 }
 
 void term_raw(int on)

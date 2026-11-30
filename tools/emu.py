@@ -16,6 +16,8 @@ pdp11_classic); xyloni by default. The launcher:
   3. runs it; the other options go to the emulator (see emu/src/main.c):
      --input FILE, --type TEXT, --seconds S, --fast, --swr N, --stats,
      --flash FILE, --sd FILE (instead of the ones above); --nosd: empty slot;
+     --debug, --sym FILE, --prof [N] (the debugger: docs/emu.md; the symbols
+     of the ROM and the firmware are passed already);
      --keys TEXT: types TEXT on the PS/2 keyboard (Spanish layout, the
      firmware's default; "\n" or a line end is Enter, and waits 300 ms; it
      starts after 0.9 s).
@@ -32,7 +34,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 EMU = os.path.join(ROOT, "emu")
 BUILD = os.path.join(EMU, "build")
 SOURCES = ["cpu.c", "config.c", "machine.c", "devices.c", "periph.c", "serial.c", "storage.c",
-           "board.c", "term.c", "main.c"]
+           "board.c", "dis.c", "debug.c", "term.c", "main.c"]
 SDL_SOURCES = ["frontend.c"]
 MSYS_GCC = r"C:\msys64\ucrt64\bin\gcc.exe"
 EXE = os.path.join(BUILD, "updp11emu" + (".exe" if os.name == "nt" else ""))
@@ -130,12 +132,23 @@ def items(path):
 FLASH_SIZE = 16 * 1024 * 1024
 
 
+def write_syms(path, sym, lo=0, hi=0o200000):
+    """Symbols for the debugger: 'NAME octal' lines, only the ones whose value
+    is an address in [lo, hi) (labels; not small constants)."""
+    with open(path, "w") as f:
+        for name, v in sorted(sym.items(), key=lambda x: x[1]):
+            if lo <= v < hi and not name.startswith(".") and "@" not in name:
+                f.write(f"{name} {v:o}\n")
+    return path
+
+
 def flash_image(d, src, inc):
     """d/flash.img with the firmware of src at FL_FW (the rest is kept)."""
     from asm11 import Assembler
     import firmware
     asm = Assembler(inc)
-    words, _ = asm.run(open(src, encoding="utf-8").read(), src)
+    words, sym = asm.run(open(src, encoding="utf-8").read(), src)
+    write_syms(os.path.join(d, "fw.sym"), sym, min(words), max(words) + 2)
     if asm.entry is None:
         raise SystemExit(f"{src}: no entry address (.end start)")
     img = firmware.image(words, asm.entry)
@@ -167,7 +180,8 @@ def prepare(path, d, sd=True):
             base, size = num(kv["base"]), num(kv["kb"]) * 1024
             src = os.path.join(ROOT, kv["source"])
             inc = [os.path.join(ROOT, kv["include"])] if "include" in kv else []
-            image, _ = Assembler(inc).run(open(src, encoding="utf-8").read(), src)
+            image, sym = Assembler(inc).run(open(src, encoding="utf-8").read(), src)
+            args += ["--sym", write_syms(os.path.join(d, "rom.sym"), sym, base, base + size)]
             rom = bytearray(size)
             for a, w in image.items():
                 if not base <= a < base + size:
@@ -180,7 +194,8 @@ def prepare(path, d, sd=True):
             args += ["--rom", rp]
         elif tp == "firmware" and "source" in kv:
             inc = [os.path.join(ROOT, kv["include"])] if "include" in kv else []
-            args += ["--flash", flash_image(d, os.path.join(ROOT, kv["source"]), inc)]
+            args += ["--flash", flash_image(d, os.path.join(ROOT, kv["source"]), inc),
+                     "--sym", os.path.join(d, "fw.sym")]
         elif tp == "spi" and sd and "sd" in kv.get("attach", "").split(",") and "--sd" not in args:
             args += ["--sd", os.path.join(d, "sd.img")]
     return args

@@ -4,6 +4,7 @@
  *   - the PC keyboard as a PS/2 keyboard (scan code set 2, make and break
  *     codes, the repeats as the keyboard sends them), by key position;
  *   - the sound at 48 kHz;
+ *   - F11 stops the machine and opens the debugger (in the terminal);
  *   - the GPIO: the LEDs in the window title (* lit, - off), F12 is the button(s).
  */
 #include <SDL3/SDL.h>
@@ -14,6 +15,7 @@
 #include "periph.h"
 
 #define BUTTON_KEY SDL_SCANCODE_F12
+#define DEBUG_KEY  SDL_SCANCODE_F11
 
 static SDL_Window *win;
 static SDL_Renderer *ren;
@@ -193,8 +195,13 @@ int fe_poll(machine_t *m)
         case SDL_EVENT_QUIT:
             return 1;
         case SDL_EVENT_KEY_DOWN:
+            if (e.key.scancode == DEBUG_KEY)
+                return 2;
+            key(m, e.key.scancode, 1);
+            break;
         case SDL_EVENT_KEY_UP:
-            key(m, e.key.scancode, e.type == SDL_EVENT_KEY_DOWN);
+            if (e.key.scancode != DEBUG_KEY)
+                key(m, e.key.scancode, 0);
             break;
         default:
             break;

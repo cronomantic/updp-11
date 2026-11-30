@@ -34,11 +34,21 @@ static device_t *dev_at(machine_t *m, uint32_t pa)
 }
 
 /* -------------------------------------------------------------- the bus */
+static void watch(machine_t *m, uint16_t a, int how)
+{
+    if (m->wp[a >> 1] & how) {
+        m->brk = BRK_WP;
+        m->brk_addr = a;
+        m->brk_write = how == WP_W;
+    }
+}
+
 static int bus_rd(void *ctx, uint16_t a, int byte, int fetch, uint16_t *v)
 {
     machine_t *m = ctx;
-    (void)fetch;
     m->cycles++;
+    if (m->wp && !fetch)
+        watch(m, a, WP_R);
     uint32_t pa = translate(m, a);
     uint16_t w;
     if (pa < m->ram_top) {
@@ -63,6 +73,8 @@ static int bus_wr(void *ctx, uint16_t a, int byte, uint16_t v)
 {
     machine_t *m = ctx;
     m->cycles++;
+    if (m->wp)
+        watch(m, a, WP_W);
     uint32_t pa = translate(m, a);
     if (pa < m->ram_top) {
         m->ram[pa] = (uint8_t)v;
@@ -375,27 +387,58 @@ static int pending_irq(machine_t *m)
 void machine_run(machine_t *m, uint64_t until, volatile int *stop)
 {
     cpu_t *c = &m->cpu;
+    m->brk = BRK_NONE;
     while (m->cycles < until && !*stop) {
         if (m->cycles >= m->next)
             run_events(m);
-        if (c->halted)
+        if (c->halted) {
+            m->brk = BRK_HALT;
             break;
+        }
         int i = pending_irq(m);
         if (i >= 0) {
             m->irq_req[i] = 0;                  /* ack */
             cpu_interrupt(c, m->irq_vec[i]);
             m->cycles++;
             m->irqs_taken++;
+            if (m->steps > 0 && --m->steps == 0) {
+                m->brk = BRK_STEPS;
+                break;
+            }
             continue;
         }
         if (c->waiting) {                       /* sleep until the next event */
             m->cycles = m->next < until ? (m->next > m->cycles ? m->next : m->cycles) : until;
             continue;
         }
+        if (m->bp && (m->bp[c->r[7] >> 4] >> ((c->r[7] >> 1) & 7) & 1)) {
+            if (!m->bp_skip) {
+                m->brk = BRK_BP;
+                break;
+            }
+        }
+        m->bp_skip = 0;
+        uint64_t c0 = m->cycles;
         cpu_step(c);
         m->cycles++;
-        if (c->halted && m->host.halted)
-            m->host.halted(m->host.ctx);
+        if (m->prof_cyc) {
+            m->prof_cyc[c->ipc >> 1] += m->cycles - c0;
+            m->prof_cnt[c->ipc >> 1]++;
+        }
+        if (m->trace)
+            m->trace(m, m->trace_ctx);
+        if (c->halted) {
+            m->brk = BRK_HALT;
+            if (m->host.halted)
+                m->host.halted(m->host.ctx);
+            break;
+        }
+        if (m->brk == BRK_WP)
+            break;
+        if (m->steps > 0 && --m->steps == 0) {
+            m->brk = BRK_STEPS;
+            break;
+        }
     }
 }
 
@@ -412,6 +455,43 @@ int machine_peek(machine_t *m, uint32_t pa, uint16_t *v)
         return 0;
     }
     return 1;
+}
+
+int machine_vread(machine_t *m, uint16_t a, uint16_t *v)
+{
+    uint32_t pa = translate(m, (uint16_t)(a & ~1u));
+    if (m->cpu.psw_mmio && (a & ~1u) == 0177776) {
+        *v = m->cpu.psw;
+        return 0;
+    }
+    if (pa < m->ram_top) {
+        *v = (uint16_t)(m->ram[pa] | (m->ram[pa + 1] << 8));
+        return 0;
+    }
+    device_t *d = dev_at(m, pa);
+    if (!d)
+        return 1;
+    *v = d->rd(m, d, pa - d->base);
+    return 0;
+}
+
+int machine_vwrite(machine_t *m, uint16_t a, uint16_t v)
+{
+    uint32_t pa = translate(m, (uint16_t)(a & ~1u));
+    if (m->cpu.psw_mmio && (a & ~1u) == 0177776) {
+        m->cpu.psw = v;
+        return 0;
+    }
+    if (pa < m->ram_top) {
+        m->ram[pa] = (uint8_t)v;
+        m->ram[pa + 1] = (uint8_t)(v >> 8);
+        return 0;
+    }
+    device_t *d = dev_at(m, pa);
+    if (!d || !d->wr)
+        return 1;
+    d->wr(m, d, pa - d->base, 3, v);
+    return 0;
 }
 
 int machine_poke(machine_t *m, uint32_t pa, uint16_t v)
