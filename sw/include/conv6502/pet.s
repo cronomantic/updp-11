@@ -65,6 +65,7 @@ sup_init:
         mov #pt_gfx, pset
         jsr pc, p_build
         mov #VGA_IE, @#VGA_CSR
+        jsr pc, pd_init                 ; the files (petdisk.s)
         clr r4
         mtps #0
         rts pc
@@ -153,8 +154,9 @@ sup_vbl:
         rti
 
 ; ---------------------------------------------------------------- KERNAL
-; CHROUT: the PETSCII character in A (R0); A, X and Y are kept
-sys_chrout:
+; CHROUT to the screen (petdisk.s: sys_chrout): the PETSCII character in A
+; (R0); A, X and Y are kept
+p_scrout:
         mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
@@ -285,8 +287,9 @@ p_down: incb @#B6+P_ROW
         mov (sp)+, r1
 p_rts:  rts pc
 
-; GETIN: the key pressed (PETSCII) in A, or 0; N and Z from it, C = 0
-sys_getin:
+; GETIN from the keyboard (petdisk.s: sys_getin): the key pressed (PETSCII) in
+; A, or 0; N and Z from it, C = 0
+p_getin:
         jsr pc, k_key                   ; (keeps R1)
         bcs 1$
         bic #177400, r0
@@ -298,12 +301,13 @@ sys_getin:
         clr r4
         rts pc
 
-; CHRIN: waits for a key and writes it (a simple line input)
-sys_chrin:
-1$:     jsr pc, sys_getin
+; CHRIN from the keyboard (petdisk.s: sys_chrin): waits for a key and writes
+; it (a simple line input)
+p_chrin:
+1$:     jsr pc, p_getin
         tst r0
         beq 1$
-        jsr pc, sys_chrout
+        jsr pc, p_scrout
         movb r0, r3
         clr r4
         rts pc
@@ -445,6 +449,8 @@ cur_hide:
 
         .include "../../firmware/keyboard.s"
         .include "../../firmware/keymaps.s"
+        .include "disk.s"
+        .include "petdisk.s"
 
 ; ---------------------------------------------------------------- tables
 pset:   .word pt_gfx

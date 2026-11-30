@@ -109,6 +109,7 @@ sup_init:
         clr b_cs0
         clr b_cs1
         mov #VGA_IE, @#VGA_CSR
+        jsr pc, bd_init                 ; the files (bbcdisk.s)
         clr r4
         mtps #0
         rts pc
@@ -662,7 +663,10 @@ b_khook:
 
 ; ---------------------------------------------------------------- OSBYTE
 sys_osbyte:
-        tst r0                          ; 0: the OS version (1)
+        cmpb r0, #177                   ; $7F: the end of the file X?
+        bne 0$
+        jmp bd_eofq
+0$:     tst r0                          ; 0: the OS version (1)
         bne 1$
         mov #1, r1
         rts pc
@@ -965,9 +969,10 @@ b_sound:
 9$:     mov (sp)+, r0
         rts pc
 
-; OSCLI: the command at X + 256 Y (up to a CR): *FX a,x,y runs OSBYTE; the
-; others do nothing
+; OSCLI: the command at X + 256 Y (up to a CR): *FX a,x,y runs OSBYTE; *LOAD,
+; *SAVE, *DELETE and *CAT the files (bbcdisk.s); the others do nothing
 sys_oscli:
+        mov sp, bd_sp                   ; (an error of the files: a BRK)
         mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
@@ -981,7 +986,11 @@ sys_oscli:
         bne 3$
 2$:     inc r5
         br  1$
-3$:     movb (r5)+, r0
+3$:     mov r5, -(sp)                   ; the files' commands
+        jsr pc, bd_cli
+        mov (sp)+, r5
+        bcc 9$
+        movb (r5)+, r0
         bic #40, r0
         cmp r0, #'F
         bne 9$
@@ -1321,6 +1330,8 @@ cur_hide:
 
         .include "../../firmware/keyboard.s"
         .include "../../firmware/keymaps.s"
+        .include "disk.s"
+        .include "bbcdisk.s"
 
 ; ---------------------------------------------------------------- data
 b_cs0:  .word 0                         ; centiseconds (32 bits)

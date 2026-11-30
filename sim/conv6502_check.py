@@ -955,6 +955,122 @@ def check_support_bbc_irq():
     return errs
 
 
+BBC_DISK_SRC = r"""
+\ the BBC's files: OSFILE, OSFIND, OSBPUT, OSBGET, OSARGS, OSGBPB, OSBYTE &7F,
+\ *SAVE, *LOAD, *DELETE and a filing system error through BRKV
+osfile = &FFDD : osfind = &FFCE : osbget = &FFD7 : osbput = &FFD4
+osargs = &FFDA : osgbpb = &FFD1 : oscli = &FFF7 : osbyte = &FFF4
+ORG &1900
+.start
+    LDX #0
+.f  TXA : STA &3000,X : INX : CPX #16 : BNE f
+    LDX #LO(blk) : LDY #HI(blk) : LDA #0 : JSR osfile       \ save &3000-&300F
+    LDA #0 : LDX #15
+.z  STA &3000,X : DEX : BPL z
+    LDA #1 : STA blk+6                                      \ at its own address
+    LDX #LO(blk) : LDY #HI(blk) : LDA #&FF : JSR osfile
+    LDA blk+10 : STA len : LDA blk+2 : STA ld : LDA blk+3 : STA ld+1
+    LDX #LO(blk2) : LDY #HI(blk2) : LDA #5 : JSR osfile : STA miss
+    LDX #LO(ntext) : LDY #HI(ntext) : LDA #&80 : JSR osfind : STA h
+    TAY : LDA #ASC("A") : JSR osbput : LDA #ASC("B") : JSR osbput
+    LDA #ASC("C") : JSR osbput
+    LDA #0 : LDY h : JSR osfind                             \ close
+    LDX #LO(ntext) : LDY #HI(ntext) : LDA #&40 : JSR osfind : STA h
+    LDY h : LDX #&70 : LDA #2 : JSR osargs                  \ EXT at &70
+    LDX #0
+.g  LDY h : JSR osbget : BCS ge : STA rd,X : INX : BNE g
+.ge STX nrd : STA eofa
+    LDX h : LDA #&7F : JSR osbyte : STX eofx
+    LDA #1 : STA &74 : LDA #0 : STA &75 : STA &76 : STA &77
+    LDY h : LDX #&74 : LDA #1 : JSR osargs                  \ PTR = 1
+    LDY h : JSR osbget : STA again
+    LDA #0 : LDY h : JSR osfind
+    LDX #LO(ntext) : LDY #HI(ntext) : LDA #&40 : JSR osfind : STA h
+    STA gblk
+    LDX #LO(gblk) : LDY #HI(gblk) : LDA #4 : JSR osgbpb    \ read 5 (there are 3)
+    PHP : PLA : AND #1 : STA gc
+    LDA #0 : LDY h : JSR osfind
+    LDX #LO(csave) : LDY #HI(csave) : JSR oscli             \ *SAVE MEM 3000 +4
+    LDX #LO(cload) : LDY #HI(cload) : JSR oscli             \ *LOAD MEM 3100
+    LDX #LO(cdel) : LDY #HI(cdel) : JSR oscli               \ *DELETE TEXT
+    LDX #LO(blk3) : LDY #HI(blk3) : LDA #5 : JSR osfile : STA gone
+    LDX #LO(blkr) : LDY #HI(blkr) : LDA #0 : JSR osfile     \ RAM:R
+    LDA #0 : STA &3000 : STA &3001
+    LDX #LO(blkr) : LDY #HI(blkr) : LDA #&FF : JSR osfile
+    LDA &3001 : STA ramok
+    LDX #LO(nmiss) : LDY #HI(nmiss) : LDA #&40 : JSR osfind : STA h0
+    LDA #LO(handler) : STA &202 : LDA #HI(handler) : STA &203
+    LDX #LO(blk2) : LDY #HI(blk2) : LDA #&FF : JSR osfile   \ File not found
+    LDA #&EE : STA errn                                     \ (not here)
+    RTS
+.handler
+    LDY #0 : LDA (&FD),Y : STA errn
+    RTI
+.blk   EQUW ndata : EQUD &3000 : EQUD &3456 : EQUD &3000 : EQUD &3010
+.blk2  EQUW nmiss : EQUD 0 : EQUD 0 : EQUD 0 : EQUD 0
+.blk3  EQUW ntext : EQUD 0 : EQUD 0 : EQUD 0 : EQUD 0
+.blkr  EQUW nram : EQUD &3000 : EQUD 0 : EQUD &3000 : EQUD &3004
+.nram  EQUS "RAM:R", 13
+.ramok EQUB 0
+.gblk  EQUB 0 : EQUD &3200 : EQUD 5 : EQUD 0
+.ndata EQUS "DATA", 13
+.ntext EQUS ":0.$.TEXT", 13
+.nmiss EQUS "NOPE", 13
+.csave EQUS "SAVE MEM 3000 +4", 13
+.cload EQUS "LOAD MEM 3100", 13
+.cdel  EQUS "DELETE TEXT", 13
+.len   EQUB 0
+.ld    EQUW 0
+.miss  EQUB &AA
+.h     EQUB 0
+.h0    EQUB &AA
+.nrd   EQUB 0
+.eofa  EQUB 0
+.eofx  EQUB 0
+.again EQUB 0
+.gc    EQUB 0
+.gone  EQUB &AA
+.errn  EQUB 0
+.rd    SKIP 8
+"""
+
+
+def check_support_bbcdisk():
+    """The BBC's files on the model's flash (bbcdisk.s)."""
+    m, sym, sym6 = run_pet(BBC_DISK_SRC, platform="bbc", dialect="beebasm",
+                           steps=(300000, 3000000))
+    b = 0x6000
+    mem = m.mem
+
+    def at(name, n=1):
+        return bytes(mem[b + sym6[name]:b + sym6[name] + n])
+    errs = []
+    if not ends_in_exit(m, sym):
+        errs.append(f"the program does not end in sup_exit (PC {m.r[7]:06o})")
+    if bytes(mem[b + 0x3000:b + 0x3010]) != bytes(range(16)) or at("len") != b"\x10" \
+            or at("ld", 2) != b"\x00\x30":
+        errs.append(f"OSFILE save and load: {bytes(mem[b + 0x3000:b + 0x3010])!r} "
+                    f"length {at('len')!r} load {at('ld', 2)!r}")
+    if at("miss") != b"\x00" or at("gone") != b"\x00" or at("h0") != b"\x00":
+        errs.append(f"not there: OSFILE 5 {at('miss')!r}, after *DELETE {at('gone')!r}, "
+                    f"OSFIND {at('h0')!r}")
+    if at("h") != b"\x11" or at("rd", 3) != b"ABC" or at("nrd") != b"\x03" \
+            or at("eofa") != b"\xfe" or at("eofx") != b"\xff":
+        errs.append(f"OSFIND/OSBGET: handle {at('h')!r}, {at('rd', 3)!r} ({at('nrd')!r}), "
+                    f"end A {at('eofa')!r} EOF# {at('eofx')!r}")
+    if bytes(mem[b + 0x70:b + 0x74]) != b"\x03\x00\x00\x00" or at("again") != b"B":
+        errs.append(f"OSARGS: EXT {bytes(mem[b + 0x70:b + 0x74])!r}, after PTR=1 {at('again')!r}")
+    if bytes(mem[b + 0x3200:b + 0x3203]) != b"ABC" or at("gc") != b"\x01":
+        errs.append(f"OSGBPB: {bytes(mem[b + 0x3200:b + 0x3203])!r}, C {at('gc')!r}")
+    if bytes(mem[b + 0x3100:b + 0x3104]) != bytes(range(4)):
+        errs.append(f"*SAVE and *LOAD: {bytes(mem[b + 0x3100:b + 0x3104])!r}")
+    if at("ramok") != b"\x01" or bytes(mem[b + 0x3000:b + 0x3001]) != b"\x00":
+        errs.append(f"RAM: {at('ramok')!r} {bytes(mem[b + 0x3000:b + 0x3002])!r}")
+    if at("errn") != b"\xd6":
+        errs.append(f"the error through BRKV: {at('errn')!r}")
+    return errs
+
+
 def check_support_bbc():
     """--support for the BBC on the Xyloni model: mode 7, OSWRCH, INKEY, SOUND,
     the vertical sync event and the system VIA."""
@@ -979,6 +1095,197 @@ def check_support_bbc():
         errs.append("the system VIA: the vertical sync or the Z key not seen")
     if not ends_in_exit(m, sym):
         errs.append("the event program does not end in sup_exit")
+    return errs
+
+
+PET_DISK_SRC = """
+; the PET's files: OPEN, CHKOUT, CHROUT, CLOSE, CHKIN, CHRIN with ST, channel
+; 15, SAVE and LOAD, S0: and the directory "$" (parameters at TXTPTR)
+TXTPTR = $77
+ST     = $96
+TXTTAB = $28
+VARTAB = $2A
+EAL    = $C9
+OPEN   = $FFC0
+CLOSE  = $FFC3
+CHKIN  = $FFC6
+CHKOUT = $FFC9
+CLRCHN = $FFCC
+CHRIN  = $FFCF
+CHROUT = $FFD2
+LOAD   = $FFD5
+SAVE   = $FFD8
+        .macro  params addr
+        lda #<addr
+        sta TXTPTR
+        lda #>addr
+        sta TXTPTR+1
+        .endmacro
+
+start:  params o_w              ; OPEN 2,8,2,"0:DATA,S,W"
+        jsr OPEN
+        ldx #2
+        jsr CHKOUT
+        ldy #0
+@w:     lda msg,y
+        beq @wd
+        jsr CHROUT
+        iny
+        bne @w
+@wd:    jsr CLRCHN
+        params c_2              ; CLOSE 2
+        jsr CLOSE
+        params o_r              ; OPEN 3,8,3,"DATA"
+        jsr OPEN
+        ldx #3
+        jsr CHKIN
+        ldy #0
+@r:     jsr CHRIN
+        sta buf,y
+        iny
+        lda ST
+        beq @r
+        sty count
+        sta stend
+        jsr CHRIN               ; after the end: a return, ST kept
+        sta after
+        lda ST
+        sta after+1
+        jsr CLRCHN
+        params c_3
+        jsr CLOSE
+        params o_x              ; OPEN 4,8,4,"NOPE": 62
+        jsr OPEN
+        params o_15             ; OPEN 15,8,15
+        jsr OPEN
+        ldx #15
+        jsr CHKIN
+        ldy #0
+@s:     jsr CHRIN
+        sta stat,y
+        iny
+        lda ST
+        beq @s
+        jsr CLRCHN
+        params c_4
+        jsr CLOSE
+        params c_15
+        jsr CLOSE
+        ldx #15                 ; SAVE "PRG",8 from TXTTAB to VARTAB
+@f:     txa
+        sta $3000,x
+        dex
+        bpl @f
+        lda #$00
+        sta TXTTAB
+        sta VARTAB
+        lda #$30
+        sta TXTTAB+1
+        lda #$30
+        sta VARTAB+1
+        lda #$10
+        sta VARTAB
+        params p_save
+        jsr SAVE
+        ldx #15
+        lda #0
+@z:     sta $3000,x
+        dex
+        bpl @z
+        params p_load           ; LOAD "PRG",8
+        jsr LOAD
+        lda EAL
+        sta eal
+        lda EAL+1
+        sta eal+1
+        params o_sc             ; OPEN 15,8,15,"S0:DATA"
+        jsr OPEN
+        params c_15
+        jsr CLOSE
+        params o_r              ; "DATA" is gone
+        jsr OPEN
+        params o_15
+        jsr OPEN
+        ldx #15
+        jsr CHKIN
+        jsr CHRIN
+        sta gone
+        jsr CHRIN
+        sta gone+1
+        jsr CLRCHN
+        params c_15
+        jsr CLOSE
+        params c_3
+        jsr CLOSE
+        lda #$30                ; SAVE "CARD",9 and LOAD it back
+        sta TXTTAB+1
+        lda #$31
+        sta VARTAB+1
+        params p_save9
+        jsr SAVE
+        ldx #15
+        lda #0
+@y:     sta $3000,x
+        dex
+        bpl @y
+        params p_load9
+        jsr LOAD
+        params p_dir            ; LOAD "$",8: at $0401
+        jsr LOAD
+        rts
+
+msg:    .byte "HELLO, DISK", 13, 0
+o_w:    .byte "2,8,2,", 34, "0:DATA,S,W", 34, 0
+o_r:    .byte "3,8,3,", 34, "DATA", 34, 0
+o_x:    .byte "4,8,4,", 34, "NOPE", 34, 0
+o_15:   .byte "15,8,15", 0
+o_sc:   .byte "15,8,15,", 34, "S0:DATA", 34, 0
+c_2:    .byte "2", 0
+c_3:    .byte "3", 0
+c_4:    .byte "4", 0
+c_15:   .byte "15", 0
+p_save: .byte 34, "PRG", 34, ",8", 0
+p_load: .byte 34, "PRG", 34, ", 8", 0
+p_dir:  .byte 34, "$", 34, ",8", 0
+p_save9: .byte 34, "CARD", 34, ",9", 0
+p_load9: .byte 34, "CARD", 34, ",9", 0
+count:  .byte 0
+stend:  .byte 0
+after:  .byte 0, 0
+eal:    .byte 0, 0
+gone:   .byte 0, 0
+buf:    .res 32
+stat:   .res 40
+"""
+
+
+def check_support_petdisk():
+    """The PET's files on the model's flash (petdisk.s)."""
+    m, sym, sym6 = run_pet(PET_DISK_SRC, steps=(300000, 3000000))
+    b = 0x5000
+    mem = m.mem
+
+    def at(name, n):
+        return bytes(mem[b + sym6[name]:b + sym6[name] + n])
+    errs = []
+    if not ends_in_exit(m, sym):
+        errs.append(f"the program does not end in sup_exit (PC {m.r[7]:06o})")
+    if at("buf", 12) != b"HELLO, DISK\r" or at("count", 1) != b"\x0c":
+        errs.append(f"read back: {at('buf', 12)!r}, {at('count', 1)[0]} bytes")
+    if at("stend", 1) != b"\x40" or at("after", 2) != b"\r\x40":
+        errs.append(f"ST at the end {at('stend', 1)!r}, then {at('after', 2)!r}")
+    if not at("stat", 24).startswith(b"62,FILE NOT FOUND,00,00\r"):
+        errs.append(f"channel 15: {at('stat', 24)!r}")
+    if bytes(mem[b + 0x3000:b + 0x3010]) != bytes(range(16)) or at("eal", 2) != b"\x10\x30":
+        errs.append(f"SAVE and LOAD: {bytes(mem[b + 0x3000:b + 0x3010])!r}, EAL {at('eal', 2)!r}")
+    if at("gone", 2) != b"62":
+        errs.append(f"S0:DATA did not scratch it: {at('gone', 2)!r}")
+    card = bytes(m.sd.data.get(0, b""))[:9]
+    if card != b"uPD1CARD\0":
+        errs.append(f"device 9: the card's slot 0 is {card!r}")
+    d = bytes(mem[b + 0x401:b + 0x4C0])
+    if b"\"PRG\"" not in d or b"PRG" not in d[d.index(b"\"PRG\"") + 5:] or b"FLASH" not in d:
+        errs.append(f"the directory: {d!r}")
     return errs
 
 
@@ -1210,6 +1517,12 @@ def check(seed=1, nrandom=40):
         ok = False
     for e in check_selfmod():
         print(f"FAIL: conv6502 selfmod: {e}")
+        ok = False
+    for e in check_support_petdisk():
+        print(f"FAIL: conv6502 PET disk: {e}")
+        ok = False
+    for e in check_support_bbcdisk():
+        print(f"FAIL: conv6502 BBC disk: {e}")
         ok = False
     for e in check_no_zp_wrap():
         print(f"FAIL: conv6502 --no-zp-wrap: {e}")

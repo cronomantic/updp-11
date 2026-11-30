@@ -1525,10 +1525,13 @@ FRONTENDS = {"ca65": Ca65, "dasm": Dasm, "beebasm": Beebasm}
 # The support libraries (--support): the file and the routines it gives
 SUPPORT = {
     "pet": ("conv6502/pet.s", {"sys_chrout", "sys_getin", "sys_chrin", "sys_stop",
-                               "sys_e455", "sys_e62e", "sys_e685", "hwrd6", "hwwr6"}),
+                               "sys_e455", "sys_e62e", "sys_e685", "hwrd6", "hwwr6",
+                               "sys_open", "sys_close", "sys_chkin", "sys_chkout",
+                               "sys_clrchn", "sys_clall", "sys_load", "sys_save"}),
     "bbc": ("conv6502/bbc.s", {"sys_oswrch", "sys_osasci", "sys_osnewl", "sys_osrdch",
                                "sys_osbyte", "sys_osword", "sys_oscli", "sys_brk",
-                               "hwrd6", "hwwr6"}),
+                               "hwrd6", "hwwr6", "sys_osfile", "sys_osfind", "sys_osbget",
+                               "sys_osbput", "sys_osargs", "sys_osgbpb"}),
 }
 
 
@@ -1893,6 +1896,7 @@ class Translator:
         self.emit("")
         self.emit(f"B6 = {self.hexv(self.base)}                   ; the 6502 memory "
                   f"(${0:04X}-${self.size - 1:04X})")
+        self.emit(f"M6 = {self.hexv(self.size)}                   ; its size")
         self.emit("")
         consts = sorted(n for n in self.sym if self.kinds.get(n) == "const")
         if consts:
