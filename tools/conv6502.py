@@ -99,6 +99,7 @@ class Stmt:
         self.data = b""                 # data bytes
         self.code = b""                 # machine code (instructions)
         self.labels = []                # names defined here
+        self.notes = []                 # comment lines before it
 
 
 # ------------------------------------------------------------ ca65 front-end
@@ -178,6 +179,10 @@ class Ca65:
         self.pending = []               # labels waiting for the next statement
         self.nexp = 0
         self.ended = False              # (END in DASM)
+        self.depth = 0                  # inside macros and repetitions (no notes)
+        self.pending_notes = []         # comments waiting for the next statement
+        self.sym_notes = {}             # constant -> its comment
+        self.line_const = None
         self.src_entry = None           # an entry address given by the source (beebasm SAVE)
         self.place_segments()
         self.seg = "CODE"
@@ -244,11 +249,46 @@ class Ca65:
                     continue
                 if self.ended:
                     return
+                n = len(self.stmts)
+                self.line_const = None
                 self.line(text, where, raw, here)
+                if self.final and not self.depth and len(self.stmts) == n:
+                    self.note(raw)
             except ConvError as e:
                 self.error(where, raw, e)
             except (KeyError, IndexError, ValueError, ZeroDivisionError) as e:
                 self.error(where, raw, f"{type(e).__name__}: {e}")
+
+    def note(self, raw):
+        """A line that made nothing: its comment goes to the output before the next
+        statement (or beside its constant); blank lines are kept."""
+        r = raw.rstrip().expandtabs(8)
+        c = self.comment_of(r)
+        if self.line_const:
+            if c:
+                self.sym_notes[self.line_const] = c
+            return
+        if not r.strip():
+            if self.pending_notes and self.pending_notes[-1] != "":
+                self.pending_notes.append("")
+            return
+        if r.lstrip().startswith(";"):
+            self.pending_notes.append(r)
+        elif c:
+            self.pending_notes.append("; " + r.strip())
+
+    def comment_of(self, r):
+        """The comment of a line (from its ;), or ""."""
+        q = None
+        for i, ch in enumerate(r):
+            if q:
+                if ch == q:
+                    q = None
+            elif ch in "\"'":
+                q = ch
+            elif ch == ";":
+                return r[i:].strip()
+        return ""
 
     def head(self, text):
         """The first word (lower case) and the rest of a line."""
@@ -355,7 +395,11 @@ class Ca65:
             out.append((f"{where} ({name})", raw, here))
         if any(r == ".exitmacro" for _, r, _ in out):
             out = out[:[r for _, r, _ in out].index(".exitmacro")]
-        self.process(out)
+        self.depth += 1
+        try:
+            self.process(out)
+        finally:
+            self.depth -= 1
 
     def repeat(self, rest, body):
         a = self.split_args(rest)
@@ -366,7 +410,11 @@ class Ca65:
             if var:
                 rx = re.compile(rf"(?<![\w.@]){re.escape(var)}(?!\w)")
                 lines = [(w, rx.sub(str(k), raw), h) for w, raw, h in body]
-            self.process(lines)
+            self.depth += 1
+            try:
+                self.process(lines)
+            finally:
+                self.depth -= 1
 
     @staticmethod
     def split_args(s):
@@ -457,6 +505,8 @@ class Ca65:
         self.sym[name] = value
         if kind:
             self.kinds[name] = kind
+        if kind == "const":
+            self.line_const = name
 
     def flush_labels(self, kind):
         for n in self.pending:
@@ -560,6 +610,7 @@ class Ca65:
         s.kind = "data"
         s.data = b
         s.labels = list(self.pending)
+        s.notes, self.pending_notes = self.pending_notes, []
         self.flush_labels("data")
         self.stmts.append(s)
         self.pc += len(b)
@@ -617,6 +668,7 @@ class Ca65:
             code += bytes((value & 0xFF, (value >> 8) & 0xFF))
         s.code = bytes(code)
         s.labels = list(self.pending)
+        s.notes, self.pending_notes = self.pending_notes, []
         self.flush_labels("code")
         self.stmts.append(s)
         self.pc += len(code)
@@ -1048,7 +1100,11 @@ class Dasm(Ca65):
                                                   args[int(m.group(1)) - 1]
                                                   if int(m.group(1)) <= len(args) else ""), raw)
             out.append((f"{where} ({name})", raw, here))
-        self.process(out)
+        self.depth += 1
+        try:
+            self.process(out)
+        finally:
+            self.depth -= 1
 
 
 # --------------------------------------------------------- beebasm front-end
@@ -1122,6 +1178,8 @@ class Beebasm(Ca65):
         """Each statement on its own (: separates them; a backslash or ; starts a comment)."""
         out = []
         for where, raw, here in super().read(path, depth):
+            if not raw.strip():
+                out.append((where, "", here))
             for st in self.statements(raw):
                 out.append((where, st, here))
         return out
@@ -1129,7 +1187,7 @@ class Beebasm(Ca65):
     @staticmethod
     def statements(raw):
         out, cur, q = [], [], None
-        for ch in raw:
+        for i, ch in enumerate(raw):
             if q:
                 cur.append(ch)
                 if ch == q:
@@ -1137,8 +1195,10 @@ class Beebasm(Ca65):
                 continue
             if ch == '"':
                 q = ch
-            elif ch in "\\;":
-                break
+            elif ch in "\\;":                   # a comment: its own statement, with ;
+                out.append("".join(cur))
+                out.append(";" + raw[i + 1:])
+                return [x.strip() for x in out if x.strip()]
             elif ch == ":":
                 out.append("".join(cur))
                 cur = []
@@ -1175,6 +1235,8 @@ class Beebasm(Ca65):
 
     def line(self, text, where, raw, here):
         t = text.strip()
+        if t.startswith(";"):                   # a comment (kept by note())
+            return
         if t == "{":
             self.nscope += 1
             self.scope.append(f"__b{self.nscope}")
@@ -1279,7 +1341,11 @@ class Beebasm(Ca65):
             self.nscope += 1
             self.scope.append(f"__f{self.nscope}")
             self.set_symbol(self.full(var), k & 0xFFFF, "const", "", redefine=True)
-            self.process(body)
+            self.depth += 1
+            try:
+                self.process(body)
+            finally:
+                self.depth -= 1
             self.scope.pop()
             k += step
 
@@ -1306,6 +1372,8 @@ class Translator:
         self.sys_used = {}
         self.hw_used = False
         self.notes = []
+        self.sym_notes = {}             # constant -> its comment (from the front-end)
+        self.tail_notes = []            # comments after the last statement
 
     # ---------------------------------------------------------- names
     def name(self, full, code=False):
@@ -1512,7 +1580,9 @@ class Translator:
         if consts:
             self.emit("; ---- constants")
             for n in consts:
-                self.emit(f"{self.name(n)} = {self.hexv(self.sym[n])}")
+                c = self.sym_notes.get(n, "")
+                d = f"{self.name(n)} = {self.hexv(self.sym[n])}"
+                self.emit(f"{d:<31} {c}".rstrip() if c else d)
             self.emit("")
         self.emit("; ---- labels (their 6502 addresses)")
         for s in self.stmts:
@@ -1536,6 +1606,8 @@ class Translator:
                 continue
             self.one(k, s)
             k += 1
+        for n in self.tail_notes:
+            self.emit(n)
         self.emit("")
         self.helpers()
         self.emit("")
@@ -1565,7 +1637,14 @@ class Translator:
         self.local += 1
         return f"{self.local}$"
 
+    def put_notes(self, s):
+        for n in s.notes:
+            if n == "" and self.out and self.out[-1] == "":
+                continue
+            self.emit(n)
+
     def one(self, k, s):
+        self.put_notes(s)
         if k in self.targets or s.labels:
             for n in s.labels:
                 self.emit(f"{self.name(n, code=True)}:")
@@ -2157,6 +2236,7 @@ jmpi6:  mov r4, -(sp)
                 continue
             if s.addr + len(s.data) > self.size:
                 raise ConvError(f"{s.where}: data beyond the 6502 memory (--size)")
+            self.put_notes(s)
             if pc != s.addr:
                 self.emit(f"        . = B6+{self.hexv(s.addr)}")
             self.emit(f"; {s.text}")
@@ -2184,6 +2264,7 @@ def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, se
         e = entry if isinstance(entry, int) else fe.sym[entry]
     t = Translator(stmts, fe.sym, fe.kinds, base if base is not None else p["base"],
                    size if size is not None else p["size"], platform, path, code_org, e)
+    t.sym_notes, t.tail_notes = fe.sym_notes, fe.pending_notes
     return t.translate(), stmts, fe.sym, t
 
 

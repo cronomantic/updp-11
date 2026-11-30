@@ -456,8 +456,52 @@ def random_program(rng, n=40):
     return "\n".join(lines) + "\n"
 
 
+COMMENTS = {   # dialect: (source, comments that the output must keep)
+    "ca65": ("""; the header
+CHROUT = $FFD2          ; print a character
+
+; a routine
+start:                  ; the entry
+        lda #1          ; one
+        brk
+msg:    .byte 1         ; data
+""", ["; the header", "_CHROUT = 0xFFD2", "; print a character", "; a routine",
+      "; start:                  ; the entry", "; lda #1          ; one",
+      "; msg:    .byte 1         ; data"]),
+    "dasm": ("""; the header
+        org $0400
+start   lda #1          ; one
+        ; indented
+        brk
+""", ["; the header", "        ; indented", "; start   lda #1          ; one"]),
+    "beebasm": (r"""\ the header
+ORG &0400
+.start          \ the entry
+    LDA #1 : BRK  ; done
+""", ["; the header", "; the entry", "; done"]),
+}
+
+
+def check_comments():
+    errs = []
+    for dialect, (src, want) in COMMENTS.items():
+        d = tempfile.mkdtemp(prefix="conv6502_")
+        path = os.path.join(d, "c.s")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(src)
+        text = conv6502.convert(path, dialect=dialect)[0]
+        lines = text.splitlines()
+        for w in want:
+            if not any(w in ln for ln in lines):
+                errs.append(f"{dialect}: lost {w!r}")
+    return errs
+
+
 def check(seed=1, nrandom=40):
     ok = True
+    for e in check_comments():
+        print(f"FAIL: conv6502 comments: {e}")
+        ok = False
     for name, src in PROGRAMS.items():
         try:
             errs = run_both(src, name)
