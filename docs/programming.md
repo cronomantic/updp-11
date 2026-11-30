@@ -313,12 +313,17 @@ there if it intends to return to the monitor or to be loaded with `load.py`.
 
 ## 4. The assembler `tools/asm11.py`
 
-A minimal assembler, a subset of MACRO-11, in two passes. It is used by `load.py`,
-`mkrom.py` (the monitor ROM) and the tests.
+An assembler, a subset of MACRO-11. It assembles the monitor ROM (`mkrom.py`), the Xyloni
+firmware, the programs of `load.py` and the tests.
 
 ```
-python tools/asm11.py program.s         # lists address: word, in octal and hex
+python tools/asm11.py program.s                 # lists address: word, in octal and hex
+python tools/asm11.py program.s -l program.lst  # the listing (§4.6)
+python tools/asm11.py program.s -I dir          # another directory for .include
 ```
+
+It reports every error of the program at once, one per line (`file:line: message: the
+line`).
 
 ### 4.1 Lines
 
@@ -337,10 +342,9 @@ name = expression                       ; symbol
   twice in a stretch is an error.
 - Upper and lower case are the same in symbols: a label defined twice, or a `NAME = value`
   on a name that is a label (`XM_WIN` and `xm_win:`), is an error.
-- A symbol can be used before it is defined (two passes). A symbol that is never defined is
-  an error. Symbols that set the origin or the size of a `.blkw`/`.blkb` should be defined
-  before they are used: if they change from one pass to the other, the assembler does not
-  detect it.
+- A symbol can be used before it is defined: the assembler repeats its passes until every
+  symbol keeps its value (the long jumps, §4.4, can change sizes), and then makes the final
+  one. A symbol that is never defined is an error.
 - The origin starts at 0: every program starts with `. = address`.
 
 ### 4.2 Numbers and expressions
@@ -351,12 +355,13 @@ name = expression                       ; symbol
 | `10.` | Decimal (with a trailing point) |
 | `0xFF70` | Hexadecimal |
 | `'A` | Character code (`'A` = 101). `' ` is the space; `';` works too |
+| `"AB` | Two characters in a word, the first in the low byte, as in MACRO-11 (`"AB` = 041101) |
 | `.` | Current address |
 
 Expressions: terms joined by `+`, `-`, `*`, `/` (unsigned), `&` (and) and `!` (or), with `-`
 in front to negate: `buf+40.`, `end-start`, `-2`, `'a-'A`, `row*40.`. As in MACRO-11, they
-are evaluated **left to right, with no precedence**: `2+3*4` is 20. There are **no** `<>`
-brackets. The result is taken in 16 bits.
+are evaluated **left to right, with no precedence**: `2+3*4` is 20; `<>` group: `2+<3*4>`
+is 14. The result is taken in 16 bits.
 
 ### 4.3 Directives
 
@@ -364,7 +369,7 @@ brackets. The result is taken in 16 bits.
 |---|---|
 | `.word e1, e2, ...` | Words (at an even address; otherwise, an error) |
 | `.byte e1, e2, ...` | Bytes |
-| `.ascii /text/` | The characters of the text; the delimiter is the first character after the directive (`/…/`, `"…"`…). Inside, `;` and `'` are text |
+| `.ascii /text/` | The characters of the text; the delimiter is the first character after the directive (`/…/`, `"…"`…). Inside, `;` and `'` are text. `<e>` puts a byte between texts: `.ascii <15><12>/hello/<0>` |
 | `.asciz /text/` | The same, with a 0 at the end |
 | `.blkb n` | n zero bytes |
 | `.blkw n` | n zero words |
@@ -372,6 +377,7 @@ brackets. The result is taken in 16 bits.
 | `. = e` | Sets the origin to e (gaps have no contents: they are not loaded) |
 | `.end [e]` | End of the program; anything after it is ignored. e is the entry address, used by `load.py` |
 | `.include "f"` | Includes another source; it is looked up next to the including file, in the given directories and in `sw/include` (where the classic profile's `updp11_soc.mac` lives) |
+| `.macro`, `.rept`, `.irp`, `.irpc`, `.if`, `.iif` | §4.5 |
 
 ### 4.4 Instructions and operands
 
@@ -395,9 +401,71 @@ ones `CLC CLV CLZ CLN CCC SEC SEV SEZ SEN SCC`.
 | `e` | PC-relative (67): the assembler computes the offset |
 | `@e` | Relative deferred (77) |
 
-- Branches and `SOB` give an error if the target is out of reach (§5 of [isa.md](isa.md)).
+- Branches and `SOB` give an error if the target is out of reach (§5 of [isa.md](isa.md));
+  the message names the long jump to use.
+- **Long jumps**: `jbr`, `jeq`, `jne`, `jge`, `jlt`, `jgt`, `jle`, `jpl`, `jmi`, `jhi`, `jlos`,
+  `jvc`, `jvs`, `jcc`, `jcs`, `jhis`, `jlo` (a `J` in place of the `B`) are the branch when
+  the target is within reach (2 bytes) and otherwise the opposite branch over a `JMP` to the
+  target (6 bytes; `jbr`, only the `JMP`: 4 bytes). The assembler chooses: `jne error` is
+  written without counting. The plain branches stay exact, so the size of the code never
+  changes without asking for it.
 - It does not check operands the CPU rejects: `mov -(pc),r0` assembles and traps to `010`
-  at run time. There are also no macros, `.globl`, sections or listing with the source.
+  at run time. There are no `.globl` or sections: a program is one source with its
+  `.include`s.
+
+### 4.5 Macros and conditional assembly
+
+As in MACRO-11:
+
+```
+        .macro push r           ; parameters by name
+        mov r, -(sp)
+        .endm
+
+        .macro save a, b=r2, c  ; b has a default value; c, if omitted, is blank
+        push a
+        push b
+        .if nb <c>              ; only if c was given
+        push c
+        .endc
+        .endm
+
+        save r1                 ; push r1, push r2
+        save r3, r4, <r5>       ; <> keep commas inside an argument
+```
+
+- In the body, every parameter name is replaced by its argument (also inside texts). An
+  apostrophe next to a name joins it to the text around: with `n` = 7, `x'n:` is the label
+  `x7:`.
+- Each expansion has its **own local labels** (`1$`…): a macro can use them however many
+  times it is called, and the `1$` of the code around it is not affected.
+- `.mexit` leaves the expansion. A macro is defined before it is used, and it cannot be
+  called like an instruction (`mov`, `br`…).
+- `.rept n` … `.endr` repeats the lines n times; `.irp x, <a, b, c>` … `.endr`, once for each
+  item with `x` replaced; `.irpc x, <abc>`, once for each character. Each repetition also has
+  its own local labels.
+- `.if cond args` … `.endc`, with `.iff` (what follows, if the condition was false), `.ift`
+  (if it was true) and `.iftf` (always); they nest. Conditions: `eq`, `ne`, `gt`, `lt`, `ge`,
+  `le` (an expression against 0, signed), `df`, `ndf` (a symbol defined or not), `b`, `nb`
+  (an argument blank or not, usually `<c>`), `idn`, `dif` (two arguments the same or not,
+  upper and lower case being equal).
+- `.iif cond args, statement`: the statement only if the condition holds.
+
+### 4.6 Listing
+
+With `-l` (and in the builds: `tools/emu.py` leaves `fw.lst` and `rom.lst` next to the `.sym`
+files in `emu/build/<machine>/`, `tools/flash.py program` leaves `prog.lst` next to the source
+and `tools/mkrom.py` the ROM's next to its `.hex`), each source line comes with its address
+and its code in octal and hexadecimal; at the end, the symbols:
+
+```
+001000 (0200)  012700 (15C0)  000012 (000A)                  prog.s:3         start:  mov #10., r0
+001004 (0204)  000002 (0002)                               + prog.s:5 (two)           .word 2
+                                                           - prog.s:9                 .word 99
+```
+
+`+` marks the lines of an expansion (macro, `.rept`, `.irp`) and `-` those that a conditional
+left out. The texts and `.blk` show their first bytes.
 
 ---
 

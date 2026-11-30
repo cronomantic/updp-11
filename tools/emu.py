@@ -150,6 +150,7 @@ def flash_image(d, src, inc):
     asm = Assembler(inc)
     words, sym = asm.run(open(src, encoding="utf-8").read(), src)
     write_syms(os.path.join(d, "fw.sym"), sym, min(words), max(words) + 2)
+    asm.write_listing(os.path.join(d, "fw.lst"))
     if asm.entry is None:
         raise SystemExit(f"{src}: no entry address (.end start)")
     img = firmware.image(words, asm.entry)
@@ -181,8 +182,10 @@ def prepare(path, d, sd=True):
             base, size = num(kv["base"]), num(kv["kb"]) * 1024
             src = os.path.join(ROOT, kv["source"])
             inc = [os.path.join(ROOT, kv["include"])] if "include" in kv else []
-            image, sym = Assembler(inc).run(open(src, encoding="utf-8").read(), src)
+            asm = Assembler(inc)
+            image, sym = asm.run(open(src, encoding="utf-8").read(), src)
             args += ["--sym", write_syms(os.path.join(d, "rom.sym"), sym, base, base + size)]
+            asm.write_listing(os.path.join(d, "rom.lst"))
             rom = bytearray(size)
             for a, w in image.items():
                 if not base <= a < base + size:

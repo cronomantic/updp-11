@@ -54,12 +54,15 @@ class FlashError(Exception):
     pass
 
 
-def assemble_file(path):
+def assemble_file(path, listing=False):
+    """With listing, also path.lst (beside the source)."""
     asm = Assembler([INC])
     try:
         words, sym = asm.run(open(path, encoding="utf-8").read(), path)
     except AsmError as e:
         raise FlashError(f"{path}: {e}")
+    if listing:
+        asm.write_listing(os.path.splitext(path)[0] + ".lst")
     return words, sym, asm.entry
 
 
@@ -242,7 +245,7 @@ def main():
             elif o.command == "program":
                 if len(o.args) != 1:
                     ap.error("program FILE.s")
-                words, _, entry = assemble_file(o.args[0])
+                words, _, entry = assemble_file(o.args[0], listing=True)
                 if entry is None:
                     raise FlashError(f"{o.args[0]}: no entry address (.end start)")
                 img = firmware.image(words, entry)

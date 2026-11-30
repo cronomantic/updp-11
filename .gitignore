@@ -30,3 +30,6 @@ private/
 
 # Emulator build (tools/emu.py)
 emu/build/
+
+# Assembler listings (asm11 -l, tools/flash.py program, tools/mkrom.py)
+*.lst

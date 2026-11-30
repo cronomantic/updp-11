@@ -884,8 +884,8 @@ s_kill: jsr pc, st_arg
 ; half a second. A missing card is not an error here (errjmp)
 autoboot:
         mov #stname, r0         ; the name: BOOT
-        mov #'O*400+'B, (r0)+     ; "BO"
-        mov #'T*400+'O, (r0)+     ; "OT"
+        mov #"BO, (r0)+
+        mov #"OT, (r0)+
         mov #6, r1
 1$:     clr (r0)+
         sob r1, 1$

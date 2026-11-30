@@ -106,9 +106,8 @@ s_play: jsr pc, expr_str
         jsr pc, pl_stop         ; PLAY "": silence
         jmp end_stmt
 1$:     tst r3
-        bne 10$
-        jmp 20$
-10$:    movb (r4)+, r0
+        jeq 20$
+        movb (r4)+, r0
         dec r3
         bic #177400, r0
         cmp r0, #'a

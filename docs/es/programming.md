@@ -311,12 +311,17 @@ volver al monitor o cargarse con `load.py`.
 
 ## 4. El ensamblador `tools/asm11.py`
 
-Ensamblador mínimo, subconjunto de MACRO-11, en dos pasadas. Lo usan `load.py`,
-`mkrom.py` (la ROM del monitor) y las pruebas.
+Ensamblador, subconjunto de MACRO-11. Ensambla la ROM del monitor (`mkrom.py`), el firmware
+de la Xyloni, los programas de `load.py` y las pruebas.
 
 ```
-python tools/asm11.py programa.s        # lista dirección: palabra, en octal y hex
+python tools/asm11.py programa.s                  # lista dirección: palabra, en octal y hex
+python tools/asm11.py programa.s -l programa.lst  # el listado (§4.6)
+python tools/asm11.py programa.s -I dir           # otro directorio para .include
 ```
+
+Informa de todos los errores del programa a la vez, uno por línea (`fichero:línea: mensaje:
+la línea`).
 
 ### 4.1 Líneas
 
@@ -335,9 +340,9 @@ nombre = expresión                      ; símbolo
   veces en un tramo da error.
 - Mayúsculas y minúsculas son iguales en los símbolos: una etiqueta definida dos veces, o un
   `NOMBRE = valor` sobre un nombre que es una etiqueta (`XM_WIN` y `xm_win:`), da error.
-- Un símbolo se puede usar antes de definirlo (dos pasadas). Un símbolo que no se define da
-  error. Los que fijan el origen o el tamaño de un `.blkw`/`.blkb` conviene definirlos antes
-  de usarlos: si cambian de una pasada a otra, el ensamblador no lo detecta.
+- Un símbolo se puede usar antes de definirlo: el ensamblador repite sus pasadas hasta que
+  todos los símbolos conservan su valor (los saltos largos, §4.4, pueden cambiar tamaños) y
+  luego hace la final. Un símbolo que no se define da error.
 - El origen empieza en 0: todo programa empieza con `. = dirección`.
 
 ### 4.2 Números y expresiones
@@ -348,12 +353,13 @@ nombre = expresión                      ; símbolo
 | `10.` | Decimal (con punto final) |
 | `0xFF70` | Hexadecimal |
 | `'A` | Código del carácter (`'A` = 101). `' ` es el espacio; funciona también `';` |
+| `"AB` | Dos caracteres en una palabra, el primero en el byte bajo, como en MACRO-11 (`"AB` = 041101) |
 | `.` | Dirección actual |
 
 Expresiones: términos unidos por `+`, `-`, `*`, `/` (sin signo), `&` (y) y `!` (o), con `-`
 delante para negar: `buf+40.`, `fin-inicio`, `-2`, `'a-'A`, `fila*40.`. Como en MACRO-11, se
-evalúan **de izquierda a derecha, sin precedencia**: `2+3*4` vale 20. **No hay** paréntesis
-`<>`. El resultado se toma en 16 bits.
+evalúan **de izquierda a derecha, sin precedencia**: `2+3*4` vale 20; `<>` agrupa:
+`2+<3*4>` vale 14. El resultado se toma en 16 bits.
 
 ### 4.3 Directivas
 
@@ -361,7 +367,7 @@ evalúan **de izquierda a derecha, sin precedencia**: `2+3*4` vale 20. **No hay*
 |---|---|
 | `.word e1, e2, ...` | Palabras (en dirección par; si no, error) |
 | `.byte e1, e2, ...` | Bytes |
-| `.ascii /texto/` | Los caracteres del texto; el delimitador es el primer carácter tras la directiva (`/…/`, `"…"`…). Dentro, `;` y `'` son texto |
+| `.ascii /texto/` | Los caracteres del texto; el delimitador es el primer carácter tras la directiva (`/…/`, `"…"`…). Dentro, `;` y `'` son texto. `<e>` pone un byte entre textos: `.ascii <15><12>/hola/<0>` |
 | `.asciz /texto/` | Igual, con un 0 al final |
 | `.blkb n` | n bytes a cero |
 | `.blkw n` | n palabras a cero |
@@ -369,6 +375,7 @@ evalúan **de izquierda a derecha, sin precedencia**: `2+3*4` vale 20. **No hay*
 | `. = e` | Pone el origen en e (huecos sin contenido: no se cargan) |
 | `.end [e]` | Fin del programa; lo que sigue se ignora. e es la dirección de entrada, que usa `load.py` |
 | `.include "f"` | Incluye otro fuente; se busca junto al que lo incluye, en los directorios que se den y en `sw/include` (donde está `updp11_soc.mac` del perfil clásico) |
+| `.macro`, `.rept`, `.irp`, `.irpc`, `.if`, `.iif` | §4.5 |
 
 ### 4.4 Instrucciones y operandos
 
@@ -392,9 +399,71 @@ SEZ SEN SCC`.
 | `e` | Relativo al PC (67): el ensamblador calcula el desplazamiento |
 | `@e` | Relativo diferido (77) |
 
-- Los saltos y `SOB` dan error si el destino no llega (§5 de [isa.md](isa.md)).
+- Los saltos y `SOB` dan error si el destino no llega (§5 de [isa.md](isa.md)); el mensaje
+  dice qué salto largo usar.
+- **Saltos largos**: `jbr`, `jeq`, `jne`, `jge`, `jlt`, `jgt`, `jle`, `jpl`, `jmi`, `jhi`,
+  `jlos`, `jvc`, `jvs`, `jcc`, `jcs`, `jhis`, `jlo` (una `J` en lugar de la `B`) son el salto
+  normal si el destino llega (2 bytes) y si no, el salto contrario por encima de un `JMP` al
+  destino (6 bytes; `jbr`, solo el `JMP`: 4 bytes). Elige el ensamblador: `jne error` se
+  escribe sin contar. Los saltos normales siguen siendo exactos, así que el tamaño del código
+  nunca cambia sin pedirlo.
 - No comprueba los operandos que la CPU rechaza: `mov -(pc),r0` se ensambla y en ejecución
-  da trap a `010`. Tampoco hay macros, `.globl`, secciones ni listado con el código fuente.
+  da trap a `010`. No hay `.globl` ni secciones: un programa es un fuente con sus
+  `.include`.
+
+### 4.5 Macros y ensamblado condicional
+
+Como en MACRO-11:
+
+```
+        .macro push r           ; parámetros por nombre
+        mov r, -(sp)
+        .endm
+
+        .macro save a, b=r2, c  ; b tiene valor por defecto; c, si se omite, queda en blanco
+        push a
+        push b
+        .if nb <c>              ; solo si se dio c
+        push c
+        .endc
+        .endm
+
+        save r1                 ; push r1, push r2
+        save r3, r4, <r5>       ; <> guarda comas dentro de un argumento
+```
+
+- En el cuerpo, cada nombre de parámetro se sustituye por su argumento (también dentro de
+  textos). Un apóstrofo junto a un nombre lo une al texto de al lado: con `n` = 7, `x'n:` es
+  la etiqueta `x7:`.
+- Cada expansión tiene **sus propias etiquetas locales** (`1$`…): una macro puede usarlas por
+  muchas veces que se llame, y la `1$` del código que la rodea no se ve afectada.
+- `.mexit` sale de la expansión. Una macro se define antes de usarla y no puede llamarse como
+  una instrucción (`mov`, `br`…).
+- `.rept n` … `.endr` repite las líneas n veces; `.irp x, <a, b, c>` … `.endr`, una vez por
+  elemento con `x` sustituida; `.irpc x, <abc>`, una vez por carácter. Cada repetición tiene
+  también sus etiquetas locales.
+- `.if cond args` … `.endc`, con `.iff` (lo que sigue, si la condición era falsa), `.ift` (si
+  era cierta) y `.iftf` (siempre); se anidan. Condiciones: `eq`, `ne`, `gt`, `lt`, `ge`, `le`
+  (una expresión frente a 0, con signo), `df`, `ndf` (un símbolo definido o no), `b`, `nb`
+  (un argumento en blanco o no, normalmente `<c>`), `idn`, `dif` (dos argumentos iguales o
+  no, sin distinguir mayúsculas).
+- `.iif cond args, sentencia`: la sentencia solo si se cumple la condición.
+
+### 4.6 Listado
+
+Con `-l` (y en las builds: `tools/emu.py` deja `fw.lst` y `rom.lst` junto a los `.sym` en
+`emu/build/<máquina>/`, `tools/flash.py program` deja `prog.lst` junto al fuente y
+`tools/mkrom.py` el de la ROM junto a su `.hex`), cada línea del fuente sale con su dirección
+y su código en octal y hexadecimal; al final, los símbolos:
+
+```
+001000 (0200)  012700 (15C0)  000012 (000A)                  prog.s:3         start:  mov #10., r0
+001004 (0204)  000002 (0002)                               + prog.s:5 (two)           .word 2
+                                                           - prog.s:9                 .word 99
+```
+
+`+` marca las líneas de una expansión (macro, `.rept`, `.irp`) y `-` las que un condicional
+dejó fuera. Los textos y los `.blk` muestran sus primeros bytes.
 
 ---
 

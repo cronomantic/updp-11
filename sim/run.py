@@ -220,6 +220,11 @@ def post_basic():
     return basic_check.check()
 
 
+def post_asm():
+    import asm_check
+    return asm_check.check()
+
+
 def post_load():
     import load_check
     return load_check.check()
@@ -350,6 +355,8 @@ TESTS = {
     "load": (None, [], None, [], post_load),
     # Python only: the firmware BASIC on the Xyloni model (sim/xyloni_model.py)
     "basic": (None, [], None, [], post_basic),
+    # Python only: the assembler's features (tools/asm11.py)
+    "asm": (None, [], None, [], post_asm),
     # Python and the host C compiler: the emulator CPU (emu/) in lockstep with the model
     "emu": (None, [], None, [], post_emu),
     # The emulator's cycle model (exact mode) against the RTL, cycle by cycle
