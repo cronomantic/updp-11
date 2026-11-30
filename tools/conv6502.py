@@ -1,0 +1,1781 @@
+"""conv6502 - 6502 assembler source to PDP-11 assembler source (asm11).
+
+  python tools/conv6502.py game.s -o game11.s [--platform pet|bbc] [options]
+
+It reads 6502 source (the ca65 dialect, for now), assembles it like the
+original assembler would (to know every address) and writes asm11 source in
+which every 6502 instruction is a comment followed by its PDP-11 code. It only
+translates: the calls to the system (KERNAL, MOS) and the accesses to hardware
+registers go to routines at the end of the output (sys_..., hwrd6, hwwr6), marked
+to be written by hand. docs/conv6502.md.
+
+The 6502 machine on the PDP-11
+  R0 = A, R1 = X, R2 = Y (each a byte with the high byte at 0, so they index)
+  R3 = N and Z: Z if its low byte is 0, N if its bit 15 is 1
+  R4 = C (0 or 1); R5 is a scratch register
+  v6 = V (0 or not), s6 = the address of the next free byte of the 6502 stack
+  The 6502 memory, from $0000 (zero page, stack at $0100...), is a window at
+  B6 (--base) of --size bytes; an address beyond it is hardware (or the system).
+  The flags are only computed where something may read them (a liveness
+  analysis over the program), so CMP + BNE is a CMPB and a branch.
+
+Not translated (each is marked in the output): decimal mode (SED), code that
+modifies itself, timing loops counted in cycles, and code that reads the return
+address on the stack as data. JSR and RTS keep the 6502 stack, so PHA/PLA
+around them and TSX/TXS work.
+"""
+import argparse
+import os
+import re
+import sys
+
+# ------------------------------------------------------------------ the 6502
+G1 = {"izx": 0x01, "zp": 0x05, "imm": 0x09, "abs": 0x0D, "izy": 0x11, "zpx": 0x15,
+      "absy": 0x19, "absx": 0x1D}
+OPC = {}
+for _m, _b in (("ORA", 0x00), ("AND", 0x20), ("EOR", 0x40), ("ADC", 0x60), ("STA", 0x80),
+               ("LDA", 0xA0), ("CMP", 0xC0), ("SBC", 0xE0)):
+    OPC[_m] = {k: _b + v for k, v in G1.items() if not (_m == "STA" and k == "imm")}
+for _m, _b in (("ASL", 0x00), ("ROL", 0x20), ("LSR", 0x40), ("ROR", 0x60)):
+    OPC[_m] = {"zp": _b + 0x06, "acc": _b + 0x0A, "abs": _b + 0x0E, "zpx": _b + 0x16,
+               "absx": _b + 0x1E}
+OPC.update({
+    "INC": {"zp": 0xE6, "abs": 0xEE, "zpx": 0xF6, "absx": 0xFE},
+    "DEC": {"zp": 0xC6, "abs": 0xCE, "zpx": 0xD6, "absx": 0xDE},
+    "LDX": {"imm": 0xA2, "zp": 0xA6, "zpy": 0xB6, "abs": 0xAE, "absy": 0xBE},
+    "LDY": {"imm": 0xA0, "zp": 0xA4, "zpx": 0xB4, "abs": 0xAC, "absx": 0xBC},
+    "STX": {"zp": 0x86, "zpy": 0x96, "abs": 0x8E},
+    "STY": {"zp": 0x84, "zpx": 0x94, "abs": 0x8C},
+    "CPX": {"imm": 0xE0, "zp": 0xE4, "abs": 0xEC},
+    "CPY": {"imm": 0xC0, "zp": 0xC4, "abs": 0xCC},
+    "BIT": {"zp": 0x24, "abs": 0x2C},
+    "JMP": {"abs": 0x4C, "ind": 0x6C},
+    "JSR": {"abs": 0x20},
+})
+for _m, _c in (("BPL", 0x10), ("BMI", 0x30), ("BVC", 0x50), ("BVS", 0x70), ("BCC", 0x90),
+               ("BCS", 0xB0), ("BNE", 0xD0), ("BEQ", 0xF0)):
+    OPC[_m] = {"rel": _c}
+for _m, _c in (("BRK", 0x00), ("PHP", 0x08), ("CLC", 0x18), ("PLP", 0x28), ("SEC", 0x38),
+               ("RTI", 0x40), ("PHA", 0x48), ("CLI", 0x58), ("RTS", 0x60), ("PLA", 0x68),
+               ("SEI", 0x78), ("DEY", 0x88), ("TXA", 0x8A), ("TYA", 0x98), ("TXS", 0x9A),
+               ("TAY", 0xA8), ("TAX", 0xAA), ("CLV", 0xB8), ("TSX", 0xBA), ("INY", 0xC8),
+               ("DEX", 0xCA), ("CLD", 0xD8), ("INX", 0xE8), ("NOP", 0xEA), ("SED", 0xF8)):
+    OPC[_m] = {"imp": _c}
+SIZE = {"imp": 1, "acc": 1, "imm": 2, "zp": 2, "zpx": 2, "zpy": 2, "izx": 2, "izy": 2,
+        "rel": 2, "abs": 3, "absx": 3, "absy": 3, "ind": 3}
+BRANCHES = {"BPL", "BMI", "BVC", "BVS", "BCC", "BCS", "BNE", "BEQ"}
+
+PLATFORMS = {
+    "none": {"base": 0x6000, "size": 0x8000, "sys": {}, "hw": {}},
+    "pet": {"base": 0x5000, "size": 0x9000,
+            "sys": {0xFFD2: "CHROUT", 0xFFCF: "CHRIN", 0xFFE4: "GETIN", 0xFFE1: "STOP",
+                    0xFFE7: "CLALL", 0xFFCC: "CLRCHN", 0xFFC6: "CHKIN", 0xFFC9: "CHKOUT",
+                    0xFFC0: "OPEN", 0xFFC3: "CLOSE", 0xFFD5: "LOAD", 0xFFD8: "SAVE"},
+            "hw": {0xE810: "PIA 1", 0xE820: "PIA 2", 0xE840: "VIA", 0xE880: "CRTC"}},
+    "bbc": {"base": 0x6000, "size": 0x8000,
+            "sys": {0xFFEE: "OSWRCH", 0xFFE3: "OSASCI", 0xFFE7: "OSNEWL", 0xFFE0: "OSRDCH",
+                    0xFFF4: "OSBYTE", 0xFFF1: "OSWORD", 0xFFF7: "OSCLI", 0xFFCE: "OSFIND",
+                    0xFFD1: "OSGBPB", 0xFFD4: "OSBPUT", 0xFFD7: "OSBGET", 0xFFDA: "OSARGS",
+                    0xFFDD: "OSFILE"},
+            "hw": {0xFE00: "CRTC", 0xFE08: "ACIA", 0xFE20: "video ULA", 0xFE30: "ROM select",
+                   0xFE40: "system VIA", 0xFE60: "user VIA"}},
+}
+
+
+class ConvError(Exception):
+    pass
+
+
+# ----------------------------------------------------------- statements
+class Stmt:
+    """A 6502 statement after assembling: an instruction or data."""
+
+    def __init__(self, where, text, addr):
+        self.where, self.text, self.addr = where, text, addr
+        self.kind = None                # "ins" or "data"
+        self.op = self.mode = None
+        self.value = 0                  # operand value
+        self.render = None              # the operand as asm11 text, if simple
+        self.data = b""                 # data bytes
+        self.code = b""                 # machine code (instructions)
+        self.labels = []                # names defined here
+
+
+# ------------------------------------------------------------ ca65 front-end
+NAMECH = r"[A-Za-z_][A-Za-z0-9_]*"
+
+
+class Ca65:
+    """The subset of ca65 described in docs/conv6502.md."""
+
+    def __init__(self, include_dirs=(), segs=None, org=0x0400, zp=0x00):
+        self.include_dirs = list(include_dirs)
+        self.segs = dict(segs or {})
+        self.org = org
+        self.zp = zp
+
+    # ---------------------------------------------------------- input
+    def read(self, path, depth=0):
+        if depth > 16:
+            raise ConvError(f"{path}: .include nested too deeply")
+        here = os.path.dirname(os.path.abspath(path))
+        out = []
+        for n, raw in enumerate(open(path, encoding="utf-8", errors="replace").read().splitlines(), 1):
+            out.append((f"{os.path.basename(path)}:{n}", raw, here))
+        return out
+
+    def find(self, name, here):
+        for d in [here] + self.include_dirs:
+            f = os.path.join(d, name)
+            if os.path.isfile(f):
+                return f
+        raise ConvError(f"cannot find {name}")
+
+    # ---------------------------------------------------------- passes
+    def assemble(self, path):
+        lines = self.read(path)
+        prev = None
+        for _ in range(20):
+            self.one_pass(lines, final=False)
+            now = (dict(self.sym), {k: (v[0], v[1]) for k, v in self.segstate.items()})
+            if now == prev:
+                break
+            prev = now
+        else:
+            raise ConvError("the addresses do not settle")
+        self.one_pass(lines, final=True)
+        if self.errors:
+            raise ConvError("\n".join(self.errors[:50]))
+        return self.stmts
+
+    def one_pass(self, lines, final):
+        self.final = final
+        if not hasattr(self, "sym"):
+            self.sym = {}
+            self.kinds = {}             # name -> "code", "data" or "const"
+            self.segsize = {}
+        self.defined = set()            # names defined so far in this pass
+        self.errors = []
+        self.stmts = []
+        self.macros = {}
+        self.defines = {}
+        self.cond = []                  # [parent active, taken, in else]
+        self.scope = []                 # .proc / .scope names
+        self.last = ""                  # the last normal label (for @cheap)
+        self.unnamed = []               # addresses of the unnamed labels, in order
+        self.nunnamed = 0
+        self.pending = []               # labels waiting for the next statement
+        self.nexp = 0
+        self.place_segments()
+        self.seg = "CODE"
+        self.process(lines)
+        self.flush_labels(None)
+        sizes = {k: v[0] - v[2] for k, v in self.segstate.items()}
+        self.segsize = sizes
+
+    def place_segments(self):
+        """Each segment's start: given (--seg), the zero page at --zp, the rest one
+        after another from --org (in the order of the ld65 configurations)."""
+        order = ["EXEHDR", "STARTUP", "CODE", "RODATA", "DATA", "BSS"]
+        order += [s for s in self.segsize if s not in order and s not in ("ZEROPAGE", "ZP")]
+        state = {}
+        pc = self.org
+        for s in ["ZEROPAGE", "ZP"]:
+            a = self.segs.get(s, self.zp)
+            state[s] = [a, False, a]
+        for s in order:
+            a = self.segs.get(s, pc)
+            state[s] = [a, False, a]
+            if s not in self.segs:
+                pc = a + self.segsize.get(s, 0)
+        self.segstate = state           # segment -> [pc, absolute .org, start]
+
+    @property
+    def pc(self):
+        return self.segstate[self.seg][0]
+
+    @pc.setter
+    def pc(self, v):
+        self.segstate[self.seg][0] = v & 0xFFFF
+
+    def error(self, where, raw, e):
+        if self.final:
+            self.errors.append(f"{where}: {e}: {raw.strip()}")
+
+    def active(self):
+        return all(c[0] and c[1] for c in self.cond)
+
+    # ---------------------------------------------------------- lines
+    def process(self, lines):
+        i = 0
+        while i < len(lines):
+            where, raw, here = lines[i]
+            i += 1
+            try:
+                text = self.strip(raw)
+                text = self.apply_defines(text)
+                word = text.split(None, 1)[0].lower() if text.strip() else ""
+                rest = text.split(None, 1)[1].strip() if len(text.split(None, 1)) > 1 else ""
+                if word in (".if", ".ifdef", ".ifndef", ".ifblank", ".ifnblank", ".ifconst",
+                            ".else", ".elseif", ".endif"):
+                    self.conditional(word, rest)
+                    continue
+                if not self.active():
+                    continue
+                if word in (".macro", ".mac"):
+                    body, i = self.collect(lines, i, (".macro", ".mac"), (".endmacro", ".endmac"))
+                    self.define_macro(rest, body)
+                    continue
+                if word in (".repeat", ".rep"):
+                    body, i = self.collect(lines, i, (".repeat", ".rep"), (".endrepeat", ".endrep"))
+                    self.repeat(rest, body)
+                    continue
+                if word == ".include":
+                    f = self.find(self.string(rest), here)
+                    self.process(self.read(f))
+                    continue
+                self.line(text, where, raw, here)
+            except ConvError as e:
+                self.error(where, raw, e)
+            except (KeyError, IndexError, ValueError, ZeroDivisionError) as e:
+                self.error(where, raw, f"{type(e).__name__}: {e}")
+
+    @staticmethod
+    def strip(raw):
+        """Without the comment (a ; outside strings and characters)."""
+        out, q = [], None
+        for ch in raw:
+            if q:
+                out.append(ch)
+                if ch == q:
+                    q = None
+                continue
+            if ch in "\"'":
+                q = ch
+            elif ch == ";":
+                break
+            out.append(ch)
+        return "".join(out).rstrip()
+
+    def apply_defines(self, text):
+        if not self.defines:
+            return text
+        rx = re.compile(r"(?<![\w.@])(" + "|".join(map(re.escape, self.defines)) + r")(?!\w)")
+        return rx.sub(lambda m: self.defines[m.group(1)], text)
+
+    def collect(self, lines, i, opens, closes):
+        depth, body = 1, []
+        while i < len(lines):
+            w, raw, here = lines[i]
+            i += 1
+            t = self.strip(raw).split(None, 1)
+            k = t[0].lower() if t else ""
+            if k in opens:
+                depth += 1
+            elif k in closes:
+                depth -= 1
+                if depth == 0:
+                    return body, i
+            body.append((w, raw, here))
+        raise ConvError(f"{opens[0]} without {closes[0]}")
+
+    def conditional(self, word, rest):
+        if word in (".if", ".ifdef", ".ifndef", ".ifblank", ".ifnblank", ".ifconst"):
+            parent = self.active()
+            v = False
+            if parent:
+                if word == ".if":
+                    v = self.expr(rest) != 0
+                elif word in (".ifdef", ".ifndef"):
+                    d = self.lookup_name(rest.strip()) is not None
+                    v = d if word == ".ifdef" else not d
+                elif word in (".ifblank", ".ifnblank"):
+                    v = (rest.strip() == "") == (word == ".ifblank")
+                else:
+                    v = True
+            self.cond.append([parent, v, v])
+            return
+        if not self.cond:
+            raise ConvError(f"{word} without .if")
+        c = self.cond[-1]
+        if word == ".endif":
+            self.cond.pop()
+        elif word == ".else":
+            c[1] = not c[2]
+            c[2] = True
+        else:                                   # .elseif
+            if c[2]:
+                c[1] = False
+            else:
+                c[1] = c[0] and self.expr(rest) != 0
+                c[2] = c[1]
+
+    # ---------------------------------------------------------- macros
+    def define_macro(self, rest, body):
+        parts = [p.strip() for p in re.split(r"[\s,]+", rest.strip()) if p.strip()]
+        if not parts:
+            raise ConvError(".macro needs a name")
+        self.macros[parts[0].lower()] = (parts[1:], body)
+
+    def call_macro(self, name, rest, where):
+        params, body = self.macros[name]
+        args = self.split_args(rest) if rest.strip() else []
+        values = {p: (args[k] if k < len(args) else "") for k, p in enumerate(params)}
+        self.nexp += 1
+        local = {}
+        out = []
+        for w, raw, here in body:
+            t = self.strip(raw)
+            m = re.match(r"\s*\.local\s+(.*)", t, re.I)
+            if m:
+                for s in m.group(1).split(","):
+                    local[s.strip()] = f"{s.strip()}__{self.nexp}"
+                continue
+            if re.match(r"\s*\.exitmac(ro)?\b", t, re.I):
+                out.append((w, ".exitmacro", here))
+                continue
+            sub = dict(values, **local)
+            if sub:
+                rx = re.compile(r"(?<![\w.@])(" + "|".join(map(re.escape, sub)) + r")(?!\w)")
+                raw = rx.sub(lambda m: sub[m.group(1)], raw)
+            out.append((f"{where} ({name})", raw, here))
+        if any(r == ".exitmacro" for _, r, _ in out):
+            out = out[:[r for _, r, _ in out].index(".exitmacro")]
+        self.process(out)
+
+    def repeat(self, rest, body):
+        a = self.split_args(rest)
+        n = self.expr(a[0])
+        var = a[1].strip() if len(a) > 1 else None
+        for k in range(n):
+            lines = body
+            if var:
+                rx = re.compile(rf"(?<![\w.@]){re.escape(var)}(?!\w)")
+                lines = [(w, rx.sub(str(k), raw), h) for w, raw, h in body]
+            self.process(lines)
+
+    @staticmethod
+    def split_args(s):
+        args, depth, cur, q = [], 0, [], None
+        for ch in s:
+            if q:
+                cur.append(ch)
+                if ch == q:
+                    q = None
+                continue
+            if ch in "\"'":
+                q = ch
+            elif ch in "({[":
+                depth += 1
+            elif ch in ")}]":
+                depth -= 1
+            if ch == "," and depth == 0:
+                args.append("".join(cur).strip())
+                cur = []
+            else:
+                cur.append(ch)
+        args.append("".join(cur).strip())
+        return args
+
+    # ---------------------------------------------------------- one line
+    def line(self, text, where, raw, here):
+        t = text.strip()
+        while True:                             # labels
+            m = re.match(rf"(@?{NAMECH})\s*:(?!=)\s*(.*)", t)
+            if m and not m.group(1).lower() in ("a", "z", "f"):
+                self.label(m.group(1), where)
+                t = m.group(2)
+                continue
+            m = re.match(r":(?![+\-=])\s*(.*)", t)
+            if m:
+                self.label(None, where)
+                t = m.group(1)
+                continue
+            break
+        if not t:
+            return
+        m = re.match(rf"({NAMECH}(?:::{NAMECH})*)\s*(:?=)\s*(.+)", t)
+        if m and not t.lower().startswith("."):
+            name = self.full(m.group(1))
+            self.set_symbol(name, self.expr(m.group(3)), "const", where)
+            return
+        m = re.match(rf"({NAMECH})\s+\.set\s+(.+)", t, re.I)
+        if m:
+            self.set_symbol(self.full(m.group(1)), self.expr(m.group(2)), "const", where,
+                            redefine=True)
+            return
+        parts = t.split(None, 1)
+        word = parts[0]
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        lw = word.lower()
+        if lw.startswith("."):
+            self.directive(lw, rest, where, raw, here)
+        elif lw in self.macros:
+            self.call_macro(lw, rest, where)
+        elif word.upper() in OPC:
+            self.instruction(word.upper(), rest, where, raw)
+        else:
+            raise ConvError(f"unknown instruction or macro: {word}")
+
+    def full(self, name):
+        if name.startswith("@"):
+            return f"{self.last}@{name[1:]}"
+        if "::" in name:
+            return name.lstrip(":")
+        return "::".join(self.scope + [name])
+
+    def label(self, name, where):
+        if name is None:
+            self.nunnamed += 1
+            full = f"__u{self.nunnamed}"
+            self.unnamed.append((self.pc, full))
+        else:
+            full = self.full(name)
+            if not name.startswith("@"):
+                self.last = full
+        self.set_symbol(full, self.pc, None, where)
+        self.pending.append(full)
+
+    def set_symbol(self, name, value, kind, where, redefine=False):
+        if name in self.defined and not redefine and self.sym.get(name) != value:
+            raise ConvError(f"symbol defined twice: {name}")
+        self.defined.add(name)
+        self.sym[name] = value
+        if kind:
+            self.kinds[name] = kind
+
+    def flush_labels(self, kind):
+        for n in self.pending:
+            if n not in self.kinds or self.kinds[n] != "const":
+                self.kinds[n] = kind or self.kinds.get(n, "data")
+        self.pending = []
+
+    # ---------------------------------------------------------- directives
+    def string(self, s):
+        s = s.strip()
+        if len(s) >= 2 and s[0] == '"' and s[-1] == '"':
+            return s[1:-1]
+        raise ConvError(f"a string is needed: {s}")
+
+    def directive(self, d, rest, where, raw, here):
+        if d in (".byte", ".byt", ".asciiz"):
+            out = bytearray()
+            for a in self.split_args(rest) if rest else []:
+                if a.startswith('"'):
+                    out += self.string(a).encode("latin-1")
+                else:
+                    out.append(self.expr(a) & 0xFF)
+            if d == ".asciiz":
+                out.append(0)
+            self.data(bytes(out), where, raw)
+        elif d in (".word", ".addr"):
+            out = bytearray()
+            for a in self.split_args(rest):
+                v = self.expr(a)
+                out += bytes((v & 0xFF, (v >> 8) & 0xFF))
+            self.data(bytes(out), where, raw)
+        elif d == ".dbyt":
+            out = bytearray()
+            for a in self.split_args(rest):
+                v = self.expr(a)
+                out += bytes(((v >> 8) & 0xFF, v & 0xFF))
+            self.data(bytes(out), where, raw)
+        elif d == ".res":
+            a = self.split_args(rest)
+            n = self.expr(a[0])
+            fill = self.expr(a[1]) & 0xFF if len(a) > 1 else 0
+            self.data(bytes([fill]) * n, where, raw)
+        elif d == ".incbin":
+            a = self.split_args(rest)
+            data = open(self.find(self.string(a[0]), here), "rb").read()
+            start = self.expr(a[1]) if len(a) > 1 else 0
+            size = self.expr(a[2]) if len(a) > 2 else len(data) - start
+            self.data(data[start:start + size], where, raw)
+        elif d == ".org":
+            self.flush_labels("data")
+            self.pc = self.expr(rest)
+            self.segstate[self.seg][1] = True
+        elif d == ".reloc":
+            pass
+        elif d == ".segment":
+            self.flush_labels("data")
+            name = self.string(self.split_args(rest)[0]).upper()
+            self.switch(name)
+        elif d in (".code", ".data", ".rodata", ".bss", ".zeropage"):
+            self.flush_labels("data")
+            self.switch(d[1:].upper())
+        elif d in (".proc", ".scope"):
+            name = rest.split()[0] if rest.strip() else f"__s{self.nexp}"
+            if d == ".proc":
+                self.label(name, where)
+            self.scope.append(name)
+        elif d in (".endproc", ".endscope"):
+            if not self.scope:
+                raise ConvError(f"{d} without its opening")
+            self.scope.pop()
+        elif d == ".define":
+            m = re.match(rf"({NAMECH})\s*(.*)", rest)
+            self.defines[m.group(1)] = m.group(2).strip()
+        elif d in (".error", ".fatal"):
+            raise ConvError(f"{d} {rest}")
+        elif d in (".assert",):
+            a = self.split_args(rest)
+            if self.final and self.expr(a[0]) == 0:
+                raise ConvError(f".assert failed: {rest}")
+        elif d in (".export", ".exportzp", ".import", ".importzp", ".global", ".globalzp",
+                   ".autoimport", ".debuginfo", ".feature", ".setcpu", ".p02", ".pc02",
+                   ".smart", ".list", ".listbytes", ".out", ".warning", ".linecont",
+                   ".case", ".macpack", ".align", ".fileopt", ".fopt", ".charmap", ".local",
+                   ".exitmacro", ".exitmac"):
+            pass
+        else:
+            raise ConvError(f"directive not supported: {d}")
+
+    def switch(self, name):
+        if name == "LOADADDR":                  # the PRG load address: not in memory
+            name = "__LOADADDR"
+        if name not in self.segstate:
+            self.segstate[name] = [0, False, 0]
+            self.segsize.setdefault(name, 0)
+        self.seg = name
+
+    def data(self, b, where, raw):
+        if self.seg == "__LOADADDR":
+            return
+        s = Stmt(where, raw.strip(), self.pc)
+        s.kind = "data"
+        s.data = b
+        s.labels = list(self.pending)
+        self.flush_labels("data")
+        self.stmts.append(s)
+        self.pc += len(b)
+
+    # ---------------------------------------------------------- instructions
+    def instruction(self, op, rest, where, raw):
+        modes = OPC[op]
+        o = rest.strip()
+        force = None
+        m = re.match(r"([azfAZF]):(?!:)(.*)", o)
+        if m:
+            force, o = m.group(1).lower(), m.group(2).strip()
+        expr_text = None
+        if op in BRANCHES:
+            mode, expr_text = "rel", o
+        elif o == "" or o.upper() == "A":
+            mode = "acc" if "acc" in modes else "imp"
+        elif o.startswith("#"):
+            mode, expr_text = "imm", o[1:]
+        elif re.fullmatch(r"\((.*),\s*[xX]\)", o):
+            mode, expr_text = "izx", re.fullmatch(r"\((.*),\s*[xX]\)", o).group(1)
+        elif re.fullmatch(r"\((.*)\)\s*,\s*[yY]", o):
+            mode, expr_text = "izy", re.fullmatch(r"\((.*)\)\s*,\s*[yY]", o).group(1)
+        elif op == "JMP" and o.startswith("(") and o.endswith(")"):
+            mode, expr_text = "ind", o[1:-1]
+        else:
+            m = re.fullmatch(r"(.*),\s*([xXyY])", o)
+            idx = m.group(2).lower() if m else ""
+            expr_text = m.group(1) if m else o
+            mode = idx                          # "", "x" or "y": zp or absolute below
+        value, known = (self.expr(expr_text, need_known=True) if expr_text is not None
+                        else (0, True))
+        if mode in ("", "x", "y"):
+            zp = {"": "zp", "x": "zpx", "y": "zpy"}[mode]
+            ab = {"": "abs", "x": "absx", "y": "absy"}[mode]
+            if force == "z" or (force is None and known and value < 0x100 and zp in modes):
+                mode = zp
+            else:
+                mode = ab
+        if mode not in modes:
+            raise ConvError(f"{op} has no {mode} mode")
+        s = Stmt(where, raw.strip(), self.pc)
+        s.kind, s.op, s.mode, s.value = "ins", op, mode, value & 0xFFFF
+        s.render = self.render(expr_text) if expr_text is not None else None
+        code = bytearray([modes[mode]])
+        if mode == "rel":
+            off = (value - (self.pc + 2)) & 0xFFFF
+            off = off - 0x10000 if off & 0x8000 else off
+            if self.final and not -128 <= off <= 127:
+                raise ConvError(f"branch out of range ({off})")
+            code.append(off & 0xFF)
+        elif SIZE[mode] == 2:
+            if self.final and mode != "imm" and value > 0xFF:
+                raise ConvError(f"zero page address out of range: {value:#x}")
+            code.append(value & 0xFF)
+        elif SIZE[mode] == 3:
+            code += bytes((value & 0xFF, (value >> 8) & 0xFF))
+        s.code = bytes(code)
+        s.labels = list(self.pending)
+        self.flush_labels("code")
+        self.stmts.append(s)
+        self.pc += len(code)
+
+    def render(self, text):
+        """The operand as a symbol, a symbol + number or a number: else None."""
+        t = text.strip()
+        m = re.fullmatch(rf"(@?{NAMECH}(?:::{NAMECH})*)\s*(?:([+-])\s*(\$[0-9A-Fa-f]+|[0-9]+))?", t)
+        if m and m.group(1).lower() not in ("a", "x", "y"):
+            name = self.lookup_name(m.group(1))
+            if name is None:
+                return None
+            off = 0
+            if m.group(2):
+                n = m.group(3)
+                off = int(n[1:], 16) if n.startswith("$") else int(n)
+                off = -off if m.group(2) == "-" else off
+            return (name, off)
+        return None
+
+    # ---------------------------------------------------------- expressions
+    def lookup_name(self, name):
+        """The full name of a symbol seen from here (scopes), or None."""
+        if name.startswith("@"):
+            full = f"{self.last}@{name[1:]}"
+            return full if full in self.sym else None
+        if "::" in name:
+            n = name.lstrip(":")
+            return n if n in self.sym else None
+        for k in range(len(self.scope), -1, -1):
+            full = "::".join(self.scope[:k] + [name])
+            if full in self.sym:
+                return full
+        return None
+
+    def expr(self, text, need_known=False):
+        p = _Expr(self, text)
+        v = p.parse()
+        if need_known:
+            return v & 0xFFFF, p.known
+        return v & 0xFFFF if v >= 0 else v & 0xFFFF
+
+
+class _Expr:
+    """ca65 expressions (Pratt parser)."""
+    BIN = [("||", 1), (".or", 1), ("&&", 2), (".and", 2), (".xor", 2),
+           ("==", 3), ("<>", 3), ("<=", 3), (">=", 3), ("=", 3), ("<", 3), (">", 3),
+           ("+", 4), ("-", 4), ("|", 4), (".bitor", 4),
+           ("*", 5), ("/", 5), (".mod", 5), ("&", 5), (".bitand", 5), ("^", 5),
+           (".bitxor", 5), ("<<", 5), (".shl", 5), (">>", 5), (".shr", 5)]
+
+    def __init__(self, asm, text):
+        self.asm, self.known = asm, True
+        self.toks = self.tokens(text)
+        self.i = 0
+
+    @staticmethod
+    def tokens(s):
+        rx = re.compile(r"\s*(\$[0-9A-Fa-f]+|%[01]+|[0-9]+|'(?:[^']|'')'|\"[^\"]*\"|"
+                        r":[+]+|:[-]+|\.[A-Za-z_]+|::|@?[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_]"
+                        r"[A-Za-z0-9_]*)*|\|\||&&|<<|>>|<>|<=|>=|==|[-+*/&|^~!<>=(),])")
+        out, i = [], 0
+        s = s.rstrip()
+        while i < len(s):
+            m = rx.match(s, i)
+            if not m:
+                raise ConvError(f"invalid expression: {s}")
+            out.append(m.group(1))
+            i = m.end()
+        return out
+
+    def peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def take(self):
+        t = self.peek()
+        self.i += 1
+        return t
+
+    def parse(self):
+        if not self.toks:
+            raise ConvError("empty expression")
+        v = self.binary(0)
+        if self.i != len(self.toks):
+            raise ConvError(f"invalid expression near {self.peek()}")
+        return v
+
+    def binary(self, minp):
+        v = self.unary()
+        while True:
+            t = self.peek()
+            tl = t.lower() if t else None
+            prec = next((p for o, p in self.BIN if o == tl), None)
+            if prec is None or prec <= minp:
+                return v
+            self.take()
+            r = self.binary(prec)
+            v = self.apply(tl, v, r)
+
+    def apply(self, o, a, b):
+        if o in ("+",):
+            return a + b
+        if o == "-":
+            return a - b
+        if o == "*":
+            return a * b
+        if o in ("/",):
+            return a // b if b else 0
+        if o == ".mod":
+            return a % b if b else 0
+        if o in ("&", ".bitand"):
+            return a & b
+        if o in ("|", ".bitor"):
+            return a | b
+        if o in ("^", ".bitxor"):
+            return a ^ b
+        if o in ("<<", ".shl"):
+            return a << b
+        if o in (">>", ".shr"):
+            return a >> b
+        if o in ("=", "=="):
+            return int(a == b)
+        if o == "<>":
+            return int(a != b)
+        if o == "<":
+            return int(a < b)
+        if o == ">":
+            return int(a > b)
+        if o == "<=":
+            return int(a <= b)
+        if o == ">=":
+            return int(a >= b)
+        if o in ("&&", ".and"):
+            return int(bool(a) and bool(b))
+        if o in ("||", ".or"):
+            return int(bool(a) or bool(b))
+        if o == ".xor":
+            return int(bool(a) != bool(b))
+        raise ConvError(f"operator {o}")
+
+    def unary(self):
+        t = self.take()
+        if t is None:
+            raise ConvError("incomplete expression")
+        tl = t.lower()
+        if t == "-":
+            return -self.unary()
+        if t == "+":
+            return self.unary()
+        if t in ("~", ".bitnot"):
+            return ~self.unary() & 0xFFFF
+        if t in ("!", ".not"):
+            return int(not self.unary())
+        if t == "<" or tl == ".lobyte":
+            return self.unary() & 0xFF
+        if t == ">" or tl == ".hibyte":
+            return (self.unary() >> 8) & 0xFF
+        if t == "^" or tl == ".bankbyte":
+            return (self.unary() >> 16) & 0xFF
+        if t == "(":
+            v = self.binary(0)
+            if self.take() != ")":
+                raise ConvError("unbalanced parentheses")
+            return v
+        if tl == ".defined":
+            self.take()
+            name = self.take()
+            self.take()
+            return int(self.asm.lookup_name(name) is not None)
+        if t == "*":
+            return self.asm.pc
+        if t.startswith("$"):
+            return int(t[1:], 16)
+        if t.startswith("%"):
+            return int(t[1:], 2)
+        if t[0].isdigit():
+            return int(t)
+        if t.startswith("'"):
+            return ord(t[1])
+        if t.startswith('"'):
+            return ord(t[1]) if len(t) > 2 else 0
+        if t.startswith(":"):
+            return self.unnamed(t)
+        name = self.asm.lookup_name(t)
+        if name is not None:
+            if name not in self.asm.defined:    # defined later: not known yet (ca65)
+                self.known = False
+            return self.asm.sym[name]
+        if self.asm.final:
+            raise ConvError(f"undefined symbol: {t}")
+        self.known = False
+        return 0
+
+    def unnamed(self, t):
+        """:+ :++ ... :- :-- ..., from the unnamed labels."""
+        n = len(t) - 1
+        a = self.asm
+        if t[1] == "+":
+            later = [x for x in a.unnamed_all() if x[2] > a.nunnamed]
+            if len(later) < n:
+                if a.final:
+                    raise ConvError(f"no unnamed label for {t}")
+                self.known = False
+                return 0
+            return later[n - 1][0]
+        before = [x for x in a.unnamed if True]
+        if len(before) < n:
+            raise ConvError(f"no unnamed label for {t}")
+        return before[-n][0]
+
+
+def _unnamed_all(self):
+    """Every unnamed label of the program: from the previous pass for the
+    forward ones ((address, name, number))."""
+    prev = getattr(self, "_unnamed_prev", [])
+    return [(a, n, k + 1) for k, (a, n) in enumerate(prev)]
+
+
+Ca65.unnamed_all = _unnamed_all
+
+_orig_one_pass = Ca65.one_pass
+
+
+def _one_pass(self, lines, final):
+    _orig_one_pass(self, lines, final)
+    self._unnamed_prev = list(self.unnamed)
+
+
+Ca65.one_pass = _one_pass
+
+
+# ------------------------------------------------------------- the PDP-11
+class Translator:
+    def __init__(self, stmts, sym, kinds, base, size, platform, source, code_org=0o1000,
+                 entry=None):
+        self.stmts = stmts
+        self.sym = sym
+        self.kinds = kinds
+        self.base, self.size = base, size
+        self.plat = PLATFORMS[platform]
+        self.platform = platform
+        self.source = source
+        self.code_org = code_org
+        self.entry = entry
+        self.out = []
+        self.names = {}
+        self.used_helpers = set()
+        self.sys_used = {}
+        self.hw_used = False
+        self.notes = []
+
+    # ---------------------------------------------------------- names
+    def name(self, full, code=False):
+        """An asm11 name for a 6502 symbol: _name (its value), c_name (its code)."""
+        if full not in self.names:
+            n = re.sub(r"::", ".", full)
+            n = n.replace("@", "$")
+            n = re.sub(r"[^A-Za-z0-9_$.]", "_", n)
+            n = n.lstrip("_") or "u"
+            if full.startswith("__u"):
+                n = "u" + full[3:]
+            taken = {v.upper() for v in self.names.values()}
+            cand, k = n, 1
+            while cand.upper() in taken:
+                k += 1
+                cand = f"{n}_{k}"
+            self.names[full] = cand
+        return ("c_" if code else "_") + self.names[full]
+
+    # ---------------------------------------------------------- analysis
+    def analyse(self):
+        self.ins = [s for s in self.stmts if s.kind == "ins"]
+        self.by_addr = {s.addr: k for k, s in enumerate(self.ins)}
+        self.code_ranges = [(s.addr, s.addr + len(s.code)) for s in self.ins]
+        self.targets = set()
+        for s in self.ins:
+            t = self.target(s)
+            if t is not None:
+                self.targets.add(t)
+        for s in self.ins:                      # labelled instructions may be targets
+            if s.labels:
+                self.targets.add(self.by_addr[s.addr])
+        self.targets.add(self.entry_index())
+        self.uses_v = any(s.op in ("BVC", "BVS", "PHP", "BRK") for s in self.ins)
+        self.liveness()
+
+    def target(self, s):
+        """Index of the instruction a branch, JMP or JSR goes to (inside the program)."""
+        if s.op in BRANCHES or (s.op in ("JMP", "JSR") and s.mode == "abs"):
+            return self.by_addr.get(s.value)
+        return None
+
+    FLAGS = ("NZ", "C", "V")
+
+    def reads_writes(self, s):
+        op = s.op
+        allf = {"NZ", "C", "V"}
+        if op in ("BEQ", "BNE", "BMI", "BPL"):
+            return {"NZ"}, set()
+        if op in ("BCC", "BCS"):
+            return {"C"}, set()
+        if op in ("BVC", "BVS"):
+            return {"V"}, set()
+        if op in ("ADC", "SBC"):
+            return {"C"}, allf
+        if op in ("ROL", "ROR"):
+            return {"C"}, {"NZ", "C"}
+        if op in ("ASL", "LSR", "CMP", "CPX", "CPY"):
+            return set(), {"NZ", "C"}
+        if op == "BIT":
+            return set(), {"NZ", "V"}
+        if op in ("CLC", "SEC"):
+            return set(), {"C"}
+        if op == "CLV":
+            return set(), {"V"}
+        if op in ("PLP", "RTI"):
+            return set(), allf
+        if op in ("PHP", "BRK", "JSR", "RTS") or (op == "JMP" and (s.mode == "ind" or
+                                                                    self.target(s) is None)):
+            return allf, set()
+        if op in ("LDA", "LDX", "LDY", "TAX", "TAY", "TXA", "TYA", "TSX", "PLA", "INX",
+                  "INY", "DEX", "DEY", "INC", "DEC", "AND", "ORA", "EOR"):
+            return set(), {"NZ"}
+        return set(), set()
+
+    def successors(self, k):
+        s = self.ins[k]
+        nxt = [k + 1] if k + 1 < len(self.ins) and self.ins[k + 1].addr == s.addr + len(s.code) else []
+        if s.op in BRANCHES:
+            t = self.target(s)
+            return nxt + ([t] if t is not None else [None])
+        if s.op == "JMP":
+            t = self.target(s)
+            return [t] if t is not None else []
+        if s.op in ("RTS", "RTI", "BRK"):
+            return []
+        if s.op == "JSR":
+            return nxt
+        return nxt if nxt else [None]           # falls into data: unknown
+
+    def liveness(self):
+        n = len(self.ins)
+        rw = [self.reads_writes(s) for s in self.ins]
+        succ = [self.successors(k) for k in range(n)]
+        allf = {"NZ", "C", "V"}
+        live_in = [set() for _ in range(n)]
+        live_out = [set() for _ in range(n)]
+        changed = True
+        while changed:
+            changed = False
+            for k in range(n - 1, -1, -1):
+                out = set()
+                for t in succ[k]:
+                    out |= allf if t is None else live_in[t]
+                inn = rw[k][0] | (out - rw[k][1])
+                if out != live_out[k] or inn != live_in[k]:
+                    live_out[k], live_in[k] = out, inn
+                    changed = True
+        if not self.uses_v:
+            for s in live_out:
+                s.discard("V")
+        self.live_out = live_out
+
+    # ---------------------------------------------------------- output
+    def emit(self, line=""):
+        self.out.append(line)
+
+    def ins_line(self, text, comment=""):
+        self.out.append(f"        {text:<24}{('; ' + comment) if comment else ''}".rstrip())
+
+    def hexv(self, v):
+        return f"0x{v & 0xFFFF:X}"
+
+    def addr_text(self, s, delta=0):
+        """The 6502 address of the operand as asm11 text (a symbol when simple)."""
+        if s.render and delta == 0:
+            name, off = s.render
+            if self.kinds.get(name) != "code":
+                t = self.name(name)
+                return t + (f"+{self.hexv(off)}" if off > 0 else f"-{self.hexv(-off)}" if off < 0 else "")
+        return self.hexv((s.value + delta) & 0xFFFF)
+
+    def is_hw(self, s):
+        return s.mode in ("zp", "abs", "zpx", "absx", "zpy", "absy") and s.value >= self.size
+
+    def mem(self, s, delta=0):
+        """Setup lines and the operand for the memory byte of s."""
+        a = self.addr_text(s, delta)
+        m = s.mode
+        if m in ("zp", "abs"):
+            return [], f"@#B6+{a}"
+        if m in ("zpx", "absx"):
+            return [], f"B6+{a}(r1)"
+        if m in ("zpy", "absy"):
+            return [], f"B6+{a}(r2)"
+        if m == "izx":
+            return ["clr r5", f"bisb B6+{self.addr_text(s, 1) if not s.render else a + '+1'}(r1), r5",
+                    "swab r5", f"bisb B6+{a}(r1), r5"], "B6(r5)"
+        if m == "izy":
+            a1 = (a + "+1") if s.render else self.hexv(s.value + 1)
+            return ["clr r5", f"bisb @#B6+{a1}, r5", "swab r5", f"bisb @#B6+{a}, r5",
+                    "add r2, r5"], "B6(r5)"
+        raise ConvError(f"mode {m}")
+
+    def hw_name(self, v):
+        for a, n in sorted(self.plat["hw"].items(), reverse=True):
+            if v >= a:
+                return n
+        return "hardware"
+
+    def src(self, s):
+        """Setup lines and an operand that reads the byte (or #n)."""
+        if s.mode == "imm":
+            return [], f"#{self.imm(s)}"
+        if self.is_hw(s):
+            self.hw_used = True
+            note = f"*** {self.hw_name(s.value)} ${s.value:04X}: hwrd6"
+            lines = [f"mov #{self.hexv(s.value)}, r5"]
+            if s.mode in ("zpx", "absx"):
+                lines.append("add r1, r5")
+            elif s.mode in ("zpy", "absy"):
+                lines.append("add r2, r5")
+            lines.append(("jsr pc, hwrd6", note))
+            return lines, "r5"
+        return self.mem(s)
+
+    def imm(self, s):
+        if s.render and self.kinds.get(s.render[0]) == "const" and not s.render[1] and s.value < 0x100:
+            return self.name(s.render[0])
+        return self.hexv(s.value & 0xFF)
+
+    def put(self, lines):
+        for ln in lines:
+            if isinstance(ln, tuple):
+                self.ins_line(ln[0], ln[1])
+            else:
+                self.ins_line(ln)
+
+    # ---------------------------------------------------------- translate
+    def translate(self):
+        self.analyse()
+        p = self.plat
+        self.emit(f"; {os.path.basename(self.source)}, converted by tools/conv6502.py "
+                  f"(platform {self.platform})")
+        self.emit("; Every 6502 instruction is a comment followed by its PDP-11 code.")
+        self.emit("; R0 = A, R1 = X, R2 = Y, R3 = N and Z, R4 = C, R5 scratch;")
+        self.emit("; v6 = V, i6 = I, s6 = the next free byte of the 6502 stack.")
+        self.emit("; Lines with *** need a hand: system calls and hardware.")
+        self.emit("")
+        self.emit(f"B6 = {self.hexv(self.base)}                   ; the 6502 memory "
+                  f"(${0:04X}-${self.size - 1:04X})")
+        self.emit("")
+        consts = sorted(n for n in self.sym if self.kinds.get(n) == "const")
+        if consts:
+            self.emit("; ---- constants")
+            for n in consts:
+                self.emit(f"{self.name(n)} = {self.hexv(self.sym[n])}")
+            self.emit("")
+        self.emit("; ---- labels (their 6502 addresses)")
+        for s in self.stmts:
+            for n in s.labels:
+                self.emit(f"{self.name(n)} = {self.hexv(self.sym[n])}")
+        self.emit("")
+        self.emit(f"        . = {self.code_org:o}")
+        entry = self.entry_index()
+        self.emit("start6: mov #B6+0x1FF, s6      ; S = $FF")
+        for r in ("r0", "r1", "r2", "r3", "r4"):
+            self.ins_line(f"clr {r}")
+        self.ins_line("clr v6")
+        self.ins_line("clr i6")
+        self.ins_line(f"jmp {self.code_label(entry)}")
+        self.emit("")
+        self.nz, self.nzcc = "r3", False
+        self.local = 0
+        k = 0
+        for s in self.stmts:
+            if s.kind != "ins":
+                continue
+            self.one(k, s)
+            k += 1
+        self.emit("")
+        self.helpers()
+        self.emit("")
+        self.emit("        .iif gt <.-B6>, .error the PDP-11 code reaches the 6502 memory (--base)")
+        self.data()
+        self.emit("        .end start6")
+        return "\n".join(self.out) + "\n"
+
+    def entry_index(self):
+        if self.entry is not None:
+            v = self.entry
+            if v not in self.by_addr:
+                raise ConvError(f"no instruction at the entry address ${v:04X}")
+            return self.by_addr[v]
+        if not self.ins:
+            raise ConvError("no instructions")
+        return 0
+
+    def code_label(self, k):
+        s = self.ins[k]
+        names = [n for n in s.labels]
+        if names:
+            return self.name(names[0], code=True)
+        return f"c_a{s.addr:04X}"
+
+    def new_local(self):
+        self.local += 1
+        return f"{self.local}$"
+
+    def one(self, k, s):
+        if k in self.targets or s.labels:
+            for n in s.labels:
+                self.emit(f"{self.name(n, code=True)}:")
+            if not s.labels:
+                self.emit(f"c_a{s.addr:04X}:")
+            self.nz, self.nzcc = "r3", False
+            self.local = 0
+        self.emit(f"; {s.text}")
+        live = self.live_out[k]
+        nxt = self.ins[k + 1] if k + 1 < len(self.ins) else None
+        fast = (nxt is not None and nxt.op in ("BEQ", "BNE", "BMI", "BPL") and
+                (k + 1) not in self.targets and "NZ" not in self.live_out[k + 1] and
+                nxt.addr == s.addr + len(s.code))
+        self.fast = fast
+        getattr(self, "op_" + s.op.lower(), self.op_generic)(s, live)
+        # N and Z into R3 when someone may read them later
+        if "NZ" in self.reads_writes(s)[1] and "NZ" in live and not fast and self.nz != "r3":
+            self.materialize()
+
+    def materialize(self):
+        src = self.nz
+        if src in ("r0", "r1", "r2", "r5") or src.startswith(("@", "B6")):
+            self.ins_line(f"movb {src}, r3")
+            self.nz, self.nzcc = "r3", True     # (MOVB: the flags of the byte)
+        else:
+            self.nz, self.nzcc = "r3", False
+
+    def set_nz(self, src, cc):
+        self.nz, self.nzcc = src, cc
+
+    # ---- loads, stores, transfers
+    def load(self, reg, s):
+        lines, op = self.src(s)
+        self.put(lines)
+        if op.startswith("#"):
+            self.ins_line(f"mov {op}, {reg}")
+            self.set_nz(reg, False)
+        elif op == "r5":
+            self.ins_line(f"mov r5, {reg}")
+            self.set_nz(reg, False)
+        else:
+            self.ins_line(f"clr {reg}")
+            self.ins_line(f"bisb {op}, {reg}")
+            self.set_nz(reg, True)
+
+    def op_lda(self, s, live):
+        self.load("r0", s)
+
+    def op_ldx(self, s, live):
+        self.load("r1", s)
+
+    def op_ldy(self, s, live):
+        self.load("r2", s)
+
+    def store(self, reg, s):
+        if self.is_hw(s):
+            self.hw_used = True
+            self.ins_line(f"movb {reg}, hwv6")
+            self.ins_line(f"mov #{self.hexv(s.value)}, r5")
+            if s.mode in ("zpx", "absx"):
+                self.ins_line("add r1, r5")
+            elif s.mode in ("zpy", "absy"):
+                self.ins_line("add r2, r5")
+            self.ins_line("jsr pc, hwwr6", f"*** {self.hw_name(s.value)} ${s.value:04X}: hwwr6")
+            return
+        lines, op = self.mem(s)
+        self.put(lines)
+        self.ins_line(f"movb {reg}, {op}")
+        if self.nz == "r5":                     # (the scratch register is gone)
+            pass
+
+    def op_sta(self, s, live):
+        self.store("r0", s)
+
+    def op_stx(self, s, live):
+        self.store("r1", s)
+
+    def op_sty(self, s, live):
+        self.store("r2", s)
+
+    def transfer(self, a, b):
+        self.ins_line(f"mov {a}, {b}")
+        self.set_nz(b, False)
+
+    def op_tax(self, s, live):
+        self.transfer("r0", "r1")
+
+    def op_tay(self, s, live):
+        self.transfer("r0", "r2")
+
+    def op_txa(self, s, live):
+        self.transfer("r1", "r0")
+
+    def op_tya(self, s, live):
+        self.transfer("r2", "r0")
+
+    def op_tsx(self, s, live):
+        self.ins_line("mov s6, r1")
+        self.ins_line("sub #B6+0x100, r1")
+        self.set_nz("r1", False)
+
+    def op_txs(self, s, live):
+        self.ins_line("mov r1, s6")
+        self.ins_line("add #B6+0x100, s6")
+
+    # ---- increments
+    def op_inx(self, s, live):
+        self.ins_line("incb r1")
+        self.set_nz("r1", True)
+
+    def op_dex(self, s, live):
+        self.ins_line("decb r1")
+        self.set_nz("r1", True)
+
+    def op_iny(self, s, live):
+        self.ins_line("incb r2")
+        self.set_nz("r2", True)
+
+    def op_dey(self, s, live):
+        self.ins_line("decb r2")
+        self.set_nz("r2", True)
+
+    def rmw(self, s, ops, live):
+        """A read-modify-write of memory (or of the hardware, through hwv6)."""
+        if self.is_hw(s):
+            lines, _ = self.src(s)
+            self.put(lines)
+            self.ins_line("movb r5, hwv6")
+            ops("hwv6")
+            self.store_hw_back(s)
+            self.nz = "hwv6"
+            self.ins_line("movb hwv6, r3")
+            self.nz, self.nzcc = "r3", False
+            return
+        lines, op = self.mem(s)
+        self.put(lines)
+        ops(op)
+        if op.startswith("B6(r5)"):             # (R5 may change before it is needed)
+            if "NZ" in live:
+                self.ins_line(f"movb {op}, r3")
+            self.nz, self.nzcc = "r3", False
+
+    def store_hw_back(self, s):
+        self.ins_line(f"mov #{self.hexv(s.value)}, r5")
+        if s.mode in ("zpx", "absx"):
+            self.ins_line("add r1, r5")
+        self.ins_line("jsr pc, hwwr6", f"*** {self.hw_name(s.value)} ${s.value:04X}: hwwr6")
+
+    def op_inc(self, s, live):
+        def f(op):
+            self.ins_line(f"incb {op}")
+            self.set_nz(op, True)
+        self.rmw(s, f, live)
+
+    def op_dec(self, s, live):
+        def f(op):
+            self.ins_line(f"decb {op}")
+            self.set_nz(op, True)
+        self.rmw(s, f, live)
+
+    # ---- logic
+    def op_ora(self, s, live):
+        lines, op = self.src(s)
+        self.put(lines)
+        self.ins_line(f"bisb {op}, r0")
+        self.set_nz("r0", True)
+
+    def op_and(self, s, live):
+        if s.mode == "imm":
+            self.ins_line(f"bic #{self.hexv(~s.value & 0xFF)}, r0")
+        else:
+            lines, op = self.src(s)
+            self.put(lines)
+            self.byte_r5(op)
+            self.ins_line("com r5")
+            self.ins_line("bic r5, r0")
+        self.set_nz("r0", False)
+
+    def op_eor(self, s, live):
+        lines, op = self.src(s)
+        self.put(lines)
+        self.byte_r5(op)
+        self.ins_line("xor r5, r0")
+        self.set_nz("r0", False)
+
+    def operand_r5(self, s):
+        """The operand byte, zero-extended, in R5."""
+        lines, op = self.src(s)
+        self.put(lines)
+        self.byte_r5(op)
+
+    def byte_r5(self, op):
+        if op.startswith("#"):
+            self.ins_line(f"mov {op}, r5")
+        elif "r5" in op and op != "r5":         # (its address is in R5)
+            self.ins_line(f"movb {op}, r5")
+            self.ins_line("bic #177400, r5")
+        elif op != "r5":
+            self.ins_line("clr r5")
+            self.ins_line(f"bisb {op}, r5")
+
+    # ---- arithmetic
+    def op_adc(self, s, live):
+        self.operand_r5(s)
+        v = "V" in live
+        if v:
+            self.ins_line("mov r0, -(sp)")      # A, for V
+        self.ins_line("add r4, r0")
+        self.ins_line("add r5, r0")
+        if "C" in live:
+            self.ins_line("mov r0, r4")
+            self.ins_line("swab r4")
+            self.ins_line("bic #177776, r4")
+        if v:                                   # V = (A ^ result) & (M ^ result) & 80
+            self.ins_line("xor r0, (sp)")
+            self.ins_line("xor r0, r5")
+            self.ins_line("com r5")
+            self.ins_line("bic r5, (sp)")
+            self.ins_line("mov (sp)+, v6")
+            self.ins_line("bic #177577, v6")
+        self.ins_line("bic #177400, r0")
+        self.set_nz("r0", False)
+
+    def op_sbc(self, s, live):
+        self.operand_r5(s)
+        v = "V" in live
+        if v:
+            self.ins_line("mov r0, -(sp)")      # A, for V
+        self.ins_line("sub r5, r0")
+        self.ins_line("add r4, r0")
+        self.ins_line("dec r0")
+        if "C" in live:                         # C = no borrow
+            self.ins_line("mov r0, r4")
+            self.ins_line("swab r4")
+            self.ins_line("com r4")
+            self.ins_line("bic #177776, r4")
+        if v:                                   # V = (A ^ M) & (A ^ result) & 80
+            self.ins_line("mov (sp), v6")
+            self.ins_line("xor r0, v6")         # A ^ result
+            self.ins_line("xor r5, (sp)")       # A ^ M
+            self.ins_line("com (sp)")
+            self.ins_line("bic (sp)+, v6")
+            self.ins_line("bic #177577, v6")
+        self.ins_line("bic #177400, r0")
+        self.set_nz("r0", False)
+
+    def compare(self, reg, s, live):
+        if self.fast and "C" not in live:
+            lines, op = self.src(s)
+            self.put(lines)
+            self.ins_line(f"cmpb {reg}, {op}")
+            self.set_nz("cc", True)
+            return
+        self.operand_r5(s)
+        self.ins_line(f"mov {reg}, r3")
+        self.ins_line("sub r5, r3")
+        if "C" in live:
+            self.ins_line("mov #1, r4")
+            self.ins_line("sbc r4")             # C = 1 - borrow
+        if "NZ" in live:
+            self.ins_line("movb r3, r3")        # N from bit 7
+        self.set_nz("r3", False)
+
+    def op_cmp(self, s, live):
+        self.compare("r0", s, live)
+
+    def op_cpx(self, s, live):
+        self.compare("r1", s, live)
+
+    def op_cpy(self, s, live):
+        self.compare("r2", s, live)
+
+    def op_bit(self, s, live):
+        lines, op = self.src(s)
+        self.put(lines)
+        nxt = self.ins[self.ins.index(s) + 1] if self.fast else None
+        if self.fast and nxt.op in ("BEQ", "BNE"):
+            self.ins_line(f"bitb {op}, r0")
+            self.set_nz("cc", True)
+        elif self.fast:
+            self.ins_line(f"tstb {op}")             # N from the memory byte
+            self.set_nz("cc", True)
+        elif "NZ" in live:
+            a, b = self.new_local(), self.new_local()
+            self.ins_line("clr r3")
+            self.ins_line(f"bitb {op}, r0")         # Z = (A & M) == 0
+            self.ins_line(f"beq {a}")
+            self.ins_line("inc r3")
+            self.emit(f"{a}:")
+            self.ins_line(f"tstb {op}")             # N = bit 7 of M
+            self.ins_line(f"bpl {b}")
+            self.ins_line("bis #100000, r3")
+            self.emit(f"{b}:")
+            self.set_nz("r3", False)
+        if "V" in live:
+            c = self.new_local()
+            self.ins_line("clr v6")
+            self.ins_line(f"bitb #100, {op}")       # V = bit 6 of M
+            self.ins_line(f"beq {c}")
+            self.ins_line("inc v6")
+            self.emit(f"{c}:")
+
+    # ---- shifts
+    def shift(self, s, live, first, opc, carry_in):
+        def f(op):
+            c = "C" in live
+            if carry_in:
+                self.ins_line("asr r4")             # C from R4 (and R4 = 0)
+            elif c:
+                self.ins_line("clr r4")             # (and C = 0)
+            elif first == "lsr":
+                self.ins_line("clc")
+            self.ins_line(f"{opc} {op}")
+            if c:
+                self.ins_line("adc r4")
+                self.set_nz(op, False)
+            else:
+                self.set_nz(op, True)
+        if s.mode == "acc":
+            f("r0")
+            if self.nz == "r0":
+                pass
+            return
+        self.rmw(s, f, live)
+
+    def op_asl(self, s, live):
+        self.shift(s, live, "asl", "aslb", False)
+
+    def op_lsr(self, s, live):
+        self.shift(s, live, "lsr", "rorb", False)
+
+    def op_rol(self, s, live):
+        self.shift(s, live, "rol", "rolb", True)
+
+    def op_ror(self, s, live):
+        self.shift(s, live, "ror", "rorb", True)
+
+    # ---- flags
+    def op_clc(self, s, live):
+        if "C" in live:
+            self.ins_line("clr r4")
+
+    def op_sec(self, s, live):
+        if "C" in live:
+            self.ins_line("mov #1, r4")
+
+    def op_clv(self, s, live):
+        if "V" in live:
+            self.ins_line("clr v6")
+
+    def op_cld(self, s, live):
+        pass
+
+    def op_sed(self, s, live):
+        self.ins_line("halt", "*** SED: decimal mode is not translated")
+        self.notes.append(f"{s.where}: SED (decimal mode)")
+
+    def op_cli(self, s, live):
+        self.ins_line("clr i6", "(only the flag: interrupts are not translated)")
+
+    def op_sei(self, s, live):
+        self.ins_line("mov #4, i6", "(only the flag: interrupts are not translated)")
+
+    def op_nop(self, s, live):
+        pass
+
+    # ---- stack
+    def op_pha(self, s, live):
+        self.ins_line("movb r0, @s6")
+        self.ins_line("dec s6")
+
+    def op_pla(self, s, live):
+        self.ins_line("inc s6")
+        self.ins_line("clr r0")
+        self.ins_line("bisb @s6, r0")
+        self.set_nz("r0", True)
+
+    def op_php(self, s, live):
+        self.used_helpers.add("php6")
+        self.ins_line("jsr pc, php6")
+
+    def op_plp(self, s, live):
+        self.used_helpers.add("plp6")
+        self.ins_line("jsr pc, plp6")
+        self.set_nz("r3", False)
+
+    # ---- control
+    def branch_to(self, s):
+        k = self.by_addr.get(s.value)
+        if k is None:
+            raise ConvError(f"{s.where}: the target ${s.value:04X} is not an instruction")
+        return self.code_label(k)
+
+    def op_branch(self, s, live):
+        t = self.branch_to(s)
+        op = s.op
+        if op in ("BCC", "BCS"):
+            self.ins_line("tst r4")
+            self.ins_line(f"{'jeq' if op == 'BCC' else 'jne'} {t}")
+            return
+        if op in ("BVC", "BVS"):
+            self.ins_line("tst v6")
+            self.ins_line(f"{'jeq' if op == 'BVC' else 'jne'} {t}")
+            return
+        j = {"BEQ": "jeq", "BNE": "jne", "BMI": "jmi", "BPL": "jpl"}[op]
+        if self.nz == "cc" or self.nzcc:
+            pass                                    # the PDP-11 flags are the 6502's
+        elif self.nz == "r3":
+            self.ins_line("tstb r3" if op in ("BEQ", "BNE") else "tst r3")
+        else:
+            self.ins_line(f"tstb {self.nz}")
+        self.ins_line(f"{j} {t}")
+
+    op_beq = op_bne = op_bmi = op_bpl = op_bcc = op_bcs = op_bvc = op_bvs = op_branch
+
+    def system(self, v):
+        name = self.plat["sys"].get(v, f"{v:04X}")
+        label = f"sys_{name.lower()}"
+        self.sys_used[label] = (v, name)
+        return label, name
+
+    def op_jmp(self, s, live):
+        if s.mode == "ind":
+            self.used_helpers.add("jmpi6")
+            a = self.addr_text(s)
+            a1 = (a + "+1") if s.render else self.hexv(s.value + 1)
+            self.ins_line("clr r5")
+            self.ins_line(f"bisb @#B6+{a1}, r5")
+            self.ins_line("swab r5")
+            self.ins_line(f"bisb @#B6+{a}, r5")
+            self.ins_line("jmp jmpi6")
+            return
+        k = self.by_addr.get(s.value)
+        if k is not None:
+            self.ins_line(f"jbr {self.code_label(k)}")
+            return
+        label, name = self.system(s.value)
+        self.ins_line(f"jsr pc, {label}", f"*** {name} (${s.value:04X}): system")
+        self.used_helpers.add("rts6")
+        self.ins_line("jmp rts6")
+
+    def op_jsr(self, s, live):
+        k = self.by_addr.get(s.value)
+        if k is not None:
+            self.used_helpers.add("call6")
+            self.used_helpers.add("rts6")
+            self.ins_line("jsr r5, call6")
+            self.ins_line(f".word {self.code_label(k)}")
+            self.nz, self.nzcc = "r3", False
+            return
+        label, name = self.system(s.value)
+        self.ins_line(f"jsr pc, {label}", f"*** {name} (${s.value:04X}): system")
+        self.nz, self.nzcc = "r3", False
+
+    def op_rts(self, s, live):
+        self.used_helpers.add("rts6")
+        self.ins_line("jmp rts6")
+
+    def op_rti(self, s, live):
+        self.used_helpers.add("rti6")
+        self.used_helpers.add("plp6")
+        self.ins_line("jmp rti6")
+
+    def op_brk(self, s, live):
+        label, name = self.system(0xFFFE)
+        self.sys_used.pop(label)
+        self.sys_used["sys_brk"] = (0, "BRK")
+        self.ins_line("jsr pc, sys_brk", "*** BRK: system")
+
+    def op_generic(self, s, live):
+        raise ConvError(f"{s.where}: {s.op} not translated")
+
+    # ---------------------------------------------------------- helpers
+    HELPERS = {
+        "call6": """; JSR: the return address on the 6502 stack (high byte first), then the target
+call6:  tst (sp)+               ; (the R5 that JSR saved)
+        mov (r5)+, -(sp)        ; the target
+        swab r5
+        movb r5, @s6
+        dec s6
+        swab r5
+        movb r5, @s6
+        dec s6
+        jmp @(sp)+""",
+        "rts6": """; RTS: the return address from the 6502 stack
+rts6:   inc s6
+        clr r5
+        bisb @s6, r5            ; low
+        inc s6
+        swab r5
+        bisb @s6, r5            ; high
+        swab r5
+        jmp (r5)""",
+        "php6": """; PHP: N V 1 B D I Z C from R3, v6, R4
+php6:   mov #60, r5             ; bits 5 and 4
+        tst r4
+        beq 1$
+        inc r5
+1$:     tstb r3
+        bne 2$
+        bis #2, r5
+2$:     tst v6
+        beq 3$
+        bis #100, r5
+3$:     tst r3
+        bpl 4$
+        bis #200, r5
+4$:     bis i6, r5              ; I
+        movb r5, @s6
+        dec s6
+        rts pc""",
+        "plp6": """; PLP: R3, v6 and R4 from the byte on the 6502 stack
+plp6:   inc s6
+        clr r5
+        bisb @s6, r5
+        mov r5, r4
+        bic #177776, r4         ; C
+        mov r5, v6
+        bic #177677, v6         ; V
+        mov r5, i6
+        bic #177773, i6         ; I
+        mov #1, r3              ; Z: a low byte of 0
+        bit #2, r5
+        beq 1$
+        clr r3
+1$:     tstb r5                 ; N: bit 15
+        bpl 2$
+        bis #100000, r3
+2$:     rts pc""",
+        "rti6": """; RTI: the flags, then the return address (not + 1)
+rti6:   jsr pc, plp6
+        jmp rts6""",
+        "jmpi6": """; JMP (ind): the 6502 address in R5 to the code that has it (ctab6)
+jmpi6:  mov r4, -(sp)
+        mov #ctab6, r4
+1$:     tst (r4)
+        beq 3$
+        cmp r5, (r4)+
+        beq 2$
+        tst (r4)+
+        br  1$
+2$:     mov (r4), r5
+        mov (sp)+, r4
+        jmp (r5)
+3$:     halt                    ; *** JMP to an address with no translated code (R5)""",
+    }
+
+    def helpers(self):
+        if "rti6" in self.used_helpers:
+            self.used_helpers |= {"plp6", "rts6"}
+        self.emit("; ---------------------------------------------------------- helpers")
+        for h in ("call6", "rts6", "php6", "plp6", "rti6", "jmpi6"):
+            if h in self.used_helpers:
+                self.emit(self.HELPERS[h])
+                self.emit("")
+        if "jmpi6" in self.used_helpers:
+            self.emit("ctab6:                          ; 6502 address, PDP-11 code")
+            for k, s in enumerate(self.ins):
+                if s.labels:
+                    self.ins_line(f".word {self.hexv(s.addr)}, {self.code_label(k)}")
+            self.ins_line(".word 0")
+            self.emit("")
+        if self.sys_used or self.hw_used:
+            self.emit("; ------------------------------------------- *** to be written by hand")
+        for label, (v, name) in sorted(self.sys_used.items()):
+            where = f"${v:04X} " if v else ""
+            self.emit(f"{label}:" + " " * max(1, 24 - len(label)) +
+                      f"; *** {where}{name}: A = R0, X = R1, Y = R2; flags R3, R4")
+            self.ins_line("halt")
+            self.ins_line("rts pc")
+        if self.hw_used:
+            self.emit("hwrd6:                          ; *** read the 6502 address R5 -> R5")
+            self.ins_line("clr r5")
+            self.ins_line("rts pc")
+            self.emit("hwwr6:                          ; *** write hwv6 at the 6502 address R5")
+            self.ins_line("rts pc")
+            self.emit("hwv6:   .word 0")
+        self.emit("s6:     .word 0")
+        self.emit("v6:     .word 0")
+        self.emit("i6:     .word 0                 ; I (bit 2), for PHP and PLP")
+
+    # ---------------------------------------------------------- data
+    def data(self):
+        self.emit("")
+        self.emit("; ---------------------------------------------------------- the 6502 memory")
+        pc = None
+        for s in self.stmts:
+            if s.kind != "data" or not s.data:
+                continue
+            if s.addr + len(s.data) > self.size:
+                raise ConvError(f"{s.where}: data beyond the 6502 memory (--size)")
+            if pc != s.addr:
+                self.emit(f"        . = B6+{self.hexv(s.addr)}")
+            self.emit(f"; {s.text}")
+            b = s.data
+            if len(b) > 64 and len(set(b)) == 1:
+                self.ins_line(f".blkb {len(b)}." if b[0] == 0 else f".rept {len(b)}.")
+                if b[0] != 0:
+                    self.ins_line(f".byte 0x{b[0]:02X}")
+                    self.ins_line(".endr")
+            else:
+                for i in range(0, len(b), 12):
+                    self.ins_line(".byte " + ", ".join(f"0x{x:02X}" for x in b[i:i + 12]))
+            pc = s.addr + len(b)
+
+
+# ------------------------------------------------------------------ command
+def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, segs=None,
+            include=(), code_org=0o1000, entry=None):
+    """-> (asm11 source, the 6502 statements, the symbols)."""
+    p = PLATFORMS[platform]
+    fe = Ca65(include, segs, org, zp)
+    stmts = fe.assemble(path)
+    e = None
+    if entry is not None:
+        e = entry if isinstance(entry, int) else fe.sym[entry]
+    t = Translator(stmts, fe.sym, fe.kinds, base if base is not None else p["base"],
+                   size if size is not None else p["size"], platform, path, code_org, e)
+    return t.translate(), stmts, fe.sym, t
+
+
+def num(s):
+    s = s.strip()
+    if s.startswith("$"):
+        return int(s[1:], 16)
+    return int(s, 0)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="6502 assembler source (ca65) to asm11")
+    ap.add_argument("source")
+    ap.add_argument("-o", "--output", help="the asm11 source (default: <source>11.s)")
+    ap.add_argument("--platform", choices=sorted(PLATFORMS), default="none")
+    ap.add_argument("--base", type=num, help="where the 6502 memory goes on the PDP-11")
+    ap.add_argument("--size", type=num, help="bytes of 6502 memory (the rest is hardware)")
+    ap.add_argument("--org", type=num, default=0x0400, help="start of the code segment")
+    ap.add_argument("--zp", type=num, default=0x00, help="start of the zero page segment")
+    ap.add_argument("--seg", action="append", default=[], help="NAME=address of a segment")
+    ap.add_argument("--code", type=num, default=0o1000, help="origin of the PDP-11 code")
+    ap.add_argument("--entry", help="entry label or address (default: the first instruction)")
+    ap.add_argument("-I", dest="include", action="append", default=[])
+    o = ap.parse_args()
+    segs = {}
+    for s in o.seg:
+        k, _, v = s.partition("=")
+        segs[k.upper()] = num(v)
+    entry = None
+    if o.entry:
+        entry = num(o.entry) if o.entry[0] in "$0123456789" else o.entry
+    try:
+        text, _, _, t = convert(o.source, o.platform, o.base, o.size, o.org, o.zp, segs,
+                                o.include, o.code, entry)
+    except ConvError as e:
+        sys.exit(f"{o.source}:\n{e}")
+    out = o.output or os.path.splitext(o.source)[0] + "11.s"
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(text)
+    print(f"{out}: {len(t.ins)} instructions; {len(t.sys_used)} system calls to write"
+          + (", hardware accesses" if t.hw_used else "")
+          + (f"; not translated: {', '.join(t.notes)}" if t.notes else ""))
+
+
+if __name__ == "__main__":
+    main()

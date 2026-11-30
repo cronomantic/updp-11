@@ -378,6 +378,7 @@ is 14. The result is taken in 16 bits.
 | `.end [e]` | End of the program; anything after it is ignored. e is the entry address, used by `load.py` |
 | `.include "f"` | Includes another source; it is looked up next to the including file, in the given directories and in `sw/include` (where the classic profile's `updp11_soc.mac` lives) |
 | `.macro`, `.rept`, `.irp`, `.irpc`, `.if`, `.iif` | §4.5 |
+| `.error text` | An error with that text; under `.if` or `.iif`, a check: `.iif gt <.-B6>, .error the code is too long` |
 
 ### 4.4 Instructions and operands
 

@@ -28,6 +28,7 @@ Syntax
                               df ndf (a symbol), b nb (blank or not), idn dif (two
                               arguments the same or not)
   .iif cond args, statement   immediate conditional
+  .error text                 an error (under .if or .iif: a check of the program)
 
 Numbers: octal by default (as at DEC), decimal with a trailing point (10.),
 hexadecimal with a 0x prefix (0xFF00), character with an apostrophe ('A), two
@@ -785,6 +786,10 @@ class Assembler:
         if op == ".IIF":
             self.immediate_if(rest); return
         if op == ".INCLUDE":            # (expand() has put its lines after this one)
+            return
+        if op == ".ERROR":              # (as in MACRO-11; usually under .if or .iif)
+            if self.final:
+                raise AsmError(f".error {rest}".strip())
             return
         args = [a for a in re.split(r",(?![^(]*\))", rest)] if rest else []
         if op == ".END":

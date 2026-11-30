@@ -24,6 +24,7 @@ Documentation:
 - [docs/firmware.md](docs/firmware.md) — the firmware of the Xyloni micro: console on the screen and the keyboard, editor and services (EMT).
 - [docs/basic.md](docs/basic.md) — the Xyloni BASIC: commands, functions, data and memory.
 - [docs/emu.md](docs/emu.md) — the PC emulator (C and SDL3): the machine from the same description, window, debugger and profiler.
+- [docs/conv6502.md](docs/conv6502.md) — the 6502 to PDP-11 source converter (ca65 sources, for PET and BBC Micro programs).
 
 ## Structure
 
@@ -87,6 +88,8 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `diag_irq` | Interrupt diagnostic in the SoC simulation |
 | `gcc` | C programs (random 8-, 16- and 32-bit arithmetic, `long` through a pointer, libc), with and without EIS, on the model and on the core in lockstep (needs the toolchain: [docs/c.md](docs/c.md)) |
 | `load` | `tools/load.py` against the real monitor running on the ISA model |
+| `asm` | The assembler's features: long jumps (run on the model), macros, `.rept`/`.irp`, conditionals, expressions, every error at once and the listing |
+| `m6502`, `conv6502` | Our 6502 emulator (163 cases), and the 6502 to PDP-11 converter against it: hand-written and 100 random programs, memory, registers and flags compared ([docs/conv6502.md](docs/conv6502.md)) |
 | `core_dbg` | Core debug port: halt, registers, step, breakpoints, HALT, interrupts |
 | `soc_dbg` | Debug interface through the UART in the SoC, with the `tools/updp11dbg.py` protocol |
 

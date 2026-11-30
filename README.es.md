@@ -21,6 +21,7 @@ Documentación:
 - [docs/es/firmware.md](docs/es/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
 - [docs/es/basic.md](docs/es/basic.md) — el BASIC de la Xyloni: órdenes, funciones, datos y memoria.
 - [docs/es/emu.md](docs/es/emu.md) — el emulador para PC (C y SDL3): la máquina desde la misma descripción, ventana, depurador y perfilador.
+- [docs/es/conv6502.md](docs/es/conv6502.md) — el conversor de fuentes de 6502 a PDP-11 (fuentes de ca65, para programas del PET y del BBC Micro).
 
 ## Estructura
 
@@ -84,6 +85,8 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |
 | `gcc` | Programas en C (aritmética de 8, 16 y 32 bits al azar, `long` por puntero, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/es/c.md](docs/es/c.md)) |
 | `load` | `tools/load.py` contra el monitor real ejecutándose en el modelo ISA |
+| `asm` | Lo que sabe el ensamblador: saltos largos (ejecutados en el modelo), macros, `.rept`/`.irp`, condicionales, expresiones, todos los errores a la vez y el listado |
+| `m6502`, `conv6502` | Nuestro emulador de 6502 (163 casos), y el conversor de 6502 a PDP-11 contra él: programas escritos a mano y 100 aleatorios, comparando memoria, registros y flags ([docs/es/conv6502.md](docs/es/conv6502.md)) |
 | `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
 | `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |
 

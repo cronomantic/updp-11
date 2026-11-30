@@ -225,6 +225,16 @@ def post_asm():
     return asm_check.check()
 
 
+def post_m6502():
+    import m6502_check
+    return m6502_check.check()
+
+
+def post_conv6502():
+    import conv6502_check
+    return conv6502_check.check(1, 100)
+
+
 def post_load():
     import load_check
     return load_check.check()
@@ -357,6 +367,9 @@ TESTS = {
     "basic": (None, [], None, [], post_basic),
     # Python only: the assembler's features (tools/asm11.py)
     "asm": (None, [], None, [], post_asm),
+    # Python only: the 6502 emulator, and the 6502 -> PDP-11 converter against it
+    "m6502": (None, [], None, [], post_m6502),
+    "conv6502": (None, [], None, [], post_conv6502),
     # Python and the host C compiler: the emulator CPU (emu/) in lockstep with the model
     "emu": (None, [], None, [], post_emu),
     # The emulator's cycle model (exact mode) against the RTL, cycle by cycle

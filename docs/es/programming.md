@@ -376,6 +376,7 @@ evalúan **de izquierda a derecha, sin precedencia**: `2+3*4` vale 20; `<>` agru
 | `.end [e]` | Fin del programa; lo que sigue se ignora. e es la dirección de entrada, que usa `load.py` |
 | `.include "f"` | Incluye otro fuente; se busca junto al que lo incluye, en los directorios que se den y en `sw/include` (donde está `updp11_soc.mac` del perfil clásico) |
 | `.macro`, `.rept`, `.irp`, `.irpc`, `.if`, `.iif` | §4.5 |
+| `.error texto` | Un error con ese texto; bajo `.if` o `.iif`, una comprobación: `.iif gt <.-B6>, .error el código es demasiado largo` |
 
 ### 4.4 Instrucciones y operandos
 
