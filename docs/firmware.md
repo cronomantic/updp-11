@@ -18,7 +18,7 @@ On boot it enters BASIC.
 | Addresses | Use |
 |---|---|
 | `000000`–`000777` | vectors (EMT at 30; bus errors and illegal instructions, to BASIC messages) |
-| `001000`– | the firmware: console (about 3 KB), BASIC (about 8 KB) and files on the flash and the SD card (about 3 KB, [basic.md](basic.md) §7) |
+| `001000`– | the firmware: console (about 3 KB), BASIC (about 8 KB), files on the flash and the SD card (about 3 KB, [basic.md](basic.md) §7) and PLAY (about 1.5 KB) |
 | after the firmware – `157777` | the BASIC program, its variables and strings, and the stack ([basic.md](basic.md) §6) |
 | `160000`–`167777` | the screen (VGA, [soc.md](soc.md) §8.6) |
 
@@ -83,7 +83,8 @@ visible while waiting for a key, and blinks every half second.
 Programs call the firmware with `EMT n` ([sw/include/firmware.mac](../sw/include/firmware.mac)).
 Arguments and results in R0 and R1; C = 1 for "no" or error; the other registers are
 preserved. Vector 30 is set by the firmware on boot, with priority 0 (the keyboard keeps
-working while waiting).
+working while waiting). It also takes the VGA retrace interrupt (vector 314, IE on from
+boot) to play the music of BASIC's PLAY ([basic.md](basic.md) §3).
 
 | EMT | Name | Does |
 |---|---|---|

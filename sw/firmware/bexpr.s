@@ -270,7 +270,10 @@ e_prim: jsr pc, peek_c
         bne 51$
         mov (r0), r0
 51$:    rts pc
-6$:     cmp r1, #T_ABS          ; function
+6$:     cmp r1, #T_PLAY         ; PLAY(n)
+        bne 61$
+        jmp f_playn
+61$:    cmp r1, #T_ABS          ; function
         blo 7$
         cmp r1, #T_POINT
         bhi 7$

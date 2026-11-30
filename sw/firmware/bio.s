@@ -235,7 +235,7 @@ s_char: jsr pc, expr_int
         jsr pc, expr_int
         mov r0, @#VGA_UDAT
         sob r2, 1$
-        mov #1, @#VGA_CSR       ; UCH: codes C0-FF are user-defined
+        bis #VGA_UCH, @#VGA_CSR ; codes C0-FF are user-defined (keeps IE)
         jmp end_stmt
 8$:     jmp e_value
 
@@ -350,7 +350,8 @@ s_sound:
         tst r0
         bmi 8$
         mov r0, r4
-1$:     tst r2
+1$:     jsr pc, pl_stop         ; the same voice as PLAY: the music stops
+        tst r2
         beq 3$
         bmi 8$
         mov #27, r0             ; 25 MHz / 16 = 1562500 = 27:153604

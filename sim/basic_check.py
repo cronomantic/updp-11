@@ -177,6 +177,11 @@ TESTS = {
          "PLOT 2,63:UNPLOT 2,63", "A=POINT(0,60)+2*POINT(1,62)",
          "B=POINT(1,60)+2*POINT(2,63)", "PRINT A;B;POINT(79,89)", "PLOT 80,0"],
         None, lambda s: check_plot(s)),
+    # T150 L8: 12 frames a note. MF waits for the end of the music.
+    "play": (
+        ["PLAY \"T150L8V12O3AMSB-MLN1RC\":PRINT PLAY(0)", "PLAY \"MF\"",
+         "PRINT PLAY(0)", "PLAY \"MBO7\""],
+        None, lambda s: check_play(s)),
     "files": (
         ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "NEW", "LIST",
          "LOAD \"test\"", "LIST", "RUN"],
@@ -276,6 +281,36 @@ def check_plot(s):
         errors.append("PLOT 80,0 must be out of range")
     for e in errors:
         print(f"FAIL: basic plot: {e}")
+    return not errors
+
+
+def check_play(s):
+    """PLAY: notes, lengths and articulation, from the sound register log."""
+    f = s.rows()
+    errors = []
+    frame = s.m.FRAME
+    notes = []                          # (frame, FRQ, VOL) at each volume change
+    frq = 0
+    for st, fr, vol in s.m.sounds:
+        if fr != frq:
+            frq = fr
+            continue
+        notes.append((round(st / frame), frq, vol))
+    got = [(fr if vol else 0, vol, b[0] - a[0])
+           for a, b in zip(notes, notes[1:]) for _, fr, vol in [a]]
+    want = [(3550, 12, 11), (0, 0, 1),          # A (MN: 7/8), the silence
+            (3351, 12, 9), (0, 0, 3),           # B flat (MS: 3/4)
+            (47777, 12, 12), (0, 0, 12),        # N1 (ML), the rest
+            (5971, 12, 12)]                     # C (ML)
+    at = [i for i in range(len(got)) if got[i:i + len(want)] == want]
+    if not at or any(vol for _, vol, _ in got[at[0] + len(want):]):
+        errors.append(f"notes: {got}")
+    if " 7" not in f or " 0" not in f:
+        errors.append("PLAY(0): " + repr([r for r in f if r.strip()]))
+    if "?ILLEGAL QUANTITY" not in f:
+        errors.append("PLAY \"O7\" must be out of range")
+    for e in errors:
+        print(f"FAIL: basic play: {e}")
     return not errors
 
 

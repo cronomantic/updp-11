@@ -10,7 +10,7 @@ también en inglés.
 
 ```
 uPDP-11 BASIC
-45062 BYTES FREE
+40346 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -74,12 +74,35 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `COLOR t [, f]` | tinta t y fondo f (0–15, la paleta de [soc.md](soc.md) §8.6) |
 | `CHAR c, f1, ..., f8` | define el carácter de usuario c (192–255) con 8 filas de 8 puntos y los activa |
 | `PLOT x, y [, i]`, `UNPLOT x, y` | enciende o apaga el punto x (0–79), y (0–89) de la rejilla de 80 × 90 de los caracteres de sextantes (192–255, tres filas de dos bloques por celda); PLOT da a la celda los colores de COLOR, o la tinta i. Cualquier otro carácter en la celda cuenta como vacío; con CHAR encendido, los caracteres del usuario sustituyen a los sextantes |
+| `PLAY s$` | toca de fondo la música de s$ (abajo); `PLAY ""` la para |
 | `SOUND f, v [, d]` | nota de f Hz (48 o más; 0 calla) a volumen v (0–15); con d, dura d sesentavos de segundo |
 | `BEEP` | pitido |
 | `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
 | `SYS a` | llama en código máquina a la dirección a (vuelve con `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | distribución del teclado |
 | `SAVE "nombre"`, `LOAD "nombre"`, `DIR`, `KILL "nombre"` | programas en la flash o en la microSD (§7) |
+
+**PLAY** recibe una cadena de música como en GW-BASIC. Las notas pasan a una cola en el
+momento (un fallo da `?ILLEGAL QUANTITY` en la línea del PLAY) y las toca la interrupción
+del retrazado de la pantalla, 60 veces por segundo, mientras el programa sigue; PLAY solo
+espera si la cola (64 entradas: cada nota y el silencio que la sigue) está llena. Esc, un
+error, SOUND y `PLAY ""` paran la música; si un programa acaba normalmente, la música
+sigue. Los espacios se ignoran y valen las minúsculas.
+
+| Orden | |
+|---|---|
+| `A`–`G` [`#` `+` `-`] [n] [`.`] | nota, sostenida o bemol, de duración n (si no, la de L); cada puntillo añade la mitad del valor anterior |
+| `R` [n] [`.`], `P` [n] [`.`] | silencio |
+| `N n` | nota número n: 1–84 desde el do de la octava 0 (0 es un silencio), de duración L |
+| `O n`, `<`, `>` | octava 0–6 (la 3 empieza en el do central; el la de la octava 3 es 440 Hz); una abajo, una arriba |
+| `L n` | duración por defecto: 1 redonda, 4 negra... hasta 64 |
+| `T n` | tempo, negras por minuto (32–255) |
+| `V n` | volumen (0–15) |
+| `MN`, `ML`, `MS` | normal (suenan 7/8 de la duración), legato (toda) y staccato (3/4) |
+| `MB`, `MF` | de fondo, o en primer plano: PLAY espera a que acabe la música |
+
+Al encender, `O4 L4 T120 V8 MN MB`; los valores duran de un PLAY al siguiente. Las
+duraciones se redondean a cuadros enteros (1/60 s) sin que el ritmo se desvíe.
 
 ## 4. Funciones
 
@@ -96,6 +119,7 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `FRE(x)` | bytes libres (como mucho 32767); con una cadena, compacta antes las cadenas |
 | `TIME` | cuadros de la pantalla desde que se encendió (60 por segundo; da la vuelta) |
 | `POINT(x, y)` | 1 si el punto x, y (como en PLOT) está encendido, 0 si no |
+| `PLAY(n)` | entradas de la cola de PLAY que quedan por tocar (n no se usa); 0 cuando la música ha acabado |
 
 ## 5. Errores
 
@@ -200,7 +224,7 @@ Xyloni en Python ([sim/xyloni_model.py](../../sim/xyloni_model.py): pantalla, te
 interrupciones, sonido, SPI, flash y tarjeta SD), que teclea y compara la pantalla: aritmética, PRINT,
 control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funciones, matrices,
 DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a
-varias), Esc y CONT, pantalla, PLOT, sonido y memoria, y ficheros (SAVE, LOAD, DIR y KILL en la
+varias), Esc y CONT, pantalla, PLOT, sonido, PLAY y memoria, y ficheros (SAVE, LOAD, DIR y KILL en la
 flash y en la tarjeta, un programa largo comparado byte a byte, un reinicio que conserva los
 datos, un fichero corrompido y la tarjeta ausente). La prueba `firmware` lo arranca en el SoC en
 Verilog y teclea por PS/2.

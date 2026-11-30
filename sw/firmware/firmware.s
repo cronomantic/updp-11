@@ -30,6 +30,7 @@ start: mtps #340
         mov #340, @#VEC_KBD+2
         jsr pc, p_init
         jsr pc, k_init
+        jsr pc, pl_init
         mtps #0
         jmp basic
 
@@ -173,6 +174,7 @@ edline_from:
         .include "bexpr.s"
         .include "bvar.s"
         .include "bio.s"
+        .include "play.s"
         .include "storage.s"
 
 linbuf: .blkb 82.

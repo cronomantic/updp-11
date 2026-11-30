@@ -3,7 +3,8 @@
 It is not the phase 10 emulator: it models what the firmware uses, at register
 level, and runs the same binary as the board.
   - screen: the 160000-167777 window is memory; VGA_FRM advances every FRAME
-    instructions; user characters (UADR/UDAT) and CSR
+    instructions; user characters (UADR/UDAT) and CSR, with the VBL interrupt
+    (vector 314, BR4) if IE
   - PS/2 keyboard: a queue of bytes (scan codes) that arrive one at a time
     with an interrupt (vector 320, BR4) if IE
   - sound: keeps FRQ and VOL (and a log of changes)
@@ -31,6 +32,7 @@ KEYBOARD = 0o176040
 SOUND = 0o176050
 SCREEN = 0o160000
 VEC_KBD = 0o320
+VEC_VGA = 0o314
 
 
 class Flash:
@@ -203,6 +205,7 @@ class Xyloni(pdp11_isa.CPU):
         self.k_gap = 0                  # instructions until the next byte
         self.frm = 0
         self.vbl = False
+        self.vga_ie = False
         self.uch = False
         self.uadr = 0
         self.uram = bytearray(512)
@@ -218,7 +221,8 @@ class Xyloni(pdp11_isa.CPU):
     # ------------------------------------------------------------ I/O
     def io_r(self, a):
         if a == VGA:
-            return (0o200 if self.vbl else 0) | (1 if self.uch else 0)
+            return ((0o200 if self.vbl else 0) | (0o100 if self.vga_ie else 0)
+                    | (1 if self.uch else 0))
         if a == VGA + 2:
             return self.frm & 0xFFFF
         if a == VGA + 4:
@@ -252,6 +256,7 @@ class Xyloni(pdp11_isa.CPU):
         if a == VGA:
             if not v & 0o200:
                 self.vbl = False
+            self.vga_ie = bool(v & 0o100)
             self.uch = bool(v & 1)
             return True
         if a == VGA + 4:
@@ -355,8 +360,11 @@ class Xyloni(pdp11_isa.CPU):
                 self.k_buf = self.kq.pop(0)
                 self.k_done = True
                 self.k_gap = 300
-        if self.k_done and self.k_ie and ((self.psw >> 5) & 7) < 4:
-            self.interrupt(VEC_KBD)
+        if ((self.psw >> 5) & 7) < 4:
+            if self.k_done and self.k_ie:
+                self.interrupt(VEC_KBD)
+            elif self.vbl and self.vga_ie:
+                self.interrupt(VEC_VGA)
         self.step()
 
     def run_for(self, n):

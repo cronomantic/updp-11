@@ -53,35 +53,36 @@ T_GET=242
 T_KEYB=243
 T_PLOT=244
 T_UNPLOT=245
-T_ELSE=246
-T_THEN=247
-T_TO=250
-T_STEP=251
-T_TAB=252
-T_SPC=253
-T_AND=254
-T_OR=255
-T_NOT=256
-T_XOR=257
-T_MOD=260
-T_ABS=261
-T_SGN=262
-T_RND=263
-T_PEEK=264
-T_DEEK=265
-T_LEN=266
-T_LEFT=267
-T_MID=270
-T_RIGHT=271
-T_CHR=272
-T_ASC=273
-T_STR=274
-T_VAL=275
-T_HEX=276
-T_OCT=277
-T_FRE=300
-T_TIME=301
-T_POINT=302
+T_PLAY=246
+T_ELSE=247
+T_THEN=250
+T_TO=251
+T_STEP=252
+T_TAB=253
+T_SPC=254
+T_AND=255
+T_OR=256
+T_NOT=257
+T_XOR=260
+T_MOD=261
+T_ABS=262
+T_SGN=263
+T_RND=264
+T_PEEK=265
+T_DEEK=266
+T_LEN=267
+T_LEFT=270
+T_MID=271
+T_RIGHT=272
+T_CHR=273
+T_ASC=274
+T_STR=275
+T_VAL=276
+T_HEX=277
+T_OCT=300
+T_FRE=301
+T_TIME=302
+T_POINT=303
 
 kwtab:  .asciz /END/
         .asciz /FOR/
@@ -121,6 +122,7 @@ kwtab:  .asciz /END/
         .asciz /KEYB/
         .asciz /PLOT/
         .asciz /UNPLOT/
+        .asciz /PLAY/
         .asciz /ELSE/
         .asciz /THEN/
         .asciz /TO/
@@ -157,7 +159,7 @@ stmtab: .word s_end, s_for, s_next, s_data, s_input, s_dim, s_read, s_let
         .word s_goto, s_run, s_if, s_restore, s_gosub, s_return, s_rem, s_stop
         .word s_on, s_print, s_list, s_new, s_cont, s_cls, s_locate, s_color
         .word s_char, s_sound, s_beep, s_poke, s_doke, s_sys, s_save, s_load
-        .word s_dir, s_kill, s_get, s_keyb, s_plot, s_unplot, s_else
+        .word s_dir, s_kill, s_get, s_keyb, s_plot, s_unplot, s_play, s_else
 
 ; ------------------------------------------------------------- startup
 basic:  mov #STACK, sp
@@ -270,7 +272,7 @@ error:  mov #STACK, sp
         mov errjmp, r0
         clr errjmp
         jmp (r0)
-5$:     clr @#SOUND_VOL
+5$:     jsr pc, pl_stop         ; the music stops
         clr tmpsp
         clr cont_line
         mov r0, r1
@@ -302,6 +304,7 @@ in_line:
 stopped: mov curlin, cont_line
         mov r5, cont_txt
         clr kb_break
+        jsr pc, pl_stop
         jsr pc, fresh_line
         mov #m_break, r0
         jsr pc, puts

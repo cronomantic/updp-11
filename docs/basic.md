@@ -9,7 +9,7 @@ C64): numbered lines, English keywords and messages, and full-screen editing.
 
 ```
 uPDP-11 BASIC
-45062 BYTES FREE
+40346 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -75,12 +75,35 @@ order.
 | `COLOR i [, b]` | ink i and background b (0–15, the palette in [soc.md](soc.md) §8.6) |
 | `CHAR c, r1, ..., r8` | defines user character c (192–255) with 8 rows of 8 dots and turns them on |
 | `PLOT x, y [, i]`, `UNPLOT x, y` | turns on or off point x (0–79), y (0–89) of the 80 × 90 grid of sextant characters (192–255, three rows of two blocks per cell); PLOT gives the cell the COLOR colours, or ink i. Any other character in the cell counts as empty; with CHAR on, the user characters replace the sextants |
+| `PLAY s$` | plays the music in s$ in the background (below); `PLAY ""` stops it |
 | `SOUND f, v [, d]` | note of f Hz (48 or more; 0 silences) at volume v (0–15); with d, it lasts d sixtieths of a second |
 | `BEEP` | beep |
 | `POKE a, b`, `DOKE a, w` | writes a byte or a word (DOKE, at an even address) |
 | `SYS a` | calls machine code at address a (it returns with `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | keyboard layout |
 | `SAVE "name"`, `LOAD "name"`, `DIR`, `KILL "name"` | programs on the flash or the microSD (§7) |
+
+**PLAY** takes a music string as in GW-BASIC. The notes are turned into a queue at once (a
+mistake gives `?ILLEGAL QUANTITY` on the line of the PLAY) and the screen retrace interrupt
+plays them, 60 times a second, while the program carries on; PLAY only waits when the queue
+(64 entries: each note and the silence after it) is full. Esc, an error, SOUND and
+`PLAY ""` stop the music; when a program ends normally, the music goes on. Spaces are
+ignored and lower case is allowed.
+
+| Command | |
+|---|---|
+| `A`–`G` [`#` `+` `-`] [n] [`.`] | note, sharp or flat, of length n (otherwise L's); each dot adds half of the previous value |
+| `R` [n] [`.`], `P` [n] [`.`] | rest |
+| `N n` | note number n: 1–84 from the C of octave 0 (0 is a rest), of length L |
+| `O n`, `<`, `>` | octave 0–6 (octave 3 starts at middle C; A in octave 3 is 440 Hz); one down, one up |
+| `L n` | default length: 1 semibreve, 4 crotchet... up to 64 |
+| `T n` | tempo, crotchets per minute (32–255) |
+| `V n` | volume (0–15) |
+| `MN`, `ML`, `MS` | normal (7/8 of the length sounds), legato (all of it), staccato (3/4) |
+| `MB`, `MF` | background, or foreground: PLAY waits until the music ends |
+
+On power-up, `O4 L4 T120 V8 MN MB`; the values last from one PLAY to the next. The lengths
+are rounded to whole frames (1/60 s) without the beat drifting.
 
 ## 4. Functions
 
@@ -97,6 +120,7 @@ order.
 | `FRE(x)` | free bytes (at most 32767); with a string, it compacts the strings first |
 | `TIME` | screen frames since power-up (60 per second; wraps around) |
 | `POINT(x, y)` | 1 if the point x, y (as PLOT) is on, 0 if not |
+| `PLAY(n)` | entries of the PLAY queue still to play (n is ignored); 0 when the music has ended |
 
 ## 5. Errors
 
@@ -197,7 +221,7 @@ of the Xyloni ([sim/xyloni_model.py](../sim/xyloni_model.py): screen, PS/2 keybo
 interrupts, sound, SPI, flash and SD card), which types and compares the screen: arithmetic, PRINT,
 control flow (GOSUB, IF/ELSE, ON, nested FORs with negative STEP), strings and functions,
 arrays, DATA, INPUT, line editing and LIST, errors, garbage collection (with strings that
-survive several of them), Esc and CONT, screen, PLOT, sound and memory, and files (SAVE, LOAD, DIR
+survive several of them), Esc and CONT, screen, PLOT, sound, PLAY and memory, and files (SAVE, LOAD, DIR
 and KILL on the flash and the card, a long program compared byte by byte, a reboot keeping
 the media, a corrupted file and a missing card). The `firmware` test
 boots it on the Verilog SoC and types over PS/2.

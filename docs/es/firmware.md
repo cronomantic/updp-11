@@ -18,7 +18,7 @@ Al arrancar entra en el BASIC.
 | Direcciones | Uso |
 |---|---|
 | `000000`–`000777` | vectores (EMT en 30; errores de bus e instrucciones ilegales, a mensajes del BASIC) |
-| `001000`– | el firmware: consola (unos 3 KB), BASIC (unos 8 KB) y ficheros en la flash y en la SD (unos 3 KB, [basic.md](basic.md) §7) |
+| `001000`– | el firmware: consola (unos 3 KB), BASIC (unos 8 KB), ficheros en la flash y en la SD (unos 3 KB, [basic.md](basic.md) §7) y PLAY (unos 1,5 KB) |
 | tras el firmware – `157777` | el programa de BASIC, sus variables y cadenas, y la pila ([basic.md](basic.md) §6) |
 | `160000`–`167777` | la pantalla (VGA, [soc.md](soc.md) §8.6) |
 
@@ -82,7 +82,8 @@ ve mientras se espera una tecla, y parpadea cada medio segundo.
 Los programas llaman al firmware con `EMT n` ([sw/include/firmware.mac](../../sw/include/firmware.mac)).
 Argumentos y resultados en R0 y R1; C = 1 para "no" o error; los demás registros se
 conservan. El vector 30 lo pone el firmware al arrancar, con prioridad 0 (el teclado sigue
-funcionando mientras se espera).
+funcionando mientras se espera). También usa la interrupción del retrazado del VGA (vector
+314, con IE desde el arranque) para tocar la música del PLAY del BASIC ([basic.md](basic.md) §3).
 
 | EMT | Nombre | Hace |
 |---|---|---|
