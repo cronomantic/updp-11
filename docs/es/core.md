@@ -166,6 +166,9 @@ antes, salvo que HALT ya no es definitivo si alguien pide continuar.
   especulativo se olvida si ese camino se vacía.
 - **Paso**: deja empezar una sola instrucción; si hay una interrupción pendiente, el paso es
   su entrada y la CPU para en la primera instrucción del manejador.
+- **WAIT**: parar en un WAIT lo termina, como CONTINUE en un PDP-11 real: continuar y el paso
+  siguen con la instrucción siguiente (o con el PC que escribió el depurador), aunque
+  ninguna interrupción pudiera terminarlo (prioridad 7).
 - Leer registros usa un tercer puerto de lectura del banco; escribir usa el de WB, libre
   con la CPU parada.
 

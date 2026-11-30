@@ -216,6 +216,25 @@ module tb_updp11_core_dbg;
         rd(4'd7, v);
         if (v != 16'o001400 && v != 16'o001402 && v != 16'o001406) fail("speculative HALT: PC");
 
+        // 9. Halted in a WAIT at priority 7 (no interrupt can end it): RUN
+        // from a PC the debugger writes, and a step, go on
+        wr(4'd8, 16'o000340);
+        wr(4'd7, 16'o001500);
+        pulse_run;
+        repeat (40) @(negedge clk);
+        pulse_halt; wait_halted;
+        expect_cause(2'd0, "halt in the WAIT");
+        pulse_step; wait_halted;
+        expect_reg(4'd7, 16'o001500, "step out of the WAIT: the BR");
+        pulse_run;
+        repeat (40) @(negedge clk);
+        pulse_halt; wait_halted;
+        wr(4'd3, 16'd0);
+        wr(4'd7, 16'o001600);
+        pulse_run; wait_halted;
+        expect_cause(2'd1, "after the WAIT: HALT");
+        expect_reg(4'd3, 16'd3, "after the WAIT: R3");
+
         if (errors == 0) $display("PASS");
         else             $display("FAIL: %0d errors", errors);
         $finish;

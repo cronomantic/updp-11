@@ -24,6 +24,14 @@ sp1:    inc r0                  ; 001400: speculative HALT after a forward
         halt                    ; 001404
 sp2:    br sp1                  ; 001406
 
+        . = 1500
+wt:     wait                    ; 001500: WAIT with no interrupt to end it
+        br wt                   ; 001502
+
+        . = 1600
+aw:     mov #3, r3              ; 001600: after the WAIT, from the debugger
+        halt                    ; 001604
+
         . = 1300
 isr:    inc r2                  ; 001300: interrupt handler
         rti

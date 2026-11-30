@@ -797,14 +797,19 @@ module updp11_decode #(
                 dstop  <= 1'b1;
                 dcause <= 2'd0;
             end
+            // (a WAIT is over: as CONTINUE on a PDP-11 halted in a WAIT, the
+            // CPU goes on with the next instruction, or with the PC the
+            // debugger wrote; otherwise only an interrupt would end it)
             if (dbg_run) begin
-                dstop  <= 1'b0;
-                halted <= 1'b0;
-                credit <= 1'b0;
-                skip   <= 1'b1;
+                dstop   <= 1'b0;
+                halted  <= 1'b0;
+                waiting <= 1'b0;
+                credit  <= 1'b0;
+                skip    <= 1'b1;
             end else if (dbg_step) begin
                 dstop      <= 1'b1;
                 halted     <= 1'b0;
+                waiting    <= 1'b0;
                 credit     <= 1'b1;
                 skip       <= 1'b1;
                 dcause     <= 2'd3;

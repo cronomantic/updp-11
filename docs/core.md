@@ -167,6 +167,9 @@ before, except that HALT is no longer final if someone asks to continue.
   speculative path is forgotten if that path is flushed.
 - **Step**: lets a single instruction start; if there is a pending interrupt, the step is
   its entry and the CPU halts at the first instruction of the handler.
+- **WAIT**: a halt in a WAIT ends it, as CONTINUE does on a real PDP-11: run and step go on
+  with the next instruction (or with the PC the debugger wrote), even when no interrupt
+  could end it (priority 7).
 - Reading registers uses a third read port of the register file; writing uses the WB one,
   free while the CPU is halted.
 
