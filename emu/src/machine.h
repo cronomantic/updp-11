@@ -104,6 +104,14 @@ struct machine {
     /* Exact mode (machine_exact.c): the cycle model of the core, the cache
      * and the serial SRAM instead of the functional CPU; NULL otherwise */
     struct exact *x;
+
+    /* Fast mode timing (ctime.c): costs by instruction, and a model of the
+     * cache tags (with SRAM) for the misses */
+    struct ct_costs_s *ct;
+    unsigned ct_frac;           /* 1/256 cycle carried over */
+    unsigned ct_mem;            /* 1/256 cycle of the memory in this instruction */
+    int sram, tag_aw, tag_iw, tag_tw;
+    uint16_t *tags;             /* per line: bit 15 valid, bit 14 dirty, the tag */
 };
 
 /* Builds the machine from the file; rom: binary image (little-endian words);
@@ -122,6 +130,8 @@ void machine_run(machine_t *m, uint64_t until, volatile int *stop);
 int  machine_exact(machine_t *m, const char *cctrace, char *err, int errlen);
 void machine_run_exact(machine_t *m, uint64_t until, volatile int *stop);
 void machine_exact_free(machine_t *m);
+/* (exact mode) collect the costs for the fast mode into path (ctime.h) */
+int  machine_calibrate(machine_t *m, const char *path, char *err, int errlen);
 int  machine_exact_peek(machine_t *m, uint32_t pa, uint16_t *v);
 
 /* Inside the emulator (machine.c) */

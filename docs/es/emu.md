@@ -37,15 +37,26 @@ spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 Los del repositorio están en [emu/socs/](../../emu/socs). `--set nombre.clave=valor` cambia
 un valor al arrancar (`--set soc.clock_hz=31250000`).
 
-**Tiempos: dos modos.** Por defecto (modo rápido) la CPU es la funcional y una instrucción
-cuesta 1 ciclo más 1 por acceso al bus: los dispositivos cuentan ciclos reales (la UART, el
-reloj de línea, el retrazado de la VGA, el SPI...), pero la CPU no es exacta al ciclo. Con
+**Tiempos: dos modos.** Por defecto (modo rápido, unos 100 MHz de reloj emulado, cuatro veces
+la placa) la CPU es la funcional y cada instrucción cuesta lo que el modo exacto midió para su
+forma: su clase y su vector de fases en el decodificador (que fijan sus micro-ops), si un
+salto se tomó, el tiempo del EIS según sus operandos, y la memoria: un modelo de las
+etiquetas de la caché cobra cada fallo (limpio o con víctima sucia) y cada acceso sin caché.
+Los costes salen de [tools/ccalib.py](../../tools/ccalib.py), que ejecuta cargas reales (el
+BASIC de la Xyloni, el monitor clásico, los diagnósticos y los programas aleatorios) en modo
+exacto con `--calibrate` y escribe [emu/src/ct_table.c](../../emu/src/ct_table.c): una tabla
+para máquinas con caché y SRAM serie y otra para RAM de bloque (un acceso lento sin caché
+arrastra al pipeline, así que el coste de una forma depende del sistema de memoria), más una
+corrección por la búsqueda adelantada del core real que la CPU funcional no ve. El error en
+ciclos por instrucción frente al modo exacto es menor del 0,4 %, también en programas que no
+se usaron para calibrar (`python tools/ccalib.py --check`). Los dispositivos cuentan ciclos
+reales. Con
 `--exact` la máquina corre sobre el **modelo de ciclos**: el RTL del core
 (`updp11_core_unified`: cola de prefetch, decodificador PD/SQ, RR/EX/MEM/WB, reenvío,
 predicción de saltos, EIS, árbitro), los registros de mapeo, la caché y el controlador de la
 SRAM serie, traducidos a C registro a registro; los dispositivos ven cada acceso en el ciclo
-en que lo hace el hardware. Tarda los mismos ciclos que el RTL (la prueba `cc`, §5), de
-momento a unos 4–5 MHz de reloj emulado (modo rápido: 50–85 MHz).
+en que lo hace el hardware. Tarda los mismos ciclos que el RTL (la prueba `cc`, §5), a unos
+4–5 MHz de reloj emulado.
 
 ## 2. El lanzador
 
@@ -87,7 +98,7 @@ C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) 
 - Los LED en el título (`LED [*--*]`: `*` encendido); **F12** es el botón de la placa (BTN2).
 - **F11** para la máquina y abre el depurador en el terminal.
 
-La consola del DL11 es el terminal en el que corre el emulador. Velocidad: unos 50–85 MHz de
+La consola del DL11 es el terminal en el que corre el emulador. Velocidad: unos 100 MHz de
 reloj emulado en un PC actual, frente a los 25 MHz de la placa.
 
 ## 4. El depurador
@@ -148,13 +159,16 @@ aleatorios de `core_check` en el core (cada instrucción retirada con sus regist
 la caché de 4 KB y los registros de mapeo (el ciclo de cada instrucción, pasando por fallos,
 escrituras de vuelta y E/S sin caché). Todo debe coincidir. Con `CC_DIAG=1` compara también
 los siete grupos de diagnóstico (alrededor de un millón de instrucciones; la simulación del
-RTL tarda mucho).
+RTL tarda mucho). Comprueba también el modo rápido calibrado: un programa de BASIC que no se
+usó para calibrar tarda los mismos ciclos por instrucción en los dos modos, con menos de un
+1 % de diferencia. Tras cambiar el core o el firmware, `python tools/ccalib.py` vuelve a
+calibrar (unos minutos).
 
 ## 6. Límites
 
-- En modo rápido los tiempos de la CPU son provisionales; el modo exacto es exacto pero lento
-  (unos 5 MHz, aún no en tiempo real), y en él el depurador todavía no para en los puntos de
-  parada.
+- El modo rápido es exacto en promedio (menos del 0,4 % de error), no ciclo a ciclo: para
+  código en el que cuenta cada ciclo (efectos de raster), el modo exacto, que es lento (unos
+  5 MHz, no en tiempo real) y en el que el depurador aún no para en los puntos de parada.
 - Los modelos de flash y SD son a nivel de byte y salen del modelo Python de la Xyloni; la
   tarjeta real en la placa está aún por probar.
 - En Windows la tecla AltGr llega con un Ctrl izquierdo falso; la distribución española del

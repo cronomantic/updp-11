@@ -97,6 +97,7 @@ typedef struct {
 } cc_decode_out_t;
 
 void cc_decode_reset(cc_decode_t *d);
+void cc_predecode_ir(uint16_t ir, cc_pd_t *p);   /* the shape of an instruction */
 void cc_decode_comb(cc_decode_t *d, const cc_fetch_t *q, const cc_decode_in_t *in,
                     cc_decode_out_t *o);
 void cc_decode_clock(cc_decode_t *d, const cc_fetch_t *q, const cc_decode_in_t *in);
@@ -153,6 +154,7 @@ typedef struct {
     int retired;                /* an instruction (or trap entry) retired in WB */
     uint16_t retired_pc, retired_npc;
     int irq_ack, bus_init, halted, waiting;
+    int eis_started;            /* the EIS unit started this cycle: its edges until done */
 } cc_core_t;
 
 void cc_reset(cc_core_t *c, uint16_t reset_pc, uint16_t reset_psw);

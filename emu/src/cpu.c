@@ -476,6 +476,10 @@ static void execute(cpu_t *c, uint16_t ir)
             uint16_t src2 = read_op(c, dm, dr, 0, &addr);
             uint16_t hi = r[sr], lo = r[sr | 1];
             unsigned cc;
+            c->eis_op = sm + 1;
+            c->eis_ra = src2;
+            c->eis_ph = hi;
+            c->eis_pl = lo;
             pdp_eis(sm, &hi, &lo, src2, &cc);
             r[sr] = hi;
             if (sm != 2)

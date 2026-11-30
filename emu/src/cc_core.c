@@ -306,6 +306,7 @@ void cc_cycle(cc_core_t *c, const cc_bus_in_t *in, cc_bus_out_t *out)
     c->waiting = c->d.waiting;
 
     /* =================================================== clock edge */
+    c->eis_started = 0;
     cc_uop_t u0 = *u, du0 = c->d.u;     /* before the decoder changes them */
     if (!c->booted)
         cc_decode_reset(&c->d);
@@ -342,6 +343,7 @@ void cc_cycle(cc_core_t *c, const cc_bus_in_t *in, cc_bus_out_t *out)
             uint16_t hi = (op & 1) ? c->eis.ph : eb, lo = c->eis.pl;
             unsigned cc = 0;
             c->eis.busy = eis_edges(op, ea, c->eis.ph, c->eis.pl);
+            c->eis_started = c->eis.busy;
             pdp_eis(op, &hi, &lo, ea, &cc);
             c->eis.hi = hi;
             c->eis.lo = lo;

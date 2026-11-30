@@ -1,5 +1,6 @@
 /* machine.c - A uPDP-11 SoC built from a machine file (see machine.h) */
 #include "machine.h"
+#include "ctime.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -47,14 +48,38 @@ static void watch(machine_t *m, uint16_t a, int how)
     }
 }
 
+/* Fast mode: what this access adds to the time (1/256 cycle). With SRAM, the
+ * cache: a hit costs nothing over the instruction's own time; a miss, the
+ * refill (and the write-back of a dirty victim); the I/O page (ROM, devices)
+ * goes uncached, one access at a time */
+static void mem_time(machine_t *m, uint32_t pa, int write)
+{
+    if (!m->sram || !m->ct)
+        return;
+    if (pa >= m->ram_top) {
+        m->ct_mem += m->ct->pen[CT_UNC];
+        return;
+    }
+    unsigned idx = (pa >> 4) & ((1u << m->tag_iw) - 1);
+    unsigned tag = (pa >> m->tag_aw) & ((1u << m->tag_tw) - 1);
+    uint16_t t = m->tags[idx];
+    if (!(t & 0x8000) || (t & 0x3FFF) != tag) {
+        m->ct_mem += m->ct->pen[(t & 0xC000) == 0xC000 ? CT_MISS_DIRTY : CT_MISS];
+        t = (uint16_t)(0x8000 | tag);
+    }
+    if (write)
+        t |= 0x4000;
+    m->tags[idx] = t;
+}
+
 static int bus_rd(void *ctx, uint16_t a, int byte, int fetch, uint16_t *v)
 {
     machine_t *m = ctx;
-    m->cycles++;
     if (m->wp && !fetch)
         watch(m, a, WP_R);
     uint32_t pa = translate(m, a);
     uint16_t w;
+    mem_time(m, pa, 0);
     if (pa < m->ram_top) {
         if (byte) {
             *v = m->ram[pa];
@@ -76,10 +101,10 @@ static int bus_rd(void *ctx, uint16_t a, int byte, int fetch, uint16_t *v)
 static int bus_wr(void *ctx, uint16_t a, int byte, uint16_t v)
 {
     machine_t *m = ctx;
-    m->cycles++;
     if (m->wp)
         watch(m, a, WP_W);
     uint32_t pa = translate(m, a);
+    mem_time(m, pa, 1);
     if (pa < m->ram_top) {
         m->ram[pa] = (uint8_t)v;
         if (!byte)
@@ -324,6 +349,19 @@ int machine_init(machine_t *m, const char *emu_path, const char *rom_path,
         if (dev_setup(m, d, it, err, errlen))
             return -1;
     }
+    /* Fast mode timing */
+    m->ct = malloc(sizeof *m->ct);
+    m->sram = (int)cfg_num(mem, "sram", 0);
+    ct_costs_build(m->ct, m->sram);
+    if (m->sram) {
+        int kb = (int)cfg_num(mem, "cache_kb", 8), aw = 0;
+        while ((1 << aw) < kb * 1024)
+            aw++;
+        m->tag_aw = aw;
+        m->tag_iw = aw - 4;
+        m->tag_tw = m->paw - aw;
+        m->tags = calloc((size_t)1 << m->tag_iw, sizeof *m->tags);
+    }
     machine_reset(m);
     return 0;
 }
@@ -336,6 +374,10 @@ void machine_free(machine_t *m)
             free(m->dev[i].st);
     free(m->ram);
     free(m->rom);
+    free(m->ct);
+    free(m->tags);
+    m->ct = NULL;
+    m->tags = NULL;
     m->ram = NULL;
     m->rom = NULL;
 }
@@ -431,8 +473,13 @@ void machine_run(machine_t *m, uint64_t until, volatile int *stop)
         int i = pending_irq(m);
         if (i >= 0) {
             m->irq_req[i] = 0;                  /* ack */
+            m->ct_mem = 0;
             cpu_interrupt(c, m->irq_vec[i]);
-            m->cycles++;
+            {                                   /* the entry costs as a trap */
+                unsigned t = m->ct_frac + m->ct->base[0000003][0] + m->ct_mem;
+                m->cycles += t >> 8;
+                m->ct_frac = t & 255;
+            }
             m->irqs_taken++;
             if (m->steps > 0 && --m->steps == 0) {
                 m->brk = BRK_STEPS;
@@ -452,8 +499,17 @@ void machine_run(machine_t *m, uint64_t until, volatile int *stop)
         }
         m->bp_skip = 0;
         uint64_t c0 = m->cycles;
+        m->ct_mem = 0;
+        c->eis_op = 0;
         cpu_step(c);
-        m->cycles++;
+        {
+            uint16_t ir = c->ir;
+            unsigned t = m->ct_frac + m->ct->base[ir][ct_taken(ir, c->ipc, c->r[7])] + m->ct_mem;
+            if (c->eis_op)
+                t += 256u * (unsigned)ct_eis_edges(c->eis_op - 1, c->eis_ra, c->eis_ph, c->eis_pl);
+            m->cycles += t >> 8;
+            m->ct_frac = t & 255;
+        }
         if (m->prof_cyc) {
             m->prof_cyc[c->ipc >> 1] += m->cycles - c0;
             m->prof_cnt[c->ipc >> 1]++;

@@ -48,6 +48,10 @@ typedef struct cpu {
     jmp_buf jb;
     uint16_t save[8];
     uint8_t saved, in_trap;
+
+    /* The last EIS operation, for the timing (ctime.c): op + 1 (0 = none) */
+    int eis_op;
+    uint16_t eis_ra, eis_ph, eis_pl;
 } cpu_t;
 
 void cpu_init(cpu_t *c, void *ctx, cpu_rd_fn rd, cpu_wr_fn wr);

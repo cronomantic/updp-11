@@ -39,6 +39,7 @@
  *   --exact         exact mode: the cycle model of the core, the cache and the
  *                   serial SRAM, translated from the RTL (slower)
  *   --cctrace FILE  (exact mode) "T pc cycle" per retired instruction
+ *   --calibrate FILE  (exact mode) the costs for the fast mode (tools/ccalib.py)
  *   --debug         start stopped, in the debugger
  *   --sym FILE      symbols for the debugger ("NAME octal" lines; several)
  *   --prof [N]      profile the whole run and show the N (20) heaviest at the end
@@ -213,7 +214,7 @@ int main(int argc, char **argv)
     double seconds = 0;
     int fast = 0, stats = 0, headless = 0, scale = 2, bench = 0, screen = 0;
     int debug = 0, prof = 0, exact = 0;
-    const char *cctrace = NULL;
+    const char *cctrace = NULL, *calibrate = NULL;
     const char *syms[16];
     int nsyms = 0;
     const char *shot = NULL, *wav_path = NULL;
@@ -263,6 +264,10 @@ int main(int argc, char **argv)
             exact = 1;
         else if (!strcmp(a, "--cctrace") && i + 1 < argc)
             cctrace = argv[++i];
+        else if (!strcmp(a, "--calibrate") && i + 1 < argc) {
+            calibrate = argv[++i];
+            exact = 1;
+        }
         else if (!strcmp(a, "--sym") && i + 1 < argc && nsyms < 16)
             syms[nsyms++] = argv[++i];
         else if (!strcmp(a, "--prof")) {
@@ -302,7 +307,8 @@ int main(int argc, char **argv)
     sets[nsets] = NULL;
     if (machine_init(m, emu, rom, sets, err, sizeof err) || board_attach(m, &bo, err, sizeof err) ||
         (bench && bench_setup(m, err, sizeof err)) ||
-        ((exact || cctrace) && machine_exact(m, cctrace, err, sizeof err))) {
+        ((exact || cctrace) && machine_exact(m, cctrace, err, sizeof err)) ||
+        (calibrate && machine_calibrate(m, calibrate, err, sizeof err))) {
         fprintf(stderr, "%s\n", err);
         return 1;
     }

@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "cc.h"
+#include "ctime.h"
 
 static uint16_t mem[32768];
 static int devices;
@@ -83,9 +84,12 @@ int main(int argc, char **argv)
     long max = 200000;
     const char *files[4];
     int nf = 0, notrace = 0;
+    const char *calib = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--notrace"))
             notrace = 1;
+        else if (!strcmp(argv[i], "--calibrate") && i + 1 < argc)
+            calib = argv[++i];
         else if (!strcmp(argv[i], "--devices"))
             devices = 1;
         else if (!strcmp(argv[i], "--nxm") && i + 2 < argc) {
@@ -138,7 +142,9 @@ int main(int argc, char **argv)
 
     FILE *t = fopen(files[2], "w");
     long i, retired = 0, resets = 0, irqs = 0;
-    int irq_q = 0, done = 0;
+    int irq_q = 0, done = 0, irq_entry = 0;
+    unsigned pen = 0;
+    ct_cal_t *cal = calib ? ct_cal_new() : NULL;
     for (i = 0; i < max && !done; i++) {
         in.ack = s_ack; in.err = s_err; in.dat = s_dat; in.stall = 0;
         in.irq_req = irq_req; in.irq_pri = irq_pri; in.irq_vec = irq_vec;
@@ -152,6 +158,14 @@ int main(int argc, char **argv)
         if (c->irq_ack) {
             fprintf(t, "I %04x %x\n", irq_vec, irq_pri);
             irqs++;
+            irq_entry = 1;
+        }
+        pen += (unsigned)c->eis_started;
+        if (cal && c->retired) {
+            ct_cal_retire(cal, c->retired_pc, irq_entry ? 0000003 : mem[c->retired_pc >> 1],
+                          (uint64_t)i, pen);
+            pen = 0;
+            irq_entry = 0;
         }
         slave_clock(&out, c->irq_ack);
         if (c->retired && notrace)
@@ -167,6 +181,12 @@ int main(int argc, char **argv)
     fprintf(t, "S halted=%d cycles=%ld instructions=%ld uops=0 resets=%ld irqs=%ld\n",
             c->halted, i, retired, resets, irqs);
     fclose(t);
+    if (cal) {
+        FILE *cf = fopen(calib, "w");
+        ct_cal_write(cal, cf);
+        fclose(cf);
+        ct_cal_free(cal);
+    }
     f = fopen(files[3], "w");
     for (int k = 0; k < 32768; k++)
         fprintf(f, "%04x\n", mem[k]);

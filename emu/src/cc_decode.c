@@ -602,3 +602,18 @@ void cc_decode_clock(cc_decode_t *d, const cc_fetch_t *q, const cc_decode_in_t *
         }
     }
 }
+
+/* The shape of an instruction, from its first word only (the predecode of
+ * the decoder with the instruction alone at the head of the queue): its class
+ * and its vector of phases, which fix its micro-ops. For the calibrated fast
+ * mode (ctime.c). */
+void cc_predecode_ir(uint16_t ir, cc_pd_t *p)
+{
+    cc_fetch_t q;
+    memset(&q, 0, sizeof q);
+    q.qd[0] = ir;
+    q.ql[0] = (uint8_t)cc_ilen(ir);
+    q.q_count = 3;
+    q.q_pc = 01000;
+    predecode(&q, p);
+}

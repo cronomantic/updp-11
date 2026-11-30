@@ -15,6 +15,7 @@
 
 #include "cc.h"
 #include "cc_mem.h"
+#include "ctime.h"
 #include "machine.h"
 
 struct exact {
@@ -27,7 +28,25 @@ struct exact {
     uint16_t dec_dat;
     uint8_t fio;                /* mapping: the frame of page n is the I/O frame (registered) */
     FILE *trace;
+    /* calibration of the fast mode (--calibrate) */
+    ct_cal_t *cal;
+    FILE *cal_file;
+    unsigned pen;               /* cycles of memory and EIS since the last retirement */
+    int ev_kind, ev_cycles, prev_st;
+    int irq_entry;              /* the next retirement is an interrupt entry */
 };
+
+int machine_calibrate(machine_t *m, const char *path, char *err, int errlen)
+{
+    struct exact *x = m->x;
+    if (!x || !(x->cal_file = fopen(path, "w"))) {
+        snprintf(err, errlen, "%s: cannot write (and --calibrate needs --exact)", path);
+        return -1;
+    }
+    x->cal = ct_cal_new();
+    x->ev_kind = -1;
+    return 0;
+}
 
 int machine_exact(machine_t *m, const char *cctrace, char *err, int errlen)
 {
@@ -73,6 +92,11 @@ void machine_exact_free(machine_t *m)
     }
     if (x->trace)
         fclose(x->trace);
+    if (x->cal) {
+        ct_cal_write(x->cal, x->cal_file);
+        fclose(x->cal_file);
+        ct_cal_free(x->cal);
+    }
     free(x);
     m->x = NULL;
 }
@@ -157,6 +181,28 @@ void machine_run_exact(machine_t *m, uint64_t until, volatile int *stop)
         if (c->irq_ack && best >= 0) {
             m->irq_req[best] = 0;
             m->irqs_taken++;
+            x->irq_entry = 1;
+        }
+        if (x->cal) {
+            /* memory events: the cache away from serving the CPU (states:
+             * 0 INV, 1 RUN, 2 UNC, 3 MTAG ... 5 WB0 ... 9 DONE, 10 REPLAY) */
+            /* the cache does not serve the CPU: stalled (an uncached access
+             * is accepted in RUN with stall up) or away from RUN */
+            int st = x->sram ? x->cache.st : 1;
+            int busy = x->sram && st != 0 && (st != 1 || x->cache.stall_r);
+            if (busy) {
+                x->pen++;
+                if (x->ev_kind < 0 || (x->ev_kind == CT_UNC && st >= 3))
+                    x->ev_kind = st >= 3 ? CT_MISS : CT_UNC;
+                if (st == 5)
+                    x->ev_kind = CT_MISS_DIRTY;
+                x->ev_cycles++;
+            } else if (x->ev_kind >= 0) {
+                ct_cal_event(x->cal, x->ev_kind, (unsigned)x->ev_cycles);
+                x->ev_kind = -1;
+                x->ev_cycles = 0;
+            }
+            x->pen += (unsigned)c->eis_started;
         }
 
         /* Mapping registers: the physical address of this request */
@@ -211,6 +257,14 @@ void machine_run_exact(machine_t *m, uint64_t until, volatile int *stop)
             m->cpu.instret++;
             if (x->trace)
                 fprintf(x->trace, "T %04x %llu\n", c->retired_pc, (unsigned long long)m->cycles);
+            if (x->cal) {
+                uint16_t ir = 0000003;          /* an interrupt entry: the shape of a trap */
+                if (!x->irq_entry)
+                    machine_vread(m, c->retired_pc, &ir);
+                x->irq_entry = 0;
+                ct_cal_retire(x->cal, c->retired_pc, ir, m->cycles, x->pen);
+                x->pen = 0;
+            }
             if (m->trace)
                 m->trace(m, m->trace_ctx);
         }

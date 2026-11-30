@@ -37,15 +37,25 @@ spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 The ones of the repository are in [emu/socs/](../emu/socs). `--set name.key=value` changes
 one value when starting (`--set soc.clock_hz=31250000`).
 
-**Timing: two modes.** By default (fast mode) the CPU is the functional one and an
-instruction costs 1 cycle plus 1 per bus access: the devices count real cycles (the UART,
-the line clock, the VGA retrace, the SPI...), but the CPU is not cycle exact. With
+**Timing: two modes.** By default (fast mode, about 100 MHz of emulated clock, four times the
+board) the CPU is the functional one and each instruction costs what the exact mode measured
+for its shape: its class and phase vector in the decoder (which fix its micro-ops), whether a
+branch was taken, the data-dependent time of the EIS unit, and the memory: a model of the
+cache tags charges each miss (clean or with a dirty victim) and each uncached access. The
+costs come from [tools/ccalib.py](../tools/ccalib.py), which runs real workloads (the Xyloni
+BASIC, the classic monitor, the diagnostics and the random programs) in exact mode with
+`--calibrate` and writes [emu/src/ct_table.c](../emu/src/ct_table.c): one table for machines
+with the cache and the serial SRAM and one for block RAM (a slow uncached access drags the
+pipeline, so the cost of a shape depends on the memory system), plus a correction for the
+fetch ahead of the real core that the functional CPU does not see. The error in cycles per
+instruction against the exact mode is under 0.4 %, also on programs that were not used to
+calibrate (`python tools/ccalib.py --check`). The devices count real cycles. With
 `--exact` the machine runs on the **cycle model**: the RTL of the core
 (`updp11_core_unified`: prefetch queue, PD/SQ decoder, RR/EX/MEM/WB, forwarding, branch
 prediction, EIS, arbiter), the mapping registers, the cache and the serial SRAM controller,
 translated to C register by register; the devices see every access on the cycle the
 hardware does it. It takes the same number of cycles as the RTL (the `cc` test, §5), at
-about 4–5 MHz of emulated clock for now (fast mode: 50–85 MHz).
+about 4–5 MHz of emulated clock.
 
 ## 2. The launcher
 
@@ -88,7 +98,7 @@ and prepares:
 - The LEDs in the title (`LED [*--*]`: `*` lit); **F12** is the board button (BTN2).
 - **F11** stops the machine and opens the debugger in the terminal.
 
-The console of the DL11 is the terminal the emulator runs in. Speed: about 50–85 MHz of
+The console of the DL11 is the terminal the emulator runs in. Speed: about 100 MHz of
 emulated clock on a current PC, against the 25 MHz of the board.
 
 ## 4. The debugger
@@ -149,12 +159,16 @@ and **cycle**, every interrupt and the final memory), and `mapping.s` on the SoC
 serial SRAM, the 4 KB cache and the mapping registers (the cycle of every instruction,
 through misses, write-backs and uncached I/O). Everything must be identical. With
 `CC_DIAG=1` it also compares the seven diagnostics groups (about a million instructions; the
-RTL simulation takes long).
+RTL simulation takes long). It also checks the calibrated fast mode: a BASIC program that was
+not used to calibrate takes the same cycles per instruction in both modes, within 1 %.
+After changing the core or the firmware, `python tools/ccalib.py` calibrates again (a few
+minutes).
 
 ## 6. Limits
 
-- In fast mode the timing of the CPU is provisional; exact mode is exact but slow (about
-  5 MHz, not real time yet), and the debugger does not stop on breakpoints in it yet.
+- The fast mode is exact on average (under 0.4 % of error), not cycle by cycle: for code
+  whose every cycle counts (raster effects), the exact mode, which is slow (about 5 MHz, not
+  real time) and in which the debugger does not stop on breakpoints yet.
 - The flash and SD models are byte level and come from the Python model of the Xyloni; the
   real card on the board is still to be tried.
 - On Windows the AltGr key comes with a false left Ctrl; the Spanish layout of the firmware

@@ -15,6 +15,10 @@ model, and the traces must be identical, cycle included:
     (tb_soc_mapping.v running sim/tests_soc/mapping.s from the ROM) against
     the emulator in exact mode: the cycle of every retired instruction.
 
+And the calibrated fast mode (emu/src/ctime.c, tools/ccalib.py): a BASIC
+program that is not part of the calibration must take the same cycles per
+instruction in the fast mode as in the exact mode, within 1 %.
+
 Needs a host C compiler (otherwise: "SKIP cc").
 Usage: python sim/cc_check.py [build directory]
 """
@@ -30,7 +34,8 @@ sys.path.insert(0, os.path.join(ROOT, "model"))
 
 EMU = os.path.join(ROOT, "emu")
 CC_SRC = [os.path.join(EMU, "test", "cc_tb.c")] + [
-    os.path.join(EMU, "src", f) for f in ("cc_core.c", "cc_decode.c", "cc_fetch.c", "cpu.c")]
+    os.path.join(EMU, "src", f) for f in ("cc_core.c", "cc_decode.c", "cc_fetch.c", "cpu.c", "ctime.c",
+                                          "ct_table.c")]
 
 
 def iverilog(d, name, top, sources, extra=()):
@@ -148,13 +153,32 @@ def set_soc(d):
     return True
 
 
+def set_timing(d):
+    import ccalib
+    import emu
+    exe = emu.build(quiet=True, exe=os.path.join(d, "updp11emu" + (".exe" if os.name == "nt" else "")),
+                    sdl=False)
+    name, keys, _ = ccalib.HELD_OUT[0]
+    dx = os.path.join(d, "timing")
+    ie, ce = ccalib.run_basic(exe, name, keys, 6, ["--exact"], dx)
+    i_f, c_f = ccalib.run_basic(exe, name, keys, 6, [], dx)
+    if not ie or not i_f:
+        print("ERROR timing: the runs did not finish")
+        return False
+    err = (c_f / i_f) / (ce / ie) - 1
+    ok = abs(err) < 0.01
+    print(f"{'ok' if ok else 'FAIL'}  timing: BASIC {name} (not calibrated on), CPI exact "
+          f"{ce / ie:.3f}, fast {c_f / i_f:.3f}: {100 * err:+.2f}%")
+    return ok
+
+
 def check(d):
     import emu_check
     tb = emu_check.build(d, "cc_tb", CC_SRC)
     if tb is None:
         print("SKIP cc: no host C compiler")
         return None
-    ok = all([set_core(d, tb), set_soc(d)])
+    ok = all([set_core(d, tb), set_soc(d), set_timing(d)])
     print("PASS" if ok else "FAIL")
     return ok
 
