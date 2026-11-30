@@ -31,6 +31,7 @@ start: mtps #340
         jsr pc, p_init
         jsr pc, k_init
         jsr pc, pl_init
+        jsr pc, xm_init
         mtps #0
         jmp basic
 
@@ -176,6 +177,7 @@ edline_from:
         .include "bio.s"
         .include "play.s"
         .include "storage.s"
+        .include "xmem.s"
 
 linbuf: .blkb 82.
 tokbuf: .blkb 84.

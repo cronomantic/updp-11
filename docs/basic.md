@@ -9,7 +9,7 @@ C64): numbered lines, English keywords and messages, and full-screen editing.
 
 ```
 uPDP-11 BASIC
-40346 BYTES FREE
+39404 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -79,9 +79,10 @@ order.
 | `SOUND f, v [, d]` | note of f Hz (48 or more; 0 silences) at volume v (0–15); with d, it lasts d sixtieths of a second |
 | `BEEP` | beep |
 | `POKE a, b`, `DOKE a, w` | writes a byte or a word (DOKE, at an even address) |
+| `BANK n`, `BANK` | PEEK, POKE, DEEK and DOKE go to the physical memory n × 64 KB + address (n 0–3, §6); BANK alone, back to the normal view |
 | `SYS a` | calls machine code at address a (it returns with `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | keyboard layout |
-| `SAVE "name"`, `LOAD "name"`, `DIR`, `KILL "name"` | programs on the flash or the microSD (§7) |
+| `SAVE "name"`, `LOAD "name"`, `DIR`, `KILL "name"` | programs on the flash, the microSD or the RAM disk (§7) |
 
 **PLAY** takes a music string as in GW-BASIC. The notes are turned into a queue at once (a
 mistake gives `?ILLEGAL QUANTITY` on the line of the PLAY) and the screen retrace interrupt
@@ -143,10 +144,19 @@ called with SYS), and for files `FILE NOT FOUND`, `DEVICE ERROR`, `DISK FULL` an
 With `POKE` and `PEEK` on the screen: `DOKE 57344, &H1F41` puts a white A on blue at the top
 left (57344 = `160000` octal).
 
+**The other 192 KB.** The board has 248 KB of RAM; the BASIC uses the first 56 KB and the
+rest (physical `160000`–`757777`) holds the RAM disk (§7), from the bottom, and later the big
+arrays, from the top. `BANK n` makes PEEK, POKE, DEEK and DOKE work on the physical address
+n × 64 KB + address (DEF SEG style): bank 0 is the first 64 KB (its last 8 KB, frame 7, are
+not the screen but the start of the RAM disk) and bank 3 ends with the I/O page; `BANK` alone
+goes back to the normal view. BANK lasts until it is changed (also after an error). The
+firmware reaches that memory by putting a frame on page 5 (`120000`–`137777`) for a moment,
+with the mapping registers ([soc.md](soc.md) §4.2).
+
 ## 7. Files
 
 Programs are saved as text, as LIST prints them (one line per LF), on the
-**configuration flash** of the board or on the **microSD card**:
+**configuration flash** of the board, on the **microSD card** or on the **RAM disk**:
 
 | Statement | |
 |---|---|
@@ -155,8 +165,8 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
 | `DIR` | lists the files (name and bytes) and the free slots |
 | `KILL "NAME"` | deletes it |
 
-- `SD:` in front of the name works on the card: `SAVE "SD:GAME"`, `DIR "SD:"`. Without it,
-  the flash.
+- `SD:` in front of the name works on the card: `SAVE "SD:GAME"`, `DIR "SD:"`; `RAM:`, on
+  the RAM disk. Without them, the flash.
 - Names of 1 to 16 characters, without spaces; upper and lower case are the same.
 - Each device is divided into **64 KB slots**, one per file: 208 on the flash (from
   `0x300000`, after the bitstream, the factory data and the firmware) and 128 on the card (the
@@ -167,6 +177,14 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
 - Errors: `?FILE NOT FOUND`, `?DISK FULL` (no free slot), `?DEVICE ERROR` (no card, or it does
   not answer), `?BAD FILE` (wrong sum or line too long), `?STRING TOO LONG` (program over
   65,024 bytes), `?ILLEGAL QUANTITY` (bad name).
+
+**The RAM disk** (`RAM:`) is the 192 KB above the BASIC's memory, in 512-byte blocks, with
+the same header as the card. The files are packed one after the other with no slots: there
+can be as many as fit, of any size (up to 65,024 bytes each). SAVE puts the file at the end
+(replacing one with the same name), KILL moves the files behind it down, and `DIR "RAM:"`
+gives the KB free. It is fast and it survives the reset button (at power-up the chain of
+files is checked: if it does not look right, the disk starts empty), but not a power cut.
+`?DISK FULL` when the file does not fit.
 
 The code is [sw/firmware/storage.s](../sw/firmware/storage.s): the drivers of the flash (CS1
 of the SPI) and of the card (CS0, SD in SPI mode: SDHC/SDXC and SDSC), the slots and the
@@ -222,6 +240,7 @@ interrupts, sound, SPI, flash and SD card), which types and compares the screen:
 control flow (GOSUB, IF/ELSE, ON, nested FORs with negative STEP), strings and functions,
 arrays, DATA, INPUT, line editing and LIST, errors, garbage collection (with strings that
 survive several of them), Esc and CONT, screen, PLOT, sound, PLAY and memory, and files (SAVE, LOAD, DIR
-and KILL on the flash and the card, a long program compared byte by byte, a reboot keeping
+and KILL on the flash and the card; RAM: with KILL compacting, a reboot, a full disk and a
+broken chain; BANK; a long program compared byte by byte, a reboot keeping
 the media, a corrupted file and a missing card). The `firmware` test
 boots it on the Verilog SoC and types over PS/2.

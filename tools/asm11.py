@@ -107,6 +107,7 @@ class Assembler:
         self.include_dirs = list(include_dirs) + [INCLUDE_DIR]
         self.sym = {}
         self.locals = {}                # local labels: "n$@block" -> value
+        self.all_labels = set()         # normal labels (of every pass)
         self.block = 0
         self.bytes = {}
         self.entry = None           # .end address, if any
@@ -317,6 +318,7 @@ class Assembler:
             self.ended = False
             self.block = 0              # block of the local labels (n$)
             self.seen = set()           # local labels defined in this pass
+            self.labels = set()         # normal labels defined in this pass
             for where, raw in lines:
                 line = strip_comment(raw).strip()
                 try:
@@ -348,6 +350,10 @@ class Assembler:
                 self.seen.add(key)
                 self.locals[key] = self.pc
             else:
+                if name.upper() in self.labels:
+                    raise AsmError(f"label defined twice: {name}")
+                self.labels.add(name.upper())
+                self.all_labels.add(name.upper())
                 self.block += 1
                 self.sym[name.upper()] = self.pc
             line = m.group(2)
@@ -358,6 +364,8 @@ class Assembler:
             self.pc = self.expr(m.group(1)); return
         m = re.fullmatch(r"([A-Za-z_$][A-Za-z0-9_$.]*)\s*=\s*(.+)", line)
         if m:
+            if m.group(1).upper() in self.all_labels:   # (case does not count)
+                raise AsmError(f"assignment to a label: {m.group(1)}")
             self.sym[m.group(1).upper()] = self.expr(m.group(2)); return
         parts = line.split(None, 1)
         op = parts[0].upper()

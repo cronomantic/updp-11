@@ -641,13 +641,10 @@ f_rnd:  jsr pc, arg_int
         rts pc
 
 f_peek: jsr pc, arg_int
-        movb (r0), r0
-        bic #177400, r0
-        rts pc
+        jmp xm_rb               ; (in the BANK, if there is one)
 
 f_deek: jsr pc, arg_int
-        mov (r0), r0
-        rts pc
+        jmp xm_rw               ; (in the BANK, if there is one)
 
 f_len:  jsr pc, arg_str
         jsr pc, tmp_free

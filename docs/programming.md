@@ -333,7 +333,10 @@ name = expression                       ; symbol
 - Labels and symbols: a letter, `_` or `$` first, and then letters, digits, `_`, `$` or `.`.
   There can be several labels on one line.
 - **Local labels**, as in MACRO-11: `1$:`, `2$:`… are valid only between two normal labels,
-  and each stretch can reuse them (`br 1$` jumps to the `1$` of the stretch).
+  and each stretch can reuse them (`br 1$` jumps to the `1$` of the stretch); the same one
+  twice in a stretch is an error.
+- Upper and lower case are the same in symbols: a label defined twice, or a `NAME = value`
+  on a name that is a label (`XM_WIN` and `xm_win:`), is an error.
 - A symbol can be used before it is defined (two passes). A symbol that is never defined is
   an error. Symbols that set the origin or the size of a `.blkw`/`.blkb` should be defined
   before they are used: if they change from one pass to the other, the assembler does not

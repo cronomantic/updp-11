@@ -32,16 +32,16 @@ def firmware():
 
 class Session:
     def __init__(self, media=None):
-        """media: (flash, sd) of another session, to "reboot" keeping them."""
+        """media: (flash, sd, extra RAM) of another session, to "reboot" keeping them."""
         words, self.sym, entry = firmware()
         self.m = xyloni_model.Xyloni()
         if media:
-            self.m.flash, self.m.sd = media
+            self.m.flash, self.m.sd, self.m.xmem = media
         self.m.load(words, entry)
         self.wait()
 
     def media(self):
-        return self.m.flash, self.m.sd
+        return self.m.flash, self.m.sd, self.m.xmem
 
     def wait(self):
         n = self.m.run_until_wait(self.sym["K_GETC"])
@@ -182,6 +182,10 @@ TESTS = {
         ["PLAY \"T150L8V12O3AMSB-MLN1RC\":PRINT PLAY(0)", "PLAY \"MF\"",
          "PRINT PLAY(0)", "PLAY \"MBO7\""],
         None, lambda s: check_play(s)),
+    # RAM: disk (two files, KILL moves B down) and BANK.
+    "ramdisk": (
+        ["10 PRINT 1", "SAVE \"RAM:A\"", "20 PRINT 2", "SAVE \"ram:B\"", "DIR \"RAM:\""],
+        None, lambda s: check_ramdisk(s)),
     "files": (
         ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "NEW", "LIST",
          "LOAD \"test\"", "LIST", "RUN"],
@@ -281,6 +285,51 @@ def check_plot(s):
         errors.append("PLOT 80,0 must be out of range")
     for e in errors:
         print(f"FAIL: basic plot: {e}")
+    return not errors
+
+
+def check_ramdisk(s):
+    """RAM: SAVE, DIR, KILL (compacting), LOAD, the disk after a reboot and a full disk;
+    BANK on the physical memory."""
+    errors = []
+    first = s.after("DIR")[1:4]
+    if first != ['"A"                 11', '"B"                 22', "190 KB FREE"]:
+        errors.append(f"DIR before KILL: {first}")
+    s.lines('KILL "RAM:A"', 'DIR "RAM:"')
+    if s.after("DIR")[1:3] != ['"B"                 22', "191 KB FREE"]:
+        errors.append(f"DIR after KILL: {s.after('DIR')}")
+    if s.m.xmem[0o160000 + 4] != ord("B"):
+        errors.append("B is not at block 0 after KILL")
+    s.lines('LOAD "RAM:A"', 'LOAD "RAM:B"', "LIST")
+    if s.after("LOAD")[-4:] != ["LIST", "10 PRINT 1", "20 PRINT 2", "READY."] or             "?FILE NOT FOUND" not in s.rows():
+        errors.append(f"LOAD: {s.after('LOAD')}")
+    s.lines("CLS", "BANK 3", "POKE 5,123", "PRINT PEEK(5);DEEK(4)", "PRINT DEEK(5)", "BANK",
+            "PRINT PEEK(5)")
+    f = s.rows()
+    if " 123  31488" not in f or s.m.xmem[3 * 65536 + 5] != 123:
+        errors.append("BANK 3: POKE, PEEK, DEEK")
+    if "?BUS ERROR" not in f:
+        errors.append("DEEK of an odd address in a BANK")
+    if s.after("PRINT PEEK(5)")[1:2] != [f" {s.m.mem[5]}"]:
+        errors.append(f"BANK alone: {s.after('PRINT PEEK(5)')}")
+    s2 = Session(media=s.media())               # reboot: the disk is kept
+    s2.lines('DIR "RAM:"')
+    if s2.after("DIR")[1:3] != ['"B"                 22', "191 KB FREE"]:
+        errors.append(f"after a reboot: {s2.after('DIR')}")
+    top = s2.sym["RD_TOP"]                      # only 3 blocks: B and a header
+    s2.m.mem[top], s2.m.mem[top + 1] = 3, 0
+    s2.lines('10 PRINT 3', 'SAVE "RAM:C"', 'DIR "RAM:"')
+    if s2.after("SAVE")[1:2] != ["?DISK FULL"] or s2.after("DIR")[1:3] != [
+            '"B"                 22', "0 KB FREE"]:
+        errors.append(f"disk full: {s2.after('SAVE')}")
+    s.m.xmem[0o160000 + 20] = 0xFF              # a length that cannot be: not ours
+    s.m.xmem[0o160000 + 21] = 0xFF
+    s3 = Session(media=s.media())
+    s3.lines('DIR "RAM:"')
+    if s3.after("DIR")[1:2] != ["192 KB FREE"]:
+        errors.append(f"a broken chain: {s3.after('DIR')}")
+    for e in errors:
+        print(f"FAIL: basic ramdisk: {e}")
     return not errors
 
 

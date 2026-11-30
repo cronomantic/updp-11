@@ -10,7 +10,7 @@ también en inglés.
 
 ```
 uPDP-11 BASIC
-40346 BYTES FREE
+39404 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -78,9 +78,10 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `SOUND f, v [, d]` | nota de f Hz (48 o más; 0 calla) a volumen v (0–15); con d, dura d sesentavos de segundo |
 | `BEEP` | pitido |
 | `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
+| `BANK n`, `BANK` | PEEK, POKE, DEEK y DOKE van a la memoria física n × 64 KB + dirección (n 0–3, §6); BANK solo vuelve a la vista normal |
 | `SYS a` | llama en código máquina a la dirección a (vuelve con `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | distribución del teclado |
-| `SAVE "nombre"`, `LOAD "nombre"`, `DIR`, `KILL "nombre"` | programas en la flash o en la microSD (§7) |
+| `SAVE "nombre"`, `LOAD "nombre"`, `DIR`, `KILL "nombre"` | programas en la flash, en la microSD o en el disco RAM (§7) |
 
 **PLAY** recibe una cadena de música como en GW-BASIC. Las notas pasan a una cola en el
 momento (un fallo da `?ILLEGAL QUANTITY` en la línea del PLAY) y las toca la interrupción
@@ -143,10 +144,19 @@ código llamado con SYS), y con los ficheros `FILE NOT FOUND`, `DEVICE ERROR`, `
 Con `POKE` y `PEEK` en la pantalla: `DOKE 57344, &H1F41` pone una A blanca sobre azul arriba a
 la izquierda (57344 = `160000` octal).
 
+**Los otros 192 KB.** La placa tiene 248 KB de RAM; el BASIC usa los 56 KB primeros y el
+resto (físicas `160000`–`757777`) guarda el disco RAM (§7), desde abajo, y más adelante los
+arrays grandes, desde arriba. `BANK n` hace que PEEK, POKE, DEEK y DOKE trabajen en la
+dirección física n × 64 KB + dirección (al estilo de DEF SEG): el banco 0 son los 64 KB
+primeros (sus 8 KB últimos, el marco 7, no son la pantalla sino el principio del disco RAM) y
+el banco 3 acaba con la página de E/S; `BANK` solo vuelve a la vista normal. BANK dura hasta
+que se cambia (también tras un error). El firmware llega a esa memoria poniendo un marco en la
+página 5 (`120000`–`137777`) un momento, con los registros de mapeo ([soc.md](soc.md) §4.2).
+
 ## 7. Ficheros
 
 Los programas se guardan como texto, tal como los escribe LIST (una línea por LF), en la
-**flash de configuración** de la placa o en la **microSD**:
+**flash de configuración** de la placa, en la **microSD** o en el **disco RAM**:
 
 | Orden | |
 |---|---|
@@ -155,8 +165,8 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
 | `DIR` | lista los ficheros (nombre y bytes) y los huecos libres |
 | `KILL "NOMBRE"` | lo borra |
 
-- `SD:` delante del nombre trabaja con la tarjeta: `SAVE "SD:JUEGO"`, `DIR "SD:"`. Sin él, la
-  flash.
+- `SD:` delante del nombre trabaja con la tarjeta: `SAVE "SD:JUEGO"`, `DIR "SD:"`; `RAM:`,
+  con el disco RAM. Sin ellos, la flash.
 - Nombres de 1 a 16 caracteres, sin espacios; mayúsculas y minúsculas son iguales.
 - Cada dispositivo se divide en **huecos de 64 KB**, uno por fichero: 208 en la flash (desde
   `0x300000`, tras el bitstream, lo de fábrica y el firmware) y 128 en la tarjeta (los 8 MB
@@ -168,6 +178,14 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
 - Errores: `?FILE NOT FOUND`, `?DISK FULL` (no queda hueco), `?DEVICE ERROR` (no hay tarjeta,
   o no contesta), `?BAD FILE` (suma mala o línea demasiado larga), `?STRING TOO LONG`
   (programa de más de 65.024 bytes), `?ILLEGAL QUANTITY` (nombre no válido).
+
+**El disco RAM** (`RAM:`) son los 192 KB por encima de la memoria del BASIC, en bloques de 512
+bytes, con la misma cabecera que la tarjeta. Los ficheros van seguidos, sin huecos fijos:
+caben tantos como quepan, del tamaño que sean (hasta 65.024 bytes cada uno). SAVE pone el
+fichero al final (sustituyendo al del mismo nombre), KILL baja los que van detrás y
+`DIR "RAM:"` da los KB libres. Es rápido y sobrevive al botón de reset (al encender se revisa
+la cadena de ficheros: si no parece buena, el disco empieza vacío), pero no a un corte de
+corriente. `?DISK FULL` si el fichero no cabe.
 
 El código está en [sw/firmware/storage.s](../../sw/firmware/storage.s): los drivers de la
 flash (CS1 del SPI) y de la tarjeta (CS0, SD en modo SPI: SDHC/SDXC y SDSC), los huecos y las
@@ -225,6 +243,7 @@ interrupciones, sonido, SPI, flash y tarjeta SD), que teclea y compara la pantal
 control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funciones, matrices,
 DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a
 varias), Esc y CONT, pantalla, PLOT, sonido, PLAY y memoria, y ficheros (SAVE, LOAD, DIR y KILL en la
-flash y en la tarjeta, un programa largo comparado byte a byte, un reinicio que conserva los
+flash y en la tarjeta; RAM: con KILL compactando, un reinicio, el disco lleno y una cadena
+rota; BANK; un programa largo comparado byte a byte, un reinicio que conserva los
 datos, un fichero corrompido y la tarjeta ausente). La prueba `firmware` lo arranca en el SoC en
 Verilog y teclea por PS/2.

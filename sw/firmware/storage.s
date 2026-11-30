@@ -8,7 +8,9 @@
 ;   +22 sum      of the text bytes, modulo 2^16
 ; A slot without the magic is free. Flash (CS1 of the SPI): FL_SLOTS slots from
 ; 0x300000 (after the bitstream, the factory data and the firmware). SD (CS0):
-; the whole card is ours, SD_SLOTS slots from block 0, 128 blocks each.
+; the whole card is ours, SD_SLOTS slots from block 0, 128 blocks each. RAM:
+; (xmem.s), files packed in the extra memory, in 512-byte blocks as on the SD;
+; its "slot" is the block of the header.
 ; docs/basic.md §7 and docs/firmware.md.
 
 FL_SLOTS = 208.                 ; 0x300000-0xFFFFFF
@@ -348,9 +350,11 @@ st_ready:
         bne 1$
         jsr pc, fl_wake
         rts pc
-1$:     jsr pc, sd_init
+1$:     cmp st_dev, #2          ; RAM: always ready
+        beq 3$
+        jsr pc, sd_init
         bcs 2$
-        rts pc
+3$:     rts pc
 2$:     jmp e_device
 
 ; Read the header of slot R1 into hdbuf (HDR_LEN bytes; on the SD, the whole
@@ -373,16 +377,35 @@ st_hdr: mov r2, -(sp)
         sob r3, 1$
         jsr pc, fl_des
         br  9$
-2$:     mov r1, r3              ; SD: block slot x 128
-        ash #7, r3
+2$:     jsr pc, st_b0           ; SD or RAM: the first block
         mov #sdbuf, r4
-        jsr pc, sd_read
+        jsr pc, bk_read
         bcc 9$
         jmp e_device
 9$:     mov (sp)+, r4
         mov (sp)+, r3
         mov (sp)+, r2
         rts pc
+
+; R3 = the first block of slot R1 (SD: slot x 128; RAM: the slot is a block)
+st_b0:  mov r1, r3
+        cmp st_dev, #2
+        beq 1$
+        ash #7, r3
+1$:     rts pc
+
+; Read or write block R3 at R4, on the SD or the RAM: (C = 1: error)
+bk_read:
+        cmp st_dev, #2
+        bne 1$
+        jmp rd_read
+1$:     jmp sd_read
+
+bk_write:
+        cmp st_dev, #2
+        bne 1$
+        jmp rd_write
+1$:     jmp sd_write
 
 ; C = 0 if hdbuf is a used slot (magic "uPB1")
 st_used:
@@ -406,7 +429,15 @@ st_nslots:
 ; Look for the file stname -> R1 = its slot, C = 0; if it is not there, C = 1
 ; and R1 = the first free slot (or -1 if there is none)
 st_find:
-        mov r2, -(sp)
+        cmp st_dev, #2
+        bne 0$
+        mov r2, -(sp)           ; RAM: the chain (xmem.s)
+        mov r3, -(sp)
+        jsr pc, rd_find
+        mov (sp)+, r3           ; (MOV keeps C)
+        mov (sp)+, r2
+        rts pc
+0$:     mov r2, -(sp)
         mov #-1, r2             ; first free slot
         jsr pc, st_nslots
         mov r0, -(sp)
@@ -460,12 +491,14 @@ st_ropen:
         mov (sp)+, r3
         mov (sp)+, r2
         rts pc
-1$:     mov #512., st_bix       ; SD: the first getc reads a block
-        mov r0, -(sp)
-        mov st_slot, r0         ; block 0 of the slot (the header)
-        ash #7, r0
-        mov r0, st_blk
-        mov (sp)+, r0
+1$:     mov #512., st_bix       ; SD, RAM: the first getc reads a block
+        mov r1, -(sp)
+        mov r3, -(sp)
+        mov st_slot, r1         ; block 0 of the slot (the header)
+        jsr pc, st_b0
+        mov r3, st_blk
+        mov (sp)+, r3
+        mov (sp)+, r1
         rts pc
 
 st_getc:
@@ -486,7 +519,7 @@ st_getc:
         inc st_blk
         mov st_blk, r3
         mov #sdbuf, r4
-        jsr pc, sd_read
+        jsr pc, bk_read
         mov (sp)+, r4
         mov (sp)+, r3
         bcc 21$
@@ -512,11 +545,13 @@ st_wopen:
         clr st_pos
         clr st_sum
         clr st_bix
-        mov r0, -(sp)
-        mov st_slot, r0         ; SD: block 0 of the slot (the header)
-        ash #7, r0
-        mov r0, st_blk
-        mov (sp)+, r0
+        mov r1, -(sp)
+        mov r3, -(sp)
+        mov st_slot, r1         ; SD, RAM: block 0 of the slot (the header)
+        jsr pc, st_b0
+        mov r3, st_blk
+        mov (sp)+, r3
+        mov (sp)+, r1
         tst st_dev
         bne 9$
         mov r2, -(sp)           ; flash: 16 sectors of 4 KB
@@ -586,8 +621,14 @@ st_flush:
         br  2$
 3$:     inc st_blk
         mov st_blk, r3
-        mov #sdbuf, r4
-        jsr pc, sd_write
+        cmp st_dev, #2          ; RAM: up to the big arrays
+        bne 4$
+        cmp r3, rd_top
+        blo 4$
+        clr outhook
+        jmp e_full
+4$:     mov #sdbuf, r4
+        jsr pc, bk_write
         bcc 8$
         clr outhook
         jmp e_device
@@ -622,17 +663,23 @@ st_wclose:
         mov #sdbuf, r4
         jsr pc, fl_prog
         rts pc
-3$:     mov st_slot, r3         ; SD: block 0 of the slot
-        ash #7, r3
+3$:     mov st_slot, r1         ; SD, RAM: block 0 of the slot
+        jsr pc, st_b0
         mov #sdbuf, r4
-        jsr pc, sd_write
+        jsr pc, bk_write
         bcc 4$
         jmp e_device
-4$:     rts pc
+4$:     cmp st_dev, #2          ; RAM: the chain ends after it
+        bne 5$
+        mov st_blk, r3
+        inc r3
+        jsr pc, rd_mark
+5$:     rts pc
 
 ; ---------------------------------------------------------------- names
 ; The file name in the string at descriptor R0 -> st_dev and stname. "SD:"
-; at the front selects the card; the rest (1-16 characters) goes to upper case.
+; at the front selects the card, "RAM:" the RAM disk; the rest (1-16
+; characters) goes to upper case.
 ; An empty name (only allowed by DIR) leaves stname empty.
 st_name:
         mov r1, -(sp)
@@ -657,7 +704,27 @@ st_name:
         inc st_dev
         add #3, r2
         sub #3, r1
-2$:     mov #stname, r3         ; clear the name
+        br  21$
+2$:     cmp r1, #4              ; "RAM:"?
+        blo 21$
+        movb (r2), r0
+        bic #40, r0
+        cmp r0, #'R
+        bne 21$
+        movb 1(r2), r0
+        bic #40, r0
+        cmp r0, #'A
+        bne 21$
+        movb 2(r2), r0
+        bic #40, r0
+        cmp r0, #'M
+        bne 21$
+        cmpb 3(r2), #':
+        bne 21$
+        mov #2, st_dev
+        add #4, r2
+        sub #4, r1
+21$:    mov #stname, r3         ; clear the name
         mov #8., r0
 3$:     clr (r3)+
         sob r0, 3$
@@ -691,13 +758,22 @@ st_arg: jsr pc, expr_str
 1$:     jmp e_value
 
 ; ---------------------------------------------------------------- BASIC
-; SAVE "[SD:]NAME": the program as LIST prints it
+; SAVE "[SD:|RAM:]NAME": the program as LIST prints it
 s_save: jsr pc, st_arg
         jsr pc, st_ready
         jsr pc, st_find         ; the same name, or a free slot
-        bcc 1$
+        bcc 4$
+        cmp st_dev, #2          ; RAM: at the end of the chain
+        beq 5$
         tst r1
         bpl 1$
+        jmp e_full
+4$:     cmp st_dev, #2
+        bne 1$
+        jsr pc, rd_del          ; RAM: the old one goes, the new one at the end
+        jsr pc, rd_end
+5$:     cmp r1, rd_top
+        blo 1$
         jmp e_full
 1$:     mov r1, st_slot
         jsr pc, st_wopen
@@ -720,7 +796,7 @@ s_save: jsr pc, st_arg
         jsr pc, st_wclose
         jmp end_stmt
 
-; LOAD "[SD:]NAME": NEW and the lines of the file, as if typed
+; LOAD "[SD:|RAM:]NAME": NEW and the lines of the file, as if typed
 s_load: jsr pc, st_arg
         jsr pc, st_ready
         jsr pc, st_find
@@ -774,13 +850,17 @@ ld_line:
 1$:     mov (sp)+, r2
         rts pc
 
-; KILL "[SD:]NAME": the slot becomes free
+; KILL "[SD:|RAM:]NAME": the slot becomes free (RAM: the files behind move down)
 s_kill: jsr pc, st_arg
         jsr pc, st_ready
         jsr pc, st_find
         bcc 1$
         jmp e_file
-1$:     tst st_dev
+1$:     cmp st_dev, #2
+        bne 11$
+        jsr pc, rd_del
+        jmp end_stmt
+11$:    tst st_dev
         bne 2$
         mov r1, r2              ; flash: erase its first sector
         add #FL_BASE, r2
@@ -837,7 +917,7 @@ autoboot:
         clr @#SPI0_CSR
         jmp ready
 
-; DIR ["SD:"]: the files (name and bytes) and the free slots
+; DIR ["SD:"|"RAM:"]: the files (name and bytes) and the free slots (RAM: KB)
 s_dir:  clr st_dev
         jsr pc, skip_sp
         beq 1$
@@ -849,7 +929,10 @@ s_dir:  clr st_dev
         jsr pc, st_name
 1$:     jsr pc, st_ready
         jsr pc, fresh_line
-        clr r2                  ; free slots
+        cmp st_dev, #2
+        bne 11$
+        jmp rd_dir
+11$:    clr r2                  ; free slots
         jsr pc, st_nslots
         mov r0, r3
         clr r1
@@ -860,27 +943,7 @@ s_dir:  clr st_dev
         bcc 3$
         inc r2
         br  5$
-3$:     mov #42, r0             ; "NAME"    length
-        jsr pc, p_putc
-        mov #hdbuf+4, r4
-        mov #16., r0
-        mov r0, -(sp)
-31$:    movb (r4)+, r0
-        beq 32$
-        jsr pc, p_putc
-        dec (sp)
-        bne 31$
-32$:    mov #42, r0
-        jsr pc, p_putc
-33$:    mov #40, r0             ; to column 20
-        jsr pc, p_putc
-        cmp ccol, #20.
-        blo 33$
-        tst (sp)+
-        mov hdbuf+20., r0
-        jsr pc, pnum_u
-        mov #12, r0
-        jsr pc, p_putc
+3$:     jsr pc, dir_entry
 5$:     inc r1
         cmp r1, r3
         blo 2$
@@ -891,13 +954,40 @@ s_dir:  clr st_dev
         jsr pc, puts
         jmp end_stmt
 
+; A line of DIR: "NAME"    length, from hdbuf
+dir_entry:
+        mov r4, -(sp)
+        mov #42, r0
+        jsr pc, p_putc
+        mov #hdbuf+4, r4
+        mov #16., r0
+        mov r0, -(sp)
+1$:     movb (r4)+, r0
+        beq 2$
+        jsr pc, p_putc
+        dec (sp)
+        bne 1$
+2$:     mov #42, r0
+        jsr pc, p_putc
+3$:     mov #40, r0             ; to column 20
+        jsr pc, p_putc
+        cmp ccol, #20.
+        blo 3$
+        tst (sp)+
+        mov hdbuf+20., r0
+        jsr pc, pnum_u
+        mov #12, r0
+        jsr pc, p_putc
+        mov (sp)+, r4
+        rts pc
+
 ; ---------------------------------------------------------------- data
 magic:  .ascii /uPB1/
 m_slots: .ascii / SLOTS FREE/
         .byte 12, 0
         .even
 outhook: .word 0                ; if not 0, p_putc goes there (SAVE)
-st_dev: .word 0                 ; 0 flash, 1 SD
+st_dev: .word 0                 ; 0 flash, 1 SD, 2 RAM
 st_run: .word 0                 ; LOAD then RUN (autoboot)
 errjmp: .word 0                 ; if not 0, an error jumps there quietly
 st_slot: .word 0

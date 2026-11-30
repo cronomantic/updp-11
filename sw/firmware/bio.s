@@ -378,7 +378,7 @@ s_poke: jsr pc, expr_int
         mov r0, r2
         jsr pc, comma
         jsr pc, expr_int
-        movb r0, (r2)
+        jsr pc, xm_wb           ; (in the BANK, if there is one)
         jmp end_stmt
 
 ; DOKE address, word
@@ -388,7 +388,7 @@ s_doke: jsr pc, expr_int
         jsr pc, expr_int
         bit #1, r2
         bne 8$
-        mov r0, (r2)
+        jsr pc, xm_ww
         jmp end_stmt
 8$:     jmp e_value
 

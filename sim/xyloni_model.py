@@ -11,6 +11,9 @@ level, and runs the same binary as the board.
   - SPI: instant transfers; CS1 goes to a modelled W25Q128 flash
     (9F, 05, 06, 04, 03, 02, 20, D8, AB, B9), 16 MB
   - GPIO: IN = btn
+  - mapping registers (KISAR0-7, SR0) and the 248 KB of RAM: what is above
+    the first 56 KB is in xmem; the frame of the I/O page (7600) is the
+    160000-177777 window
 Usage:
   m = Xyloni()                      # zeroed memory, PC = 001000
   m.load(words)                     # {address: word}
@@ -31,6 +34,8 @@ VGA = 0o176030
 KEYBOARD = 0o176040
 SOUND = 0o176050
 SCREEN = 0o160000
+KISAR = 0o172340
+SR0 = 0o177572
 VEC_KBD = 0o320
 VEC_VGA = 0o314
 
@@ -217,6 +222,9 @@ class Xyloni(pdp11_isa.CPU):
         self.spi_div = 255
         self.btn = 0
         self.steps = 0
+        self.kisar = [0] * 8
+        self.sr0 = 0
+        self.xmem = bytearray(256 * 1024)  # physical memory above 160000
 
     # ------------------------------------------------------------ I/O
     def io_r(self, a):
@@ -246,6 +254,10 @@ class Xyloni(pdp11_isa.CPU):
             return self.spi_dat
         if a == SPI0 + 4:
             return self.spi_div
+        if KISAR <= a < KISAR + 16:
+            return self.kisar[(a - KISAR) >> 1]
+        if a == SR0:
+            return self.sr0
         if a == GPIO0 + 6:
             return self.btn
         if GPIO0 <= a < GPIO0 + 0o100:
@@ -301,12 +313,35 @@ class Xyloni(pdp11_isa.CPU):
         if a == SPI0 + 4:
             self.spi_div = v & 0xFF
             return True
+        if KISAR <= a < KISAR + 16:
+            self.kisar[(a - KISAR) >> 1] = v & 0o7600
+            return True
+        if a == SR0:
+            self.sr0 = v & 1
+            return True
         if GPIO0 <= a < GPIO0 + 0o100:
             return True
         return False
 
+    def xlate(self, a):
+        """Virtual address -> (address for the 64 KB view, or None; physical
+        address in xmem, or None)."""
+        if not self.sr0:
+            return a, None
+        p = a >> 13
+        phys = (self.kisar[p] << 6) | (a & 0o17777)
+        if phys >= 0o760000:            # the I/O page
+            return 0o160000 | (a & 0o17777), None
+        if phys < 0o160000:
+            return phys, None
+        return None, phys
+
     def rw(self, a):
-        a &= 0xFFFF
+        a, x = self.xlate(a & 0xFFFF)
+        if x is not None:
+            if x & 1:
+                raise pdp11_isa.OddAddress(x)
+            return self.xmem[x] | (self.xmem[x + 1] << 8)
         if a >= 0o170000 and not self.is_psw(a):
             v = self.io_r(a & 0xFFFE)
             if v is not None:
@@ -314,7 +349,9 @@ class Xyloni(pdp11_isa.CPU):
         return super().rw(a)
 
     def rb(self, a):
-        a &= 0xFFFF
+        a, x = self.xlate(a & 0xFFFF)
+        if x is not None:
+            return self.xmem[x]
         if a >= 0o170000 and not self.is_psw(a):
             v = self.io_r(a & 0xFFFE)
             if v is not None:
@@ -322,13 +359,22 @@ class Xyloni(pdp11_isa.CPU):
         return super().rb(a)
 
     def ww(self, a, v):
-        a &= 0xFFFF
+        a, x = self.xlate(a & 0xFFFF)
+        if x is not None:
+            if x & 1:
+                raise pdp11_isa.OddAddress(x)
+            self.xmem[x] = v & 0xFF
+            self.xmem[x + 1] = (v >> 8) & 0xFF
+            return
         if a >= 0o170000 and not self.is_psw(a) and self.io_w(a, v & 0xFFFF):
             return
         super().ww(a, v)
 
     def wb(self, a, v):
-        a &= 0xFFFF
+        a, x = self.xlate(a & 0xFFFF)
+        if x is not None:
+            self.xmem[x] = v & 0xFF
+            return
         if a >= 0o170000 and not self.is_psw(a):
             w = self.io_r(a & 0xFFFE)
             if w is not None:

@@ -331,7 +331,10 @@ nombre = expresión                      ; símbolo
 - Etiquetas y símbolos: letra, `_` o `$` al principio, y después letras, cifras, `_`, `$` o
   `.`. Puede haber varias etiquetas en una línea.
 - **Etiquetas locales**, como en MACRO-11: `1$:`, `2$:`… valen solo entre dos etiquetas
-  normales, y cada tramo puede repetirlas (`br 1$` salta a la `1$` del tramo).
+  normales, y cada tramo puede repetirlas (`br 1$` salta a la `1$` del tramo); la misma dos
+  veces en un tramo da error.
+- Mayúsculas y minúsculas son iguales en los símbolos: una etiqueta definida dos veces, o un
+  `NOMBRE = valor` sobre un nombre que es una etiqueta (`XM_WIN` y `xm_win:`), da error.
 - Un símbolo se puede usar antes de definirlo (dos pasadas). Un símbolo que no se define da
   error. Los que fijan el origen o el tamaño de un `.blkw`/`.blkb` conviene definirlos antes
   de usarlos: si cambian de una pasada a otra, el ensamblador no lo detecta.
