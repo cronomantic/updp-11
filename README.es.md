@@ -78,6 +78,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `basic` | El BASIC ([docs/es/basic.md](docs/es/basic.md)) en un modelo de la Xyloni en Python: 17 pruebas que teclean y comparan la pantalla (también los ficheros en la flash y en la SD) |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
 | `emu` | El emulador ([docs/es/emu.md](docs/es/emu.md)): la CPU en lockstep con el modelo ISA (1,6 millones de pasos), el desensamblador, el depurador, el monitor, el programa de prueba de periféricos y el BASIC de la Xyloni con sus ficheros (necesita un compilador de C del PC) |
+| `cc` | El modelo de ciclos del emulador (modo exacto) contra el RTL con Icarus Verilog, ciclo a ciclo: los programas dirigidos y los 300 aleatorios en el core, y `mapping.s` en la SoC con la SRAM serie y la caché (necesita un compilador de C del PC) |
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/es/socgen.md](docs/es/socgen.md)) |
 | `diag` | Diagnósticos propios ([docs/es/diag.md](docs/es/diag.md)): 7 grupos, unos 2.900 casos, en el core y en lockstep con el modelo |
 | `diag_irq` | Diagnóstico de interrupciones en la simulación del SoC |

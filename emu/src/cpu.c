@@ -26,16 +26,17 @@ enum {
     A_ROR, A_ROL, A_ASR, A_ASL, A_SWAB, A_SXT
 };
 
-/* a = source, b = destination; updates the NZVC of c->psw; returns the result
- * (in byte mode merged with the high byte of b, or sign-extended for MOV) */
-static uint16_t alu(cpu_t *c, int op, int byte, uint16_t a, uint16_t b)
+/* a = source, b = destination; flags NZVC in *cc (in and out); returns the
+ * result (in byte mode merged with the high byte of b, or sign-extended for
+ * MOV). The operations are numbered as in the core (updp11_defs.vh). */
+uint16_t pdp_alu(int op, int byte, uint16_t a, uint16_t b, unsigned *pcc)
 {
     if (op == A_SWAB || op == A_SXT)
         byte = 0;
     unsigned m = byte ? 0377 : 0177777;
     unsigned sign = byte ? 0200 : 0100000;
     unsigned mn = sign, mx = byte ? 0177 : 077777;
-    unsigned cc = c->psw & 017;
+    unsigned cc = *pcc & 017;
     unsigned N = (cc >> 3) & 1, Z = (cc >> 2) & 1, V = (cc >> 1) & 1, C = cc & 1;
     unsigned src = a & m, src2 = b & m, dst = 0, we = 017;
 
@@ -101,7 +102,15 @@ static uint16_t alu(cpu_t *c, int op, int byte, uint16_t a, uint16_t b)
     else
         y = (uint16_t)dst;
     unsigned nw = (N << 3) | (Z << 2) | (V << 1) | C;
-    c->psw = (uint16_t)((c->psw & ~017) | ((nw & we) | (cc & ~we & 017)));
+    *pcc = (nw & we) | (cc & ~we & 017);
+    return y;
+}
+
+static uint16_t alu(cpu_t *c, int op, int byte, uint16_t a, uint16_t b)
+{
+    unsigned cc = c->psw & 017;
+    uint16_t y = pdp_alu(op, byte, a, b, &cc);
+    c->psw = (uint16_t)((c->psw & ~017) | cc);
     return y;
 }
 
@@ -109,7 +118,7 @@ static uint16_t alu(cpu_t *c, int op, int byte, uint16_t a, uint16_t b)
 static int32_t s16(uint32_t v) { return (int16_t)(v & 0xFFFF); }
 
 /* MUL (0), DIV (1), ASH (2), ASHC (3) as in SIMH: hi = R, lo = R|1 */
-static void eis_calc(int op, uint16_t *phi, uint16_t *plo, uint16_t src2, unsigned *pcc)
+void pdp_eis(int op, uint16_t *phi, uint16_t *plo, uint16_t src2, unsigned *pcc)
 {
     uint32_t hi = *phi, lo = *plo;
     int n = 0, z = 0, v = 0, c = 0;
@@ -467,7 +476,7 @@ static void execute(cpu_t *c, uint16_t ir)
             uint16_t src2 = read_op(c, dm, dr, 0, &addr);
             uint16_t hi = r[sr], lo = r[sr | 1];
             unsigned cc;
-            eis_calc(sm, &hi, &lo, src2, &cc);
+            pdp_eis(sm, &hi, &lo, src2, &cc);
             r[sr] = hi;
             if (sm != 2)
                 r[sr | 1] = lo;

@@ -14,6 +14,8 @@ static uint32_t phys16(machine_t *m, uint32_t a)
     return a >= IO16 ? a - IO16 + m->io_base : a;
 }
 
+uint32_t machine_translate(machine_t *m, uint16_t a);
+
 static uint32_t translate(machine_t *m, uint16_t a)
 {
     if (!m->mapping)
@@ -24,6 +26,8 @@ static uint32_t translate(machine_t *m, uint16_t a)
         return ((uint32_t)m->frame[page] << 13) | off;
     return page == 7 ? 0760000u | off : a;
 }
+
+device_t *machine_dev_at(machine_t *m, uint32_t pa);
 
 static device_t *dev_at(machine_t *m, uint32_t pa)
 {
@@ -91,6 +95,23 @@ static int bus_wr(void *ctx, uint16_t a, int byte, uint16_t v)
     uint16_t w = byte ? (uint16_t)((pa & 1) ? (v & 0xFF) << 8 : (v & 0xFF)) : v;
     d->wr(m, d, (pa & ~1u) - d->base, sel, w);
     return 0;
+}
+
+static void bus_init(void *ctx);
+
+uint32_t machine_translate(machine_t *m, uint16_t a)
+{
+    return translate(m, a);
+}
+
+device_t *machine_dev_at(machine_t *m, uint32_t pa)
+{
+    return dev_at(m, pa);
+}
+
+void machine_bus_init(machine_t *m)
+{
+    bus_init(m);
 }
 
 static void bus_init(void *ctx)                 /* RESET instruction */
@@ -309,6 +330,7 @@ int machine_init(machine_t *m, const char *emu_path, const char *rom_path,
 
 void machine_free(machine_t *m)
 {
+    machine_exact_free(m);
     for (int i = 0; i < m->ndev; i++)
         if (!m->dev[i].shared)
             free(m->dev[i].st);
@@ -354,6 +376,13 @@ void machine_schedule(machine_t *m, device_t *d, uint64_t when)
         m->next = when;
 }
 
+static void run_events(machine_t *m);
+
+void machine_events(machine_t *m)
+{
+    run_events(m);
+}
+
 static void run_events(machine_t *m)
 {
     uint64_t next = NEVER;
@@ -386,6 +415,10 @@ static int pending_irq(machine_t *m)
 
 void machine_run(machine_t *m, uint64_t until, volatile int *stop)
 {
+    if (m->x) {
+        machine_run_exact(m, until, stop);
+        return;
+    }
     cpu_t *c = &m->cpu;
     m->brk = BRK_NONE;
     while (m->cycles < until && !*stop) {
@@ -464,6 +497,8 @@ int machine_vread(machine_t *m, uint16_t a, uint16_t *v)
         *v = m->cpu.psw;
         return 0;
     }
+    if (pa < m->ram_top && m->x)                /* through the cache */
+        return machine_exact_peek(m, pa, v);
     if (pa < m->ram_top) {
         *v = (uint16_t)(m->ram[pa] | (m->ram[pa + 1] << 8));
         return 0;

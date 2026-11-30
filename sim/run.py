@@ -230,6 +230,13 @@ def post_emu():
     return emu_check.check(os.path.join(BUILD, "emu"))
 
 
+def post_cc():
+    import cc_check
+    d = os.path.join(BUILD, "cc")
+    os.makedirs(d, exist_ok=True)
+    return cc_check.check(d)
+
+
 CORE_SRC = ["rtl/core/updp11_alu.v", "rtl/core/updp11_regfile.v", "rtl/core/updp11_fetch.v",
             "rtl/core/updp11_ea.v", "rtl/core/updp11_decode.v", "rtl/core/updp11_eis.v", "rtl/core/updp11_core.v",
             "sim/tb/tb_updp11_core.v"]
@@ -345,6 +352,8 @@ TESTS = {
     "basic": (None, [], None, [], post_basic),
     # Python and the host C compiler: the emulator CPU (emu/) in lockstep with the model
     "emu": (None, [], None, [], post_emu),
+    # The emulator's cycle model (exact mode) against the RTL, cycle by cycle
+    "cc": (None, [], None, [], post_cc),
     # Same tests with updp11_core_unified (a single bus port)
     "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
     "unified_core_fast": ("tb_updp11_core", CORE_U_SRC, prep_core,
@@ -428,7 +437,7 @@ def cc_available():
 # Long tests first, to spread the parallel work better
 SLOW = ["diag", "gcc", "firmware", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
-        "socgen", "mapping", "diag_irq", "basic", "emu"]
+        "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 
 
 def run_parallel(names, jobs):

@@ -40,6 +40,19 @@ module tb_soc_mapping;
         if (soc.g_sram.q_start && soc.g_sram.q_addr >= 18'o160000) n_hi = n_hi + 1;
     end
 
+    // Optional retirement trace for the emulator's cycle model (sim/cc_check.py):
+    // +cctrace=FILE writes "T pc cycle" per instruction, cycles counted from
+    // the first edge after the reset
+    integer ft = 0, ncyc = 0;
+    reg [1023:0] tname;
+    initial if ($value$plusargs("cctrace=%s", tname)) ft = $fopen(tname, "w");
+    always @(posedge clk)
+        if (!rst) begin
+            if (ft != 0 && soc.cpu.core.w_fire && soc.cpu.core.w_last_q)
+                $fdisplay(ft, "T %h %0d", soc.cpu.core.w_pc, ncyc);
+            ncyc = ncyc + 1;
+        end
+
     // Console output
     integer fo, k;
     reg [7:0] rch;

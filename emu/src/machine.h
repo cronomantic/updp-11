@@ -100,6 +100,10 @@ struct machine {
     uint64_t *prof_cyc, *prof_cnt;  /* profiler: cycles and instructions per PC word */
     void (*trace)(machine_t *m, void *ctx);     /* after each instruction */
     void *trace_ctx;
+
+    /* Exact mode (machine_exact.c): the cycle model of the core, the cache
+     * and the serial SRAM instead of the functional CPU; NULL otherwise */
+    struct exact *x;
 };
 
 /* Builds the machine from the file; rom: binary image (little-endian words);
@@ -112,6 +116,19 @@ void machine_reset(machine_t *m);           /* power-on reset */
 
 /* Runs until the cycle count reaches 'until', HALT, or stop becomes non-zero */
 void machine_run(machine_t *m, uint64_t until, volatile int *stop);
+
+/* Exact mode (machine_exact.c): after machine_init, before running.
+ * cctrace: NULL, or a file for "T pc cycle" per retired instruction. */
+int  machine_exact(machine_t *m, const char *cctrace, char *err, int errlen);
+void machine_run_exact(machine_t *m, uint64_t until, volatile int *stop);
+void machine_exact_free(machine_t *m);
+int  machine_exact_peek(machine_t *m, uint32_t pa, uint16_t *v);
+
+/* Inside the emulator (machine.c) */
+uint32_t machine_translate(machine_t *m, uint16_t a);
+device_t *machine_dev_at(machine_t *m, uint32_t pa);
+void machine_events(machine_t *m);
+void machine_bus_init(machine_t *m);
 
 /* For the devices */
 void machine_irq(machine_t *m, int src, int on);

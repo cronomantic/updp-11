@@ -24,6 +24,7 @@ python tools/emu.py pdp11_classic       # the classic profile: console in the te
 | Window | [frontend.c](../emu/src/frontend.c) | SDL3: screen, keyboard, sound, LEDs |
 | Debugger | [debug.c](../emu/src/debug.c), [dis.c](../emu/src/dis.c) | console, disassembler, profiler |
 | Launcher | [tools/emu.py](../tools/emu.py) | builds it, prepares the images and starts it |
+| Cycle model | [cc_fetch.c](../emu/src/cc_fetch.c), [cc_decode.c](../emu/src/cc_decode.c), [cc_core.c](../emu/src/cc_core.c), [cc_mem.c](../emu/src/cc_mem.c), [machine_exact.c](../emu/src/machine_exact.c) | exact mode: the RTL of the core, the cache and the serial SRAM translated to C |
 
 **The machine file.** socgen writes, next to the Verilog, a `.emu` file with everything
 resolved (addresses, vectors, priorities, interrupt order) plus what the board connects,
@@ -36,10 +37,15 @@ spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 The ones of the repository are in [emu/socs/](../emu/socs). `--set name.key=value` changes
 one value when starting (`--set soc.clock_hz=31250000`).
 
-**Timing.** For now an instruction costs 1 cycle plus 1 per bus access: the devices count
-real cycles (the UART, the line clock, the VGA retrace, the SPI...), but the CPU is not yet
-cycle exact. The exact timing model (pipeline, cache, serial SRAM), validated against
-Verilator, comes next.
+**Timing: two modes.** By default (fast mode) the CPU is the functional one and an
+instruction costs 1 cycle plus 1 per bus access: the devices count real cycles (the UART,
+the line clock, the VGA retrace, the SPI...), but the CPU is not cycle exact. With
+`--exact` the machine runs on the **cycle model**: the RTL of the core
+(`updp11_core_unified`: prefetch queue, PD/SQ decoder, RR/EX/MEM/WB, forwarding, branch
+prediction, EIS, arbiter), the mapping registers, the cache and the serial SRAM controller,
+translated to C register by register; the devices see every access on the cycle the
+hardware does it. It takes the same number of cycles as the RTL (the `cc` test, §5), at
+about 4–5 MHz of emulated clock for now (fast mode: 50–85 MHz).
 
 ## 2. The launcher
 
@@ -68,6 +74,7 @@ and prepares:
 | `--flash FILE`, `--sd FILE`, `--sdsc`, `--nosd` | other images; an SDSC card; no card |
 | `--swr N` | switch register |
 | `--screen`, `--shot FILE.bmp`, `--wav FILE` | at the end, the screen as text or as a picture; record the sound |
+| `--exact`, `--cctrace FILE` | exact mode (§1); the cycle of every retired instruction |
 | `--debug`, `--sym FILE`, `--prof [N]` | the debugger (§4) |
 | `--set W.K=V` | change the machine file |
 | `--stats` | cycles, instructions, interrupts and speed at the end |
@@ -116,8 +123,8 @@ The disassembler writes asm11 syntax: what it prints assembles back to the same 
 
 **Profiler.** It counts the cycles and instructions of each address and adds them up by
 routine (the symbol at or below each address). `--prof N` profiles the whole run and shows
-the N heaviest at the end. With the provisional timing it says where the instructions go;
-with the timing model it will say where the time goes.
+the N heaviest at the end. In fast mode it says where the instructions go; the cycles per
+address, with the real timing, are still to come in exact mode.
 
 ## 5. Tests
 
@@ -135,9 +142,19 @@ The `emu` test (`python sim/run.py emu`, skipped without a host C compiler) chec
 - the Xyloni: the ROM boots the firmware from the emulated flash, and BASIC with SAVE, LOAD,
   DIR and KILL on the flash and the SD card, also after restarting.
 
+The `cc` test ([sim/cc_check.py](../sim/cc_check.py)) simulates the RTL with Icarus
+Verilog and runs the same programs on the cycle model: the directed programs and the 300
+random ones of `core_check` on the core (every retired instruction with its registers, PSW
+and **cycle**, every interrupt and the final memory), and `mapping.s` on the SoC with the
+serial SRAM, the 4 KB cache and the mapping registers (the cycle of every instruction,
+through misses, write-backs and uncached I/O). Everything must be identical. With
+`CC_DIAG=1` it also compares the seven diagnostics groups (about a million instructions; the
+RTL simulation takes long).
+
 ## 6. Limits
 
-- The timing of the CPU is provisional (§1).
+- In fast mode the timing of the CPU is provisional; exact mode is exact but slow (about
+  5 MHz, not real time yet), and the debugger does not stop on breakpoints in it yet.
 - The flash and SD models are byte level and come from the Python model of the Xyloni; the
   real card on the board is still to be tried.
 - On Windows the AltGr key comes with a false left Ctrl; the Spanish layout of the firmware

@@ -34,7 +34,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 EMU = os.path.join(ROOT, "emu")
 BUILD = os.path.join(EMU, "build")
 SOURCES = ["cpu.c", "config.c", "machine.c", "devices.c", "periph.c", "serial.c", "storage.c",
-           "board.c", "dis.c", "debug.c", "term.c", "main.c"]
+           "board.c", "dis.c", "debug.c", "term.c", "main.c", "machine_exact.c",
+           "cc_fetch.c", "cc_decode.c", "cc_core.c", "cc_mem.c"]
 SDL_SOURCES = ["frontend.c"]
 MSYS_GCC = r"C:\msys64\ucrt64\bin\gcc.exe"
 EXE = os.path.join(BUILD, "updp11emu" + (".exe" if os.name == "nt" else ""))

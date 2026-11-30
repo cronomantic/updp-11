@@ -36,6 +36,9 @@
  *   --shot FILE     at the end, the VGA picture (640 x 480) as a BMP file
  *   --wav FILE      record the sound (48 kHz, 16 bits, mono WAV); then the
  *                   window does not play it
+ *   --exact         exact mode: the cycle model of the core, the cache and the
+ *                   serial SRAM, translated from the RTL (slower)
+ *   --cctrace FILE  (exact mode) "T pc cycle" per retired instruction
  *   --debug         start stopped, in the debugger
  *   --sym FILE      symbols for the debugger ("NAME octal" lines; several)
  *   --prof [N]      profile the whole run and show the N (20) heaviest at the end
@@ -209,7 +212,8 @@ int main(int argc, char **argv)
     const char *emu = NULL, *rom = NULL, *font = NULL;
     double seconds = 0;
     int fast = 0, stats = 0, headless = 0, scale = 2, bench = 0, screen = 0;
-    int debug = 0, prof = 0;
+    int debug = 0, prof = 0, exact = 0;
+    const char *cctrace = NULL;
     const char *syms[16];
     int nsyms = 0;
     const char *shot = NULL, *wav_path = NULL;
@@ -255,6 +259,10 @@ int main(int argc, char **argv)
             wav_path = argv[++i];
         else if (!strcmp(a, "--debug"))
             debug = 1;
+        else if (!strcmp(a, "--exact"))
+            exact = 1;
+        else if (!strcmp(a, "--cctrace") && i + 1 < argc)
+            cctrace = argv[++i];
         else if (!strcmp(a, "--sym") && i + 1 < argc && nsyms < 16)
             syms[nsyms++] = argv[++i];
         else if (!strcmp(a, "--prof")) {
@@ -293,7 +301,8 @@ int main(int argc, char **argv)
             sets[nsets++] = bench_sets[k];
     sets[nsets] = NULL;
     if (machine_init(m, emu, rom, sets, err, sizeof err) || board_attach(m, &bo, err, sizeof err) ||
-        (bench && bench_setup(m, err, sizeof err))) {
+        (bench && bench_setup(m, err, sizeof err)) ||
+        ((exact || cctrace) && machine_exact(m, cctrace, err, sizeof err))) {
         fprintf(stderr, "%s\n", err);
         return 1;
     }

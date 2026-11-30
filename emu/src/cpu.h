@@ -55,4 +55,11 @@ void cpu_step(cpu_t *c);                        /* one instruction (or trap) */
 void cpu_interrupt(cpu_t *c, uint16_t vec);     /* between instructions */
 int  cpu_n_ext(uint16_t ir);                    /* extension words of ir */
 
+/* Pure helpers, shared with the cycle model (cc.c): the ALU (op numbered as
+ * ALU_* in rtl/core/updp11_defs.vh, ADD to SXT; a = source, b = destination,
+ * *cc = NZVC in and out) and EIS (0 MUL, 1 DIV, 2 ASH, 3 ASHC on hi = R,
+ * lo = R|1, as SIMH) */
+uint16_t pdp_alu(int op, int byte, uint16_t a, uint16_t b, unsigned *cc);
+void pdp_eis(int op, uint16_t *hi, uint16_t *lo, uint16_t src2, unsigned *cc);
+
 #endif

@@ -226,10 +226,12 @@ module tb_updp11_core;
                 if (`CORE.w_fire && `CORE.w_last_q) begin
                     rpc = `CORE.w_pc;             // before W advances
                     #1;
-                    $fdisplay(fo, "T %h %h %h %h %h %h %h %h %h", rpc,
+                    // the last field, the cycle, is for the emulator's cycle
+                    // model (sim/cc_check.py); lockstep.py ignores it
+                    $fdisplay(fo, "T %h %h %h %h %h %h %h %h %h %0d", rpc,
                               `CORE.rf.regs[0], `CORE.rf.regs[1], `CORE.rf.regs[2],
                               `CORE.rf.regs[3], `CORE.rf.regs[4], `CORE.rf.regs[5],
-                              `CORE.rf.regs[6], `CORE.psw_q);
+                              `CORE.rf.regs[6], `CORE.psw_q, i);
                     retired = retired + 1;
                 end
                 if (halted) done = 1;

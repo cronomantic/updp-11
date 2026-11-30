@@ -24,6 +24,7 @@ python tools/emu.py pdp11_classic       # el perfil clásico: consola en el term
 | Ventana | [frontend.c](../../emu/src/frontend.c) | SDL3: pantalla, teclado, sonido, LED |
 | Depurador | [debug.c](../../emu/src/debug.c), [dis.c](../../emu/src/dis.c) | consola, desensamblador, perfilador |
 | Lanzador | [tools/emu.py](../../tools/emu.py) | lo compila, prepara las imágenes y lo arranca |
+| Modelo de ciclos | [cc_fetch.c](../../emu/src/cc_fetch.c), [cc_decode.c](../../emu/src/cc_decode.c), [cc_core.c](../../emu/src/cc_core.c), [cc_mem.c](../../emu/src/cc_mem.c), [machine_exact.c](../../emu/src/machine_exact.c) | modo exacto: el RTL del core, la caché y la SRAM serie traducidos a C |
 
 **El fichero de máquina.** socgen escribe, junto al Verilog, un fichero `.emu` con todo
 resuelto (direcciones, vectores, prioridades, orden de las interrupciones) más lo que conecta
@@ -36,10 +37,15 @@ spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 Los del repositorio están en [emu/socs/](../../emu/socs). `--set nombre.clave=valor` cambia
 un valor al arrancar (`--set soc.clock_hz=31250000`).
 
-**Tiempos.** De momento una instrucción cuesta 1 ciclo más 1 por acceso al bus: los
-dispositivos cuentan ciclos reales (la UART, el reloj de línea, el retrazado de la VGA, el
-SPI...), pero la CPU aún no es exacta al ciclo. El modelo de tiempos exacto (pipeline, caché,
-SRAM serie), validado contra Verilator, viene después.
+**Tiempos: dos modos.** Por defecto (modo rápido) la CPU es la funcional y una instrucción
+cuesta 1 ciclo más 1 por acceso al bus: los dispositivos cuentan ciclos reales (la UART, el
+reloj de línea, el retrazado de la VGA, el SPI...), pero la CPU no es exacta al ciclo. Con
+`--exact` la máquina corre sobre el **modelo de ciclos**: el RTL del core
+(`updp11_core_unified`: cola de prefetch, decodificador PD/SQ, RR/EX/MEM/WB, reenvío,
+predicción de saltos, EIS, árbitro), los registros de mapeo, la caché y el controlador de la
+SRAM serie, traducidos a C registro a registro; los dispositivos ven cada acceso en el ciclo
+en que lo hace el hardware. Tarda los mismos ciclos que el RTL (la prueba `cc`, §5), de
+momento a unos 4–5 MHz de reloj emulado (modo rápido: 50–85 MHz).
 
 ## 2. El lanzador
 
@@ -67,6 +73,7 @@ C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) 
 | `--flash FICHERO`, `--sd FICHERO`, `--sdsc`, `--nosd` | otras imágenes; una tarjeta SDSC; sin tarjeta |
 | `--swr N` | registro de interruptores |
 | `--screen`, `--shot FICHERO.bmp`, `--wav FICHERO` | al final, la pantalla como texto o como imagen; grabar el sonido |
+| `--exact`, `--cctrace FICHERO` | modo exacto (§1); el ciclo de cada instrucción retirada |
 | `--debug`, `--sym FICHERO`, `--prof [N]` | el depurador (§4) |
 | `--set W.K=V` | cambiar el fichero de máquina |
 | `--stats` | ciclos, instrucciones, interrupciones y velocidad al final |
@@ -115,8 +122,8 @@ mismas palabras (la prueba `emu` lo comprueba con los 65.536 códigos de operaci
 
 **Perfilador.** Cuenta los ciclos y las instrucciones de cada dirección y los suma por rutina
 (el símbolo en esa dirección o el anterior). `--prof N` perfila toda la ejecución y muestra
-las N más pesadas al final. Con los tiempos provisionales dice dónde van las instrucciones;
-con el modelo de tiempos dirá dónde va el tiempo.
+las N más pesadas al final. En modo rápido dice dónde van las instrucciones; los ciclos por
+dirección, con los tiempos reales, faltan aún en modo exacto.
 
 ## 5. Pruebas
 
@@ -134,9 +141,20 @@ La prueba `emu` (`python sim/run.py emu`, se omite sin compilador de C del PC) c
 - la Xyloni: la ROM arranca el firmware desde la flash emulada, y el BASIC con SAVE, LOAD,
   DIR y KILL en la flash y en la tarjeta SD, también tras reiniciar.
 
+La prueba `cc` ([sim/cc_check.py](../../sim/cc_check.py)) simula el RTL con Icarus Verilog y
+ejecuta los mismos programas en el modelo de ciclos: los programas dirigidos y los 300
+aleatorios de `core_check` en el core (cada instrucción retirada con sus registros, PSW y
+**ciclo**, cada interrupción y la memoria final), y `mapping.s` en la SoC con la SRAM serie,
+la caché de 4 KB y los registros de mapeo (el ciclo de cada instrucción, pasando por fallos,
+escrituras de vuelta y E/S sin caché). Todo debe coincidir. Con `CC_DIAG=1` compara también
+los siete grupos de diagnóstico (alrededor de un millón de instrucciones; la simulación del
+RTL tarda mucho).
+
 ## 6. Límites
 
-- Los tiempos de la CPU son provisionales (§1).
+- En modo rápido los tiempos de la CPU son provisionales; el modo exacto es exacto pero lento
+  (unos 5 MHz, aún no en tiempo real), y en él el depurador todavía no para en los puntos de
+  parada.
 - Los modelos de flash y SD son a nivel de byte y salen del modelo Python de la Xyloni; la
   tarjeta real en la placa está aún por probar.
 - En Windows la tecla AltGr llega con un Ctrl izquierdo falso; la distribución española del
