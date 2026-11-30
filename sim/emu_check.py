@@ -497,6 +497,46 @@ def set_basic(d):
     return True
 
 
+def set_sdcard(d):
+    """tools/sdcard.py and the firmware share the card: a program put from the
+    PC (with Spanish letters) is loaded and run by the BASIC, which saves
+    another one that the tool gets back as it was typed."""
+    import emu
+    import sdcard
+    exe = emulator(d)
+    sd = os.path.join(d, "sdcard")
+    os.makedirs(sd, exist_ok=True)
+    img, src, dst = (os.path.join(sd, f) for f in ("card.img", "hola.bas", "otro.bas"))
+    for f in (img, dst):
+        if os.path.exists(f):
+            os.remove(f)
+    with open(src, "w", encoding="utf-8", newline="") as f:
+        f.write('10 PRINT "AÑO";6*7\r\n20 PRINT "FIN"\r\n')
+    if sdcard.main(["create", img, "8"]) or sdcard.main([img, "put", src]):
+        print("ERROR sdcard: create / put")
+        return False
+    path = emu.machine_path("xyloni")
+    args = emu.prepare(path, os.path.join(d, "xyloni_sd"), sd=False)
+    keys = 'LOAD "SD:HOLA"\nRUN\n30 PRINT "OK"\nSAVE "SD:OTRO"\n'
+    r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", "8", "--screen", "--sd", img,
+                                       "--ps2", emu.keys_to_ps2(keys), path],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    lines = [x.rstrip() for x in r.stdout.splitlines()]
+    if "A.O 42" not in lines:                       # (--screen shows Ñ as '.')
+        print("ERROR sdcard: the BASIC does not run the program put from the PC\n" + "\n".join(lines))
+        return False
+    if sdcard.main([img, "get", "OTRO", dst]):
+        print("ERROR sdcard: get")
+        return False
+    got = open(dst, encoding="utf-8").read()
+    want = '10 PRINT "AÑO";6*7\n20 PRINT "FIN"\n30 PRINT "OK"\n'
+    if got != want:
+        print(f"ERROR sdcard: got back {got!r}, expected {want!r}")
+        return False
+    print("ok  sdcard: tools/sdcard.py <-> the firmware on the same card (put, LOAD, SAVE, get)")
+    return True
+
+
 def set_monitor(d):
     import emu
     import soc_check
@@ -547,7 +587,7 @@ def check(d):
         print("SKIP emu: no host C compiler")
         return None
     ok = all([set_config(d), set_dis(d), set_debugger(d), set_monitor(d), set_mapping(d),
-              set_perif(d), set_basic(d), set_directed(exe, d), set_diag(exe, d), set_core(exe, d),
+              set_sdcard(d), set_perif(d), set_basic(d), set_directed(exe, d), set_diag(exe, d), set_core(exe, d),
               set_fuzz(exe, d, True), set_fuzz(exe, d, False)])
     print("PASS" if ok else "FAIL")
     return ok

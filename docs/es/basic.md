@@ -148,6 +148,28 @@ flash (CS1 del SPI) y de la tarjeta (CS0, SD en modo SPI: SDHC/SDXC y SDSC), los
 órdenes. SAVE escribe el listado por un gancho de salida de la consola (`p_putc`), así que no
 necesita búfer; LOAD mete cada línea por el mismo camino que una tecleada.
 
+**En el PC**, [tools/sdcard.py](../../tools/sdcard.py) lee y escribe los programas de una
+tarjeta con este formato, de una imagen de ella (como la `emu/build/xyloni/sd.img` del
+emulador) o, con `--flash`, de una imagen de la flash (`emu/build/xyloni/flash.img`). Los
+programas son ficheros de texto en UTF-8 (las letras del español pasan a los códigos de la
+consola):
+
+```
+python tools/sdcard.py devices                      los discos extraíbles: cuál es la tarjeta
+python tools/sdcard.py \\.\PhysicalDrive2 dir        (Windows, consola de administrador)
+python tools/sdcard.py \\.\PhysicalDrive2 put juego.bas
+python tools/sdcard.py \\.\PhysicalDrive2 get JUEGO juego.bas
+python tools/sdcard.py \\.\PhysicalDrive2 del JUEGO
+python tools/sdcard.py \\.\PhysicalDrive2 format --yes      todos los huecos libres (la tarjeta pasa a ser nuestra)
+python tools/sdcard.py create tarjeta.img                   una imagen nueva de tarjeta (32 MB)
+```
+
+Solo abre un disco que el sistema da por extraíble (y que no es el de arranque ni el del
+sistema), y no escribe nada en una tarjeta que no parezca nuestra (cada cabecera de hueco, un
+programa o vacía) salvo que se formatee antes o con `--force`. Si Windows mantiene montado un
+volumen de la tarjeta (un FAT de fábrica), bórralo antes con `diskpart` (`select disk N`,
+`clean`). En Linux la tarjeta es `/dev/sdX`.
+
 ## 8. Pruebas
 
 Prueba `basic` ([sim/basic_check.py](../../sim/basic_check.py)): el firmware en un modelo de la

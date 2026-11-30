@@ -147,6 +147,27 @@ of the SPI) and of the card (CS0, SD in SPI mode: SDHC/SDXC and SDSC), the slots
 statements. SAVE writes the listing through an output hook of the console (`p_putc`), so it
 needs no buffer; LOAD feeds every line through the same path as a typed one.
 
+**On the PC**, [tools/sdcard.py](../tools/sdcard.py) reads and writes the programs of a card
+in this format, of an image of one (as the emulator's `emu/build/xyloni/sd.img`) or, with
+`--flash`, of an image of the flash (`emu/build/xyloni/flash.img`). The programs are text
+files in UTF-8 (the Spanish letters become the console's codes):
+
+```
+python tools/sdcard.py devices                      the removable disks: which one is the card
+python tools/sdcard.py \\.\PhysicalDrive2 dir        (Windows, administrator console)
+python tools/sdcard.py \\.\PhysicalDrive2 put game.bas
+python tools/sdcard.py \\.\PhysicalDrive2 get GAME game.bas
+python tools/sdcard.py \\.\PhysicalDrive2 del GAME
+python tools/sdcard.py \\.\PhysicalDrive2 format --yes      every slot free (the card becomes ours)
+python tools/sdcard.py create card.img                      a new card image (32 MB)
+```
+
+It only opens a disk the system calls removable (and not the boot or the system disk), and
+it writes nothing on a card that does not look like ours (every slot header a program or
+empty) unless it is formatted first or with `--force`. If Windows keeps a volume of the card
+mounted (a FAT from the factory), clear it first with `diskpart` (`select disk N`, `clean`).
+On Linux the card is `/dev/sdX`.
+
 ## 8. Tests
 
 Test `basic` ([sim/basic_check.py](../sim/basic_check.py)): the firmware on a Python model

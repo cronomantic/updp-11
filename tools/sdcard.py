@@ -1,0 +1,337 @@
+"""BASIC programs on a microSD card (or a flash image) in the format of the Xyloni.
+
+  python tools/sdcard.py devices                    removable disks (to find the card)
+  python tools/sdcard.py TARGET dir                 the programs and the free slots
+  python tools/sdcard.py TARGET get NAME [FILE]     a program to a text file (- = screen)
+  python tools/sdcard.py TARGET put FILE [NAME]     a text file as a program
+  python tools/sdcard.py TARGET del NAME            delete a program
+  python tools/sdcard.py TARGET format [--yes]      every slot free (the card becomes ours)
+  python tools/sdcard.py create IMAGE [MB]          a new card image (32 MB)
+
+TARGET is a card image (as the emulator's emu/build/xyloni/sd.img), the card
+itself (Windows: \\\\.\\PhysicalDriveN from an administrator console; Linux:
+/dev/sdX), or with --flash an image of the configuration flash (the
+emulator's emu/build/xyloni/flash.img).
+
+The format is the firmware's (sw/firmware/storage.s, docs/basic.md §7): 64 KB
+slots, each with a 512-byte header ("uPB1", the name, the length and the sum
+of the text) and the program text as LIST prints it, one line per LF. The
+card is used whole: 128 slots from block 0. The flash: 208 slots from
+0x300000. The Spanish letters of the console (codes 10-1F) are UTF-8 in the
+files on the PC.
+
+Safety: a device is only opened if the system says it is removable (and it
+is not the boot or the system disk); nothing is written to a target that does
+not look like ours (every header "uPB1" or empty) unless --force; format on a
+device asks for --yes.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+SLOT = 64 * 1024
+HDR = 512
+TXT_MAX = SLOT - HDR
+MAGIC = b"uPB1"
+CARD = (0, 128, 0x00)               # first slot, slots, byte of an empty header
+FLASH = (0x300000, 208, 0xFF)
+
+
+class CardError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- characters
+def charset():
+    """Console code <-> character (the Spanish letters at 10-1F)."""
+    import keyboard
+    to_pc = {code: ch for ch, code in keyboard.ES.items()}
+    return to_pc, {ch: code for code, ch in to_pc.items()}
+
+
+def to_console(text):
+    _, to_code = charset()
+    out = bytearray()
+    for n, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), 1):
+        if not line.strip():
+            continue                        # blank lines: nothing for the BASIC
+        for ch in line:
+            if ch in to_code:
+                out.append(to_code[ch])
+            elif " " <= ch <= "~":
+                out.append(ord(ch))
+            elif ch == "\t":
+                out.append(32)
+            else:
+                raise CardError(f"line {n}: the console has no {ch!r}")
+        out.append(10)
+    return bytes(out)
+
+
+def to_pc(data):
+    to_ch, _ = charset()
+    return "".join(to_ch.get(b, chr(b)) for b in data)
+
+
+def check_name(name):
+    n = name.upper()
+    if not 1 <= len(n) <= 16 or any(not 0x21 <= ord(c) <= 0x7E for c in n):
+        raise CardError(f"{name!r}: a name has 1 to 16 characters, no spaces")
+    return n
+
+
+# ------------------------------------------------------------------ targets
+class Target:
+    """Reads and writes bytes of an image or a device (in 512-byte blocks:
+    devices only take whole aligned blocks)."""
+
+    def __init__(self, path, writable):
+        self.path = path
+        self.device = is_device(path)
+        if self.device:
+            check_device(path)
+        mode = os.O_RDWR if writable else os.O_RDONLY
+        try:
+            self.fd = os.open(path, mode | getattr(os, "O_BINARY", 0))
+        except PermissionError:
+            raise CardError(f"{path}: no permission (a device needs an administrator console)")
+        except FileNotFoundError:
+            raise CardError(f"{path}: does not exist (create IMAGE makes a new image)")
+
+    def close(self):
+        os.close(self.fd)
+
+    def read(self, off, n):
+        a, b = off // 512 * 512, (off + n + 511) // 512 * 512
+        os.lseek(self.fd, a, os.SEEK_SET)
+        data = bytearray()
+        while len(data) < b - a:
+            chunk = os.read(self.fd, b - a - len(data))
+            if not chunk:
+                data += bytes(b - a - len(data))         # beyond the end of an image
+                break
+            data += chunk
+        return bytes(data[off - a:off - a + n])
+
+    def write(self, off, data):
+        a, b = off // 512 * 512, (off + len(data) + 511) // 512 * 512
+        buf = bytearray(self.read(a, b - a))
+        buf[off - a:off - a + len(data)] = data
+        os.lseek(self.fd, a, os.SEEK_SET)
+        try:
+            os.write(self.fd, bytes(buf))
+        except OSError as e:
+            if self.device:
+                raise CardError(f"{self.path}: the system does not let us write ({e.strerror}). "
+                                "If the card has a volume (FAT...), remove it first: on Windows, "
+                                "diskpart: select disk N, clean")
+            raise
+
+
+def is_device(path):
+    return path.startswith("\\\\.\\") or path.startswith("/dev/")
+
+
+def windows_disks():
+    out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                          "Get-Disk | Select-Object Number,FriendlyName,BusType,Size,IsBoot,IsSystem,"
+                          "PartitionStyle | ConvertTo-Json"], capture_output=True, text=True).stdout
+    disks = json.loads(out or "[]")
+    return disks if isinstance(disks, list) else [disks]
+
+
+def removable(d):
+    return not d.get("IsBoot") and not d.get("IsSystem") and \
+        str(d.get("BusType")) in ("USB", "SD", "MMC", "7", "12", "13")
+
+
+def check_device(path):
+    if os.name == "nt":
+        n = path.upper().replace("\\\\.\\PHYSICALDRIVE", "")
+        if not n.isdigit():
+            raise CardError(f"{path}: use \\\\.\\PhysicalDriveN (see: sdcard.py devices)")
+        d = next((x for x in windows_disks() if x.get("Number") == int(n)), None)
+        if d is None or not removable(d):
+            raise CardError(f"{path}: not a removable disk; refused (see: sdcard.py devices)")
+    else:
+        name = os.path.basename(path).rstrip("0123456789") if path[-1].isdigit() and "sd" in path \
+            else os.path.basename(path)
+        try:
+            rem = open(f"/sys/block/{name}/removable").read().strip()
+        except OSError:
+            rem = "0"
+        if rem != "1":
+            raise CardError(f"{path}: not a removable disk; refused")
+
+
+# ------------------------------------------------------------------- slots
+class Store:
+    def __init__(self, target, layout):
+        self.t = target
+        self.base, self.slots, self.empty = layout
+
+    def at(self, k):
+        return self.base + k * SLOT
+
+    def header(self, k):
+        return self.t.read(self.at(k), 24)
+
+    def scan(self):
+        """[(slot, name, length, sum)] of the used slots; ours: does it look like our format?"""
+        used, ours = [], True
+        for k in range(self.slots):
+            h = self.t.read(self.at(k), HDR)
+            if h[:4] == MAGIC:
+                name = h[4:20].rstrip(b"\0").decode("latin-1")
+                used.append((k, name, int.from_bytes(h[20:22], "little"),
+                             int.from_bytes(h[22:24], "little")))
+            elif any(b != self.empty for b in h):
+                ours = False
+        return used, ours
+
+    def find(self, name):
+        return next((u for u in self.scan()[0] if u[1] == name), None)
+
+    def read_text(self, slot, length, total):
+        data = self.t.read(self.at(slot) + HDR, length)
+        if sum(data) & 0xFFFF != total:
+            raise CardError("the sum does not match (BAD FILE)")
+        return data
+
+    def save(self, name, data):
+        if len(data) > TXT_MAX:
+            raise CardError(f"{len(data)} bytes: the most is {TXT_MAX}")
+        used, _ = self.scan()
+        old = next((u for u in used if u[1] == name), None)
+        if old:
+            k = old[0]
+        else:
+            taken = {u[0] for u in used}
+            k = next((i for i in range(self.slots) if i not in taken), None)
+            if k is None:
+                raise CardError("no free slot (DISK FULL)")
+        h = bytearray([self.empty]) * HDR if self.empty == 0xFF else bytearray(HDR)
+        h[0:4] = MAGIC
+        h[4:20] = name.encode("latin-1").ljust(16, b"\0")
+        h[20:22] = len(data).to_bytes(2, "little")
+        h[22:24] = (sum(data) & 0xFFFF).to_bytes(2, "little")
+        if self.empty == 0xFF:              # flash: the slot is erased first
+            self.t.write(self.at(k), b"\xff" * SLOT)
+        self.t.write(self.at(k) + HDR, data)
+        self.t.write(self.at(k), bytes(h))
+        return k
+
+    def kill(self, k):
+        self.t.write(self.at(k), bytes([self.empty]) * HDR)
+
+
+# ---------------------------------------------------------------- commands
+def cmd_devices():
+    if os.name == "nt":
+        disks = windows_disks()
+        print(f"{'device':22} {'size':>9}  {'bus':6} name")
+        for d in disks:
+            if removable(d):
+                print(f"\\\\.\\PhysicalDrive{d['Number']:<5} {d['Size'] / 1e9:8.1f}G  "
+                      f"{str(d.get('BusType')):6} {d.get('FriendlyName')}")
+        if not any(removable(d) for d in disks):
+            print("no removable disks")
+    else:
+        os.system("lsblk -d -o NAME,SIZE,RM,TRAN,MODEL | awk 'NR==1 || $3==1'")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="BASIC programs on a card or flash image of the Xyloni")
+    ap.add_argument("target", help="image, device, 'devices' or 'create'")
+    ap.add_argument("command", nargs="?", default="dir")
+    ap.add_argument("args", nargs="*")
+    ap.add_argument("--flash", action="store_true", help="the target is a flash image")
+    ap.add_argument("--force", action="store_true", help="write even if it does not look like ours")
+    ap.add_argument("--yes", action="store_true", help="format a device")
+    o = ap.parse_args(argv)
+    try:
+        if o.target == "devices":
+            cmd_devices()
+            return 0
+        if o.target == "create":
+            path = o.command
+            mb = int(o.args[0]) if o.args else 32
+            if os.path.exists(path):
+                raise CardError(f"{path}: already exists")
+            with open(path, "wb") as f:
+                f.truncate(mb * 1024 * 1024)
+            print(f"{path}: {mb} MB, every slot free")
+            return 0
+        write = o.command in ("put", "del", "format")
+        layout = FLASH if o.flash else CARD
+        t = Target(o.target, write)
+        try:
+            s = Store(t, layout)
+            used, ours = s.scan()
+            if write and not ours and not o.force and o.command != "format":
+                raise CardError("this does not look like a card of ours (some slot header is "
+                                "neither a program nor empty): format it, or --force")
+            if o.command == "dir":
+                for k, name, length, _ in used:
+                    print(f'"{name}"'.ljust(20) + f"{length:6}   slot {k}")
+                print(f"{s.slots - len(used)} SLOTS FREE" + ("" if ours else
+                      "   (the rest of the headers are not ours)"))
+            elif o.command == "get":
+                if not o.args:
+                    raise CardError("get NAME [FILE]")
+                name = check_name(o.args[0])
+                u = s.find(name)
+                if not u:
+                    raise CardError(f'"{name}": FILE NOT FOUND')
+                text = to_pc(s.read_text(u[0], u[2], u[3]))
+                dest = o.args[1] if len(o.args) > 1 else name.lower() + ".bas"
+                if dest == "-":
+                    sys.stdout.reconfigure(encoding="utf-8")
+                    sys.stdout.write(text)
+                else:
+                    with open(dest, "w", encoding="utf-8", newline="\n") as f:
+                        f.write(text)
+                    print(f'"{name}" -> {dest} ({u[2]} bytes)')
+            elif o.command == "put":
+                if not o.args:
+                    raise CardError("put FILE [NAME]")
+                src = o.args[0]
+                name = check_name(o.args[1] if len(o.args) > 1 else
+                                  os.path.splitext(os.path.basename(src))[0])
+                data = to_console(open(src, encoding="utf-8").read())
+                for n, line in enumerate(data.split(b"\n")[:-1], 1):
+                    if not line[:1].isdigit():
+                        raise CardError(f"{src}: line {n} has no line number")
+                k = s.save(name, data)
+                print(f'{src} -> "{name}" ({len(data)} bytes, slot {k})')
+            elif o.command == "del":
+                if not o.args:
+                    raise CardError("del NAME")
+                name = check_name(o.args[0])
+                u = s.find(name)
+                if not u:
+                    raise CardError(f'"{name}": FILE NOT FOUND')
+                s.kill(u[0])
+                print(f'"{name}" deleted')
+            elif o.command == "format":
+                if t.device and not o.yes:
+                    raise CardError(f"{o.target}: format a device with --yes (everything on it is lost)")
+                for k in range(s.slots):
+                    s.kill(k)
+                print(f"{s.slots} slots free")
+            else:
+                raise CardError(f"unknown command: {o.command}")
+        finally:
+            t.close()
+    except CardError as e:
+        print(f"sdcard: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
