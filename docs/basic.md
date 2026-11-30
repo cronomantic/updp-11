@@ -9,7 +9,7 @@ C64): numbered lines, English keywords and messages, and full-screen editing.
 
 ```
 uPDP-11 BASIC
-38728 BYTES FREE
+38596 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -172,7 +172,7 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
 |---|---|
 | `SAVE "NAME"` | saves the program (replacing a file with the same name) |
 | `LOAD "NAME"` | `NEW` and loads it, line by line, as if it were typed |
-| `DIR` | lists the files (name and bytes) and the free slots |
+| `DIR` | lists the files (name and bytes; `DATA` after a data file) and the free slots |
 | `KILL "NAME"` | deletes it |
 
 - `SD:` in front of the name works on the card: `SAVE "SD:GAME"`, `DIR "SD:"`; `RAM:`, on
@@ -183,7 +183,11 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
   first 8 MB; **the card is used as a whole, with this format**: whatever it had before, such
   as a FAT, is lost when saving). A program text can take up to 65,024 bytes.
 - A slot starts with a 512-byte header: `uPB1`, the name (16 bytes), the text length and the
-  sum of its bytes (LOAD checks it: `?BAD FILE`); the text follows. A slot without `uPB1` is free.
+  sum of its bytes (LOAD checks it: `?BAD FILE`); the text follows. **Data files**, which the
+  converted 6502 programs write ([conv6502.md](conv6502.md) §9) and `sdcard.py put --data`
+  puts, have `uPD1` and two more words (the BBC load and execution addresses); DIR shows them
+  as `DATA`, LOAD refuses them (`?BAD FILE`), SAVE with their name replaces them and KILL deletes
+  them. A slot with neither is free.
 - Errors: `?FILE NOT FOUND`, `?DISK FULL` (no free slot), `?DEVICE ERROR` (no card, or it does
   not answer), `?BAD FILE` (wrong sum or line too long), `?STRING TOO LONG` (program over
   65,024 bytes), `?ILLEGAL QUANTITY` (bad name).
@@ -196,9 +200,10 @@ gives the KB free. It is fast and it survives the reset button (at power-up the 
 files is checked: if it does not look right, the disk starts empty), but not a power cut.
 `?DISK FULL` when the file does not fit.
 
-The code is [sw/firmware/storage.s](../sw/firmware/storage.s): the drivers of the flash (CS1
-of the SPI) and of the card (CS0, SD in SPI mode: SDHC/SDXC and SDSC), the slots and the
-statements. SAVE writes the listing through an output hook of the console (`p_putc`), so it
+The code is [sw/firmware/stcore.s](../sw/firmware/stcore.s): the drivers of the flash (CS1
+of the SPI) and of the card (CS0, SD in SPI mode: SDHC/SDXC and SDSC), the RAM disk, the
+slots and a byte stream to read or write a file (the support libraries of the 6502 converter
+use it too), and [sw/firmware/storage.s](../sw/firmware/storage.s): the statements. SAVE writes the listing through an output hook of the console (`p_putc`), so it
 needs no buffer; LOAD feeds every line through the same path as a typed one.
 
 **BOOT.** At power-up, if there is a program called `BOOT` (on the flash, otherwise on the
@@ -231,6 +236,8 @@ python tools/sdcard.py devices                      the removable disks: which o
 python tools/sdcard.py \\.\PhysicalDrive2 dir        (Windows, administrator console)
 python tools/sdcard.py \\.\PhysicalDrive2 put game.bas
 python tools/sdcard.py \\.\PhysicalDrive2 get GAME game.bas
+python tools/sdcard.py \\.\PhysicalDrive2 put --data level1.bin LEVEL1   a data file
+python tools/sdcard.py \\.\PhysicalDrive2 get LEVEL1 level1.bin         (as it is)
 python tools/sdcard.py \\.\PhysicalDrive2 del GAME
 python tools/sdcard.py \\.\PhysicalDrive2 format --yes      every slot free (the card becomes ours)
 python tools/sdcard.py create card.img                      a new card image (32 MB)

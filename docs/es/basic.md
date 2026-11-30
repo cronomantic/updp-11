@@ -10,7 +10,7 @@ también en inglés.
 
 ```
 uPDP-11 BASIC
-38728 BYTES FREE
+38596 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -172,7 +172,7 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
 |---|---|
 | `SAVE "NOMBRE"` | guarda el programa (sustituye al fichero del mismo nombre) |
 | `LOAD "NOMBRE"` | `NEW` y lo carga, línea a línea, como si se tecleara |
-| `DIR` | lista los ficheros (nombre y bytes) y los huecos libres |
+| `DIR` | lista los ficheros (nombre y bytes; `DATA` detrás de un fichero de datos) y los huecos libres |
 | `KILL "NOMBRE"` | lo borra |
 
 - `SD:` delante del nombre trabaja con la tarjeta: `SAVE "SD:JUEGO"`, `DIR "SD:"`; `RAM:`,
@@ -183,8 +183,12 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
   primeros; **la tarjeta se usa entera, con este formato**: lo que tuviera, como un FAT, se
   pierde al guardar). El texto de un programa puede ocupar hasta 65.024 bytes.
 - Un hueco empieza con una cabecera de 512 bytes: `uPB1`, el nombre (16 bytes), la longitud
-  del texto y la suma de sus bytes (LOAD la comprueba: `?BAD FILE`); detrás va el texto. Un
-  hueco sin `uPB1` está libre.
+  del texto y la suma de sus bytes (LOAD la comprueba: `?BAD FILE`); detrás va el texto. **Los
+  ficheros de datos**, que escriben los programas 6502 convertidos ([conv6502.md](conv6502.md)
+  §9) y que mete `sdcard.py put --data`, llevan `uPD1` y dos palabras más (las direcciones de
+  carga y de ejecución del BBC); DIR los muestra como `DATA`, LOAD los rechaza (`?BAD FILE`),
+  SAVE con su nombre los reemplaza y KILL los borra. Un hueco sin ninguna de las dos marcas
+  está libre.
 - Errores: `?FILE NOT FOUND`, `?DISK FULL` (no queda hueco), `?DEVICE ERROR` (no hay tarjeta,
   o no contesta), `?BAD FILE` (suma mala o línea demasiado larga), `?STRING TOO LONG`
   (programa de más de 65.024 bytes), `?ILLEGAL QUANTITY` (nombre no válido).
@@ -197,8 +201,10 @@ fichero al final (sustituyendo al del mismo nombre), KILL baja los que van detr�
 la cadena de ficheros: si no parece buena, el disco empieza vacío), pero no a un corte de
 corriente. `?DISK FULL` si el fichero no cabe.
 
-El código está en [sw/firmware/storage.s](../../sw/firmware/storage.s): los drivers de la
-flash (CS1 del SPI) y de la tarjeta (CS0, SD en modo SPI: SDHC/SDXC y SDSC), los huecos y las
+El código está en [sw/firmware/stcore.s](../../sw/firmware/stcore.s): los drivers de la
+flash (CS1 del SPI) y de la tarjeta (CS0, SD en modo SPI: SDHC/SDXC y SDSC), el disco RAM, los
+huecos y un flujo de bytes para leer o escribir un fichero (lo usan también las bibliotecas de
+soporte del conversor 6502), y en [sw/firmware/storage.s](../../sw/firmware/storage.s): las
 órdenes. SAVE escribe el listado por un gancho de salida de la consola (`p_putc`), así que no
 necesita búfer; LOAD mete cada línea por el mismo camino que una tecleada.
 
@@ -234,6 +240,8 @@ python tools/sdcard.py devices                      los discos extraíbles: cuá
 python tools/sdcard.py \\.\PhysicalDrive2 dir        (Windows, consola de administrador)
 python tools/sdcard.py \\.\PhysicalDrive2 put juego.bas
 python tools/sdcard.py \\.\PhysicalDrive2 get JUEGO juego.bas
+python tools/sdcard.py \\.\PhysicalDrive2 put --data nivel1.bin NIVEL1   un fichero de datos
+python tools/sdcard.py \\.\PhysicalDrive2 get NIVEL1 nivel1.bin          (tal cual)
 python tools/sdcard.py \\.\PhysicalDrive2 del JUEGO
 python tools/sdcard.py \\.\PhysicalDrive2 format --yes      todos los huecos libres (la tarjeta pasa a ser nuestra)
 python tools/sdcard.py create tarjeta.img                   una imagen nueva de tarjeta (32 MB)

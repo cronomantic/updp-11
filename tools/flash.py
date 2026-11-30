@@ -174,15 +174,23 @@ def basic(f, args):
     try:
         if c == "dir":
             used, _ = s.scan()
-            for k, name, length, _ in used:
-                print(f'"{name}"'.ljust(20) + f"{length:6}   slot {k}")
+            for k, name, length, _, data, a1, a2 in used:
+                print((f'"{name}"'.ljust(20) + f"{length:6}   slot {k:<4}" +
+                       (f" DATA  {a1:04X} {a2:04X}" if data else "")).rstrip())
             print(f"{s.slots - len(used)} SLOTS FREE")
         elif c == "get" and len(args) >= 2:
             name = sdcard.check_name(args[1])
             u = s.find(name)
             if not u:
                 raise FlashError(f'"{name}": FILE NOT FOUND')
-            text = sdcard.to_pc(s.read_text(u[0], u[2], u[3]))
+            raw = s.read_text(u[0], u[2], u[3])
+            if u[4]:                            # a data file: as it is
+                dest = args[2] if len(args) > 2 else name.lower() + ".bin"
+                with open(dest, "wb") as fo:
+                    fo.write(raw)
+                print(f'"{name}" -> {dest} ({u[2]} bytes, data)')
+                return
+            text = sdcard.to_pc(raw)
             dest = args[2] if len(args) > 2 else name.lower() + ".bas"
             if dest == "-":
                 sys.stdout.reconfigure(encoding="utf-8")

@@ -1,9 +1,12 @@
-"""BASIC programs on a microSD card (or a flash image) in the format of the Xyloni.
+"""BASIC programs and data files on a microSD card (or a flash image) of the Xyloni.
 
   python tools/sdcard.py devices                    removable disks (to find the card)
   python tools/sdcard.py TARGET dir                 the programs and the free slots
-  python tools/sdcard.py TARGET get NAME [FILE]     a program to a text file (- = screen)
+  python tools/sdcard.py TARGET get NAME [FILE]     a program to a text file (- = screen),
+                                                    or a data file as it is
   python tools/sdcard.py TARGET put FILE [NAME]     a text file as a program
+  python tools/sdcard.py TARGET put --data FILE [NAME] [--load A] [--exec A]
+                                                    any file as data (the BBC addresses)
   python tools/sdcard.py TARGET del NAME            delete a program
   python tools/sdcard.py TARGET format [--yes]      every slot free (the card becomes ours)
   python tools/sdcard.py create IMAGE [MB]          a new card image (32 MB)
@@ -13,16 +16,18 @@ itself (Windows: \\\\.\\PhysicalDriveN from an administrator console; Linux:
 /dev/sdX), or with --flash an image of the configuration flash (the
 emulator's emu/build/xyloni/flash.img).
 
-The format is the firmware's (sw/firmware/storage.s, docs/basic.md §7): 64 KB
-slots, each with a 512-byte header ("uPB1", the name, the length and the sum
-of the text) and the program text as LIST prints it, one line per LF. The
+The format is the firmware's (sw/firmware/stcore.s, docs/basic.md §7): 64 KB
+slots, each with a 512-byte header ("uPB1" for a program, "uPD1" for data; the
+name, the length, the sum and, for data, two words: the BBC load and
+execution addresses) and the file: a program's text as LIST prints it, one
+line per LF, or the bytes of a data file (the files of converted programs). The
 card is used whole: 128 slots from block 0. The flash: 208 slots from
 0x300000. The Spanish letters of the console (codes 10-1F) are UTF-8 in the
 files on the PC.
 
 Safety: a device is only opened if the system says it is removable (and it
 is not the boot or the system disk); nothing is written to a target that does
-not look like ours (some header "uPB1", or every one empty) unless --force;
+not look like ours (some header "uPB1"/"uPD1", or every one empty) unless --force;
 format on a device asks for --yes.
 """
 import argparse
@@ -36,7 +41,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 SLOT = 64 * 1024
 HDR = 512
 TXT_MAX = SLOT - HDR
-MAGIC = b"uPB1"
+MAGIC = b"uPB1"                     # a BASIC program
+MAGIC_D = b"uPD1"                   # data
 CARD = (0, 128, 0x00)               # first slot, slots, byte of an empty header
 FLASH = (0x300000, 208, 0xFF)
 
@@ -184,19 +190,20 @@ class Store:
         return self.base + k * SLOT
 
     def header(self, k):
-        return self.t.read(self.at(k), 24)
+        return self.t.read(self.at(k), 28)
 
     def scan(self):
-        """[(slot, name, length, sum)] of the used slots; ours: does it look like our format?
+        """[(slot, name, length, sum, data?, aux1, aux2)] of the used slots; ours: does it
+        look like our format?
         (a program in some slot, or every header empty: the firmware takes any slot without
         "uPB1" as free, so on a card it used unformatted the rest keeps what it had)"""
         used, foreign = [], False
         for k in range(self.slots):
-            h = self.t.read(self.at(k), 24 if self.quick else HDR)
-            if h[:4] == MAGIC:
+            h = self.t.read(self.at(k), 28 if self.quick else HDR)
+            if h[:4] in (MAGIC, MAGIC_D):
                 name = h[4:20].rstrip(b"\0").decode("latin-1")
-                used.append((k, name, int.from_bytes(h[20:22], "little"),
-                             int.from_bytes(h[22:24], "little")))
+                w = [int.from_bytes(h[i:i + 2], "little") for i in (20, 22, 24, 26)]
+                used.append((k, name, w[0], w[1], h[:4] == MAGIC_D, w[2], w[3]))
             elif any(b != self.empty for b in h):
                 foreign = True
         return used, bool(used) or not foreign
@@ -210,7 +217,7 @@ class Store:
             raise CardError("the sum does not match (BAD FILE)")
         return data
 
-    def save(self, name, data):
+    def save(self, name, data, kind=MAGIC, aux=(0, 0)):
         if len(data) > TXT_MAX:
             raise CardError(f"{len(data)} bytes: the most is {TXT_MAX}")
         used, _ = self.scan()
@@ -223,10 +230,13 @@ class Store:
             if k is None:
                 raise CardError("no free slot (DISK FULL)")
         h = bytearray([self.empty]) * HDR if self.empty == 0xFF else bytearray(HDR)
-        h[0:4] = MAGIC
+        h[0:4] = kind
         h[4:20] = name.encode("latin-1").ljust(16, b"\0")
         h[20:22] = len(data).to_bytes(2, "little")
         h[22:24] = (sum(data) & 0xFFFF).to_bytes(2, "little")
+        if kind == MAGIC_D:
+            h[24:26] = (aux[0] & 0xFFFF).to_bytes(2, "little")
+            h[26:28] = (aux[1] & 0xFFFF).to_bytes(2, "little")
         if hasattr(self.t, "write_slot"):
             self.t.write_slot(self.at(k), bytes(h) + data)
             return k
@@ -259,13 +269,19 @@ def cmd_devices():
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="BASIC programs on a card or flash image of the Xyloni")
+    ap = argparse.ArgumentParser(description="BASIC programs and data files on a card or flash "
+                                 "image of the Xyloni")
     ap.add_argument("target", help="image, device, 'devices' or 'create'")
     ap.add_argument("command", nargs="?", default="dir")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--flash", action="store_true", help="the target is a flash image")
     ap.add_argument("--force", action="store_true", help="write even if it does not look like ours")
     ap.add_argument("--yes", action="store_true", help="format a device")
+    ap.add_argument("--data", action="store_true", help="put: the file as data, byte for byte")
+    ap.add_argument("--load", type=lambda v: int(v.replace("$", "0x").replace("&", "0x"), 0),
+                    default=0, help="put --data: the BBC load address (aux1)")
+    ap.add_argument("--exec", type=lambda v: int(v.replace("$", "0x").replace("&", "0x"), 0),
+                    default=0, help="put --data: the BBC execution address (aux2)")
     o = ap.parse_args(argv)
     try:
         if o.target == "devices":
@@ -290,8 +306,9 @@ def main(argv=None):
                 raise CardError("this does not look like a card of ours (no program, and some "
                                 "slot header is not empty): format it, or --force")
             if o.command == "dir":
-                for k, name, length, _ in used:
-                    print(f'"{name}"'.ljust(20) + f"{length:6}   slot {k}")
+                for k, name, length, _, data, a1, a2 in used:
+                    print((f'"{name}"'.ljust(20) + f"{length:6}   slot {k:<4}" +
+                           (f" DATA  {a1:04X} {a2:04X}" if data else "")).rstrip())
                 print(f"{s.slots - len(used)} SLOTS FREE" + ("" if ours else
                       "   (the rest of the headers are not ours)"))
             elif o.command == "get":
@@ -301,7 +318,17 @@ def main(argv=None):
                 u = s.find(name)
                 if not u:
                     raise CardError(f'"{name}": FILE NOT FOUND')
-                text = to_pc(s.read_text(u[0], u[2], u[3]))
+                raw = s.read_text(u[0], u[2], u[3])
+                if u[4]:                        # data: as it is
+                    dest = o.args[1] if len(o.args) > 1 else name.lower() + ".bin"
+                    if dest == "-":
+                        sys.stdout.buffer.write(raw)
+                    else:
+                        with open(dest, "wb") as f:
+                            f.write(raw)
+                        print(f'"{name}" -> {dest} ({u[2]} bytes, data)')
+                    return 0
+                text = to_pc(raw)
                 dest = o.args[1] if len(o.args) > 1 else name.lower() + ".bas"
                 if dest == "-":
                     sys.stdout.reconfigure(encoding="utf-8")
@@ -316,6 +343,11 @@ def main(argv=None):
                 src = o.args[0]
                 name = check_name(o.args[1] if len(o.args) > 1 else
                                   os.path.splitext(os.path.basename(src))[0])
+                if o.data:
+                    data = open(src, "rb").read()
+                    k = s.save(name, data, MAGIC_D, (o.load, o.exec))
+                    print(f'{src} -> "{name}" ({len(data)} bytes, data, slot {k})')
+                    return 0
                 data = to_console(open(src, encoding="utf-8").read())
                 for n, line in enumerate(data.split(b"\n")[:-1], 1):
                     if not line[:1].isdigit():

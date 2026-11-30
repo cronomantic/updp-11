@@ -176,6 +176,7 @@ edline_from:
         .include "bvar.s"
         .include "bio.s"
         .include "play.s"
+        .include "stcore.s"
         .include "storage.s"
         .include "xmem.s"
 

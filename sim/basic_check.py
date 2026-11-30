@@ -218,6 +218,7 @@ TESTS = {
          "127 SLOTS FREE", "READY.", "LOAD \"CARD2\"", "?FILE NOT FOUND", "READY."],
         None),
     "bigfile": ([], None, lambda s: check_bigfile(s)),
+    "datafile": ([], None, lambda s: check_datafile(s)),
 }
 
 
@@ -436,6 +437,38 @@ def check_bigfile(s):
         errors.append(f"device errors: {s.m.flash.errors} {s.m.sd.errors}")
     for e in errors:
         print(f"FAIL: basic bigfile: {e}")
+    return not errors
+
+
+def check_datafile(s):
+    """A data file ("uPD1", as a converted program or sdcard.py --data leave it) on
+    the card: DIR marks it, LOAD refuses it (BAD FILE), SAVE with its name replaces
+    it with a program, KILL deletes it."""
+    errors = []
+    data = bytes([1, 2, 255, 0, 65, 66, 67])
+    hdr = bytearray(512)
+    hdr[0:4] = b"uPD1"
+    hdr[4:9] = b"LEVEL"
+    hdr[20:22] = len(data).to_bytes(2, "little")
+    hdr[22:24] = (sum(data) & 0xFFFF).to_bytes(2, "little")
+    hdr[24:28] = bytes([0x00, 0x19, 0x04, 0x19])
+    s.m.sd.data[5 * 128] = bytes(hdr)
+    s.m.sd.data[5 * 128 + 1] = data.ljust(512, b"\0")
+    s.lines("DIR \"SD:\"", "LOAD \"SD:LEVEL\"")
+    rows = s.rows()
+    if "\"LEVEL\"".ljust(20) + "7 DATA" not in rows:
+        errors.append(f"DIR does not mark the data file: {rows}")
+    if "?BAD FILE" not in rows:
+        errors.append("LOAD of a data file: no ?BAD FILE")
+    s.lines("10 PRINT 1", "SAVE \"SD:LEVEL\"", "DIR \"SD:\"")
+    if "\"LEVEL\"".ljust(20) + "11" not in s.rows() or s.m.sd.data[5 * 128][:4] != b"uPB1":
+        errors.append("SAVE over the data file: not a program in its slot")
+    s.m.sd.data[5 * 128] = bytes(hdr)
+    s.lines("CLS", "KILL \"SD:LEVEL\"", "DIR \"SD:\"")
+    if "128 SLOTS FREE" not in s.rows():
+        errors.append(f"KILL of the data file: {s.rows()}")
+    for e in errors:
+        print(f"FAIL: basic datafile: {e}")
     return not errors
 
 
