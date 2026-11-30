@@ -202,8 +202,22 @@ class Ca65:
         raise ConvError(f"cannot find {name}")
 
     # ---------------------------------------------------------- passes
-    def assemble(self, path):
-        lines = self.read(path)
+    def assemble(self, paths):
+        """One source, or (ca65) several, as ld65 links their objects: each with
+        its own names but those it exports or imports, and every segment going
+        on where the previous file left it."""
+        if isinstance(paths, str):
+            paths = [paths]
+        mods = []
+        allglob, self.zpsyms = set(), set()
+        for k, path in enumerate(paths):
+            text = self.read(path)
+            exp, imp, zps = self.prescan(text)
+            allglob |= exp | imp
+            self.zpsyms |= zps
+            mods.append((f"m{k + 1}/" if len(paths) > 1 else "", text, imp - exp))
+        self.globals = allglob
+        lines = mods
         prev = None
         for _ in range(20):
             self.one_pass(lines, final=False)
@@ -218,8 +232,44 @@ class Ca65:
             raise ConvError("\n".join(self.errors[:50]))
         return self.stmts
 
+    def prescan(self, lines):
+        """The names a file exports, imports and declares in the zero page (with
+        those of its .include files)."""
+        exp, imp, zps = set(), set(), set()
+        for _, raw, here in lines:
+            t = self.strip(raw).strip()
+            m = re.match(r'\.include\s+"([^"]+)"', t, re.I)
+            if m:
+                try:
+                    e, i, z = self.prescan(self.read(self.find(m.group(1), here)))
+                except ConvError:
+                    continue
+                exp, imp, zps = exp | e, imp | i, zps | z
+                continue
+            m = re.match(r"\.(export|exportzp|import|importzp|global|globalzp)\s+(.+)", t, re.I)
+            if not m:
+                continue
+            kind = m.group(1).lower()
+            for item in self.split_args(m.group(2)):
+                n = re.match(rf"\s*({NAMECH})", item)
+                if not n:
+                    continue
+                if kind.startswith(("export", "global")):
+                    exp.add(n.group(1))
+                if kind.startswith(("import", "global")):
+                    imp.add(n.group(1))
+                if kind.endswith("zp") or ":zp" in item.lower().replace(" ", ""):
+                    zps.add(n.group(1))
+        return exp, imp, zps
+
     def one_pass(self, lines, final):
         self.final = final
+        if not hasattr(self, "globals"):        # (DASM, beebasm: one file)
+            self.globals, self.zpsyms = set(), set()
+        if lines and isinstance(lines[0][1], list):     # (prefix, lines, imports)
+            mods = lines
+        else:
+            mods = [("", lines, set())]
         if not hasattr(self, "sym"):
             self.sym = {}
             self.kinds = {}             # name -> "code", "data" or "const"
@@ -243,8 +293,11 @@ class Ca65:
         self.line_const = None
         self.src_entry = None           # an entry address given by the source (beebasm SAVE)
         self.place_segments()
-        self.seg = "CODE"
-        self.process(lines)
+        for self.mod, text, self.imports in mods:
+            self.seg = "CODE"                   # each file starts as ca65 does
+            self.scope, self.last, self.cond = [], "", []
+            self.macros, self.defines = {}, {}
+            self.process(text)
         self.flush_labels(None)
         sizes = {k: v[0] - v[2] for k, v in self.segstate.items()}
         self.segsize = sizes
@@ -582,8 +635,11 @@ class Ca65:
         if name.startswith("@"):
             return f"{self.last}@{name[1:]}"
         if "::" in name:
-            return name.lstrip(":")
-        return "::".join(self.scope + [name])
+            n = name.lstrip(":")
+            return n if n in self.globals else self.mod + n
+        if not self.scope and name in self.globals:
+            return name                         # exported or imported: shared
+        return self.mod + "::".join(self.scope + [name])
 
     def label(self, name, where):
         if name is None:
@@ -685,6 +741,11 @@ class Ca65:
             a = self.split_args(rest)
             if self.final and self.expr(a[0]) == 0:
                 raise ConvError(f".assert failed: {rest}")
+        elif d in (".export", ".exportzp", ".global", ".globalzp") and "=" in rest:
+            for item in self.split_args(rest):  # .export name = value
+                m = re.match(rf"\s*({NAMECH})\s*(?::zp|:abs)?\s*:?=\s*(.+)", item)
+                if m:
+                    self.set_symbol(m.group(1), self.expr(m.group(2)), "const", where)
         elif d in (".export", ".exportzp", ".import", ".importzp", ".global", ".globalzp",
                    ".autoimport", ".debuginfo", ".feature", ".setcpu", ".p02", ".pc02",
                    ".smart", ".list", ".listbytes", ".out", ".warning", ".linecont",
@@ -805,11 +866,15 @@ class Ca65:
             return full if full in self.sym else None
         if "::" in name:
             n = name.lstrip(":")
-            return n if n in self.sym else None
+            if self.mod + n in self.sym:
+                return self.mod + n
+            return n if n in self.sym and n in self.globals else None
         for k in range(len(self.scope), -1, -1):
-            full = "::".join(self.scope[:k] + [name])
+            full = self.mod + "::".join(self.scope[:k] + [name])
             if full in self.sym:
                 return full
+        if name in self.globals and name in self.sym:
+            return name
         return None
 
     def expr(self, text, need_known=False):
@@ -976,8 +1041,10 @@ class _Expr:
     def symbol(self, t):
         name = self.asm.lookup_name(t)
         if name is not None:
-            if name not in self.asm.defined:    # defined later: not known yet (ca65)
-                self.known = False
+            if name in self.asm.zpsyms:         # declared zero page: known as such
+                pass
+            elif name not in self.asm.defined or name in self.asm.imports:
+                self.known = False              # later, or imported: absolute (ca65)
             return self.asm.sym[name]
         if self.asm.final:
             raise ConvError(f"undefined symbol: {t}")
@@ -2578,8 +2645,12 @@ def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, se
             include=(), code_org=0o1000, entry=None, dialect="ca65", cfg=None, support=False):
     """-> (asm11 source, the 6502 statements, the symbols, the translator)."""
     p = PLATFORMS[platform]
+    paths = [path] if isinstance(path, str) else list(path)
+    if len(paths) > 1 and dialect != "ca65":
+        raise ConvError("several sources are linked only in the ca65 dialect")
     fe = FRONTENDS[dialect](include, segs, org, zp, cfg)
-    stmts = fe.assemble(path)
+    stmts = fe.assemble(paths if len(paths) > 1 else paths[0])
+    path = paths[0]
     e = fe.src_entry
     if entry is not None:
         e = entry if isinstance(entry, int) else fe.sym[entry]
@@ -2602,7 +2673,7 @@ def num(s):
 def main():
     ap = argparse.ArgumentParser(description="6502 assembler source (ca65, DASM, beebasm) "
                                  "to asm11")
-    ap.add_argument("source")
+    ap.add_argument("source", nargs="+", help="the 6502 source (ca65: several, linked as ld65)")
     ap.add_argument("-o", "--output", help="the asm11 source (default: <source>11.s)")
     ap.add_argument("--dialect", choices=sorted(FRONTENDS), default="ca65",
                     help="the 6502 assembler the source is written for")
@@ -2627,11 +2698,11 @@ def main():
     if o.entry:
         entry = num(o.entry) if o.entry[0] in "$0123456789" else o.entry
     try:
-        text, _, _, t = convert(o.source, o.platform, o.base, o.size, o.org, o.zp, segs,
+        text, _, _, t = convert(o.source if len(o.source) > 1 else o.source[0], o.platform, o.base, o.size, o.org, o.zp, segs,
                                 o.include, o.code, entry, o.dialect, o.cfg, o.support)
     except ConvError as e:
         sys.exit(f"{o.source}:\n{e}")
-    out = o.output or os.path.splitext(o.source)[0] + "11.s"
+    out = o.output or os.path.splitext(o.source[0])[0] + "11.s"
     with open(out, "w", encoding="utf-8") as f:
         f.write(text)
     hw = t.hw_used and not (t.support and "hwrd6" in SUPPORT[t.platform][1])

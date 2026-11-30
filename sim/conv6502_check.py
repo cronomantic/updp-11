@@ -30,16 +30,20 @@ def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None):
     """-> list of differences ([] if the same). expect: {6502 address: byte} that the
     6502 must leave (the comparison alone would not see the source misread)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
-    path = os.path.join(d, name + ".s")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(src)
+    files = src if isinstance(src, list) else [(name, src)]
+    paths = []
+    for n, text in files:                       # (several: ca65 modules, linked)
+        paths.append(os.path.join(d, n + ".s"))
+        with open(paths[-1], "w", encoding="utf-8") as f:
+            f.write(text)
+    path = paths if len(paths) > 1 else paths[0]
     cfgpath = None
     if cfg:
         cfgpath = os.path.join(d, name + ".cfg")
         with open(cfgpath, "w", encoding="utf-8") as f:
             f.write(cfg)
     text, stmts, sym, t = conv6502.convert(path, org=org, dialect=dialect, cfg=cfgpath)
-    run_both.sym = sym
+    run_both.sym, run_both.stmts = sym, stmts
     if VERBOSE:
         print(text)
     # the 6502
@@ -945,6 +949,63 @@ def check_support_pet():
     return errs
 
 
+MODULES = [("main", """
+; a project of two modules, linked as ld65 would
+        .importzp ptr                   ; in lib.s, zero page
+        .import print, count, ZVAL
+        .export msg
+start:  lda #<msg
+        sta ptr
+        lda #>msg
+        sta ptr+1
+        jsr print
+loop:   inc count                       ; (lib.s has a loop too)
+        lda count
+        cmp #3
+        bne loop
+        lda ZVAL                        ; imported, not zero page: absolute
+        sta $0310
+        brk
+        .rodata
+msg:    .byte "HI", 0
+"""), ("lib", """
+        .exportzp ptr
+        .export print, count
+        .export ZVAL = $10
+        .import msg
+        .zeropage
+ptr:    .res 2
+        .code
+print:  ldy #0
+loop:   lda (ptr),y
+        beq done
+        sta $0300,y
+        iny
+        bne loop
+done:   rts
+        .bss
+count:  .res 1
+""")]
+
+
+def check_modules():
+    """Two ca65 modules: exports, imports (zero page and absolute), each its own
+    local names, the segments one after the other."""
+    errs = run_both(MODULES, "modules", expect={0x300: ord("H"), 0x301: ord("I")})
+    sym = run_both.sym
+    st = run_both.stmts
+    modes = {x.text.split(";")[0].strip(): x.mode for x in st if x.kind == "ins"}
+    if modes.get("sta ptr") != "zp":
+        errs.append(f"sta ptr (.importzp): {modes.get('sta ptr')}")
+    if modes.get("lda ZVAL") != "abs":
+        errs.append(f"lda ZVAL (.import, value $10): {modes.get('lda ZVAL')}")
+    if sym.get("m1/loop") is None or sym.get("m2/loop") is None or             sym["m1/loop"] == sym["m2/loop"]:
+        errs.append("the two loops are not each their own")
+    if not sym["print"] > sym["m1/start"] or not sym["msg"] > sym["print"] or             not sym["count"] > sym["msg"]:
+        errs.append("the segments are not one after the other (CODE, RODATA, BSS)")
+    return errs
+
+
 def check_selfmod():
     """A store into the code is marked (the translation cannot follow it)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -977,6 +1038,9 @@ def check(seed=1, nrandom=40):
     ok = True
     for e in check_comments():
         print(f"FAIL: conv6502 comments: {e}")
+        ok = False
+    for e in check_modules():
+        print(f"FAIL: conv6502 modules: {e}")
         ok = False
     for e in check_cfg():
         print(f"FAIL: conv6502 cfg: {e}")
