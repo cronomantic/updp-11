@@ -105,12 +105,97 @@ class Flash:
         self.cmd = None
 
 
+class SDCard:
+    """SD card in SPI mode, SDHC (block addressing): CMD0, 8, 55/41, 58, 16, 17
+    and 24, byte by byte. Blocks that were never written read as E5. present =
+    False models an empty slot (MISO stays high)."""
+
+    def __init__(self, blocks=65536, hc=True):
+        self.blocks = blocks
+        self.hc = hc
+        self.data = {}                  # block -> bytes(512)
+        self.present = True
+        self.ready = False              # ACMD41 done
+        self.acmd = False               # the next command is an ACMD
+        self.out = []                   # bytes still to send on MISO
+        self.cmd = []                   # command bytes being received
+        self.wblock = None              # CMD24: block being written
+        self.wbuf = None                # None: waiting for the FE token
+        self.errors = []
+
+    def select(self):
+        self.cmd = []
+        self.out = []
+
+    def release(self):
+        self.cmd = []
+        self.wblock = self.wbuf = None
+
+    def read_block(self, n):
+        return self.data.get(n, b"\xe5" * 512)
+
+    def byte(self, b):
+        if not self.present:
+            return 0xFF
+        r = self.out.pop(0) if self.out else 0xFF
+        if self.wblock is not None:     # CMD24 data phase
+            if self.wbuf is None:
+                if b == 0xFE:
+                    self.wbuf = bytearray()
+            else:
+                self.wbuf.append(b)
+                if len(self.wbuf) == 514:       # 512 bytes and the CRC
+                    self.data[self.wblock] = bytes(self.wbuf[:512])
+                    self.wblock = self.wbuf = None
+                    self.out = [0x05, 0x00, 0x00, 0xFF]   # data response, then busy
+            return r
+        if not self.cmd and (b & 0xC0) != 0x40:
+            return r
+        self.cmd.append(b)
+        if len(self.cmd) < 6:
+            return r
+        idx, arg = self.cmd[0] & 0x3F, int.from_bytes(bytes(self.cmd[1:5]), "big")
+        self.cmd = []
+        acmd, self.acmd = self.acmd, False
+        idle = 0x00 if self.ready else 0x01
+        if idx == 0:
+            self.ready = False
+            self.out = [0xFF, 0x01]
+        elif idx == 8:
+            self.out = [0xFF, 0x01, 0x00, 0x00, 0x01, arg & 0xFF]
+        elif idx == 55:
+            self.acmd = True
+            self.out = [0xFF, idle]
+        elif idx == 41 and acmd:
+            self.out = [0xFF, idle]     # busy once, then ready
+            self.ready = True
+        elif idx == 58:
+            self.out = [0xFF, 0x00, 0xC0 if self.hc else 0x80, 0xFF, 0x80, 0x00]
+        elif idx == 16:
+            self.out = [0xFF, 0x00]
+        elif idx in (17, 24):
+            n = arg if self.hc else arg // 512
+            if not self.ready or n >= self.blocks:
+                self.errors.append(f"CMD{idx} {n}")
+                self.out = [0xFF, 0x04]
+            elif idx == 17:
+                self.out = [0xFF, 0x00, 0xFF, 0xFE] + list(self.read_block(n)) + [0xFF, 0xFF]
+            else:
+                self.out = [0xFF, 0x00]
+                self.wblock = n
+        else:
+            self.errors.append(f"CMD{idx}")
+            self.out = [0xFF, 0x04]     # illegal command
+        return r
+
+
 class Xyloni(pdp11_isa.CPU):
     FRAME = 20000                       # instructions per frame (60 Hz)
 
     def __init__(self):
         super().__init__(odd_trap=True)     # like the board: trap to vector 4
         self.flash = Flash()
+        self.sd = SDCard()
         self.kq = bytearray()           # keyboard bytes still to arrive
         self.k_done = False
         self.k_ie = False
@@ -193,11 +278,20 @@ class Xyloni(pdp11_isa.CPU):
                 self.flash.select()
             if not (cs & 2) and (self.spi_cs & 2):
                 self.flash.end_command()
+            if (cs & 1) and not (self.spi_cs & 1):
+                self.sd.select()
+            if not (cs & 1) and (self.spi_cs & 1):
+                self.sd.release()
             self.spi_cs = cs
             return True
         if a == SPI0 + 2:
             b = v & 0xFF
-            self.spi_dat = self.flash.byte(b) if self.spi_cs & 2 else 0xFF
+            if self.spi_cs & 2:
+                self.spi_dat = self.flash.byte(b)
+            elif self.spi_cs & 1:
+                self.spi_dat = self.sd.byte(b)
+            else:
+                self.spi_dat = 0xFF
             return True
         if a == SPI0 + 4:
             self.spi_div = v & 0xFF

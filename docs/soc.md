@@ -746,7 +746,8 @@ another command; the ROM and the writer do so at the start.
 **Map.** From the factory, the board's flash holds a bitstream at `0x000000`–`0x02FFFF`
 (Efinity 2024.2 header) and RISC-V code at `0x0E0000`–`0x13FFFF` (the demo application);
 from `0x140000` onwards it is free (sampled every 64 KB). So as not to touch it, the
-**firmware** goes at `0x200000` (2 MB), with a six-word header (low byte first;
+**firmware** goes at `0x200000` (2 MB), and the BASIC programs from `0x300000` to the end,
+in 64 KB slots ([basic.md](basic.md) §7). The firmware has a six-word header (low byte first;
 [tools/firmware.py](../tools/firmware.py)):
 
 | Offset | Contents |

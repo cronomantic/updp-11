@@ -735,7 +735,9 @@ escritor lo hacen al empezar.
 **Mapa.** De fábrica, la flash de la placa trae un bitstream en `0x000000`–`0x02FFFF`
 (cabecera de Efinity 2024.2) y código RISC-V en `0x0E0000`–`0x13FFFF` (la aplicación de la
 demo); de `0x140000` en adelante está libre (muestreado cada 64 KB). Para no tocarlo, el
-**firmware** va en `0x200000` (2 MB), con una cabecera de seis palabras (byte bajo primero; [tools/firmware.py](../../tools/firmware.py)):
+**firmware** va en `0x200000` (2 MB), y los programas de BASIC desde `0x300000` hasta el
+final, en huecos de 64 KB ([basic.md](basic.md) §7). El firmware lleva una cabecera de seis
+palabras (byte bajo primero; [tools/firmware.py](../../tools/firmware.py)):
 
 | Desplazamiento | Contenido |
 |---|---|

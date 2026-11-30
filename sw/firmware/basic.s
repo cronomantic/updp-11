@@ -242,6 +242,12 @@ e_name: mov #16., r0
         br  error
 e_file: mov #19., r0
         br  error
+e_device: mov #20., r0
+        br  error
+e_full: mov #21., r0
+        br  error
+e_badfile: mov #22., r0
+        br  error
 
 t_bus:  mov #17., r0
         br  error
@@ -250,6 +256,8 @@ t_illegal: mov #18., r0
 ; Error r0: message (and the line, if a program is running) and "READY."
 error:  mov #STACK, sp
         mtps #0
+        clr outhook             ; SAVE stopped half way: back to the screen
+        clr @#SPI0_CSR          ; and no SPI device left selected
         clr @#SOUND_VOL
         clr tmpsp
         clr cont_line
@@ -1150,4 +1158,7 @@ m_err:  .asciz /SYNTAX ERROR/
         .asciz /BUS ERROR/
         .asciz /ILLEGAL INSTRUCTION/
         .asciz /FILE NOT FOUND/
+        .asciz /DEVICE ERROR/
+        .asciz /DISK FULL/
+        .asciz /BAD FILE/
         .even

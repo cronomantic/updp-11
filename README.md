@@ -77,7 +77,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `vga` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
-| `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 13 tests that type and compare the screen |
+| `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
 | `socgen` | SoC generator: the generated output is up to date and a SoC with all the peripherals passes its test program ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Our own diagnostics ([docs/diag.md](docs/diag.md)): 7 groups, about 2,900 cases, on the core and in lockstep with the model |

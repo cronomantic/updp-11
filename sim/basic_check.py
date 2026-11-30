@@ -31,11 +31,17 @@ def firmware():
 
 
 class Session:
-    def __init__(self):
+    def __init__(self, media=None):
+        """media: (flash, sd) of another session, to "reboot" keeping them."""
         words, self.sym, entry = firmware()
         self.m = xyloni_model.Xyloni()
+        if media:
+            self.m.flash, self.m.sd = media
         self.m.load(words, entry)
         self.wait()
+
+    def media(self):
+        return self.m.flash, self.m.sd
 
     def wait(self):
         n = self.m.run_until_wait(self.sym["K_GETC"])
@@ -165,6 +171,31 @@ TESTS = {
          "PRINT PEEK(49152);DEEK(49154);PEEK(49155)", "SOUND 440,10,2",
          "CHAR 192,1,2,3,4,5,6,7,8", "PRINT HEX$(TIME>0)", "KEYB \"US\""],
         None, lambda s: check_screen(s)),
+    "files": (
+        ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "NEW", "LIST",
+         "LOAD \"test\"", "LIST", "RUN"],
+        ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "READY.", "NEW",
+         "READY.", "LIST", "READY.", "LOAD \"test\"", "READY.", "LIST", "10 PRINT \"HELLO\"",
+         "20 FOR I=1 TO 3:PRINT I;:NEXT", "READY.", "RUN", "HELLO", " 1  2  3", "READY."],
+        None),
+    "files2": (
+        ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "SAVE \"TEST\"",
+         "SAVE \"OTHER\"", "DIR", "KILL \"OTHER\"", "LOAD \"OTHER\"", "SAVE \"\""],
+        ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "READY.",
+         "SAVE \"TEST\"", "READY.", "SAVE \"OTHER\"", "READY.", "DIR", "\"TEST\"              47",
+         "\"OTHER\"             47", "206 SLOTS FREE", "READY.", "KILL \"OTHER\"", "READY.",
+         "LOAD \"OTHER\"", "?FILE NOT FOUND", "READY.", "SAVE \"\"", "?ILLEGAL QUANTITY", "READY."],
+        None),
+    "sdfiles": (
+        ["10 PRINT \"HELLO\"", "SAVE \"SD:CARD\"", "SAVE \"sd:card2\"", "NEW", "LOAD \"SD:CARD\"",
+         "LIST", "DIR \"SD:\"", "KILL \"SD:CARD\"", "DIR \"SD:\"", "LOAD \"CARD2\""],
+        ["10 PRINT \"HELLO\"", "SAVE \"SD:CARD\"", "READY.", "SAVE \"sd:card2\"", "READY.", "NEW",
+         "READY.", "LOAD \"SD:CARD\"", "READY.", "LIST", "10 PRINT \"HELLO\"", "READY.",
+         "DIR \"SD:\"", "\"CARD\"              17", "\"CARD2\"             17", "126 SLOTS FREE",
+         "READY.", "KILL \"SD:CARD\"", "READY.", "DIR \"SD:\"", "\"CARD2\"             17",
+         "127 SLOTS FREE", "READY.", "LOAD \"CARD2\"", "?FILE NOT FOUND", "READY."],
+        None),
+    "bigfile": ([], None, lambda s: check_bigfile(s)),
 }
 
 
@@ -219,6 +250,47 @@ def check_screen(s):
         errors.append("TIME")
     for e in errors:
         print(f"FAIL: basic screen: {e}")
+    return not errors
+
+
+def program_image(s):
+    """The tokenized program, from txtbeg to its end marker."""
+    a, b = s.sym["TXTBEG"], s.m.mem[s.sym["TXTEND"]] | (s.m.mem[s.sym["TXTEND"] + 1] << 8)
+    return bytes(s.m.mem[a:b + 2])
+
+
+def check_bigfile(s):
+    """A program of several KB (it crosses flash pages and SD blocks) on both
+    devices: after LOAD (and after a reboot keeping the media) the tokenized
+    program is identical; a corrupted byte gives BAD FILE; no card, DEVICE ERROR."""
+    errors = []
+    prog = [f"{n} REM LINE {n} " + "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[:(n * 7) % 37]
+            for n in range(10, 1600, 10)]
+    s.lines(*prog)
+    want = program_image(s)
+    s.lines("SAVE \"BIG\"", "SAVE \"SD:BIG\"", "NEW", "LOAD \"BIG\"")
+    if program_image(s) != want:
+        errors.append("flash: the loaded program differs")
+    s.lines("NEW", "LOAD \"SD:BIG\"")
+    if program_image(s) != want:
+        errors.append("SD: the loaded program differs")
+    s2 = Session(media=s.media())               # reboot, keeping flash and card
+    s2.lines("LOAD \"BIG\"")
+    if program_image(s2) != want:
+        errors.append("flash, after a reboot: the loaded program differs")
+    flash = s2.m.flash.mem                       # slot 0 of the flash: corrupt a text byte
+    flash[0x300000 + 512 + 100] ^= 0x01
+    s2.lines("LOAD \"BIG\"")
+    if "?BAD FILE" not in s2.rows():
+        errors.append("corrupted file: no ?BAD FILE")
+    s2.m.sd.present = False
+    s2.lines("DIR \"SD:\"")
+    if "?DEVICE ERROR" not in s2.rows():
+        errors.append("no card: no ?DEVICE ERROR")
+    if s.m.flash.errors or s.m.sd.errors:
+        errors.append(f"device errors: {s.m.flash.errors} {s.m.sd.errors}")
+    for e in errors:
+        print(f"FAIL: basic bigfile: {e}")
     return not errors
 
 

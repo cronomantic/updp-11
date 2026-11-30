@@ -79,7 +79,7 @@ order.
 | `POKE a, b`, `DOKE a, w` | writes a byte or a word (DOKE, at an even address) |
 | `SYS a` | calls machine code at address a (it returns with `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | keyboard layout |
-| `SAVE`, `LOAD`, `DIR`, `KILL` | files: not yet ("?NOT AVAILABLE") |
+| `SAVE "name"`, `LOAD "name"`, `DIR`, `KILL "name"` | programs on the flash or the microSD (§7) |
 
 ## 4. Functions
 
@@ -101,14 +101,14 @@ order.
 `SYNTAX ERROR`, `OUT OF MEMORY`, `UNDEFINED LINE`, `RETURN WITHOUT GOSUB`,
 `NEXT WITHOUT FOR`, `OUT OF DATA`, `ILLEGAL QUANTITY`, `OVERFLOW`, `DIVISION BY ZERO`,
 `TYPE MISMATCH`, `BAD SUBSCRIPT`, `REDIM'D ARRAY`, `STRING TOO LONG`, `CAN'T CONTINUE`,
-`NOT AVAILABLE`, `NAME TOO LONG`, `BUS ERROR` (odd or nonexistent address) and
-`ILLEGAL INSTRUCTION` (in code called with SYS).
+`NAME TOO LONG`, `BUS ERROR` (odd or nonexistent address), `ILLEGAL INSTRUCTION` (in code
+called with SYS), and for files `FILE NOT FOUND`, `DEVICE ERROR`, `DISK FULL` and `BAD FILE` (§7).
 
 ## 6. Memory
 
 | Addresses | |
 |---|---|
-| `001000`– | firmware (about 11 KB) |
+| `001000`– | firmware (about 13 KB) |
 | after the firmware | the program, the variables and the arrays, growing up |
 | – `155777` | the strings, growing down from `156000` |
 | `156000`–`157777` | the stack (FOR and GOSUB frames) |
@@ -117,12 +117,44 @@ order.
 With `POKE` and `PEEK` on the screen: `DOKE 57344, &H1F41` puts a white A on blue at the top
 left (57344 = `160000` octal).
 
-## 7. Tests
+## 7. Files
+
+Programs are saved as text, as LIST prints them (one line per LF), on the
+**configuration flash** of the board or on the **microSD card**:
+
+| Statement | |
+|---|---|
+| `SAVE "NAME"` | saves the program (replacing a file with the same name) |
+| `LOAD "NAME"` | `NEW` and loads it, line by line, as if it were typed |
+| `DIR` | lists the files (name and bytes) and the free slots |
+| `KILL "NAME"` | deletes it |
+
+- `SD:` in front of the name works on the card: `SAVE "SD:GAME"`, `DIR "SD:"`. Without it,
+  the flash.
+- Names of 1 to 16 characters, without spaces; upper and lower case are the same.
+- Each device is divided into **64 KB slots**, one per file: 208 on the flash (from
+  `0x300000`, after the bitstream, the factory data and the firmware) and 128 on the card (the
+  first 8 MB; **the card is used as a whole, with this format**: whatever it had before, such
+  as a FAT, is lost when saving). A program text can take up to 65,024 bytes.
+- A slot starts with a 512-byte header: `uPB1`, the name (16 bytes), the text length and the
+  sum of its bytes (LOAD checks it: `?BAD FILE`); the text follows. A slot without `uPB1` is free.
+- Errors: `?FILE NOT FOUND`, `?DISK FULL` (no free slot), `?DEVICE ERROR` (no card, or it does
+  not answer), `?BAD FILE` (wrong sum or line too long), `?STRING TOO LONG` (program over
+  65,024 bytes), `?ILLEGAL QUANTITY` (bad name).
+
+The code is [sw/firmware/storage.s](../sw/firmware/storage.s): the drivers of the flash (CS1
+of the SPI) and of the card (CS0, SD in SPI mode: SDHC/SDXC and SDSC), the slots and the
+statements. SAVE writes the listing through an output hook of the console (`p_putc`), so it
+needs no buffer; LOAD feeds every line through the same path as a typed one.
+
+## 8. Tests
 
 Test `basic` ([sim/basic_check.py](../sim/basic_check.py)): the firmware on a Python model
 of the Xyloni ([sim/xyloni_model.py](../sim/xyloni_model.py): screen, PS/2 keyboard with
-interrupts, sound, SPI and flash), which types and compares the screen: arithmetic, PRINT,
+interrupts, sound, SPI, flash and SD card), which types and compares the screen: arithmetic, PRINT,
 control flow (GOSUB, IF/ELSE, ON, nested FORs with negative STEP), strings and functions,
 arrays, DATA, INPUT, line editing and LIST, errors, garbage collection (with strings that
-survive several of them), Esc and CONT, and screen, sound and memory. The `firmware` test
+survive several of them), Esc and CONT, screen, sound and memory, and files (SAVE, LOAD, DIR
+and KILL on the flash and the card, a long program compared byte by byte, a reboot keeping
+the media, a corrupted file and a missing card). The `firmware` test
 boots it on the Verilog SoC and types over PS/2.

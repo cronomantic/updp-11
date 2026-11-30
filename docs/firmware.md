@@ -18,7 +18,7 @@ On boot it enters BASIC.
 | Addresses | Use |
 |---|---|
 | `000000`–`000777` | vectors (EMT at 30; bus errors and illegal instructions, to BASIC messages) |
-| `001000`– | the firmware: console (about 3 KB) and BASIC (about 8 KB) |
+| `001000`– | the firmware: console (about 3 KB), BASIC (about 8 KB) and files on the flash and the SD card (about 3 KB, [basic.md](basic.md) §7) |
 | after the firmware – `157777` | the BASIC program, its variables and strings, and the stack ([basic.md](basic.md) §6) |
 | `160000`–`167777` | the screen (VGA, [soc.md](soc.md) §8.6) |
 

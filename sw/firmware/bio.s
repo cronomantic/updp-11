@@ -325,12 +325,6 @@ s_keyb: jsr pc, expr_str
         jmp end_stmt
 8$:     jmp e_value
 
-; Files: in a later step
-s_save:
-s_load:
-s_dir:
-s_kill: jmp e_unavail
-
 ; ---------------------------------------------------------------- data
 inp_start: .word 0
 inp_prog: .word 0

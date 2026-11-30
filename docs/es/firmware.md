@@ -18,7 +18,7 @@ Al arrancar entra en el BASIC.
 | Direcciones | Uso |
 |---|---|
 | `000000`–`000777` | vectores (EMT en 30; errores de bus e instrucciones ilegales, a mensajes del BASIC) |
-| `001000`– | el firmware: consola (unos 3 KB) y BASIC (unos 8 KB) |
+| `001000`– | el firmware: consola (unos 3 KB), BASIC (unos 8 KB) y ficheros en la flash y en la SD (unos 3 KB, [basic.md](basic.md) §7) |
 | tras el firmware – `157777` | el programa de BASIC, sus variables y cadenas, y la pila ([basic.md](basic.md) §6) |
 | `160000`–`167777` | la pantalla (VGA, [soc.md](soc.md) §8.6) |
 

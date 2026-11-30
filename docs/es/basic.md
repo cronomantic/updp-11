@@ -78,7 +78,7 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
 | `SYS a` | llama en código máquina a la dirección a (vuelve con `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | distribución del teclado |
-| `SAVE`, `LOAD`, `DIR`, `KILL` | ficheros: todavía no ("?NOT AVAILABLE") |
+| `SAVE "nombre"`, `LOAD "nombre"`, `DIR`, `KILL "nombre"` | programas en la flash o en la microSD (§7) |
 
 ## 4. Funciones
 
@@ -100,14 +100,15 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 `SYNTAX ERROR`, `OUT OF MEMORY`, `UNDEFINED LINE`, `RETURN WITHOUT GOSUB`,
 `NEXT WITHOUT FOR`, `OUT OF DATA`, `ILLEGAL QUANTITY`, `OVERFLOW`, `DIVISION BY ZERO`,
 `TYPE MISMATCH`, `BAD SUBSCRIPT`, `REDIM'D ARRAY`, `STRING TOO LONG`, `CAN'T CONTINUE`,
-`NOT AVAILABLE`, `NAME TOO LONG`, `BUS ERROR` (dirección impar o inexistente) e
-`ILLEGAL INSTRUCTION` (en código llamado con SYS).
+`NAME TOO LONG`, `BUS ERROR` (dirección impar o inexistente), `ILLEGAL INSTRUCTION` (en
+código llamado con SYS), y con los ficheros `FILE NOT FOUND`, `DEVICE ERROR`, `DISK FULL` y
+`BAD FILE` (§7).
 
 ## 6. Memoria
 
 | Direcciones | |
 |---|---|
-| `001000`– | firmware (unos 11 KB) |
+| `001000`– | firmware (unos 13 KB) |
 | tras el firmware | el programa, las variables y las matrices, hacia arriba |
 | – `155777` | las cadenas, hacia abajo desde `156000` |
 | `156000`–`157777` | la pila (marcos de FOR y GOSUB) |
@@ -116,12 +117,45 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 Con `POKE` y `PEEK` en la pantalla: `DOKE 57344, &H1F41` pone una A blanca sobre azul arriba a
 la izquierda (57344 = `160000` octal).
 
-## 7. Pruebas
+## 7. Ficheros
+
+Los programas se guardan como texto, tal como los escribe LIST (una línea por LF), en la
+**flash de configuración** de la placa o en la **microSD**:
+
+| Orden | |
+|---|---|
+| `SAVE "NOMBRE"` | guarda el programa (sustituye al fichero del mismo nombre) |
+| `LOAD "NOMBRE"` | `NEW` y lo carga, línea a línea, como si se tecleara |
+| `DIR` | lista los ficheros (nombre y bytes) y los huecos libres |
+| `KILL "NOMBRE"` | lo borra |
+
+- `SD:` delante del nombre trabaja con la tarjeta: `SAVE "SD:JUEGO"`, `DIR "SD:"`. Sin él, la
+  flash.
+- Nombres de 1 a 16 caracteres, sin espacios; mayúsculas y minúsculas son iguales.
+- Cada dispositivo se divide en **huecos de 64 KB**, uno por fichero: 208 en la flash (desde
+  `0x300000`, tras el bitstream, lo de fábrica y el firmware) y 128 en la tarjeta (los 8 MB
+  primeros; **la tarjeta se usa entera, con este formato**: lo que tuviera, como un FAT, se
+  pierde al guardar). El texto de un programa puede ocupar hasta 65.024 bytes.
+- Un hueco empieza con una cabecera de 512 bytes: `uPB1`, el nombre (16 bytes), la longitud
+  del texto y la suma de sus bytes (LOAD la comprueba: `?BAD FILE`); detrás va el texto. Un
+  hueco sin `uPB1` está libre.
+- Errores: `?FILE NOT FOUND`, `?DISK FULL` (no queda hueco), `?DEVICE ERROR` (no hay tarjeta,
+  o no contesta), `?BAD FILE` (suma mala o línea demasiado larga), `?STRING TOO LONG`
+  (programa de más de 65.024 bytes), `?ILLEGAL QUANTITY` (nombre no válido).
+
+El código está en [sw/firmware/storage.s](../../sw/firmware/storage.s): los drivers de la
+flash (CS1 del SPI) y de la tarjeta (CS0, SD en modo SPI: SDHC/SDXC y SDSC), los huecos y las
+órdenes. SAVE escribe el listado por un gancho de salida de la consola (`p_putc`), así que no
+necesita búfer; LOAD mete cada línea por el mismo camino que una tecleada.
+
+## 8. Pruebas
 
 Prueba `basic` ([sim/basic_check.py](../../sim/basic_check.py)): el firmware en un modelo de la
 Xyloni en Python ([sim/xyloni_model.py](../../sim/xyloni_model.py): pantalla, teclado PS/2 con
-interrupciones, sonido, SPI y flash), que teclea y compara la pantalla: aritmética, PRINT,
+interrupciones, sonido, SPI, flash y tarjeta SD), que teclea y compara la pantalla: aritmética, PRINT,
 control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funciones, matrices,
 DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a
-varias), Esc y CONT, y pantalla, sonido y memoria. La prueba `firmware` lo arranca en el SoC en
+varias), Esc y CONT, pantalla, sonido y memoria, y ficheros (SAVE, LOAD, DIR y KILL en la
+flash y en la tarjeta, un programa largo comparado byte a byte, un reinicio que conserva los
+datos, un fichero corrompido y la tarjeta ausente). La prueba `firmware` lo arranca en el SoC en
 Verilog y teclea por PS/2.

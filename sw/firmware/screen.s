@@ -49,7 +49,10 @@ blank:  mov color, r1
         rts pc
 
 ; ------------------------------------------------------------- p_putc
-p_putc: mov r0, -(sp)
+p_putc: tst outhook              ; SAVE writes the listing to a file
+        beq 1$
+        jmp @outhook
+1$:     mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)

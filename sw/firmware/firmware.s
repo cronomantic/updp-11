@@ -173,6 +173,7 @@ edline_from:
         .include "bexpr.s"
         .include "bvar.s"
         .include "bio.s"
+        .include "storage.s"
 
 linbuf: .blkb 82.
 tokbuf: .blkb 84.
