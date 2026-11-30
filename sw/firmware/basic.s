@@ -275,6 +275,8 @@ error:  mov #STACK, sp
         clr errjmp
         jmp (r0)
 5$:     jsr pc, xm_off          ; page 5 back on its frame (xmem.s)
+        clr xdim
+        clr xpend
         jsr pc, pl_stop         ; the music stops
         clr tmpsp
         clr cont_line
@@ -685,6 +687,8 @@ clear_vars: mov txtend, r0
         mov r0, arytab
         mov r0, aryend
         mov #STRTOP, frestr
+        mov #RD_BLKS, rd_top    ; the big arrays go (xmem.s)
+        clr xpend
         clr tmpsp
         mov #txtbeg, datlin
         mov #txtbeg+4, datptr
@@ -775,6 +779,8 @@ s_return:
 s_for:  jsr pc, var_make        ; R0 = the variable
         tst etype
         bne 9$
+        cmp r0, #xwcell         ; not an element of a big array
+        beq 9$
         mov r0, r4
         mov #'=, r1
         jsr pc, expect_c
@@ -824,6 +830,8 @@ s_next: clr r4                  ; variable (0: that of the last FOR)
         jsr pc, var_make
         tst etype
         bne 9$
+        cmp r0, #xwcell
+        beq 9$
         mov r0, r4
 1$:     cmp sp, #STACK           ; find the frame
         bhis 8$
@@ -1052,6 +1060,7 @@ s_read: jsr pc, var_make
         jsr pc, val_num         ; integer (signed)
         bcs 7$
         mov r0, (r4)
+        jsr pc, xa_wback
         br  3$
 2$:     jsr pc, data_str        ; R0 = descriptor
         mov r4, r2
@@ -1112,7 +1121,13 @@ next_datum: mov datptr, r5
 8$:     jmp e_data
 
 ; DIM a(n[,m...])[, b$(...)...]
-s_dim:  jsr pc, skip_sp
+s_dim:  clr dimbk
+        jsr pc, skip_sp
+        cmp r0, #T_BANK         ; DIM BANK: in the extra memory (xmem.s)
+        bne s_dim1
+        inc r5
+        mov #1, dimbk
+s_dim1: jsr pc, skip_sp
         jsr pc, is_letter
         bcs 8$
         jsr pc, getname         ; vname
@@ -1121,14 +1136,26 @@ s_dim:  jsr pc, skip_sp
         bne 8$
         jsr pc, find_arr
         bcc 7$                  ; already exists
+        mov vname, -(sp)        ; the sizes may use other variables
+        mov vname+2, -(sp)
+        mov vname+4, -(sp)
+        mov vname+6, -(sp)
+        mov etype, -(sp)
         jsr pc, indices         ; R1 = how many; the values, in idx
+        mov (sp)+, etype
+        mov (sp)+, vname+6
+        mov (sp)+, vname+4
+        mov (sp)+, vname+2
+        mov (sp)+, vname
         mov #1, r2              ; DIM n: from 0 to n
+        mov dimbk, xdim         ; (not while the subscripts were evaluated)
         jsr pc, make_arr
+        clr xdim
         jsr pc, skip_sp
         cmp r0, #',
         bne 1$
         inc r5
-        br  s_dim
+        br  s_dim1
 1$:     jmp end_stmt
 7$:     jmp e_dim
 8$:     jmp e_syntax
@@ -1136,6 +1163,7 @@ s_dim:  jsr pc, skip_sp
 ; ----------------------------------------------------------------- data
 txtend: .word 0                 ; the 0 link at the end of the program
 vartab: .word 0
+dimbk:  .word 0                 ; 1: DIM BANK
 arytab: .word 0
 aryend: .word 0
 frestr: .word 0                 ; the lowest string

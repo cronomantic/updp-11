@@ -10,7 +10,7 @@ también en inglés.
 
 ```
 uPDP-11 BASIC
-39404 BYTES FREE
+38736 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -65,6 +65,7 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `FOR v = a TO b [STEP s]` ... `NEXT [v[,w]]` | bucle (se hace al menos una vez); un FOR de la misma variable sustituye al anterior |
 | `ON e GOTO n1, n2...`, `ON e GOSUB ...` | salta a la e-ésima (fuera de rango, sigue) |
 | `DIM a(n[,m...])` | crea matrices |
+| `DIM BANK a(n[,m...])` | crea matrices de enteros en la memoria extra (§6); BANK vale para todas las de ese DIM |
 | `DATA ...`, `READ v...`, `RESTORE [n]` | datos en el programa (números y cadenas, entre comillas o no) |
 | `PRINT ...` | `;` junta, `,` salta a la siguiente zona de 10 columnas, `TAB(n)` a la columna n, `SPC(n)` n espacios; un `;` o `,` al final no cambia de línea. Los números salen con un espacio delante (o el signo) y otro detrás |
 | `INPUT ["texto";] v[,w...]` | pide datos separados por comas (con `"texto",` no se escribe `? `); si no valen, "?REDO FROM START" |
@@ -117,7 +118,7 @@ duraciones se redondean a cuadros enteros (1/60 s) sin que el ritmo se desvíe.
 | `CHR$(n)`, `ASC(s$)` | carácter de código n; código del primero |
 | `STR$(n)`, `VAL(s$)` | número a cadena (como PRINT, sin el espacio de detrás); cadena a número (0 si no lo es) |
 | `HEX$(n)`, `OCT$(n)` | en hexadecimal y en octal (sin signo) |
-| `FRE(x)` | bytes libres (como mucho 32767); con una cadena, compacta antes las cadenas |
+| `FRE(x)` | bytes libres (como mucho 32767); con una cadena, compacta antes las cadenas; `FRE(-1)`, los KB libres de la memoria extra (§6) |
 | `TIME` | cuadros de la pantalla desde que se encendió (60 por segundo; da la vuelta) |
 | `POINT(x, y)` | 1 si el punto x, y (como en PLOT) está encendido, 0 si no |
 | `PLAY(n)` | entradas de la cola de PLAY que quedan por tocar (n no se usa); 0 cuando la música ha acabado |
@@ -145,13 +146,22 @@ Con `POKE` y `PEEK` en la pantalla: `DOKE 57344, &H1F41` pone una A blanca sobre
 la izquierda (57344 = `160000` octal).
 
 **Los otros 192 KB.** La placa tiene 248 KB de RAM; el BASIC usa los 56 KB primeros y el
-resto (físicas `160000`–`757777`) guarda el disco RAM (§7), desde abajo, y más adelante los
-arrays grandes, desde arriba. `BANK n` hace que PEEK, POKE, DEEK y DOKE trabajen en la
+resto (físicas `160000`–`757777`) guarda el disco RAM (§7), desde abajo, y las matrices
+grandes, desde arriba. `BANK n` hace que PEEK, POKE, DEEK y DOKE trabajen en la
 dirección física n × 64 KB + dirección (al estilo de DEF SEG): el banco 0 son los 64 KB
 primeros (sus 8 KB últimos, el marco 7, no son la pantalla sino el principio del disco RAM) y
 el banco 3 acaba con la página de E/S; `BANK` solo vuelve a la vista normal. BANK dura hasta
 que se cambia (también tras un error). El firmware llega a esa memoria poniendo un marco en la
 página 5 (`120000`–`137777`) un momento, con los registros de mapeo ([soc.md](soc.md) §4.2).
+
+**Matrices grandes.** `DIM BANK A(300,300)` pone los elementos de la matriz en la memoria
+extra, hasta los 192 KB enteros menos lo que ocupe el disco RAM: los 90.601 enteros del
+ejemplo ocupan 177 KB. Se usan como cualquier otra matriz; en la memoria del BASIC solo quedan
+el nombre y los tamaños. Solo pueden ser de enteros (una de cadenas da `?TYPE MISMATCH`), un
+elemento suyo no puede ser la variable de un FOR (`?TYPE MISMATCH`) y son algo más lentas que
+las normales. RUN, NEW y LOAD las liberan; `?OUT OF MEMORY` si no caben, y un SAVE en `RAM:`
+da `?DISK FULL` al llegar a ellas. `FRE(-1)` da los KB que quedan libres entre las dos cosas,
+lo mismo que `DIR "RAM:"`.
 
 ## 7. Ficheros
 
@@ -244,6 +254,6 @@ control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funcione
 DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a
 varias), Esc y CONT, pantalla, PLOT, sonido, PLAY y memoria, y ficheros (SAVE, LOAD, DIR y KILL en la
 flash y en la tarjeta; RAM: con KILL compactando, un reinicio, el disco lleno y una cadena
-rota; BANK; un programa largo comparado byte a byte, un reinicio que conserva los
+rota; BANK; DIM BANK; un programa largo comparado byte a byte, un reinicio que conserva los
 datos, un fichero corrompido y la tarjeta ausente). La prueba `firmware` lo arranca en el SoC en
 Verilog y teclea por PS/2.

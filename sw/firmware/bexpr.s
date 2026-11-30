@@ -813,8 +813,13 @@ f_fre:  inc r5
         jsr pc, expr
         jsr pc, rparen
         tst etype
-        beq 1$
-        jsr pc, tmp_free
+        bne 3$
+        cmp r0, #-1
+        bne 1$
+        jsr pc, xa_free         ; FRE(-1): KB free in the extra memory
+        asr r0
+        br  2$
+3$:     jsr pc, tmp_free
         jsr pc, collect
 1$:     mov frestr, r0
         sub aryend, r0

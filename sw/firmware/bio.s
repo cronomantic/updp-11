@@ -127,6 +127,7 @@ s_input:
         jsr pc, val_num
         bcs 7$
         mov r0, (r4)
+        jsr pc, xa_wback
         br  61$
 6$:     jsr pc, item_str
         mov r4, r2
@@ -161,6 +162,7 @@ s_get:  jsr pc, var_make
 1$:     tst etype
         bne 2$
         mov r0, (r2)
+        jsr pc, xa_wback
         jmp end_stmt
 2$:     clr r1
         tst r0

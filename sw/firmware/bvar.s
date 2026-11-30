@@ -143,7 +143,18 @@ arr_ref:
         clr r2                  ; not found: 11 per dimension
         jsr pc, make_arr
 1$:     mov r0, r4              ; the entry
-        cmp 10.(r4), r1
+        tst 10.(r4)
+        bpl 11$
+        mov 10.(r4), r0         ; a big array (DIM BANK, xmem.s)
+        bic #100000, r0
+        cmp r0, r1
+        bne 8$
+        jsr pc, xa_ref
+        mov (sp)+, r4
+        mov (sp)+, r3
+        mov (sp)+, r2
+        rts pc
+11$:    cmp 10.(r4), r1
         bne 8$
         mov r5, -(sp)           ; R5 is used as a pointer to the dimensions
         mov r4, r5
@@ -228,7 +239,10 @@ find_arr:
 ; Create the array vname with R1 dimensions: R2 = 1, with sizes idx+1 (DIM);
 ; R2 = 0, of 11. -> R0 = the entry (at the end of the arrays)
 make_arr:
-        mov r1, -(sp)
+        tst xdim                ; DIM BANK: in the extra memory (xmem.s)
+        beq 0$
+        jmp xa_make
+0$:     mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
         mov r4, -(sp)
@@ -499,6 +513,7 @@ s_let:  jsr pc, var_make
         tst etype
         bne 1$
         mov r0, (r2)
+        jsr pc, xa_wback
         jmp end_stmt
 1$:     jsr pc, assign_str
         jmp end_stmt

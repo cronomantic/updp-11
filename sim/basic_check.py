@@ -186,6 +186,13 @@ TESTS = {
     "ramdisk": (
         ["10 PRINT 1", "SAVE \"RAM:A\"", "20 PRINT 2", "SAVE \"ram:B\"", "DIR \"RAM:\""],
         None, lambda s: check_ramdisk(s)),
+    # DIM BANK: 301 x 301 integers (177 KB) in the extra memory; DIM with a
+    # variable size and a string array (DIM used to lose the name and the type).
+    "bigarray": (
+        ["10 DIM BANK A(300,300)", "20 A(299,300)=-7:A(0,1)=5", "30 INPUT A(5,5)",
+         "40 READ A(6,6)", "50 PRINT A(299,300);A(0,1);A(1,0);A(5,5)+A(6,6)",
+         "60 PRINT FRE(-1)", "70 DATA 99", "RUN", "42"],
+        None, lambda s: check_bigarray(s)),
     "files": (
         ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "NEW", "LIST",
          "LOAD \"test\"", "LIST", "RUN"],
@@ -316,9 +323,10 @@ def check_ramdisk(s):
     s2.lines('DIR "RAM:"')
     if s2.after("DIR")[1:3] != ['"B"                 22', "191 KB FREE"]:
         errors.append(f"after a reboot: {s2.after('DIR')}")
+    s2.lines('10 PRINT 3')                      # (a program line frees the big arrays)
     top = s2.sym["RD_TOP"]                      # only 3 blocks: B and a header
     s2.m.mem[top], s2.m.mem[top + 1] = 3, 0
-    s2.lines('10 PRINT 3', 'SAVE "RAM:C"', 'DIR "RAM:"')
+    s2.lines('SAVE "RAM:C"', 'DIR "RAM:"')
     if s2.after("SAVE")[1:2] != ["?DISK FULL"] or s2.after("DIR")[1:3] != [
             '"B"                 22', "0 KB FREE"]:
         errors.append(f"disk full: {s2.after('SAVE')}")
@@ -330,6 +338,33 @@ def check_ramdisk(s):
         errors.append(f"a broken chain: {s3.after('DIR')}")
     for e in errors:
         print(f"FAIL: basic ramdisk: {e}")
+    return not errors
+
+
+def check_bigarray(s):
+    """DIM BANK: elements in the extra memory, INPUT and READ into them, errors."""
+    f = s.rows()
+    errors = []
+    if "-7  5  0  141" not in f:
+        errors.append("the elements: " + repr([r for r in f if r.strip()]))
+    if " 15" not in f:                          # 384 - 354 blocks
+        errors.append("FRE(-1)")
+    a = 0o160000 + 30 * 512 + (299 * 301 + 300) * 2
+    if s.m.xmem[a] | s.m.xmem[a + 1] << 8 != 0xFFF9:
+        errors.append("A(299,300) is not in the extra memory")
+    s.lines("CLS", "FOR A(1,1)=1 TO 2", "DIM BANK B$(2)", "DIM BANK C(300,300)", "A(301,0)=1",
+            'N=20:DIM D(N),E$(N):D(20)=3:E$(20)="S":PRINT D(20);E$(20)')
+    f = s.rows()
+    after = s.after("FOR")
+    want = ["FOR A(1,1)=1 TO 2", "?TYPE MISMATCH", "READY.", "DIM BANK B$(2)",
+            "?TYPE MISMATCH", "READY.", "DIM BANK C(300,300)", "?OUT OF MEMORY", "READY.",
+            "A(301,0)=1", "?BAD SUBSCRIPT", "READY."]
+    if after[:len(want)] != want:
+        errors.append(f"errors: {after}")
+    if " 3 S" not in f:
+        errors.append("DIM D(N), E$(N)")
+    for e in errors:
+        print(f"FAIL: basic bigarray: {e}")
     return not errors
 
 

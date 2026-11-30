@@ -9,7 +9,7 @@ C64): numbered lines, English keywords and messages, and full-screen editing.
 
 ```
 uPDP-11 BASIC
-39404 BYTES FREE
+38736 BYTES FREE
 READY.
 10 FOR I=1 TO 10
 20 PRINT I;I*I
@@ -66,6 +66,7 @@ order.
 | `FOR v = a TO b [STEP s]` ... `NEXT [v[,w]]` | loop (runs at least once); a FOR on the same variable replaces the previous one |
 | `ON e GOTO n1, n2...`, `ON e GOSUB ...` | jumps to the e-th one (out of range, carries on) |
 | `DIM a(n[,m...])` | creates arrays |
+| `DIM BANK a(n[,m...])` | creates integer arrays in the extra memory (§6); BANK applies to every array of that DIM |
 | `DATA ...`, `READ v...`, `RESTORE [n]` | data in the program (numbers and strings, quoted or not) |
 | `PRINT ...` | `;` joins, `,` moves to the next 10-column zone, `TAB(n)` to column n, `SPC(n)` n spaces; a `;` or `,` at the end does not start a new line. Numbers are printed with a space in front (or the sign) and another one after |
 | `INPUT ["text";] v[,w...]` | asks for data separated by commas (with `"text",` no `? ` is written); if they are not valid, "?REDO FROM START" |
@@ -118,7 +119,7 @@ are rounded to whole frames (1/60 s) without the beat drifting.
 | `CHR$(n)`, `ASC(s$)` | character with code n; code of the first one |
 | `STR$(n)`, `VAL(s$)` | number to string (as PRINT, without the trailing space); string to number (0 if it is not one) |
 | `HEX$(n)`, `OCT$(n)` | in hexadecimal and in octal (unsigned) |
-| `FRE(x)` | free bytes (at most 32767); with a string, it compacts the strings first |
+| `FRE(x)` | free bytes (at most 32767); with a string, it compacts the strings first; `FRE(-1)`, the KB free in the extra memory (§6) |
 | `TIME` | screen frames since power-up (60 per second; wraps around) |
 | `POINT(x, y)` | 1 if the point x, y (as PLOT) is on, 0 if not |
 | `PLAY(n)` | entries of the PLAY queue still to play (n is ignored); 0 when the music has ended |
@@ -145,13 +146,22 @@ With `POKE` and `PEEK` on the screen: `DOKE 57344, &H1F41` puts a white A on blu
 left (57344 = `160000` octal).
 
 **The other 192 KB.** The board has 248 KB of RAM; the BASIC uses the first 56 KB and the
-rest (physical `160000`–`757777`) holds the RAM disk (§7), from the bottom, and later the big
+rest (physical `160000`–`757777`) holds the RAM disk (§7), from the bottom, and the big
 arrays, from the top. `BANK n` makes PEEK, POKE, DEEK and DOKE work on the physical address
 n × 64 KB + address (DEF SEG style): bank 0 is the first 64 KB (its last 8 KB, frame 7, are
 not the screen but the start of the RAM disk) and bank 3 ends with the I/O page; `BANK` alone
 goes back to the normal view. BANK lasts until it is changed (also after an error). The
 firmware reaches that memory by putting a frame on page 5 (`120000`–`137777`) for a moment,
 with the mapping registers ([soc.md](soc.md) §4.2).
+
+**Big arrays.** `DIM BANK A(300,300)` puts the elements of the array in the extra memory, up to
+the whole 192 KB less what the RAM disk holds: the 90,601 integers of the example take 177 KB.
+They are used like any other array; only the name and the sizes stay in the BASIC's memory.
+They are integer arrays only (a string one gives `?TYPE MISMATCH`), an element of theirs
+cannot be the variable of a FOR (`?TYPE MISMATCH`), and they are somewhat slower than the
+normal ones. RUN, NEW and LOAD free them; `?OUT OF MEMORY` if they do not fit, and a SAVE to
+`RAM:` gives `?DISK FULL` when it reaches them. `FRE(-1)` gives the KB still free between the
+two, the same as `DIR "RAM:"`.
 
 ## 7. Files
 
@@ -241,6 +251,6 @@ control flow (GOSUB, IF/ELSE, ON, nested FORs with negative STEP), strings and f
 arrays, DATA, INPUT, line editing and LIST, errors, garbage collection (with strings that
 survive several of them), Esc and CONT, screen, PLOT, sound, PLAY and memory, and files (SAVE, LOAD, DIR
 and KILL on the flash and the card; RAM: with KILL compacting, a reboot, a full disk and a
-broken chain; BANK; a long program compared byte by byte, a reboot keeping
+broken chain; BANK; DIM BANK; a long program compared byte by byte, a reboot keeping
 the media, a corrupted file and a missing card). The `firmware` test
 boots it on the Verilog SoC and types over PS/2.
