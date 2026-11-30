@@ -22,8 +22,8 @@ files on the PC.
 
 Safety: a device is only opened if the system says it is removable (and it
 is not the boot or the system disk); nothing is written to a target that does
-not look like ours (every header "uPB1" or empty) unless --force; format on a
-device asks for --yes.
+not look like ours (some header "uPB1", or every one empty) unless --force;
+format on a device asks for --yes.
 """
 import argparse
 import json
@@ -187,8 +187,10 @@ class Store:
         return self.t.read(self.at(k), 24)
 
     def scan(self):
-        """[(slot, name, length, sum)] of the used slots; ours: does it look like our format?"""
-        used, ours = [], True
+        """[(slot, name, length, sum)] of the used slots; ours: does it look like our format?
+        (a program in some slot, or every header empty: the firmware takes any slot without
+        "uPB1" as free, so on a card it used unformatted the rest keeps what it had)"""
+        used, foreign = [], False
         for k in range(self.slots):
             h = self.t.read(self.at(k), 24 if self.quick else HDR)
             if h[:4] == MAGIC:
@@ -196,8 +198,8 @@ class Store:
                 used.append((k, name, int.from_bytes(h[20:22], "little"),
                              int.from_bytes(h[22:24], "little")))
             elif any(b != self.empty for b in h):
-                ours = False
-        return used, ours
+                foreign = True
+        return used, bool(used) or not foreign
 
     def find(self, name):
         return next((u for u in self.scan()[0] if u[1] == name), None)
@@ -285,8 +287,8 @@ def main(argv=None):
             s = Store(t, layout)
             used, ours = s.scan()
             if write and not ours and not o.force and o.command != "format":
-                raise CardError("this does not look like a card of ours (some slot header is "
-                                "neither a program nor empty): format it, or --force")
+                raise CardError("this does not look like a card of ours (no program, and some "
+                                "slot header is not empty): format it, or --force")
             if o.command == "dir":
                 for k, name, length, _ in used:
                     print(f'"{name}"'.ljust(20) + f"{length:6}   slot {k}")

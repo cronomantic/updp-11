@@ -534,6 +534,31 @@ def set_sdcard(d):
         print(f"ERROR sdcard: got back {got!r}, expected {want!r}")
         return False
     print("ok  sdcard: tools/sdcard.py <-> the firmware on the same card (put, LOAD, SAVE, get)")
+    return sdcard_safety(sd)
+
+
+def sdcard_safety(sd):
+    """tools/sdcard.py writes only on a card of ours: one with a program, or with every
+    header empty. A foreign card (data in a header, no program) needs --force; a card
+    the firmware saved to without formatting (programs, and old data elsewhere) does not."""
+    import sdcard
+    img, src = os.path.join(sd, "foreign.img"), os.path.join(sd, "hola.bas")
+    if os.path.exists(img):
+        os.remove(img)
+    sdcard.main(["create", img, "8"])
+    with open(img, "r+b") as f:                     # old data (a FAT...) in slot 5
+        f.seek(5 * sdcard.SLOT)
+        f.write(bytes([0xEB, 0x58, 0x90]) + b"MSDOS5.0")
+    steps = (([img, "put", src, "A"], 1, "a foreign card"),
+             ([img, "put", src, "A", "--force"], 0, "--force"),
+             ([img, "put", src, "B"], 0, "a card with a program and old data"),
+             ([img, "dir"], 0, "dir"))
+    for argv, want, what in steps:
+        got = sdcard.main(argv)
+        if bool(got) != bool(want):
+            print(f"ERROR sdcard: {what}: returned {got}, expected {want}")
+            return False
+    print("ok  sdcard: writes only on a card of ours (a foreign one needs --force)")
     return True
 
 

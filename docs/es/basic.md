@@ -240,8 +240,11 @@ python tools/sdcard.py create tarjeta.img                   una imagen nueva de 
 ```
 
 Solo abre un disco que el sistema da por extraíble (y que no es el de arranque ni el del
-sistema), y no escribe nada en una tarjeta que no parezca nuestra (cada cabecera de hueco, un
-programa o vacía) salvo que se formatee antes o con `--force`. Si Windows mantiene montado un
+sistema), y no escribe nada en una tarjeta que no parezca nuestra (un programa en algún
+hueco, o todas las cabeceras vacías) salvo que se formatee antes o con `--force`. Una tarjeta
+en la que el firmware ha guardado sin formatearla cuenta como nuestra: los huecos sin
+programa conservan lo que la tarjeta tenía antes, y el firmware y la herramienta los dan por
+libres. Si Windows mantiene montado un
 volumen de la tarjeta (un FAT de fábrica), bórralo antes con `diskpart` (`select disk N`,
 `clean`). En Linux la tarjeta es `/dev/sdX`.
 

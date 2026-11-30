@@ -237,8 +237,10 @@ python tools/sdcard.py create card.img                      a new card image (32
 ```
 
 It only opens a disk the system calls removable (and not the boot or the system disk), and
-it writes nothing on a card that does not look like ours (every slot header a program or
-empty) unless it is formatted first or with `--force`. If Windows keeps a volume of the card
+it writes nothing on a card that does not look like ours (a program in some slot, or every
+slot header empty) unless it is formatted first or with `--force`. A card the firmware has
+saved to without formatting counts as ours: the slots without a program keep what the card
+had before, and the firmware and the tool take them as free. If Windows keeps a volume of the card
 mounted (a FAT from the factory), clear it first with `diskpart` (`select disk N`, `clean`).
 On Linux the card is `/dev/sdX`.
 
