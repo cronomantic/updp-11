@@ -26,8 +26,19 @@
 ;   - the vertical sync event: with OSBYTE 14,4, the routine in EVNTV ($220)
 ;     is called at every frame with A = 4;
 ;   - the hardware: system VIA IFR ($FE4D) bit 1 (CA1, the vertical sync,
-;     cleared by writing it), and the keyboard: the key number written at
-;     $FE4F (or $FE41) reads back with bit 7 = pressed. Others read $FF.
+;     cleared by writing it) and IER ($FE4E), and the keyboard: the key number
+;     written at $FE4F (or $FE41) reads back with bit 7 = pressed. The user
+;     VIA timers ($FE64-$FE69, ACR $FE6B, IFR $FE6D, IER $FE6E): T1 with the
+;     Xyloni's timer (2.56 us steps), once or free running; T2 once, seen at
+;     every frame. Others read $FF;
+;   - interrupts: when an enabled VIA flag is up and I is clear, the 6502 IRQ
+;     as the MOS: A in $FC, the program's IRQ1V ($204); back with RTI or on
+;     through the old vector (IRQ2V, then LDA $FC: RTI);
+;   - BRK as the MOS: $FD/$FE point at the error number, then BRKV ($202);
+;     without a routine there, the message is written and the program ends;
+;   - OSBYTE also 4, 121, 122, 128 (ADVAL), 130-133 (memory: HIMEM $7C00),
+;     and from 166 on, the OS variables (new = (old AND Y) EOR X); OSCLI runs
+;     *FX a,x,y.
 ; The keys come from the firmware's keyboard driver (sw/firmware/keyboard.s):
 ; the characters for OSRDCH and INKEY, and every key up or down (kb_hook) by
 ; position for the negative INKEY and the VIA. Uses B6, hwv6, s6 and the
@@ -40,6 +51,11 @@ B_ESC  = 0xFF                   ; the escape flag (bit 7)
 B_EVNTV = 0x220                 ; the event vector
 B_CURX = 0x318                  ; the text cursor
 B_CURY = 0x319
+B_FC   = 0xFC                   ; A during an interrupt
+B_ERR  = 0xFD                   ; the address of the last error (BRK)
+B_BRKV = 0x202                  ; vectors
+B_IRQ1V = 0x204
+B_IRQ2V = 0x206
 B_ROW0 = 2                      ; first VGA row of the screen
 B_FLASH = 32.                   ; frames of each flash phase
 
@@ -72,6 +88,21 @@ sup_init:
         clrb @#B6+B_ESC
         movb #377, @#B6+B_EVNTV         ; no event routine
         movb #377, @#B6+B_EVNTV+1
+        movb #376, @#B6+B_IRQ1V         ; the MOS's own (sup_jmpx knows them)
+        movb #377, @#B6+B_IRQ1V+1
+        movb #375, @#B6+B_IRQ2V
+        movb #377, @#B6+B_IRQ2V+1
+        movb #374, @#B6+B_BRKV
+        movb #377, @#B6+B_BRKV+1
+        mov #b_tim, @#VEC_TIM0
+        mov #340, @#VEC_TIM0+2
+        clr @#TIM0_CSR
+        clr b_ifr
+        clr b_ier
+        clr b_uifr
+        clr b_uier
+        clr b_uacr
+        clr b_ut2
         clr b_ev4
         clr b_vq
         clr b_sndf
@@ -87,17 +118,96 @@ sup_exit:
 1$:     wait
         br  1$
 
-; JMP (ind) to an address with no translated code (R5): the event vector's
-; own value is an RTS
+; JMP (ind) to an address with no translated code (R5): the MOS's own values
+; of the vectors: EVNTV an RTS, IRQ1V on to IRQ2V, IRQ2V the end of the IRQ
 sup_jmpx:
         cmp r5, #177777
         bne 1$
         jmp rts6
-1$:     halt                            ; *** a JMP to an address with no code (R5)
+1$:     cmp r5, #177776
+        bne 2$
+        cmpb @#B6+B_IRQ2V, #375
+        bne 11$
+        cmpb @#B6+B_IRQ2V+1, #377
+        beq b_irqret
+11$:    clr r5
+        bisb @#B6+B_IRQ2V+1, r5
+        swab r5
+        bisb @#B6+B_IRQ2V, r5
+        jmp jmpi6
+2$:     cmp r5, #177775
+        beq b_irqret
+        halt                            ; *** a JMP to an address with no code (R5)
+
+b_irqret:
+        clr r0                          ; LDA $FC: RTI
+        bisb @#B6+B_FC, r0
+        jmp rti6
+
+; The 6502 IRQ, if an enabled VIA flag is up and I is clear: the return and P
+; on the 6502 stack, A in $FC, I set, and the program's IRQ1V. (From the
+; interrupts, with the registers saved; b_a is A.)
+b_irq:  tst i6
+        bne 9$
+        mov b_ier, r5                   ; (IFR and IER) of both VIAs
+        com r5
+        mov b_ifr, -(sp)
+        bic r5, (sp)
+        mov b_uier, r5
+        com r5
+        mov b_uifr, -(sp)
+        bic r5, (sp)
+        bis (sp)+, (sp)
+        bit #177, (sp)+
+        beq 9$
+        cmpb @#B6+B_IRQ1V, #376         ; nobody there
+        bne 1$
+        cmpb @#B6+B_IRQ1V+1, #377
+        beq 9$
+1$:     mov #8$, r5
+        swab r5
+        movb r5, @s6
+        dec s6
+        swab r5
+        movb r5, @s6
+        dec s6
+        jsr pc, php6
+        mov #4, i6
+        movb b_a, @#B6+B_FC
+        clr r5
+        bisb @#B6+B_IRQ1V+1, r5
+        swab r5
+        bisb @#B6+B_IRQ1V, r5
+        jmp jmpi6
+8$:                                     ; (its RTI)
+9$:     rts pc
+
+; The Xyloni's timer: the user VIA's T1 has run out
+b_tim:  bic #200, @#TIM0_CSR
+        mov r0, -(sp)
+        mov r1, -(sp)
+        mov r2, -(sp)
+        mov r3, -(sp)
+        mov r4, -(sp)
+        mov r5, -(sp)
+        mov r0, b_a
+        bis #100, b_uifr                ; T1
+        bit #100, b_uacr                ; once: it stops
+        bne 1$
+        bic #1, @#TIM0_CSR
+1$:     jsr pc, b_irq
+        mov (sp)+, r5
+        mov (sp)+, r4
+        mov (sp)+, r3
+        mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
+        rti
 
 ; ------------------------------------------------------------------- VBL
 sup_vbl:
         bic #VGA_VBL, @#VGA_CSR
+        mov r0, b_a
         mov r0, -(sp)
         mov r1, -(sp)
         mov r2, -(sp)
@@ -119,8 +229,14 @@ sup_vbl:
         bne 2$
         clr @#SOUND_VOL
 2$:     tst kb_break                    ; Escape
-        beq 3$
+        beq 21$
         bisb #200, @#B6+B_ESC
+21$:    tst b_ut2                       ; the user VIA's T2, once
+        beq 22$
+        dec b_ut2
+        bne 22$
+        bis #40, b_uifr
+22$:    jsr pc, b_irq                   ; (the registers are still the program's)
 3$:     inc b_ftick                     ; the flash phase
         clr b_fnew
         cmp b_ftick, #B_FLASH
@@ -610,10 +726,95 @@ sys_osbyte:
         mov #1, b_ev4
         rts pc
 81$:    cmp r0, #15
-        bne 9$
+        bne 82$
         cmp r1, #4
         bne 9$
         clr b_ev4
+        rts pc
+82$:    jmp b_osbyte2
+9$:     rts pc
+
+; More OSBYTE calls
+b_osbyte2:
+        cmp r0, #4                      ; 4: cursor keys (kept, X = the old one)
+        bne 1$
+        mov b_curkey, r5
+        mov r1, b_curkey
+        mov r5, r1
+        rts pc
+1$:     cmp r0, #200                    ; 128: ADVAL (X = 255: keys waiting)
+        bne 2$
+        cmp r1, #377
+        bne 11$
+        mov kb_tail, r1
+        sub kb_head, r1
+        bic #177760, r1
+        clr r2
+        rts pc
+11$:    clr r1
+        clr r2
+        rts pc
+2$:     cmp r0, #202                    ; 130: high order address
+        bne 3$
+        mov #377, r1
+        mov #377, r2
+        rts pc
+3$:     cmp r0, #203                    ; 131: OSHWM ($0E00)
+        bne 4$
+        clr r1
+        mov #16, r2
+        rts pc
+4$:     cmp r0, #204                    ; 132: HIMEM (mode 7: $7C00)
+        bne 5$
+        clr r1
+        mov #174, r2
+        rts pc
+5$:     cmp r0, #205                    ; 133: HIMEM of mode X
+        bne 6$
+        mov r1, r5
+        bic #177770, r5
+        movb b_himem(r5), r2
+        bic #177400, r2
+        clr r1
+        rts pc
+6$:     cmp r0, #171                    ; 121: keyboard scan from X
+        beq 61$
+        cmp r0, #172                    ; 122: from 16
+        bne 7$
+        mov #20, r1
+61$:    bit #200, r1                    ; X >= 128: is key X - 128 down?
+        beq 62$
+        mov r1, r5
+        bic #177600, r5
+        tstb b_keys(r5)
+        beq 63$
+        rts pc                          ; (X as it is: bit 7 set)
+63$:    bic #200, r1
+        rts pc
+62$:    mov r1, r5                      ; the first key down from X
+65$:    cmp r5, #128.
+        bhis 66$
+        tstb b_keys(r5)
+        bne 67$
+        inc r5
+        br  65$
+66$:    mov #377, r5
+67$:    mov r5, r1
+        rts pc
+7$:     cmp r0, #246                    ; from 166: OS variables
+        blo 9$
+        mov r0, r5
+        clr -(sp)
+        bisb b_osvar(r5), (sp)          ; the old value
+        mov r2, -(sp)                   ; new = (old AND Y) EOR X
+        com (sp)
+        mov 2(sp), r2
+        bic (sp)+, r2
+        xor r1, r2
+        movb r2, b_osvar(r5)
+        mov (sp)+, r1                   ; X = the old one, Y = the next one
+        clr r2
+        bisb b_osvar+1(r5), r2
 9$:     rts pc
 
 ; INKEY: Y = 255, X negative: X = Y = 255 if that key is down, else 0;
@@ -774,13 +975,137 @@ b_sound:
 9$:     mov (sp)+, r0
         rts pc
 
-; OSCLI: commands are not run here
+; OSCLI: the command at X + 256 Y (up to a CR): *FX a,x,y runs OSBYTE; the
+; others do nothing
 sys_oscli:
+        mov r0, -(sp)
+        mov r1, -(sp)
+        mov r2, -(sp)
+        mov r2, r5
+        swab r5
+        bisb r1, r5
+        add #B6, r5
+1$:     cmpb (r5), #40                  ; spaces and *
+        beq 2$
+        cmpb (r5), #'*
+        bne 3$
+2$:     inc r5
+        br  1$
+3$:     movb (r5)+, r0
+        bic #40, r0
+        cmp r0, #'F
+        bne 9$
+        movb (r5)+, r0
+        bic #40, r0
+        cmp r0, #'X
+        bne 9$
+        jsr pc, b_num
+        mov r1, r0
+        jsr pc, b_num
+        mov r1, -(sp)
+        jsr pc, b_num
+        mov r1, r2
+        mov (sp)+, r1
+        jsr pc, sys_osbyte
+9$:     mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
         rts pc
+
+; A number of a command at R5 (after spaces and commas; &hex or decimal) -> R1
+; (0 if there is none)
+b_num:  mov r4, -(sp)
+        clr r1
+1$:     cmpb (r5), #40
+        beq 2$
+        cmpb (r5), #',
+        bne 3$
+2$:     inc r5
+        br  1$
+3$:     cmpb (r5), #'&
+        beq 6$
+4$:     movb (r5), r4                   ; decimal
+        sub #'0, r4
+        cmp r4, #9.
+        bhi 9$
+        mul #10., r1
+        add r4, r1
+        inc r5
+        br  4$
+6$:     inc r5                          ; hexadecimal
+7$:     movb (r5), r4
+        bic #40, r4                     ; (letters in upper case; digits lose 40)
+        cmp r4, #'A
+        blo 71$
+        cmp r4, #'F
+        bhi 9$
+        sub #'A-10., r4
+        br  72$
+71$:    movb (r5), r4
+        sub #'0, r4
+        cmp r4, #9.
+        bhi 9$
+72$:    asl r1
+        asl r1
+        asl r1
+        asl r1
+        add r4, r1
+        inc r5
+        br  7$
+9$:     mov (sp)+, r4
+        rts pc
+
+; BRK: R5 = the address of its error number. As the MOS: $FD/$FE point at it,
+; and the program's BRKV is entered as from an interrupt; with none, the
+; message is written and the program ends
+sys_brk:
+        tst (sp)+                       ; (it does not come back)
+        movb r5, @#B6+B_ERR
+        swab r5
+        movb r5, @#B6+B_ERR+1
+        swab r5
+        cmpb @#B6+B_BRKV, #374
+        bne 1$
+        cmpb @#B6+B_BRKV+1, #377
+        beq 5$
+1$:     mov #sup_exit, r5               ; (if it returns: the end)
+        swab r5
+        movb r5, @s6
+        dec s6
+        swab r5
+        movb r5, @s6
+        dec s6
+        jsr pc, php6
+        mov #4, i6
+        movb r0, @#B6+B_FC
+        clr r5
+        bisb @#B6+B_BRKV+1, r5
+        swab r5
+        bisb @#B6+B_BRKV, r5
+        jmp jmpi6
+5$:     mov r5, r1                      ; the message after the number
+        add #B6+1, r1
+        jsr pc, sys_osnewl
+6$:     movb (r1)+, r0
+        beq 7$
+        jsr pc, sys_oswrch
+        br  6$
+7$:     jsr pc, sys_osnewl
+        jmp sup_exit
 
 ; ------------------------------------------------------------- hardware
 ; hwrd6: the byte at the 6502 address R5 -> R5
-hwrd6:  cmp r5, #0xFE4D                 ; system VIA IFR
+hwrd6:  cmp r5, #0xFE60                 ; the user VIA
+        blo 10$
+        cmp r5, #0xFE6F
+        bhi 10$
+        jmp b_uvrd
+10$:    cmp r5, #0xFE4E                 ; system VIA IER
+        bne 11$
+        mov b_ier, r5
+        bis #200, r5
+        rts pc
+11$:    cmp r5, #0xFE4D                 ; system VIA IFR
         bne 2$
         mov b_ifr, r5
         beq 1$
@@ -799,7 +1124,18 @@ hwrd6:  cmp r5, #0xFE4D                 ; system VIA IFR
         rts pc
 
 ; hwwr6: the byte hwv6 at the 6502 address R5
-hwwr6:  cmp r5, #0xFE4D                 ; IFR: a 1 clears that flag
+hwwr6:  cmp r5, #0xFE60                 ; the user VIA
+        blo 10$
+        cmp r5, #0xFE6F
+        bhi 10$
+        jmp b_uvwr
+10$:    cmp r5, #0xFE4E                 ; system VIA IER: bit 7 sets or clears
+        bne 11$
+        mov b_ier, r5
+        jsr pc, b_setier
+        mov r5, b_ier
+        rts pc
+11$:    cmp r5, #0xFE4D                 ; IFR: a 1 clears that flag
         bne 1$
         mov hwv6, r5
         bic #177600, r5
@@ -811,6 +1147,186 @@ hwwr6:  cmp r5, #0xFE4D                 ; IFR: a 1 clears that flag
         bne 9$
 2$:     movb hwv6, b_kn
         bic #177600, b_kn
+9$:     rts pc
+
+; An IER write (the byte in hwv6: bit 7 sets the others, or clears them) on
+; the IER in R5 -> R5
+b_setier:
+        mov r4, -(sp)
+        mov hwv6, r4
+        bic #177600, r4
+        bitb #200, hwv6
+        beq 1$
+        bis r4, r5
+        br  2$
+1$:     bic r4, r5
+2$:     mov (sp)+, r4
+        rts pc
+
+; The user VIA: read the register at R5 ($FE60-$FE6F) -> R5
+b_uvrd: bic #177760, r5
+        cmp r5, #4                      ; T1 counter, low (clears T1's flag)
+        bne 1$
+        bic #100, b_uifr
+        jsr pc, b_t1now
+        bic #177400, r5
+        rts pc
+1$:     cmp r5, #5                      ; T1 counter, high
+        bne 2$
+        jsr pc, b_t1now
+        swab r5
+        bic #177400, r5
+        rts pc
+2$:     cmp r5, #6                      ; T1 latch
+        bne 3$
+        movb b_ut1l, r5
+        bic #177400, r5
+        rts pc
+3$:     cmp r5, #7
+        bne 4$
+        movb b_ut1l+1, r5
+        bic #177400, r5
+        rts pc
+4$:     cmp r5, #10                     ; T2 counter (rough: by frames)
+        bne 5$
+        bic #40, b_uifr
+        clr r5
+        rts pc
+5$:     cmp r5, #11
+        bne 6$
+        mov b_ut2, r5
+        asl r5
+        asl r5
+        asl r5
+        asl r5
+        asl r5
+        asl r5
+        bic #177400, r5
+        rts pc
+6$:     cmp r5, #13                     ; ACR
+        bne 7$
+        mov b_uacr, r5
+        rts pc
+7$:     cmp r5, #15                     ; IFR
+        bne 8$
+        mov b_uier, r5
+        com r5
+        mov b_uifr, -(sp)
+        bic r5, (sp)
+        mov b_uifr, r5
+        bit #177, (sp)+
+        beq 71$
+        bis #200, r5
+71$:    rts pc
+8$:     cmp r5, #16                     ; IER
+        bne 9$
+        mov b_uier, r5
+        bis #200, r5
+        rts pc
+9$:     mov #377, r5
+        rts pc
+
+; T1's count in microseconds (from the timer: 2.56 us a step) -> R5
+b_t1now:
+        mov @#TIM0_CTR, r5
+        mov r5, -(sp)
+        asl r5                          ; about 2.56: x 2 + / 2 + / 16
+        asr (sp)
+        add (sp), r5
+        asr (sp)
+        asr (sp)
+        asr (sp)
+        add (sp)+, r5
+        rts pc
+
+; The user VIA: write hwv6 at register R5 ($FE60-$FE6F)
+b_uvwr: bic #177760, r5
+        cmp r5, #4                      ; T1 latch, low
+        beq 1$
+        cmp r5, #6
+        bne 2$
+1$:     movb hwv6, b_ut1l
+        rts pc
+2$:     cmp r5, #7                      ; T1 latch, high
+        bne 3$
+        movb hwv6, b_ut1l+1
+        bic #100, b_uifr
+        rts pc
+3$:     cmp r5, #5                      ; T1 counter, high: it starts
+        bne 4$
+        movb hwv6, b_ut1l+1
+        bic #100, b_uifr
+        mov r4, -(sp)
+        mov b_ut1l, r5                  ; steps of 2.56 us: (latch + 2) x 25 / 64
+        add #2, r5
+        clc
+        ror r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5                          ; / 64
+        mov r5, r4
+        asl r5                          ; x 25 = x 16 + x 8 + x 1
+        asl r5
+        asl r5
+        add r5, r4
+        asl r5
+        add r5, r4
+        bne 31$
+        inc r4
+31$:    mov r4, @#TIM0_CSB
+        mov #111, r5                    ; RUN, IE, prescaler 64
+        bit #100, b_uacr
+        beq 32$
+        bis #2, r5                      ; free running: REP
+32$:    clr @#TIM0_CSR
+        mov r5, @#TIM0_CSR
+        mov (sp)+, r4
+        rts pc
+4$:     cmp r5, #10                     ; T2 latch, low
+        bne 5$
+        movb hwv6, b_ut2l
+        rts pc
+5$:     cmp r5, #11                     ; T2 counter, high: once, in frames
+        bne 6$
+        movb hwv6, b_ut2l+1
+        bic #40, b_uifr
+        mov b_ut2l, r5
+        clc
+        ror r5                          ; / 16384, + 1
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        asr r5
+        inc r5
+        mov r5, b_ut2
+        rts pc
+6$:     cmp r5, #13                     ; ACR
+        bne 7$
+        movb hwv6, b_uacr
+        bic #177400, b_uacr
+        rts pc
+7$:     cmp r5, #15                     ; IFR: a 1 clears that flag
+        bne 8$
+        mov hwv6, r5
+        bic #177600, r5
+        bic r5, b_uifr
+        rts pc
+8$:     cmp r5, #16                     ; IER
+        bne 9$
+        mov b_uier, r5
+        jsr pc, b_setier
+        mov r5, b_uier
 9$:     rts pc
 
 ; The cursor routines the keyboard driver refers to (not used here)
@@ -829,6 +1345,18 @@ b_sndf: .word 0                         ; frames of SOUND left (0: no end)
 b_ifr:  .word 0                         ; system VIA flags (bit 1: vertical sync)
 b_kn:   .word 0                         ; the key number at the VIA
 b_ev4:  .word 0                         ; the vertical sync event is on
+b_a:    .word 0                         ; A when the interrupt came
+b_ier:  .word 0                         ; system VIA IER
+b_uifr: .word 0                         ; user VIA: IFR, IER, ACR
+b_uier: .word 0
+b_uacr: .word 0
+b_ut1l: .word 0                         ; T1 latch
+b_ut2l: .word 0                         ; T2 latch
+b_ut2:  .word 0                         ; frames of T2 left
+b_curkey: .word 0                       ; OSBYTE 4
+b_himem: .byte 60, 60, 60, 100, 130, 130, 140, 174      ; OSBYTE 133: HIMEM high byte
+b_osvar: .blkb 257.                     ; OSBYTE 166-255
+        .even
 b_vq:   .word 0                         ; bytes still owed to a VDU command
 b_vi:   .word 0                         ; where the next one goes
 b_vcmd: .word 0                         ; its routine

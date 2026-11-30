@@ -820,6 +820,69 @@ SAVE "E", start, P%
 """
 
 
+BBC_IRQ_SRC = r"""
+\ the user VIA timers and IRQ1V, *FX, OSBYTE 4 and 132, BRK and BRKV
+osbyte = &FFF4 : oscli = &FFF7
+irq1v = &204 : brkv = &202
+ORG &1900
+.start
+    SEI
+    LDA irq1v : STA old : LDA irq1v+1 : STA old+1
+    LDA #LO(irq) : STA irq1v : LDA #HI(irq) : STA irq1v+1
+    CLI
+    LDA #&40 : STA &FE6B                       \ T1 free running
+    LDA #LO(10000) : STA &FE64 : LDA #HI(10000) : STA &FE65
+    LDA #&C0 : STA &FE6E                       \ T1's interrupt on
+.w  LDA count : CMP #10 : BCC w
+    LDA #&40 : STA &FE6E                       \ and off
+    LDA #LO(30000) : STA &FE68 : LDA #HI(30000) : STA &FE69
+.t2 LDA &FE6D : AND #&20 : BEQ t2              \ T2, once
+    LDA #1 : STA &71
+    LDX #LO(fx) : LDY #HI(fx) : JSR oscli      \ *FX 4,1
+    LDA #4 : LDX #0 : LDY #0 : JSR osbyte : STX &72
+    LDA #132 : JSR osbyte : STY &73            \ HIMEM
+    LDA #LO(brk) : STA brkv : LDA #HI(brk) : STA brkv+1
+    BRK : EQUB 42 : EQUS "Oops" : EQUB 0
+.brk LDY #0 : LDA (&FD),Y : STA &74
+    LDX #&FD : TXS : RTS                       \ the stack as at the start: back
+.irq LDA &FE64 : INC count : LDA &FC : RTI
+.count EQUB 0
+.old EQUW 0
+.fx EQUS "*FX 4,1", 13
+SAVE "T2", start, P%
+"""
+
+BBC_BRK_SRC = r"""
+\ BRK with nobody in BRKV: the message, and the end
+ORG &1900
+.start
+    BRK : EQUB 1 : EQUS "No room" : EQUB 0
+SAVE "B", start, P%
+"""
+
+
+def check_support_bbc_irq():
+    """The user VIA's T1 (the Xyloni's timer) and T2 with IRQ1V, *FX in OSCLI,
+    OSBYTE 4 and 132, BRK through BRKV and without it."""
+    errs = []
+    m, sym, sym6 = run_pet(BBC_IRQ_SRC, platform="bbc", dialect="beebasm",
+                           steps=(600000, 600000))
+    got = [m.mem[0x6000 + a] for a in (0x71, 0x72, 0x73, 0x74)]
+    if m.mem[0x6000 + sym6["count"]] < 10:
+        errs.append(f"T1 interrupts: {m.mem[0x6000 + sym6['count']]}")
+    if got != [1, 1, 0x7C, 42]:
+        errs.append(f"T2, *FX 4,1, HIMEM, BRK: {[hex(x) for x in got]}")
+    if not ends_in_exit(m, sym):
+        errs.append("the program does not end in sup_exit")
+    m, sym, _ = run_pet(BBC_BRK_SRC, platform="bbc", dialect="beebasm")
+    row = "".join(chr(c & 0x7F) for c in m.screen()[3][:7])
+    if row != "No room":
+        errs.append(f"BRK without BRKV: {row!r}")
+    if not ends_in_exit(m, sym):
+        errs.append("BRK without BRKV does not end in sup_exit")
+    return errs
+
+
 def check_support_bbc():
     """--support for the BBC on the Xyloni model: mode 7, OSWRCH, INKEY, SOUND,
     the vertical sync event and the system VIA."""
@@ -929,6 +992,9 @@ def check(seed=1, nrandom=40):
         ok = False
     for e in check_support_bbc():
         print(f"FAIL: conv6502 support bbc: {e}")
+        ok = False
+    for e in check_support_bbc_irq():
+        print(f"FAIL: conv6502 support bbc irq: {e}")
         ok = False
     for e in check_selfmod():
         print(f"FAIL: conv6502 selfmod: {e}")

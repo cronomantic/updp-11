@@ -11,6 +11,8 @@ level, and runs the same binary as the board.
   - SPI: instant transfers; CS1 goes to a modelled W25Q128 flash
     (9F, 05, 06, 04, 03, 02, 20, D8, AB, B9), 16 MB
   - GPIO: IN = btn
+  - timer TIM0 (CSR, CSB, CTR; prescaler, REP, DONE, IE: vector 304, BR6), at
+    CYCLES clock cycles per instruction
   - mapping registers (KISAR0-7, SR0) and the 248 KB of RAM: what is above
     the first 56 KB is in xmem; the frame of the I/O page (7600) is the
     160000-177777 window
@@ -38,6 +40,8 @@ KISAR = 0o172340
 SR0 = 0o177572
 VEC_KBD = 0o320
 VEC_VGA = 0o314
+TIM0 = 0o176010
+VEC_TIM0 = 0o304
 
 
 class Flash:
@@ -222,6 +226,10 @@ class Xyloni(pdp11_isa.CPU):
         self.spi_div = 255
         self.btn = 0
         self.steps = 0
+        self.t_csr = 0                  # timer TIM0
+        self.t_csb = 0
+        self.t_ctr = 0
+        self.t_pre = 0                  # cycles left of the prescaler step
         self.kisar = [0] * 8
         self.sr0 = 0
         self.xmem = bytearray(256 * 1024)  # physical memory above 160000
@@ -260,6 +268,12 @@ class Xyloni(pdp11_isa.CPU):
             return self.sr0
         if a == GPIO0 + 6:
             return self.btn
+        if a == TIM0:
+            return self.t_csr
+        if a == TIM0 + 2:
+            return self.t_csb
+        if a == TIM0 + 4:
+            return self.t_ctr
         if GPIO0 <= a < GPIO0 + 0o100:
             return 0
         return None
@@ -318,6 +332,16 @@ class Xyloni(pdp11_isa.CPU):
             return True
         if a == SR0:
             self.sr0 = v & 1
+            return True
+        if a == TIM0:
+            if v & 1 and not self.t_csr & 1:      # RUN: load the count
+                self.t_ctr = self.t_csb
+                self.t_pre = 0
+            self.t_csr = (v & 0o77577) | (self.t_csr & 0o100200 & v)
+            return True
+        if a == TIM0 + 2:
+            self.t_csb = v
+            self.t_ctr = v
             return True
         if GPIO0 <= a < GPIO0 + 0o100:
             return True
@@ -394,8 +418,29 @@ class Xyloni(pdp11_isa.CPU):
     def type_keys(self, data):
         self.kq.extend(data)
 
+    CYCLES = 21                         # 25 MHz clock cycles per instruction (about)
+    PRESCALE = (1, 8, 64, 1024)
+
+    def timer(self):
+        if not self.t_csr & 1:
+            return
+        self.t_pre -= self.CYCLES
+        while self.t_pre <= 0 and self.t_csr & 1:
+            self.t_pre += self.PRESCALE[(self.t_csr >> 2) & 3]
+            self.t_ctr = (self.t_ctr - 1) & 0xFFFF
+            if self.t_ctr == 0:
+                if self.t_csr & 0o200:
+                    self.t_csr |= 0o100000          # OVF
+                self.t_csr |= 0o200                 # DONE
+                self.t_csr ^= 0o40                  # OUT
+                if self.t_csr & 2:
+                    self.t_ctr = self.t_csb or 0x10000
+                else:
+                    self.t_csr &= ~1
+
     def tick(self):
         self.steps += 1
+        self.timer()
         if self.steps % self.FRAME == 0:
             self.frm += 1
             self.vbl = True
@@ -406,7 +451,10 @@ class Xyloni(pdp11_isa.CPU):
                 self.k_buf = self.kq.pop(0)
                 self.k_done = True
                 self.k_gap = 300
-        if ((self.psw >> 5) & 7) < 4:
+        prio = (self.psw >> 5) & 7
+        if prio < 6 and self.t_csr & 0o300 == 0o300:
+            self.interrupt(VEC_TIM0)
+        elif prio < 4:
             if self.k_done and self.k_ie:
                 self.interrupt(VEC_KBD)
             elif self.vbl and self.vga_ie:

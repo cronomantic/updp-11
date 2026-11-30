@@ -1460,7 +1460,8 @@ SUPPORT = {
     "pet": ("conv6502/pet.s", {"sys_chrout", "sys_getin", "sys_chrin", "sys_stop",
                                "sys_e455", "sys_e62e", "sys_e685", "hwrd6", "hwwr6"}),
     "bbc": ("conv6502/bbc.s", {"sys_oswrch", "sys_osasci", "sys_osnewl", "sys_osrdch",
-                               "sys_osbyte", "sys_osword", "sys_oscli", "hwrd6", "hwwr6"}),
+                               "sys_osbyte", "sys_osword", "sys_oscli", "sys_brk",
+                               "hwrd6", "hwwr6"}),
 }
 
 
@@ -2276,7 +2277,8 @@ class Translator:
         label, name = self.system(0xFFFE)
         self.sys_used.pop(label)
         self.sys_used["sys_brk"] = (0, "BRK")
-        self.ins_line("jsr pc, sys_brk", "*** BRK: system")
+        self.ins_line(f"mov #{self.hexv(s.addr + 1)}, r5", "(the address after the BRK)")
+        self.ins_line("jsr pc, sys_brk", self.sys_comment("sys_brk", "BRK", s.addr))
 
     def op_generic(self, s, live):
         raise ConvError(f"{s.where}: {s.op} not translated")
