@@ -1289,6 +1289,46 @@ def check_support_petdisk():
     return errs
 
 
+PET_SOUND_SRC = """
+; the PET's sound: the VIA shift register on CB2, free running under T2
+start:  lda #125
+        sta $E848               ; T2
+        lda #15
+        sta $E84A               ; one wave a byte
+        lda #16
+        sta $E84B               ; ACR: shift out under T2: 1 MHz / 16 / 127
+        lda #51
+        sta $E84A               ; two waves: an octave up
+        lda #85
+        sta $E84A               ; four
+        lda $E84A
+        sta back
+        lda #0
+        sta $E84B               ; silence
+        rts
+back:   .byte 0
+"""
+
+
+def check_support_petsound():
+    """The PET's CB2 sound on the Xyloni's voice: FRQ = 25 (T2 + 2) / waves - 1."""
+    m, sym, sym6 = run_pet(PET_SOUND_SRC)
+    errs = []
+    frqs = [f for _, f, v in m.sounds]
+    want = [25 * 127 // w - 1 for w in (1, 2, 4)]
+    k = 0
+    for f in frqs:
+        if k < len(want) and f == want[k]:
+            k += 1
+    if k < len(want):
+        errs.append(f"the notes: {frqs}, expected {want} in order")
+    if not any(v == 12 for _, _, v in m.sounds) or m.vol != 0:
+        errs.append(f"the volume: {[v for _, _, v in m.sounds]}, at the end {m.vol}")
+    if m.mem[0x5000 + sym6["back"]] != 85:
+        errs.append(f"SR reads {m.mem[0x5000 + sym6['back']]}")
+    return errs
+
+
 def check_support_pet():
     """--support on the Xyloni model: the screen, CHROUT, GETIN with the
     keyboard, the jiffy clock and the return to sup_exit."""
@@ -1523,6 +1563,9 @@ def check(seed=1, nrandom=40):
         ok = False
     for e in check_support_bbcdisk():
         print(f"FAIL: conv6502 BBC disk: {e}")
+        ok = False
+    for e in check_support_petsound():
+        print(f"FAIL: conv6502 PET sound: {e}")
         ok = False
     for e in check_no_zp_wrap():
         print(f"FAIL: conv6502 --no-zp-wrap: {e}")

@@ -18,8 +18,13 @@
 ;     keys read at $E812, 0 = pressed), from the PS/2 keys by position (the
 ;     cursor up and left are shift + down and right; Esc is STOP, Tab RVS);
 ;     the VIA PCR ($E84C) chooses the character set (12 graphics, 14 text),
-;     and VIA port B bit 5 ($E840, the retrace) changes at every frame. Other
-;     registers read $FF and ignore writes.
+;     and VIA port B bit 5 ($E840, the retrace) changes at every frame. The
+;     sound, as the PET's CB2: with the VIA's shift register free running
+;     under T2 (ACR $E84B = 16), its pattern ($E84A: 15, 51 or 85 for one, two
+;     or four waves a byte) at T2's rate ($E848) is the note of the Xyloni's
+;     voice (f = 1 MHz x waves / (16 (T2 + 2))); other ACR values, or a
+;     pattern of 0 or 255, are silence. Other registers read $FF and ignore
+;     writes.
 ; Uses B6 (the 6502 memory) and hwv6 from the converted program.
 
         .include "../../socs/xyloni/updp11_soc.mac"
@@ -49,6 +54,10 @@ sup_init:
 3$:     movb #377, (r5)+                ; no key pressed
         sob r4, 3$
         clr p_krow
+        clr p_acr                       ; no sound
+        clr p_sr
+        clr p_t2
+        clr @#SOUND_VOL
         mov #VGA_SCREEN, r5             ; the VGA screen, black
         mov #1200., r4
 1$:     clr (r5)+
@@ -365,7 +374,7 @@ hwrd6:  cmp r5, #0xE812                 ; PIA 1 port B: the keys of the row
         bis #360, r5
         rts pc
 3$:     cmp r5, #0xE840                 ; VIA port B: bit 5, the retrace
-        bne 1$
+        bne 4$
         mov @#VGA_FRM, r5
         bic #177776, r5
         asl r5
@@ -374,6 +383,18 @@ hwrd6:  cmp r5, #0xE812                 ; PIA 1 port B: the keys of the row
         asl r5
         asl r5
         bis #337, r5
+        rts pc
+4$:     cmp r5, #0xE84B                 ; VIA ACR, SR and T2 low: as written
+        bne 5$
+        mov p_acr, r5
+        rts pc
+5$:     cmp r5, #0xE84A
+        bne 6$
+        mov p_sr, r5
+        rts pc
+6$:     cmp r5, #0xE848
+        bne 1$
+        mov p_t2, r5
         rts pc
 1$:     mov #377, r5
         rts pc
@@ -385,13 +406,67 @@ hwwr6:  cmp r5, #0xE810                 ; PIA 1 port A: the keyboard row
         bic #177760, p_krow
         rts pc
 2$:     cmp r5, #0xE84C                 ; VIA PCR: 12 graphics, 14 text set
-        bne 9$
+        bne 3$
         mov #pt_gfx, pset
         cmpb hwv6, #16
         bne 1$
         mov #pt_txt, pset
 1$:     jsr pc, p_build
 9$:     rts pc
+3$:     cmp r5, #0xE84B                 ; VIA ACR, SR, T2 low: the sound
+        bne 4$
+        mov #p_acr, r5
+        br  7$
+4$:     cmp r5, #0xE84A
+        bne 5$
+        mov #p_sr, r5
+        br  7$
+5$:     cmp r5, #0xE848
+        bne 9$
+        mov #p_t2, r5
+7$:     clr (r5)
+        bisb hwv6, (r5)
+
+; The note of CB2: FRQ = 25 (T2 + 2) / waves - 1 (the Xyloni's clock is 25
+; MHz, the PET's 1 MHz); the waves are the runs of ones in the pattern
+p_sound:
+        mov r0, -(sp)
+        mov r1, -(sp)
+        mov r2, -(sp)
+        mov p_acr, r0                   ; shift out, free running under T2
+        bic #177743, r0
+        cmp r0, #20
+        bne 8$
+        mov p_sr, r0                    ; the pattern turned left (circular)
+        mov r0, r1
+        asl r1
+        bit #400, r1
+        beq 1$
+        bis #1, r1
+1$:     bic #177400, r1
+        bic r0, r1                      ; ones followed by a zero: the waves
+        clr r2
+2$:     tst r1
+        beq 3$
+        asr r1
+        adc r2
+        br  2$
+3$:     tst r2
+        beq 8$
+        mov p_t2, r1
+        add #2, r1
+        mul #25., r1
+        clr r0
+        div r2, r0
+        dec r0
+        mov r0, @#SOUND_FRQ
+        mov #12., @#SOUND_VOL
+        br  9$
+8$:     clr @#SOUND_VOL                 ; silence
+9$:     mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
+        rts pc
 
 ; Every key code from the keyboard driver (R0; kb_prefix: bit 0 E0, bit 1
 ; released): its place in the matrix, pressed (0) or released (1)
@@ -455,6 +530,9 @@ cur_hide:
 ; ---------------------------------------------------------------- tables
 pset:   .word pt_gfx
 p_krow: .word 0                         ; the keyboard row (PIA 1 port A)
+p_acr:  .word 0                         ; the VIA's ACR, SR and T2 low (the sound)
+p_sr:   .word 0
+p_t2:   .word 0
 p_kmat: .blkb 10.                       ; the keyboard matrix, 0 = pressed
 p_bits: .byte 1, 2, 4, 10, 20, 40, 100, 200
 
