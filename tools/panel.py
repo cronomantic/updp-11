@@ -366,6 +366,7 @@ class Panel:
             d.halt()
             d.load(asm.words)
             d.wreg(7, entry)
+            d.wreg(8, 0o340)            # priority 7 until the program lowers it
         self.dbg(do, release_if_running=False)
         self.st_dbg.config(text=f"{len(asm.words)} words loaded; PC = {entry:06o}: CONT to run")
 

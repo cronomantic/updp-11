@@ -1817,8 +1817,9 @@ class Translator:
         self.emit("")
         self.emit(f"        . = {self.code_org:o}")
         entry = self.entry_index()
-        if self.support:
-            self.emit("start6: mov #1000, sp")
+        if self.support:                        # no interrupt until the library's
+            self.emit("start6: mtps #340               ; vectors are in place")
+            self.ins_line("mov #1000, sp")
             self.ins_line("jsr pc, sup_init", f"(the support: {SUPPORT[self.platform][0]})")
             self.ins_line("mov #B6+0x1FF, s6", "S = $FF")
         else:

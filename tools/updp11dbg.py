@@ -316,7 +316,8 @@ def main():
             print(f"{n} words in {time.time() - t:.1f} s")
             entry = asm.entry if asm.entry is not None else min(asm.words)
             d.wreg(7, entry)
-            if o.run:
+            d.wreg(8, 0o340)            # priority 7: no interrupt (pending from the
+            if o.run:                   # program before) before its own vectors
                 d.run()
                 print(f"running from {entry:06o} ({entry:04X})")
         else:
