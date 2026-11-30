@@ -1,0 +1,426 @@
+/* machine.c - A uPDP-11 SoC built from a machine file (see machine.h) */
+#include "machine.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define IO16 0160000u           /* I/O page in the 16-bit space */
+
+/* ------------------------------------------------------------ addresses */
+/* A device address in the description (16-bit) -> physical */
+static uint32_t phys16(machine_t *m, uint32_t a)
+{
+    return a >= IO16 ? a - IO16 + m->io_base : a;
+}
+
+static uint32_t translate(machine_t *m, uint16_t a)
+{
+    if (!m->mapping)
+        return a;
+    unsigned page = a >> 13;
+    uint32_t off = a & 017777;
+    if (m->map_en)
+        return ((uint32_t)m->frame[page] << 13) | off;
+    return page == 7 ? 0760000u | off : a;
+}
+
+static device_t *dev_at(machine_t *m, uint32_t pa)
+{
+    if (pa < m->io_base)
+        return NULL;
+    int k = m->dev_of[(pa - m->io_base) >> 1];
+    return k ? &m->dev[k - 1] : NULL;
+}
+
+/* -------------------------------------------------------------- the bus */
+static int bus_rd(void *ctx, uint16_t a, int byte, int fetch, uint16_t *v)
+{
+    machine_t *m = ctx;
+    (void)fetch;
+    m->cycles++;
+    uint32_t pa = translate(m, a);
+    uint16_t w;
+    if (pa < m->ram_top) {
+        if (byte) {
+            *v = m->ram[pa];
+            return 0;
+        }
+        w = (uint16_t)(m->ram[pa] | (m->ram[pa + 1] << 8));
+    } else {
+        device_t *d = dev_at(m, pa);
+        if (!d) {
+            m->bus_errors++;
+            return 1;
+        }
+        w = d->rd(m, d, (pa & ~1u) - d->base);
+    }
+    *v = byte ? ((pa & 1) ? (w >> 8) : (w & 0xFF)) : w;
+    return 0;
+}
+
+static int bus_wr(void *ctx, uint16_t a, int byte, uint16_t v)
+{
+    machine_t *m = ctx;
+    m->cycles++;
+    uint32_t pa = translate(m, a);
+    if (pa < m->ram_top) {
+        m->ram[pa] = (uint8_t)v;
+        if (!byte)
+            m->ram[pa + 1] = (uint8_t)(v >> 8);
+        return 0;
+    }
+    device_t *d = dev_at(m, pa);
+    if (!d) {
+        m->bus_errors++;
+        return 1;
+    }
+    int sel = byte ? ((pa & 1) ? 2 : 1) : 3;
+    uint16_t w = byte ? (uint16_t)((pa & 1) ? (v & 0xFF) << 8 : (v & 0xFF)) : v;
+    d->wr(m, d, (pa & ~1u) - d->base, sel, w);
+    return 0;
+}
+
+static void bus_init(void *ctx)                 /* RESET instruction */
+{
+    machine_t *m = ctx;
+    m->map_en = 0;
+    for (int i = 0; i < m->ndev; i++)
+        if (m->dev[i].init)
+            m->dev[i].init(m, &m->dev[i]);
+}
+
+/* ----------------------------------------------- ROM and mapping registers */
+static uint16_t rom_rd(machine_t *m, device_t *d, uint32_t off)
+{
+    (void)d;
+    return m->rom[off >> 1];
+}
+
+static void ignore_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
+{
+    (void)m; (void)d; (void)off; (void)sel; (void)v;
+}
+
+static uint16_t par_rd(machine_t *m, device_t *d, uint32_t off)
+{
+    (void)d;
+    return (uint16_t)(m->frame[off >> 1] << 7);
+}
+
+static void par_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
+{
+    (void)d;
+    uint8_t *f = &m->frame[off >> 1];
+    if (sel & 1)
+        *f = (uint8_t)((*f & 036) | ((v >> 7) & 1));
+    if (sel & 2)
+        *f = (uint8_t)((*f & 1) | ((v >> 7) & 036));
+}
+
+static uint16_t sr0_rd(machine_t *m, device_t *d, uint32_t off)
+{
+    (void)d; (void)off;
+    return (uint16_t)m->map_en;
+}
+
+static void sr0_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
+{
+    (void)d; (void)off;
+    if (sel & 1)
+        m->map_en = v & 1;
+}
+
+/* ------------------------------------------------------------- building */
+device_t *machine_add_dev(machine_t *m, const char *name, const char *type, char *err, int errlen)
+{
+    if (m->ndev == MAX_DEVS) {
+        snprintf(err, errlen, "too many devices");
+        return NULL;
+    }
+    device_t *d = &m->dev[m->ndev++];
+    memset(d, 0, sizeof *d);
+    snprintf(d->name, sizeof d->name, "%s", name);
+    snprintf(d->type, sizeof d->type, "%s", type);
+    d->irq = d->irq2 = -1;
+    d->next = NEVER;
+    return d;
+}
+
+/* Puts a window of the device in the I/O page table */
+static int add_window(machine_t *m, device_t *d, uint32_t base16, uint32_t size, char *err, int errlen)
+{
+    uint32_t pa = phys16(m, base16);
+    if (base16 < IO16 || base16 + size > 0200000 || (base16 & 1) || (size & 1)) {
+        snprintf(err, errlen, "%s: window %06o-%06o outside the I/O page", d->name,
+                 base16, base16 + size - 1);
+        return -1;
+    }
+    int k = (int)(d - m->dev) + 1;
+    for (uint32_t a = pa; a < pa + size; a += 2) {
+        uint8_t *slot = &m->dev_of[(a - m->io_base) >> 1];
+        if (*slot) {
+            snprintf(err, errlen, "%s and %s overlap at %06o", m->dev[*slot - 1].name, d->name,
+                     a - m->io_base + IO16);
+            return -1;
+        }
+        *slot = (uint8_t)k;
+    }
+    d->base = pa;
+    d->size = size;
+    return 0;
+}
+
+int machine_add_window(machine_t *m, device_t *d, uint32_t base16, uint32_t size, char *err, int errlen)
+{
+    return add_window(m, d, base16, size, err, errlen);
+}
+
+static int load_rom(machine_t *m, const char *path, char *err, int errlen)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        snprintf(err, errlen, "%s: cannot open the ROM image", path);
+        return -1;
+    }
+    uint8_t *buf = calloc(1, m->rom_size + 1);
+    size_t n = fread(buf, 1, m->rom_size + 1, f);
+    fclose(f);
+    if (n > m->rom_size) {
+        free(buf);
+        snprintf(err, errlen, "%s: larger than the ROM (%u bytes)", path, (unsigned)m->rom_size);
+        return -1;
+    }
+    for (uint32_t i = 0; i < m->rom_size / 2; i++)
+        m->rom[i] = (uint16_t)(buf[2 * i] | (buf[2 * i + 1] << 8));
+    free(buf);
+    return 0;
+}
+
+int machine_init(machine_t *m, const char *emu_path, const char *rom_path,
+                 const char *const *sets, char *err, int errlen)
+{
+    memset(m, 0, sizeof *m);
+    m->next = NEVER;
+    if (cfg_load(&m->cfg, emu_path, err, errlen))
+        return -1;
+    for (int i = 0; sets && sets[i]; i++)
+        if (cfg_set(&m->cfg, sets[i], err, errlen))
+            return -1;
+    const cfg_t *c = &m->cfg;
+    const cfg_item_t *soc = cfg_find(c, "soc"), *cpu = cfg_find(c, "cpu");
+    const cfg_item_t *mem = cfg_find(c, "memory"), *rom = cfg_find(c, "rom");
+
+    m->clock_hz = cfg_num(soc, "clock_hz", 25000000);
+    m->mapping = (int)cfg_num(mem, "mapping", 0);
+    m->paw = m->mapping ? 18 : 16;
+    m->io_base = m->mapping ? 0760000u : IO16;
+    if (cfg_num(mem, "sram", 0))
+        m->ram_top = (uint32_t)cfg_num(mem, "sram_top", (long)IO16);
+    else
+        m->ram_top = (uint32_t)cfg_num(mem, "ram_kb", 8) * 1024;
+    if (m->ram_top > m->io_base) {
+        snprintf(err, errlen, "%s: the RAM goes into the I/O page", emu_path);
+        return -1;
+    }
+    m->ram = calloc(1, m->ram_top + 1);
+
+    cpu_init(&m->cpu, m, bus_rd, bus_wr);
+    m->cpu.on_reset = bus_init;
+    m->cpu.eis = (uint8_t)cfg_num(cpu, "eis", 1);
+
+    /* ROM */
+    m->rom_base = (uint32_t)cfg_num(rom, "base", 0174000);
+    m->rom_size = (uint32_t)cfg_num(rom, "kb", 1) * 1024;
+    m->rom = calloc(m->rom_size / 2, sizeof *m->rom);
+    device_t *d = machine_add_dev(m, "rom", "rom", err, errlen);
+    d->rd = rom_rd;
+    d->wr = ignore_wr;
+    if (add_window(m, d, m->rom_base, m->rom_size, err, errlen))
+        return -1;
+    if (rom_path && load_rom(m, rom_path, err, errlen))
+        return -1;
+
+    /* Mapping registers */
+    const cfg_item_t *map = cfg_find(c, "map");
+    if (m->mapping) {
+        if (!map) {
+            snprintf(err, errlen, "%s: mapping=1 without a map line", emu_path);
+            return -1;
+        }
+        d = machine_add_dev(m, "kisar", "map", err, errlen);
+        d->rd = par_rd;
+        d->wr = par_wr;
+        if (add_window(m, d, (uint32_t)cfg_num(map, "par", 0172340), 16, err, errlen))
+            return -1;
+        d = machine_add_dev(m, "sr0", "map", err, errlen);
+        d->rd = sr0_rd;
+        d->wr = sr0_wr;
+        if (add_window(m, d, (uint32_t)cfg_num(map, "sr0", 0177572), 2, err, errlen))
+            return -1;
+    }
+
+    /* Devices, in the order of the file */
+    for (int i = 0; i < c->nitems; i++) {
+        const cfg_item_t *it = &c->item[i];
+        static const char *const NOT_DEV[] = { "soc", "cpu", "memory", "rom", "map", "firmware",
+                                               NULL };
+        int skip = 0;
+        for (int k = 0; NOT_DEV[k]; k++)
+            skip |= !strcmp(it->type, NOT_DEV[k]);
+        if (skip)
+            continue;
+        d = machine_add_dev(m, it->name, it->type, err, errlen);
+        if (!d)
+            return -1;
+        d->irq = (int)cfg_num(it, "irq", -1);
+        d->irq2 = (int)cfg_num(it, "tx_irq", -1);
+        for (int k = 0; k < 2; k++) {
+            int src = k ? d->irq2 : d->irq;
+            if (src < 0)
+                continue;
+            if (src >= MAX_IRQS) {
+                snprintf(err, errlen, "%s: interrupt %d out of range", it->name, src);
+                return -1;
+            }
+            m->irq_pri[src] = (uint8_t)cfg_num(it, "priority", 4);
+            m->irq_vec[src] = (uint16_t)cfg_num(it, k ? "tx_vector" : "vector", 0);
+            if (src + 1 > m->nirq)
+                m->nirq = src + 1;
+        }
+        if (dev_setup(m, d, it, err, errlen))
+            return -1;
+    }
+    machine_reset(m);
+    return 0;
+}
+
+void machine_free(machine_t *m)
+{
+    for (int i = 0; i < m->ndev; i++)
+        if (!m->dev[i].shared)
+            free(m->dev[i].st);
+    free(m->ram);
+    free(m->rom);
+    m->ram = NULL;
+    m->rom = NULL;
+}
+
+void machine_reset(machine_t *m)
+{
+    const cfg_item_t *cpu = cfg_find(&m->cfg, "cpu");
+    memset(m->frame, 0, sizeof m->frame);
+    memset(m->irq_req, 0, sizeof m->irq_req);
+    m->next = NEVER;
+    bus_init(m);
+    memset(m->cpu.r, 0, sizeof m->cpu.r);
+    m->cpu.r[7] = (uint16_t)cfg_num(cpu, "reset_pc", 0174000);
+    m->cpu.psw = 0340;
+    m->cpu.halted = 0;
+    m->cpu.waiting = 0;
+}
+
+device_t *machine_dev(machine_t *m, const char *name)
+{
+    for (int i = 0; i < m->ndev; i++)
+        if (!strcmp(m->dev[i].name, name))
+            return &m->dev[i];
+    return NULL;
+}
+
+/* ----------------------------------------------------- time and interrupts */
+void machine_irq(machine_t *m, int src, int on)
+{
+    if (src >= 0)
+        m->irq_req[src] = (uint8_t)(on != 0);
+}
+
+void machine_schedule(machine_t *m, device_t *d, uint64_t when)
+{
+    d->next = when;
+    if (when < m->next)
+        m->next = when;
+}
+
+static void run_events(machine_t *m)
+{
+    uint64_t next = NEVER;
+    for (int i = 0; i < m->ndev; i++) {
+        device_t *d = &m->dev[i];
+        if (d->next <= m->cycles) {
+            d->next = NEVER;
+            if (d->event)
+                d->event(m, d);
+        }
+        if (d->next < next)
+            next = d->next;
+    }
+    m->next = next;
+}
+
+/* The request to take now (highest priority, lowest index on a tie), or -1 */
+static int pending_irq(machine_t *m)
+{
+    int best = -1, pri = 0;
+    for (int i = m->nirq - 1; i >= 0; i--)
+        if (m->irq_req[i] && m->irq_pri[i] >= pri) {
+            best = i;
+            pri = m->irq_pri[i];
+        }
+    if (best >= 0 && pri > ((m->cpu.psw >> 5) & 7))
+        return best;
+    return -1;
+}
+
+void machine_run(machine_t *m, uint64_t until, volatile int *stop)
+{
+    cpu_t *c = &m->cpu;
+    while (m->cycles < until && !*stop) {
+        if (m->cycles >= m->next)
+            run_events(m);
+        if (c->halted)
+            break;
+        int i = pending_irq(m);
+        if (i >= 0) {
+            m->irq_req[i] = 0;                  /* ack */
+            cpu_interrupt(c, m->irq_vec[i]);
+            m->cycles++;
+            m->irqs_taken++;
+            continue;
+        }
+        if (c->waiting) {                       /* sleep until the next event */
+            m->cycles = m->next < until ? (m->next > m->cycles ? m->next : m->cycles) : until;
+            continue;
+        }
+        cpu_step(c);
+        m->cycles++;
+        if (c->halted && m->host.halted)
+            m->host.halted(m->host.ctx);
+    }
+}
+
+/* -------------------------------------------------------- side-effect free */
+int machine_peek(machine_t *m, uint32_t pa, uint16_t *v)
+{
+    pa &= ~1u;
+    if (pa < m->ram_top) {
+        *v = (uint16_t)(m->ram[pa] | (m->ram[pa + 1] << 8));
+        return 0;
+    }
+    if (pa >= m->rom_base - IO16 + m->io_base && pa < m->rom_base - IO16 + m->io_base + m->rom_size) {
+        *v = m->rom[(pa - (m->rom_base - IO16 + m->io_base)) >> 1];
+        return 0;
+    }
+    return 1;
+}
+
+int machine_poke(machine_t *m, uint32_t pa, uint16_t v)
+{
+    pa &= ~1u;
+    if (pa < m->ram_top) {
+        m->ram[pa] = (uint8_t)v;
+        m->ram[pa + 1] = (uint8_t)(v >> 8);
+        return 0;
+    }
+    return 1;
+}

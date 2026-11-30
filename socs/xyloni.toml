@@ -63,9 +63,16 @@ type = "ps2"                    # keyboard: 176040, vector 320
 [[device]]
 type = "sound"                 # 176050: one voice with volume
 
+[emulator]
+rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
+firmware = "sw/firmware/firmware.s"  # into the flash at 0x200000 (tools/firmware.py)
+spi0     = ["sd", "flash"]         # CS0 microSD, CS1 configuration flash (W25Q128JV)
+gpio0    = ["led", "led", "led", "led", "button"]
+
 [output]
 verilog = "rtl/soc/updp11_soc_xyloni.v"
 c       = "sw/socs/xyloni/updp11_soc.h"
 gnu     = "sw/socs/xyloni/updp11_soc.inc"
 asm11   = "sw/socs/xyloni/updp11_soc.mac"
 doc     = "docs/socs/updp11_soc_xyloni.md"
+emu     = "emu/socs/xyloni.emu"

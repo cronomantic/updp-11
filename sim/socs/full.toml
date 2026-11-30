@@ -42,9 +42,15 @@ type = "ps2"
 [[device]]
 type = "sound"
 
+[emulator]
+rom     = "sw/monitor/monitor.s"
+spi0    = ["sd", "flash"]
+buttons = ["button", "led"]
+
 [output]
 verilog = "sim/build/socgen/full/updp11_soc_full.v"
 c       = "sim/build/socgen/full/updp11_soc.h"
 gnu     = "sim/build/socgen/full/updp11_soc.inc"
 asm11   = "sim/build/socgen/full/updp11_soc.mac"
 doc     = "sim/build/socgen/full/updp11_soc_full.md"
+emu     = "sim/build/socgen/full/full.emu"

@@ -1,0 +1,120 @@
+/* machine.h - A uPDP-11 SoC built from a machine file (config.h)
+ *
+ * The bus as the generated SoC has it (tools/socgen.py, rtl/soc/): the CPU's
+ * 16-bit address goes through the mapping registers (if any) to a physical
+ * address; below the top of the RAM it is RAM, and in the I/O page each
+ * device has its window; an address with no slave is a bus error. The
+ * interrupt controller presents the highest-priority request (on a tie, the
+ * lowest index), as updp11_intc.
+ *
+ * Time is the clock cycle count (cycles). Devices with something pending in
+ * time keep it in 'next' (cycle of their next event); machine_run() calls
+ * them when the clock gets there. Until the timing model exists, an
+ * instruction costs 1 cycle plus 1 per bus access (provisional).
+ */
+#ifndef UPDP11_MACHINE_H
+#define UPDP11_MACHINE_H
+
+#include <stdint.h>
+
+#include "config.h"
+#include "cpu.h"
+
+#define MAX_DEVS 24
+#define MAX_IRQS 24
+#define NEVER    UINT64_MAX
+
+typedef struct machine machine_t;
+typedef struct dev device_t;
+
+struct dev {
+    char name[32];
+    char type[16];
+    uint32_t base, size;        /* physical window (bytes) */
+    int irq, irq2;              /* sources of the interrupt controller, or -1 */
+    uint64_t next;              /* cycle of the next event, or NEVER */
+    /* off = byte offset in the window (even); sel = byte lanes (1 low, 2 high, 3 both) */
+    uint16_t (*rd)(machine_t *m, device_t *d, uint32_t off);
+    void (*wr)(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v);
+    void (*init)(machine_t *m, device_t *d);       /* reset and RESET instruction */
+    void (*event)(machine_t *m, device_t *d);      /* the clock reached d->next */
+    void *st;                                   /* state of the device */
+    int shared;                                 /* st belongs to another device */
+};
+
+/* What the machine asks of its host (terminal, window...) */
+typedef struct {
+    void *ctx;
+    void (*con_out)(void *ctx, uint8_t ch);     /* the console sends a character */
+    void (*halted)(void *ctx);                  /* HALT */
+} host_t;
+
+struct machine {
+    cfg_t cfg;
+    cpu_t cpu;
+    host_t host;
+    uint64_t cycles;
+    long clock_hz;
+
+    /* Memory */
+    int paw;                    /* physical address bits: 16 or 18 */
+    uint32_t io_base;           /* I/O page: 160000 or 760000 */
+    uint8_t *ram;
+    uint32_t ram_top;           /* RAM: [0, ram_top) */
+    uint16_t *rom;
+    uint32_t rom_base, rom_size;
+
+    /* Mapping registers (updp11_map) */
+    int mapping, map_en;
+    uint8_t frame[8];
+
+    /* Devices: dev_of[(pa - io_base) / 2] = index + 1, or 0 */
+    device_t dev[MAX_DEVS];
+    int ndev;
+    uint8_t dev_of[4096];
+    uint64_t next;              /* the earliest dev[].next */
+
+    /* Interrupt controller */
+    int nirq;
+    uint8_t irq_pri[MAX_IRQS];
+    uint16_t irq_vec[MAX_IRQS];
+    uint8_t irq_req[MAX_IRQS];
+
+    /* Statistics */
+    uint64_t bus_errors;
+    uint64_t irqs_taken;
+};
+
+/* Builds the machine from the file; rom: binary image (little-endian words);
+ * sets: NULL, or changes to the file ("name.key=value", cfg_set), ending in
+ * NULL. Returns 0, or -1 with the message in err. */
+int  machine_init(machine_t *m, const char *emu_path, const char *rom_path,
+                  const char *const *sets, char *err, int errlen);
+void machine_free(machine_t *m);
+void machine_reset(machine_t *m);           /* power-on reset */
+
+/* Runs until the cycle count reaches 'until', HALT, or stop becomes non-zero */
+void machine_run(machine_t *m, uint64_t until, volatile int *stop);
+
+/* For the devices */
+void machine_irq(machine_t *m, int src, int on);
+void machine_schedule(machine_t *m, device_t *d, uint64_t when);
+device_t *machine_dev(machine_t *m, const char *name);
+device_t *machine_add_dev(machine_t *m, const char *name, const char *type, char *err, int errlen);
+/* The window of a device (base in the 16-bit I/O page): sets d->base and d->size */
+int machine_add_window(machine_t *m, device_t *d, uint32_t base16, uint32_t size, char *err, int errlen);
+
+/* Physical memory access without side effects on the CPU (debugger, loaders);
+ * returns non-zero if nothing answers there */
+int machine_peek(machine_t *m, uint32_t pa, uint16_t *v);
+int machine_poke(machine_t *m, uint32_t pa, uint16_t v);
+
+/* Devices (devices.c) */
+int dev_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int errlen);
+/* The console: a character arrives (0 if it cannot take it now) */
+int dl11_input(machine_t *m, device_t *d, uint8_t ch);
+/* The switch register */
+void swr_set(device_t *d, uint16_t sw);
+uint16_t swr_display(device_t *d);
+
+#endif

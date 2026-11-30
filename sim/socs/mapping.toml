@@ -12,9 +12,13 @@ mapping = true
 [rom]
 file    = "mapping"
 
+[emulator]
+rom = "sim/tests_soc/mapping.s"
+
 [output]
 verilog = "sim/build/socgen/mapping/updp11_soc_mapping.v"
 c       = "sim/build/socgen/mapping/updp11_soc.h"
 gnu     = "sim/build/socgen/mapping/updp11_soc.inc"
 asm11   = "sim/build/socgen/mapping/updp11_soc.mac"
 doc     = "sim/build/socgen/mapping/updp11_soc_mapping.md"
+emu     = "sim/build/socgen/mapping/mapping.emu"

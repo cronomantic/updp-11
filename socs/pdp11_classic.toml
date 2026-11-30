@@ -34,9 +34,13 @@ hz   = 50
 [[device]]
 type = "swr"                    # switches / display: 177570
 
+[emulator]
+rom = "sw/monitor/monitor.s"
+
 [output]
 verilog = "rtl/soc/updp11_soc_pdp11.v"
 c       = "sw/c/include/updp11_soc.h"
 gnu     = "sw/c/include/updp11_soc.inc"
 asm11   = "sw/include/updp11_soc.mac"
 doc     = "docs/socs/updp11_soc_pdp11.md"
+emu     = "emu/socs/pdp11_classic.emu"

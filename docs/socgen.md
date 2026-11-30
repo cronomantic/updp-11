@@ -12,6 +12,7 @@ A description produces:
 | `updp11_soc.mac` | the same symbols for asm11 (`.include "updp11_soc.mac"`) |
 | `updp11_soc.inc` | the same for GNU as (`.include "updp11_soc.inc"`) |
 | Markdown page | memory map, interrupts, registers and pins |
+| `.emu` file | the machine for the emulator ([emu/](../emu)): everything resolved, plus what the board connects |
 
 The top level of each board (PLL, reset, pins, LEDs) is still written by hand: it
 instantiates the generated module and connects its ports.
@@ -75,12 +76,19 @@ bits = 2
 priority = 5                    # optional: BR1 to BR7
 # base = 0o176100, vector = 0o340   # optional
 
+[emulator]                      # optional: only for the emulator
+rom   = "sw/monitor/xyloni.s"   # ROM source (assembled with this SoC's asm11 symbols)
+firmware = "sw/firmware/firmware.s"   # optional: into the flash at 0x200000
+spi0  = ["sd", "flash"]         # per chip select: sd, flash or none
+gpio0 = ["led", "led", "button"]   # per bit: led, button or none
+
 [output]                        # optional: paths from the repository root
 verilog = "rtl/soc/my_soc.v"    # if missing, next to the description
 c       = "..."
 gnu     = "..."
 asm11   = "..."
 doc     = "..."
+emu     = "..."
 ```
 
 Numbers are written in octal with a leading `0o` (TOML syntax). A key the generator does not
@@ -90,6 +98,16 @@ know is an error, so that a typo does not go unnoticed.
 and the cache: the decoder and the cache work with 18-bit physical addresses, the I/O page
 sits at `760000`–`777777` and the SRAM gives 248 KB (`sram_top` is then `0o760000`, and
 cannot be changed). The addresses in the description are the 16-bit ones.
+
+**The `[emulator]` section** says what the Verilog does not need to know: the source of the
+ROM and what the board connects to each SPI chip select and to each GPIO bit. It goes, with
+everything resolved (addresses, vectors, priorities, interrupt order), into the `.emu`
+file: one line per item, `<type> <name> key=value...`, numbers with a leading `0` in
+octal. For example, from [socs/xyloni.toml](../socs/xyloni.toml):
+
+```
+spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
+```
 
 **Always present** are the CPU (`updp11_core_unified`), the RAM, the ROM and the DL11 console
 at `177560 (FF70)`, with vectors `060 (30)` and `064 (34)`, BR4. With the debugger, it shares

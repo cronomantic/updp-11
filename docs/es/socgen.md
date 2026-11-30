@@ -12,6 +12,7 @@ De una descripción salen:
 | `updp11_soc.mac` | los mismos símbolos para asm11 (`.include "updp11_soc.mac"`) |
 | `updp11_soc.inc` | los mismos para GNU as (`.include "updp11_soc.inc"`) |
 | página Markdown | mapa de memoria, interrupciones, registros y pines |
+| fichero `.emu` | la máquina para el emulador ([emu/](../../emu)): todo resuelto, más lo que conecta la placa |
 
 El top de cada placa (PLL, reset, pines, LEDs) sigue escrito a mano: instancia el módulo
 generado y conecta sus puertos.
@@ -76,12 +77,19 @@ bits = 2
 priority = 5                    # opcional: BR1 a BR7
 # base = 0o176100, vector = 0o340   # opcionales
 
+[emulator]                      # opcional: solo para el emulador
+rom   = "sw/monitor/xyloni.s"   # fuente de la ROM (se ensambla con los símbolos asm11 de este SoC)
+firmware = "sw/firmware/firmware.s"   # opcional: a la flash en 0x200000
+spi0  = ["sd", "flash"]         # por chip select: sd, flash o none
+gpio0 = ["led", "led", "button"]   # por bit: led, button o none
+
 [output]                        # opcional: rutas desde la raíz del repositorio
 verilog = "rtl/soc/mi_soc.v"    # si faltan, junto a la descripción
 c       = "..."
 gnu     = "..."
 asm11   = "..."
 doc     = "..."
+emu     = "..."
 ```
 
 Los números van en octal con `0o` delante (sintaxis de TOML). Una clave que el generador no
@@ -91,6 +99,16 @@ conoce es un error, para que una errata no pase desapercibida.
 la caché: el decodificador y la caché trabajan con direcciones físicas de 18 bits, la página
 de E/S queda en `760000`–`777777` y la SRAM da 248 KB (`sram_top` es entonces `0o760000`,
 y no se puede cambiar). Las direcciones de la descripción son las de 16 bits.
+
+**La sección `[emulator]`** dice lo que el Verilog no necesita saber: la fuente de la ROM y
+qué conecta la placa a cada chip select del SPI y a cada bit del GPIO. Va, con todo resuelto
+(direcciones, vectores, prioridades, orden de las interrupciones), al fichero `.emu`: una
+línea por elemento, `<tipo> <nombre> clave=valor...`, los números con `0` delante en octal.
+Por ejemplo, de [socs/xyloni.toml](../../socs/xyloni.toml):
+
+```
+spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
+```
 
 **Siempre están** la CPU (`updp11_core_unified`), la RAM, la ROM y la consola DL11 en
 `177560 (FF70)`, con los vectores `060 (30)` y `064 (34)`, BR4. Con depurador, este comparte

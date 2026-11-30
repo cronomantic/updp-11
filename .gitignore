@@ -27,3 +27,6 @@ private/
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Emulator build (tools/emu.py)
+emu/build/
