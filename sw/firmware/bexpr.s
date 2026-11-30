@@ -272,7 +272,7 @@ e_prim: jsr pc, peek_c
 51$:    rts pc
 6$:     cmp r1, #T_ABS          ; function
         blo 7$
-        cmp r1, #T_TIME
+        cmp r1, #T_POINT
         bhi 7$
         sub #T_ABS, r1
         asl r1
@@ -571,6 +571,7 @@ str_new:
 ; ---------------------------------------------------------------- functions
 ftab:   .word f_abs, f_sgn, f_rnd, f_peek, f_deek, f_len, f_left, f_mid
         .word f_right, f_chr, f_asc, f_str, f_val, f_hex, f_oct, f_fre, f_time
+        .word f_point
 
 ; Integer argument in parentheses after the token
 arg_int:

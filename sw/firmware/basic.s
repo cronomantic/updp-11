@@ -14,7 +14,7 @@ STACK   = 160000                 ; SP at start (the screen is above)
 STRTOP = 156000                 ; top of the strings: 1 KB of stack below STACK
 STKMIN = STRTOP+200             ; less stack than this: "OUT OF MEMORY"
 
-; Keywords (tokens). Those from 200 to 244 are statements.
+; Keywords (tokens). Those from T_END to T_ELSE are statements.
 T_END=200
 T_FOR=201
 T_NEXT=202
@@ -51,34 +51,37 @@ T_DIR=240
 T_KILL=241
 T_GET=242
 T_KEYB=243
-T_ELSE=244
-T_THEN=245
-T_TO=246
-T_STEP=247
-T_TAB=250
-T_SPC=251
-T_AND=252
-T_OR=253
-T_NOT=254
-T_XOR=255
-T_MOD=256
-T_ABS=257
-T_SGN=260
-T_RND=261
-T_PEEK=262
-T_DEEK=263
-T_LEN=264
-T_LEFT=265
-T_MID=266
-T_RIGHT=267
-T_CHR=270
-T_ASC=271
-T_STR=272
-T_VAL=273
-T_HEX=274
-T_OCT=275
-T_FRE=276
-T_TIME=277
+T_PLOT=244
+T_UNPLOT=245
+T_ELSE=246
+T_THEN=247
+T_TO=250
+T_STEP=251
+T_TAB=252
+T_SPC=253
+T_AND=254
+T_OR=255
+T_NOT=256
+T_XOR=257
+T_MOD=260
+T_ABS=261
+T_SGN=262
+T_RND=263
+T_PEEK=264
+T_DEEK=265
+T_LEN=266
+T_LEFT=267
+T_MID=270
+T_RIGHT=271
+T_CHR=272
+T_ASC=273
+T_STR=274
+T_VAL=275
+T_HEX=276
+T_OCT=277
+T_FRE=300
+T_TIME=301
+T_POINT=302
 
 kwtab:  .asciz /END/
         .asciz /FOR/
@@ -116,6 +119,8 @@ kwtab:  .asciz /END/
         .asciz /KILL/
         .asciz /GET/
         .asciz /KEYB/
+        .asciz /PLOT/
+        .asciz /UNPLOT/
         .asciz /ELSE/
         .asciz /THEN/
         .asciz /TO/
@@ -144,6 +149,7 @@ kwtab:  .asciz /END/
         .asciz /OCT$/
         .asciz /FRE/
         .asciz /TIME/
+        .asciz /POINT/
         .byte 0
         .even
 
@@ -151,7 +157,7 @@ stmtab: .word s_end, s_for, s_next, s_data, s_input, s_dim, s_read, s_let
         .word s_goto, s_run, s_if, s_restore, s_gosub, s_return, s_rem, s_stop
         .word s_on, s_print, s_list, s_new, s_cont, s_cls, s_locate, s_color
         .word s_char, s_sound, s_beep, s_poke, s_doke, s_sys, s_save, s_load
-        .word s_dir, s_kill, s_get, s_keyb, s_else
+        .word s_dir, s_kill, s_get, s_keyb, s_plot, s_unplot, s_else
 
 ; ------------------------------------------------------------- startup
 basic:  mov #STACK, sp

@@ -171,6 +171,12 @@ TESTS = {
          "PRINT PEEK(49152);DEEK(49154);PEEK(49155)", "SOUND 440,10,2",
          "CHAR 192,1,2,3,4,5,6,7,8", "PRINT HEX$(TIME>0)", "KEYB \"US\""],
         None, lambda s: check_screen(s)),
+    "plot": (
+        # The points are below the rows the typed lines and their answers use.
+        ["COLOR 7,1", "CLS", "PLOT 0,60:PLOT 1,62", "PLOT 79,89,14",
+         "PLOT 2,63:UNPLOT 2,63", "A=POINT(0,60)+2*POINT(1,62)",
+         "B=POINT(1,60)+2*POINT(2,63)", "PRINT A;B;POINT(79,89)", "PLOT 80,0"],
+        None, lambda s: check_plot(s)),
     "files": (
         ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "NEW", "LIST",
          "LOAD \"test\"", "LIST", "RUN"],
@@ -250,6 +256,26 @@ def check_screen(s):
         errors.append("TIME")
     for e in errors:
         print(f"FAIL: basic screen: {e}")
+    return not errors
+
+
+def check_plot(s):
+    """PLOT, UNPLOT and POINT on the 80 x 90 sextant points."""
+    p = s.m.screen()
+    f = s.rows()
+    errors = []
+    if p[20][0] != 0x17E1:              # bits 0 (0,60) and 5 (1,62); COLOR 7,1
+        errors.append(f"cell 20,0: {p[20][0]:04X}, expected 17E1")
+    if p[29][39] != 0x1EE0:             # bit 5 (79,89), ink 14 on background 1
+        errors.append(f"cell 29,39: {p[29][39]:04X}, expected 1EE0")
+    if p[21][1] & 0xFF != 0xC0:         # (2,63): plotted and unplotted
+        errors.append(f"cell 21,1: {p[21][1]:04X}, expected C0")
+    if " 3  0  1" not in f:
+        errors.append("POINT: " + repr([r for r in f if r.strip()]))
+    if "?ILLEGAL QUANTITY" not in f:
+        errors.append("PLOT 80,0 must be out of range")
+    for e in errors:
+        print(f"FAIL: basic plot: {e}")
     return not errors
 
 

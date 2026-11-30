@@ -239,6 +239,98 @@ s_char: jsr pc, expr_int
         jmp end_stmt
 8$:     jmp e_value
 
+; PLOT x, y [, ink] / UNPLOT x, y / POINT(x, y): points of 80 x 90 on the
+; sextant characters (C0-FF: bit 0 top left, 1 top right, 2 middle left,
+; 3 middle right, 4 bottom left, 5 bottom right) of the 40 x 30 screen. PLOT
+; gives the cell the colours of COLOR (or that ink); a cell with any other
+; character counts as empty. With the user characters on (CHAR), C0-FF are
+; theirs.
+s_plot: jsr pc, pt_xy           ; R1 = cell, R2 = bit
+        mov color, r3
+        jsr pc, skip_sp
+        cmp r0, #',
+        bne 1$
+        inc r5
+        mov r1, -(sp)
+        mov r2, -(sp)
+        mov r3, -(sp)
+        jsr pc, expr_int
+        mov (sp)+, r3
+        mov (sp)+, r2
+        mov (sp)+, r1
+        cmp r0, #15.
+        bhi 8$
+        bic #17, r3
+        bis r0, r3
+1$:     jsr pc, pt_cell
+        bis r2, r0
+        bis #300, r0
+        movb r0, (r1)
+        movb r3, 1(r1)
+        jmp end_stmt
+8$:     jmp e_value
+
+s_unplot:
+        jsr pc, pt_xy
+        jsr pc, pt_cell
+        bic r2, r0
+        bis #300, r0
+        movb r0, (r1)
+        jmp end_stmt
+
+f_point:
+        inc r5
+        jsr pc, lparen
+        jsr pc, pt_xy
+        jsr pc, rparen
+        jsr pc, pt_cell
+        bit r2, r0
+        beq 1$
+        mov #1, r0
+        rts pc
+1$:     clr r0
+        rts pc
+
+; x, y -> R1 = address of the cell on the screen, R2 = the bit of the point
+pt_xy:  jsr pc, expr_int
+        cmp r0, #80.
+        bhis 8$
+        mov r0, -(sp)
+        jsr pc, comma
+        jsr pc, expr_int
+        cmp r0, #90.
+        bhis 8$
+        mov r0, r1              ; row = y / 3, third = y mod 3
+        clr r0
+        div #3, r0
+        mov r1, r2              ; bit = 1 << (2 third + x mod 2)
+        asl r2
+        mov (sp), r1
+        bic #177776, r1
+        add r1, r2
+        mov #1, r1
+        ash r2, r1
+        mov r1, r2
+        mul #40., r0            ; cell = 160000 + 2 (40 row + x / 2)
+        mov (sp)+, r0
+        asr r0
+        add r0, r1
+        asl r1
+        add #VGA_SCREEN, r1
+        rts pc
+8$:     jmp e_value
+
+; R0 = the points of the cell at R1 (0 if it is not a sextant)
+pt_cell:
+        movb (r1), r0
+        bic #177400, r0
+        cmp r0, #300
+        blo 1$
+        bic #300, r0
+        rts pc
+1$:     clr r0
+        rts pc
+
 ; SOUND frequency, volume [, frames]: f in Hz (48 or more; 0 silences), volume
 ; 0-15; with frames (1/60 s), waits and then silences
 s_sound:

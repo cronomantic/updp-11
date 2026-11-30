@@ -74,6 +74,7 @@ order.
 | `LOCATE r, c` | cursor to row r (0–29) and column c (0–39) |
 | `COLOR i [, b]` | ink i and background b (0–15, the palette in [soc.md](soc.md) §8.6) |
 | `CHAR c, r1, ..., r8` | defines user character c (192–255) with 8 rows of 8 dots and turns them on |
+| `PLOT x, y [, i]`, `UNPLOT x, y` | turns on or off point x (0–79), y (0–89) of the 80 × 90 grid of sextant characters (192–255, three rows of two blocks per cell); PLOT gives the cell the COLOR colours, or ink i. Any other character in the cell counts as empty; with CHAR on, the user characters replace the sextants |
 | `SOUND f, v [, d]` | note of f Hz (48 or more; 0 silences) at volume v (0–15); with d, it lasts d sixtieths of a second |
 | `BEEP` | beep |
 | `POKE a, b`, `DOKE a, w` | writes a byte or a word (DOKE, at an even address) |
@@ -95,6 +96,7 @@ order.
 | `HEX$(n)`, `OCT$(n)` | in hexadecimal and in octal (unsigned) |
 | `FRE(x)` | free bytes (at most 32767); with a string, it compacts the strings first |
 | `TIME` | screen frames since power-up (60 per second; wraps around) |
+| `POINT(x, y)` | 1 if the point x, y (as PLOT) is on, 0 if not |
 
 ## 5. Errors
 
@@ -195,7 +197,7 @@ of the Xyloni ([sim/xyloni_model.py](../sim/xyloni_model.py): screen, PS/2 keybo
 interrupts, sound, SPI, flash and SD card), which types and compares the screen: arithmetic, PRINT,
 control flow (GOSUB, IF/ELSE, ON, nested FORs with negative STEP), strings and functions,
 arrays, DATA, INPUT, line editing and LIST, errors, garbage collection (with strings that
-survive several of them), Esc and CONT, screen, sound and memory, and files (SAVE, LOAD, DIR
+survive several of them), Esc and CONT, screen, PLOT, sound and memory, and files (SAVE, LOAD, DIR
 and KILL on the flash and the card, a long program compared byte by byte, a reboot keeping
 the media, a corrupted file and a missing card). The `firmware` test
 boots it on the Verilog SoC and types over PS/2.

@@ -73,6 +73,7 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `LOCATE f, c` | cursor a la fila f (0–29) y la columna c (0–39) |
 | `COLOR t [, f]` | tinta t y fondo f (0–15, la paleta de [soc.md](soc.md) §8.6) |
 | `CHAR c, f1, ..., f8` | define el carácter de usuario c (192–255) con 8 filas de 8 puntos y los activa |
+| `PLOT x, y [, i]`, `UNPLOT x, y` | enciende o apaga el punto x (0–79), y (0–89) de la rejilla de 80 × 90 de los caracteres de sextantes (192–255, tres filas de dos bloques por celda); PLOT da a la celda los colores de COLOR, o la tinta i. Cualquier otro carácter en la celda cuenta como vacío; con CHAR encendido, los caracteres del usuario sustituyen a los sextantes |
 | `SOUND f, v [, d]` | nota de f Hz (48 o más; 0 calla) a volumen v (0–15); con d, dura d sesentavos de segundo |
 | `BEEP` | pitido |
 | `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
@@ -94,6 +95,7 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `HEX$(n)`, `OCT$(n)` | en hexadecimal y en octal (sin signo) |
 | `FRE(x)` | bytes libres (como mucho 32767); con una cadena, compacta antes las cadenas |
 | `TIME` | cuadros de la pantalla desde que se encendió (60 por segundo; da la vuelta) |
+| `POINT(x, y)` | 1 si el punto x, y (como en PLOT) está encendido, 0 si no |
 
 ## 5. Errores
 
@@ -198,7 +200,7 @@ Xyloni en Python ([sim/xyloni_model.py](../../sim/xyloni_model.py): pantalla, te
 interrupciones, sonido, SPI, flash y tarjeta SD), que teclea y compara la pantalla: aritmética, PRINT,
 control (GOSUB, IF/ELSE, ON, FOR anidados con STEP negativo), cadenas y funciones, matrices,
 DATA, INPUT, edición de líneas y LIST, errores, recogida de basura (con cadenas que sobreviven a
-varias), Esc y CONT, pantalla, sonido y memoria, y ficheros (SAVE, LOAD, DIR y KILL en la
+varias), Esc y CONT, pantalla, PLOT, sonido y memoria, y ficheros (SAVE, LOAD, DIR y KILL en la
 flash y en la tarjeta, un programa largo comparado byte a byte, un reinicio que conserva los
 datos, un fichero corrompido y la tarjeta ausente). La prueba `firmware` lo arranca en el SoC en
 Verilog y teclea por PS/2.
