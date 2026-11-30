@@ -26,7 +26,8 @@ from asm11 import Assembler  # noqa: E402
 VERBOSE = False
 
 
-def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None, real=False):
+def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None, real=False,
+             zp_wrap=True):
     """-> list of differences ([] if the same). expect: {6502 address: byte} that the
     6502 must leave (the comparison alone would not see the source misread)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -43,7 +44,7 @@ def run_both(src, name, org=0x0400, dialect="ca65", expect=None, cfg=None, real=
         with open(cfgpath, "w", encoding="utf-8") as f:
             f.write(cfg)
     text, stmts, sym, t = conv6502.convert(path, org=org, dialect=dialect, cfg=cfgpath,
-                                           real_returns=real)
+                                           real_returns=real, zp_wrap=zp_wrap)
     run_both.sym, run_both.stmts, run_both.t = sym, stmts, t
     if VERBOSE:
         print(text)
@@ -399,6 +400,71 @@ two:    lda #2
         sta $10
         brk
 vec:    .word one, two
+""",
+    # flags across JSR and RTS (what a routine leaves, what passes through it)
+    "call_flags": """
+        jsr setc        ; C = 1 from a compare in the routine
+        lda #0
+        adc #0
+        sta $10
+        sec
+        jsr keepc       ; C goes through a routine that does not touch it
+        lda #0
+        adc #0
+        sta $11
+        clc
+        jsr keepc
+        lda #5
+        adc #0
+        sta $12
+        jsr cmpit       ; Z and C from inside
+        beq z1
+        lda #$EE
+        sta $13
+z1:     bcc c1
+        lda #$CC
+        sta $14
+c1:     ldx #3
+        jsr dec2        ; N and Z of a DEX inside
+        bne n1
+        lda #$11
+        sta $15
+n1:     jsr outer       ; nested: C from the inner routine
+        lda #0
+        rol a
+        sta $16
+        ldx #$80
+        jsr keepc       ; N from before the call
+        bmi m1
+        lda #$22
+        sta $17
+m1:     jsr cmplt       ; a compare and BCC inside a routine, C wanted after it
+        bcs e1
+        lda #$33
+        sta $18
+e1:     brk
+setc:   lda #$80
+        cmp #$10
+        rts
+keepc:  ldy #7
+        rts
+cmpit:  lda #$42
+        cmp #$42
+        rts
+dec2:   dex
+        dex
+        rts
+outer:  jsr inner
+        rts
+inner:  sec
+        lda #1
+        sbc #2
+        rts
+cmplt:  lda #3
+        cmp #5
+        bcc l1
+        lda #9
+l1:     rts
 """,
 }
 
@@ -1066,6 +1132,25 @@ def check_real_returns():
     return errs
 
 
+def check_no_zp_wrap():
+    """--no-zp-wrap: every program but the one about the wrap gives the same, and zp,X
+    is one indexed instruction."""
+    errs = []
+    for name, src in PROGRAMS.items():
+        if name == "zp_wrap":
+            continue
+        errs += [f"{name}: {e}" for e in run_both(src, name, expect=EXPECT.get(name),
+                                                   zp_wrap=False)]
+    d = tempfile.mkdtemp(prefix="conv6502_")
+    path = os.path.join(d, "w.s")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("        lda $10,x\n        sta $20,y\n        brk\n")
+    text = conv6502.convert(path, zp_wrap=False)[0]
+    if "B6+0x10(r1)" not in text or "B6+0x20(r2)" not in text:
+        errs.append("zp,X / zp,Y are not one indexed instruction")
+    return errs
+
+
 def check_selfmod():
     """A store into the code is marked (the translation cannot follow it)."""
     d = tempfile.mkdtemp(prefix="conv6502_")
@@ -1125,6 +1210,9 @@ def check(seed=1, nrandom=40):
         ok = False
     for e in check_selfmod():
         print(f"FAIL: conv6502 selfmod: {e}")
+        ok = False
+    for e in check_no_zp_wrap():
+        print(f"FAIL: conv6502 --no-zp-wrap: {e}")
         ok = False
     for name, src in PROGRAMS.items():
         try:

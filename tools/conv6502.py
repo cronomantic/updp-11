@@ -1552,6 +1552,11 @@ class Translator:
         self.notes = []
         self.support = False            # --support: the platform's library
         self.real = False               # --real-returns: 6502 addresses on the stack
+        self.zp_wrap = True             # zp,X and zp,Y stay in the zero page (--no-zp-wrap)
+        self.cc_carry = False           # the PDP-11 C is the borrow of a CMPB (BCC/BCS)
+        self.fused_until = -1           # the last branch that reads the flags of a CMPB
+        self.cur_k = -1
+        self.fold, self.cin = set(), {}
         self.todo = {}                  # system calls left to the programmer
         self.sym_notes = {}             # constant -> its comment (from the front-end)
         self.tail_notes = []            # comments after the last statement
@@ -1687,10 +1692,46 @@ class Translator:
             return nxt
         return nxt if nxt else [None]           # falls into data: unknown
 
+    def calls_known(self):
+        """Do the program's RTS go back only to its own JSRs? Then the flags wanted
+        after a RTS are those wanted after some JSR (and a JSR wants what its routine
+        wants). Not when code addresses may be taken (data, immediates, vectors), with
+        JMP (ind), routines that handle their return address, or --real-returns."""
+        if self.real or self.retwarn:
+            return False
+        for k, s in enumerate(self.ins):
+            if s.op == "JMP" and s.mode == "ind":
+                return False
+            if s.op == "JSR" and s.value in self.by_addr and not (
+                    k + 1 < len(self.ins) and self.ins[k + 1].addr == s.addr + 3):
+                return False
+        code = {n.lower() for s in self.ins for n in s.labels}
+        for st in self.stmts:
+            if st.kind == "ins" and (st.op in BRANCHES or st.op in ("JMP", "JSR")):
+                continue
+            text = re.sub(r'"[^"]*"|\'[^\']*\'', "", st.text)
+            text = re.split(r"[;\\]", text)[0]
+            names = {w.lower() for w in re.findall(r"[@.A-Za-z_][\w.@]*", text)}
+            if (names - {n.lower() for n in st.labels}) & code:
+                return False
+        return True
+
     def liveness(self):
         n = len(self.ins)
+        self.ipa = self.calls_known()
         rw = [self.reads_writes(s) for s in self.ins]
         succ = [self.successors(k) for k in range(n)]
+        if self.ipa:                            # a JSR goes on in its routine, a RTS
+            sites = []                          # after every JSR
+            for k, s in enumerate(self.ins):
+                if s.op == "JSR" and s.value in self.by_addr:
+                    succ[k] = [self.by_addr[s.value]]
+                    rw[k] = (set(), set())
+                    sites.append(k + 1)
+            for k, s in enumerate(self.ins):
+                if s.op == "RTS":
+                    succ[k] = sites
+                    rw[k] = (set(), set())
         allf = {"NZ", "C", "V"}
         live_in = [set() for _ in range(n)]
         live_out = [set() for _ in range(n)]
@@ -1706,9 +1747,56 @@ class Translator:
                     live_out[k], live_in[k] = out, inn
                     changed = True
         if not self.uses_v:
-            for s in live_out:
+            for s in live_out + live_in:
                 s.discard("V")
-        self.live_out = live_out
+        self.live_out, self.live_in = live_out, live_in
+        self.carry_folds()
+
+    def adjacent(self, k):
+        """Is instruction k + 1 right after k, and not reached from elsewhere?"""
+        return (k + 1 < len(self.ins) and (k + 1) not in self.targets and
+                self.ins[k + 1].addr == self.ins[k].addr + len(self.ins[k].code))
+
+    def carry_folds(self):
+        """CLC or SEC whose carry only an ADC or SBC further down the same straight
+        code reads: the constant goes into the ADC/SBC and the CLC/SEC emits nothing."""
+        self.fold, self.cin = set(), {}
+        if self.uses_d:
+            return
+        for k, s in enumerate(self.ins):
+            if s.op not in ("CLC", "SEC"):
+                continue
+            j = k
+            while self.adjacent(j):
+                j += 1
+                r, w = self.reads_writes(self.ins[j])
+                if self.ins[j].op in ("ADC", "SBC"):
+                    self.fold.add(k)
+                    self.cin[j] = 1 if s.op == "SEC" else 0
+                    break
+                if "C" in r or "C" in w or self.ins[j].op in BRANCHES or \
+                        self.ins[j].op in ("JMP", "JSR", "RTS", "RTI", "BRK"):
+                    break
+
+    def branch_run(self, k):
+        """The branches right after the compare k that can read the PDP-11 flags of a
+        CMPB (C as a borrow): some BCC/BCS among them, and no C or N/Z wanted after."""
+        run, j = [], k
+        while self.adjacent(j) and self.ins[j + 1].op in ("BCC", "BCS", "BEQ", "BNE", "BMI", "BPL"):
+            j += 1
+            run.append(j)
+        if not any(self.ins[i].op in ("BCC", "BCS") for i in run):
+            return None
+        for i in run:
+            t = self.target(self.ins[i])
+            if t is None or self.live_in[t] & {"C", "NZ"}:
+                return None
+        last = run[-1]
+        if last + 1 >= len(self.ins) or self.live_in[last + 1] & {"C", "NZ"}:
+            return None
+        if self.ins[last + 1].addr != self.ins[last].addr + len(self.ins[last].code):
+            return None
+        return run
 
     # ---------------------------------------------------------- output
     def emit(self, line=""):
@@ -1740,6 +1828,8 @@ class Translator:
             return [], f"@#B6+{a}"
         if m in ("zpx", "zpy"):                 # (zp + index) & $FF, as the 6502
             r = "r1" if m == "zpx" else "r2"
+            if not self.zp_wrap:                # (--no-zp-wrap: as an absolute,X)
+                return [], f"B6+{a}({r})"
             return [f"mov {r}, r5", f"add #{a}, r5", "bic #177400, r5"], "B6(r5)"
         if m == "absx":
             return [], f"B6+{a}(r1)"
@@ -1749,6 +1839,8 @@ class Translator:
             return ["clr r5", f"bisb B6+{self.addr_text(s, 1) if not s.render else a + '+1'}(r1), r5",
                     "swab r5", f"bisb B6+{a}(r1), r5"], "B6(r5)"
         if m == "izy":
+            if s.value % 2 == 0:                # (an even pointer: one word, as both
+                return [f"mov @#B6+{a}, r5", "add r2, r5"], "B6(r5)"    # are little-endian)
             a1 = (a + "+1") if s.render else self.hexv(s.value + 1)
             return ["clr r5", f"bisb @#B6+{a1}, r5", "swab r5", f"bisb @#B6+{a}, r5",
                     "add r2, r5"], "B6(r5)"
@@ -1899,6 +1991,9 @@ class Translator:
                 (k + 1) not in self.targets and "NZ" not in self.live_out[k + 1] and
                 nxt.addr == s.addr + len(s.code))
         self.fast = fast
+        self.cur_k = k
+        if not (s.op in BRANCHES and k <= self.fused_until):
+            self.cc_carry = False
         if k in self.retwarn:
             self.emit(f"        ; *** {self.retwarn[k]}: convert with --real-returns")
             self.notes.append(f"{s.where}: {self.retwarn[k]} (--real-returns)")
@@ -1908,7 +2003,7 @@ class Translator:
             self.notes.append(f"{s.where}: {s.op} into the code (${s.value:04X})")
         getattr(self, "op_" + s.op.lower(), self.op_generic)(s, live)
         # N and Z into R3 when someone may read them later
-        if "NZ" in self.reads_writes(s)[1] and "NZ" in live and not fast and self.nz != "r3":
+        if "NZ" in self.reads_writes(s)[1] and "NZ" in live and not self.fast and self.nz != "r3":
             self.materialize()
 
     def materialize(self):
@@ -1927,7 +2022,7 @@ class Translator:
         lines, op = self.src(s)
         self.put(lines)
         if op.startswith("#"):
-            self.ins_line(f"mov {op}, {reg}")
+            self.ins_line(f"clr {reg}" if s.value & 0xFF == 0 else f"mov {op}, {reg}")
             self.set_nz(reg, False)
         elif op == "r5":
             self.ins_line(f"mov r5, {reg}")
@@ -2095,22 +2190,55 @@ class Translator:
 
     # ---- arithmetic
     def op_adc(self, s, live):
-        self.operand_r5(s)
-        if self.uses_d:                         # binary or decimal, by D (adc6)
-            self.used_helpers.add("adc6")
-            self.ins_line("jsr pc, adc6")
+        self.add_sub(s, live, False)
+
+    def op_sbc(self, s, live):
+        self.add_sub(s, live, True)
+
+    def add_sub(self, s, live, sub):
+        """ADC; SBC is an ADC of the complemented operand (as in the 6502): A + M + C,
+        C = bit 8, V = (A ^ result) & (M ^ result) & 80. The carry in is R4, or the
+        constant of a CLC/SEC folded into it."""
+        if self.uses_d:                         # binary or decimal, by D (adc6/sbc6)
+            self.operand_r5(s)
+            h = "sbc6" if sub else "adc6"
+            self.used_helpers.add(h)
+            self.ins_line(f"jsr pc, {h}")
             self.set_nz("r0", False)
             return
         v = "V" in live
-        if v:
-            self.ins_line("mov r0, -(sp)")      # A, for V
-        self.ins_line("add r4, r0")
-        self.ins_line("add r5, r0")
-        if "C" in live:
+        cin = self.cin.get(self.cur_k)
+        if s.mode == "imm" and not v:
+            n = (~s.value if sub else s.value) & 0xFF
+            if cin is None:
+                self.ins_line("add r4, r0")
+            if cin is None and not sub:
+                self.ins_line(f"add #{self.imm(s)}, r0")
+            elif n + (cin or 0):
+                self.ins_line(f"add #{self.hexv(n + (cin or 0))}, r0")
+        else:
+            self.operand_r5(s)
+            if sub:
+                self.ins_line("comb r5")
+            if v:
+                self.ins_line("mov r0, -(sp)")  # A, for V
+            if cin is None:
+                self.ins_line("add r4, r0")
+            elif cin:
+                self.ins_line("inc r0")
+            self.ins_line("add r5, r0")
+        if "C" in live and not v:               # C = bit 8, and A without it
             self.ins_line("mov r0, r4")
+            self.ins_line("clrb r4")
+            self.ins_line("sub r4, r0")
             self.ins_line("swab r4")
-            self.ins_line("bic #177776, r4")
-        if v:                                   # V = (A ^ result) & (M ^ result) & 80
+            self.set_nz("r0", False)
+            return
+        if "C" in live:                         # C = bit 8
+            self.ins_line("mov r0, r4")
+            self.ins_line("clrb r4")
+            self.ins_line("swab r4")
+        if v:
             self.ins_line("xor r0, (sp)")
             self.ins_line("xor r0, r5")
             self.ins_line("com r5")
@@ -2120,44 +2248,37 @@ class Translator:
         self.ins_line("bic #177400, r0")
         self.set_nz("r0", False)
 
-    def op_sbc(self, s, live):
-        self.operand_r5(s)
-        if self.uses_d:
-            self.used_helpers.add("sbc6")
-            self.ins_line("jsr pc, sbc6")
-            self.set_nz("r0", False)
-            return
-        v = "V" in live
-        if v:
-            self.ins_line("mov r0, -(sp)")      # A, for V
-        self.ins_line("sub r5, r0")
-        self.ins_line("add r4, r0")
-        self.ins_line("dec r0")
-        if "C" in live:                         # C = no borrow
-            self.ins_line("mov r0, r4")
-            self.ins_line("swab r4")
-            self.ins_line("com r4")
-            self.ins_line("bic #177776, r4")
-        if v:                                   # V = (A ^ M) & (A ^ result) & 80
-            self.ins_line("mov (sp), v6")
-            self.ins_line("xor r0, v6")         # A ^ result
-            self.ins_line("xor r5, (sp)")       # A ^ M
-            self.ins_line("com (sp)")
-            self.ins_line("bic (sp)+, v6")
-            self.ins_line("bic #177577, v6")
-        self.ins_line("bic #177400, r0")
-        self.set_nz("r0", False)
-
     def compare(self, reg, s, live):
-        if self.fast and "C" not in live:
+        run = self.branch_run(self.cur_k)
+        if run or (self.fast and "C" not in live):
+            # CMPB: N and Z of the byte as the 6502, and C = borrow (the 6502's, inverted),
+            # for the branches right after
             lines, op = self.src(s)
             self.put(lines)
             self.ins_line(f"cmpb {reg}, {op}")
             self.set_nz("cc", True)
+            if run:
+                self.cc_carry, self.fused_until, self.fast = True, run[-1], True
             return
-        self.operand_r5(s)
-        self.ins_line(f"mov {reg}, r3")
-        self.ins_line("sub r5, r3")
+        if "NZ" not in live:
+            if "C" in live or self.is_hw(s):
+                lines, op = self.src(s)
+                self.put(lines)
+                self.ins_line(f"cmpb {reg}, {op}")
+                if "C" in live:
+                    self.ins_line("mov #1, r4")
+                    self.ins_line("sbc r4")     # C = 1 - borrow
+            self.set_nz("r3", False)
+            return
+        lines, op = self.src(s)
+        self.put(lines)
+        if op.startswith("#"):
+            self.ins_line(f"mov {reg}, r3")
+            self.ins_line(f"sub {op}, r3")
+        else:
+            self.byte_r5(op)
+            self.ins_line(f"mov {reg}, r3")
+            self.ins_line("sub r5, r3")
         if "C" in live:
             self.ins_line("mov #1, r4")
             self.ins_line("sbc r4")             # C = 1 - borrow
@@ -2241,11 +2362,15 @@ class Translator:
 
     # ---- flags
     def op_clc(self, s, live):
-        if "C" in live:
+        if self.cur_k in self.fold:
+            self.ins_line("", "(into the ADC/SBC below)")
+        elif "C" in live:
             self.ins_line("clr r4")
 
     def op_sec(self, s, live):
-        if "C" in live:
+        if self.cur_k in self.fold:
+            self.ins_line("", "(into the ADC/SBC below)")
+        elif "C" in live:
             self.ins_line("mov #1, r4")
 
     def op_clv(self, s, live):
@@ -2298,6 +2423,9 @@ class Translator:
     def op_branch(self, s, live):
         t = self.branch_to(s)
         op = s.op
+        if op in ("BCC", "BCS") and self.cc_carry:  # after a CMPB: the borrow
+            self.ins_line(f"{'jlo' if op == 'BCC' else 'jhis'} {t}")
+            return
         if op in ("BCC", "BCS"):
             self.ins_line("tst r4")
             self.ins_line(f"{'jeq' if op == 'BCC' else 'jne'} {t}")
@@ -2751,7 +2879,7 @@ jmpi6:  mov r4, -(sp)
 # ------------------------------------------------------------------ command
 def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, segs=None,
             include=(), code_org=0o1000, entry=None, dialect="ca65", cfg=None, support=False,
-            real_returns=False):
+            real_returns=False, zp_wrap=True):
     """-> (asm11 source, the 6502 statements, the symbols, the translator)."""
     p = PLATFORMS[platform]
     paths = [path] if isinstance(path, str) else list(path)
@@ -2770,6 +2898,7 @@ def convert(path, platform="none", base=None, size=None, org=0x0400, zp=0x00, se
         raise ConvError(f"there is no support library for --platform {platform} (yet)")
     t.support = support
     t.real = real_returns
+    t.zp_wrap = zp_wrap
     return t.translate(), stmts, fe.sym, t
 
 
@@ -2796,6 +2925,8 @@ def main():
     ap.add_argument("--cfg", help="an ld65 configuration that places the segments (ca65)")
     ap.add_argument("--real-returns", action="store_true",
                     help="6502 return addresses on the stack (for routines that read them)")
+    ap.add_argument("--no-zp-wrap", action="store_true",
+                    help="zp,X and zp,Y without the wrap in the zero page (smaller code)")
     ap.add_argument("--support", action="store_true",
                     help="include the platform's support library (screen, system calls)")
     ap.add_argument("--code", type=num, default=0o1000, help="origin of the PDP-11 code")
@@ -2812,7 +2943,7 @@ def main():
     try:
         text, _, _, t = convert(o.source if len(o.source) > 1 else o.source[0], o.platform, o.base, o.size, o.org, o.zp, segs,
                                 o.include, o.code, entry, o.dialect, o.cfg, o.support,
-                                o.real_returns)
+                                o.real_returns, not o.no_zp_wrap)
     except ConvError as e:
         sys.exit(f"{o.source}:\n{e}")
     out = o.output or os.path.splitext(o.source[0])[0] + "11.s"
