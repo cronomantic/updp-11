@@ -245,6 +245,11 @@ def post_emu():
     return emu_check.check(os.path.join(BUILD, "emu"))
 
 
+def post_gui():
+    import gui_check
+    return gui_check.check()
+
+
 def post_cc():
     import cc_check
     d = os.path.join(BUILD, "cc")
@@ -372,6 +377,7 @@ TESTS = {
     "conv6502": (None, [], None, [], post_conv6502),
     # Python and the host C compiler: the emulator CPU (emu/) in lockstep with the model
     "emu": (None, [], None, [], post_emu),
+    "gui": (None, [], None, [], post_gui),
     # The emulator's cycle model (exact mode) against the RTL, cycle by cycle
     "cc": (None, [], None, [], post_cc),
     # Same tests with updp11_core_unified (a single bus port)

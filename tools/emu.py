@@ -2,6 +2,7 @@
 
 Usage:
   python tools/emu.py [machine] [emulator options]
+  python tools/emu.py --gui [machine] [options]     the desktop application
 
 machine: a machine file (.emu), or the name of one in emu/socs/ (xyloni,
 pdp11_classic); xyloni by default. The launcher:
@@ -20,7 +21,14 @@ pdp11_classic); xyloni by default. The launcher:
      of the ROM and the firmware are passed already);
      --keys TEXT: types TEXT on the PS/2 keyboard (Spanish layout, the
      firmware's default; "\n" or a line end is Enter, and waits 300 ms; it
-     starts after 0.9 s).
+     starts after 0.9 s); --program FILE.bas: a BASIC program the same way
+     (NEW, its lines and RUN).
+
+With --gui it builds and starts the desktop application instead (emu/gui,
+Qt 6 and SDL3, with CMake; on Windows from MSYS2 ucrt64), with the same images;
+the card is the last one used there unless --sd or --nosd is given. Its other
+options: --program FILE.bas (typed and run once the firmware is up), --fast,
+--debug (start paused, with the debugger); see emu/gui/main.cpp.
 
 The console is this terminal; Ctrl-E ends the emulation. See docs/emu.md.
 """
@@ -39,6 +47,9 @@ SOURCES = ["cpu.c", "config.c", "machine.c", "devices.c", "periph.c", "serial.c"
 SDL_SOURCES = ["frontend.c"]
 MSYS_GCC = r"C:\msys64\ucrt64\bin\gcc.exe"
 EXE = os.path.join(BUILD, "updp11emu" + (".exe" if os.name == "nt" else ""))
+GUI_BUILD = os.path.join(BUILD, "gui")
+GUI_EXE = os.path.join(GUI_BUILD, "updp11gui" + (".exe" if os.name == "nt" else ""))
+MSYS_BIN = r"C:\msys64\ucrt64\bin"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -102,6 +113,72 @@ def build(quiet=False, exe=EXE, sdl=True):
     if not quiet:
         print(f"built {os.path.relpath(exe, ROOT)}", file=sys.stderr)
     return exe
+
+
+def gui_env():
+    """The environment to build and run the application: MSYS2 ucrt64 first on Windows."""
+    env = dict(os.environ)
+    if os.name == "nt" and os.path.isdir(MSYS_BIN):
+        env["PATH"] = MSYS_BIN + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def build_gui(quiet=False):
+    """Builds the desktop application (emu/gui, CMake + Ninja or the default
+    generator) if a source is newer; on Windows it also puts the Qt and SDL3
+    DLLs next to it (windeployqt). Returns the executable."""
+    src = os.path.join(EMU, "gui")
+    deps = (glob.glob(os.path.join(src, "*")) + glob.glob(os.path.join(EMU, "src", "*.c")) +
+            glob.glob(os.path.join(EMU, "src", "*.h")))
+    if os.path.isfile(GUI_EXE) and os.path.getmtime(GUI_EXE) >= max(os.path.getmtime(f) for f in deps):
+        return GUI_EXE
+    env = gui_env()
+    cmake = shutil.which("cmake", path=env["PATH"])
+    if not cmake:
+        raise SystemExit("--gui: CMake is not there (and Qt 6, SDL3: on Windows, MSYS2 ucrt64)")
+    if not os.path.isfile(os.path.join(GUI_BUILD, "CMakeCache.txt")):
+        cfg = [cmake, "-S", src, "-B", GUI_BUILD, "-DCMAKE_BUILD_TYPE=Release"]
+        if shutil.which("ninja", path=env["PATH"]):
+            cfg += ["-G", "Ninja"]
+        if os.name == "nt" and os.path.isdir(MSYS_BIN):
+            cfg += ["-DCMAKE_C_COMPILER=gcc", "-DCMAKE_CXX_COMPILER=g++"]
+        r = subprocess.run(cfg, capture_output=True, text=True, env=env)
+        if r.returncode:
+            raise SystemExit("--gui: CMake cannot configure the application:\n" + r.stdout[-1500:] + r.stderr[-1500:])
+    r = subprocess.run([cmake, "--build", GUI_BUILD], capture_output=True, text=True, env=env)
+    if r.returncode:
+        raise SystemExit("--gui: the application does not build:\n" + r.stdout[-3000:] + r.stderr[-1500:])
+    if os.name == "nt":
+        deploy = shutil.which("windeployqt6", path=env["PATH"]) or shutil.which("windeployqt", path=env["PATH"])
+        if deploy and not os.path.isfile(os.path.join(GUI_BUILD, "Qt6Core.dll")):
+            subprocess.run([deploy, "--no-translations", "--no-opengl-sw", "--no-system-d3d-compiler",
+                            GUI_EXE], capture_output=True, env=env)
+        if os.path.isdir(MSYS_BIN):
+            copy_dlls(MSYS_BIN, "SDL3.dll", GUI_BUILD)
+            off = os.path.join(os.path.dirname(MSYS_BIN), "share", "qt6", "plugins", "platforms",
+                               "qoffscreen.dll")      # (the tests: no windows)
+            if os.path.isfile(off):
+                os.makedirs(os.path.join(GUI_BUILD, "platforms"), exist_ok=True)
+                shutil.copy2(off, os.path.join(GUI_BUILD, "platforms"))
+    if not quiet:
+        print(f"built {os.path.relpath(GUI_EXE, ROOT)}", file=sys.stderr)
+    return GUI_EXE
+
+
+def gui_args(path, argv, sd=True):
+    """The application's arguments: the prepared images; the card of the
+    preparation is only the default (the application remembers the last one)."""
+    tag = os.path.splitext(os.path.basename(path))[0]
+    d = os.path.join(BUILD, tag)
+    args = prepare(path, d, sd=sd)
+    if "--sd" in args:
+        k = args.index("--sd")
+        args[k] = "--default-sd"
+    for opt in ("--flash",):                        # the user's image wins
+        if opt in argv and opt in args:
+            k = args.index(opt)
+            del args[k:k + 2]
+    return args + ["--dir", d] + argv + [path]
 
 
 def machine_path(name):
@@ -234,14 +311,24 @@ def keys_to_ps2(text):
 
 
 def main(argv):
+    gui = "--gui" in argv
+    argv = [a for a in argv if a != "--gui"]
     name = "xyloni"
     if argv and not argv[0].startswith("-"):
         name, argv = argv[0], argv[1:]
     path = machine_path(name)
+    if gui:
+        exe = build_gui()
+        return subprocess.call([exe] + gui_args(path, argv), env=gui_env())
     exe = build()
     tag = os.path.splitext(os.path.basename(path))[0]
     nosd = "--nosd" in argv
     argv = [a for a in argv if a != "--nosd"]
+    while "--program" in argv:                      # a BASIC program: NEW, its lines, RUN
+        k = argv.index("--program")
+        text = open(argv[k + 1], encoding="utf-8").read().replace("\r\n", "\n")
+        lines = [ln for ln in text.split("\n") if ln.strip()]
+        argv[k:k + 2] = ["--keys", "\n".join(["NEW"] + lines + ["RUN"]) + "\n"]
     while "--keys" in argv:
         k = argv.index("--keys")
         argv[k:k + 2] = ["--ps2", keys_to_ps2(argv[k + 1])]

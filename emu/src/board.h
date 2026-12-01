@@ -13,6 +13,13 @@ typedef struct {
 
 int  board_attach(machine_t *m, const board_opts_t *o, char *err, int errlen);
 void board_save(machine_t *m);  /* images back to their files */
+/* Changes the image of the card or the flash with the machine running (the
+ * user's GUI): kind "sd" or "flash"; the one there is saved first. image NULL:
+ * the SD slot empty (a flash of FF). Returns 0, or -1 with the message in err */
+int  board_swap(machine_t *m, const char *kind, const char *image, int sd_sc,
+                char *err, int errlen);
+/* Does the machine have that attachment (sd, flash)? */
+int  board_has(machine_t *m, const char *kind);
 void board_free(machine_t *m);
 
 /* --bench perif: the world of sim/tb/tb_soc_perif.v around sim/socs/full.toml:

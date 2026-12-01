@@ -23,7 +23,7 @@ Documentation:
 - [docs/c.md](docs/c.md) — programming in C: GCC `pdp11-aout` (with our own fixes), minimal libc, loading and running.
 - [docs/firmware.md](docs/firmware.md) — the firmware of the Xyloni micro: console on the screen and the keyboard, editor and services (EMT).
 - [docs/basic.md](docs/basic.md) — the Xyloni BASIC: commands, functions, data and memory.
-- [docs/emu.md](docs/emu.md) — the PC emulator (C and SDL3): the machine from the same description, window, debugger and profiler.
+- [docs/emu.md](docs/emu.md) — the PC emulator (C, with a Qt 6 desktop application): the machine from the same description, menus, SD card and BASIC programs, serial console, debugger and profiler.
 - [docs/conv6502.md](docs/conv6502.md) — the 6502 to PDP-11 source converter (ca65, DASM and beebasm sources, for PET and BBC Micro programs).
 
 ## Structure
@@ -82,6 +82,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
 | `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the Xyloni BASIC with its files (needs a host C compiler) |
+| `gui` | The emulator's desktop application ([docs/emu.md](docs/emu.md) §7): its emulation layer with no windows (BASIC typed, breakpoints, steps, SD card, serial console, keys) and the application running a program offscreen (needs CMake, Qt 6 and SDL3) |
 | `cc` | The emulator's cycle model (exact mode) against the RTL with Icarus Verilog, cycle by cycle: the directed and 300 random programs on the core, and `mapping.s` on the SoC with the serial SRAM and the cache (needs a host C compiler) |
 | `socgen` | SoC generator: the generated output is up to date and a SoC with all the peripherals passes its test program ([docs/socgen.md](docs/socgen.md)) |
 | `diag` | Our own diagnostics ([docs/diag.md](docs/diag.md)): 7 groups, about 2,900 cases, on the core and in lockstep with the model |

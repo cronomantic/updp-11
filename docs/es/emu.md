@@ -8,9 +8,16 @@ misma descripción TOML, así que la Xyloni emulada arranca la misma ROM, el mis
 desde su flash y el mismo BASIC.
 
 ```
+python tools/emu.py --gui               # la aplicación de escritorio (§7): menús, depurador, consola
 python tools/emu.py                     # la Xyloni: ventana, teclado, sonido, flash y SD
 python tools/emu.py pdp11_classic       # el perfil clásico: consola en el terminal
+python tools/emu.py --program juego.bas # tecleado en el BASIC y ejecutado
 ```
+
+La **aplicación de escritorio** (§7, Qt 6) es la que es para personas: la pantalla con menús,
+la tarjeta SD y la flash elegidas desde los menús o soltadas sobre la ventana, programas BASIC
+cargados y ejecutados, la consola serie en su propia ventana y el depurador en paneles. El
+emulador de línea de órdenes (§2–§4) es el mismo núcleo, para las pruebas y los scripts.
 
 ## 1. Cómo está hecho
 
@@ -85,6 +92,7 @@ C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) 
 | `--swr N` | registro de interruptores |
 | `--screen`, `--shot FICHERO.bmp`, `--wav FICHERO` | al final, la pantalla como texto o como imagen; grabar el sonido |
 | `--exact`, `--cctrace FICHERO` | modo exacto (§1); el ciclo de cada instrucción retirada |
+| `--program FICHERO.bas` | un programa BASIC tecleado en el teclado PS/2 (NEW, sus líneas, RUN) |
 | `--debug`, `--sym FICHERO`, `--prof [N]` | el depurador (§4) |
 | `--set W.K=V` | cambiar el fichero de máquina |
 | `--stats` | ciclos, instrucciones, interrupciones y velocidad al final |
@@ -164,6 +172,14 @@ usó para calibrar tarda los mismos ciclos por instrucción en los dos modos, co
 1 % de diferencia. Tras cambiar el core o el firmware, `python tools/ccalib.py` vuelve a
 calibrar (unos minutos).
 
+La prueba `gui` ([sim/gui_check.py](../../sim/gui_check.py), que se omite sin CMake, Qt 6 o
+SDL3) compila la aplicación de escritorio y comprueba, sin ventanas, su capa de emulación en la
+Xyloni (emu/gui/test_emulator.cpp): teclear en el BASIC, un punto de parada y su parada, un
+paso, ejecutar hasta una dirección, saltar por encima de un JSR, pausa y continuar, una tarjeta
+SD nueva con un programa guardado en ella, el monitor de la ROM en la consola serie (lo que
+escribe y lo que se le teclea) y las teclas del PC como códigos PS/2; después la propia
+aplicación, fuera de pantalla, teclea y ejecuta un programa dado con `--program`.
+
 ## 6. Límites
 
 - El modo rápido es exacto en promedio (menos del 0,4 % de error), no ciclo a ciclo: para
@@ -171,5 +187,92 @@ calibrar (unos minutos).
   5 MHz, no en tiempo real) y en el que el depurador aún no para en los puntos de parada.
 - Los modelos de flash y SD son a nivel de byte y salen del modelo Python de la Xyloni; la
   tarjeta real en la placa está aún por probar.
-- En Windows la tecla AltGr llega con un Ctrl izquierdo falso; la distribución española del
-  firmware podría ver Ctrl pulsado con AltGr (aún sin probar).
+- En Windows la tecla AltGr llega con un Ctrl izquierdo falso; la ventana SDL lo deja pasar
+  (el firmware podría ver Ctrl pulsado con AltGr); la aplicación de escritorio lo descarta.
+
+## 7. La aplicación de escritorio
+
+```
+python tools/emu.py --gui [máquina] [--program FICHERO.bas] [--sd FICHERO | --nosd] [--fast] [--debug]
+```
+
+[emu/gui](../../emu/gui) es una aplicación Qt 6 (C++) alrededor del mismo núcleo (emu/src, C);
+el sonido va por SDL3. El lanzador la compila con CMake (en `emu/build/gui`, otra vez cuando
+cambia un fuente; en Windows con MSYS2 ucrt64, y pone a su lado las DLL de Qt y SDL3), prepara
+las imágenes de la máquina (§2: la ROM, la fuente, la flash con el firmware, los símbolos) y la
+arranca. Arrancada de nuevo sin argumentos (`emu/build/gui/updp11gui`), abre la máquina de la
+última vez. No ensambla nada: la ROM y el firmware llegan preparados, y los programas son texto
+BASIC o imágenes de disco.
+
+**La ventana**: la pantalla de la máquina (4:3, escalada sin suavizar; *Píxeles enteros* la
+deja en múltiplos de 640 × 480), y debajo la barra de estado: en marcha o en pausa (y por qué:
+HALT, un punto de parada), la velocidad en MHz y en % de la de la placa, la tarjeta de la
+ranura y los LED de la placa. Una máquina sin pantalla (`pdp11_classic`) muestra en su lugar
+su consola serie.
+
+**El teclado**: las teclas del PC son el teclado PS/2, por posición (Windows, Linux; macOS por
+tecla, como un teclado estadounidense), con sus repeticiones; el firmware les da su
+distribución. El **Ctrl derecho** es del emulador: pulsado, una tecla es una orden (los menús
+las muestran). **F11** muestra el depurador, **F12** es el botón de la placa.
+
+| Ctrl derecho + | |
+|---|---|
+| P | pausa / continuar |
+| R | reinicio |
+| F | pantalla completa |
+| C | consola serie |
+| O | abrir una imagen de tarjeta o un programa BASIC |
+| I | meter una imagen de tarjeta SD |
+| L | cargar un programa BASIC y ejecutarlo |
+| S, N | paso, paso por encima (en pausa) |
+
+**Los menús** (la interfaz está en inglés, como el resto del proyecto):
+
+- *File*: abrir (un `.img` va a la ranura SD, un `.bas` se teclea y se ejecuta), meter una
+  imagen de tarjeta SD, una nueva (su tamaño), las recientes, sacarla; la imagen de la flash
+  (la ROM lee el firmware de ella al reiniciar); cargar un programa BASIC y ejecutarlo, o solo
+  teclearlo; una captura (PNG); grabar el sonido (WAV) hasta pararlo. Una imagen de tarjeta o
+  un programa BASIC también se pueden soltar sobre la ventana.
+- *Machine*: pausa, reinicio, el botón, los interruptores (el registro de interruptores, bit
+  a bit o en octal, y el registro de visualización), la velocidad (del 25 % al 400 % de la
+  placa, o lo más rápido posible), dejar de teclear.
+- *View*: el tamaño (1× a 4×), píxeles enteros, pantalla completa, la consola serie, el
+  depurador, la barra de estado.
+- *Debug*: continuar, paso, paso por encima, ejecutar hasta el cursor, quitar los puntos de
+  parada.
+
+**Los programas BASIC** se teclean en el búfer de teclado del firmware (sus símbolos
+`KB_BUF`, `KB_HEAD`, `KB_TAIL`), tan rápido como el BASIC los toma: `NEW`, las líneas, `RUN`
+(o solo las líneas). El texto es UTF-8; las letras españolas pasan a los códigos de la consola.
+
+**La consola serie** (el DL11) tiene su propia ventana, que se abre sola la primera vez que la
+máquina escribe en ella: un terminal como una impresora (CR, LF, retroceso, tabulador,
+campana; las secuencias ANSI se descartan); las teclas van a la máquina (Intro es CR, las
+flechas secuencias ANSI); Ctrl+Mayús+C copia y Ctrl+Mayús+V pega.
+
+**El depurador**: paneles acoplables (se pueden mover, apilar o dejar flotando, y se quedan
+donde se dejaron) y una barra de herramientas: continuar, pausa, paso, paso por encima (un
+JSR, EMT, TRAP, IOT o BPT entero) y ejecutar hasta la línea elegida en el desensamblado.
+
+- *Registers*: R0–R7 (con el símbolo al que apuntan), el PSW (N Z V C, la prioridad), los
+  ciclos y las instrucciones; un doble clic cambia uno en pausa.
+- *Disassembly*: el código alrededor del PC, al que sigue cuando la máquina para, o desde una
+  dirección o un símbolo; las etiquetas de la ROM y del firmware; un doble clic pone o quita
+  un punto de parada; su menú: ejecutar hasta aquí, el PC aquí.
+- *Memory*: palabras desde una dirección, en octal, y sus caracteres; un doble clic cambia
+  una (en pausa). La página de E/S no se lee (sus registros tienen efectos laterales).
+- *Stack*: las palabras desde SP con sus símbolos. *Breakpoints*: la lista.
+
+Las direcciones se escriben en octal, en hexadecimal con `0x`, en decimal con un punto final,
+como un registro (`pc`, `sp`, `r0`...) o como un símbolo; se muestran en octal con su
+hexadecimal.
+
+**Los ajustes** de cada máquina se guardan en `emu/build/<máquina>/gui.ini` (texto): la
+ventana y los paneles, el tamaño, la velocidad, la tarjeta de la ranura y las recientes, la
+consola. La línea de órdenes manda sobre ellos (`--sd`, `--nosd`); la flash es siempre la
+preparada, con el firmware recién ensamblado.
+
+Otras opciones (el lanzador pasa las primeras): `--rom`, `--font`, `--flash`, `--sym`,
+`--default-sd`, `--sdsc`, `--set`, `--dir`; y, para las pruebas, `--grab S FICHERO` (una
+imagen de la ventana a los S segundos, y sale) y `--screen FICHERO` (la pantalla como texto al
+final).

@@ -57,6 +57,58 @@ void board_save(machine_t *m)
         }
 }
 
+/* The SPI slot with the attachment kind -> the SPI's state and the chip select */
+static spi_t *slot_of(machine_t *m, const char *kind, int *cs)
+{
+    for (int i = 0; i < m->ndev; i++) {
+        device_t *d = &m->dev[i];
+        if (strcmp(d->type, "spi"))
+            continue;
+        spi_t *s = d->st;
+        const cfg_item_t *it = item_of(m, d->name);
+        char a[16];
+        for (int k = 0; k < s->ncs && it && !cfg_list(it, "attach", k, a, sizeof a); k++)
+            if (!strcmp(a, kind)) {
+                *cs = k;
+                return s;
+            }
+    }
+    return NULL;
+}
+
+int board_has(machine_t *m, const char *kind)
+{
+    int cs;
+    return slot_of(m, kind, &cs) != NULL;
+}
+
+int board_swap(machine_t *m, const char *kind, const char *image, int sd_sc,
+               char *err, int errlen)
+{
+    int cs;
+    spi_t *s = slot_of(m, kind, &cs);
+    if (!s) {
+        snprintf(err, errlen, "the machine has no %s", !strcmp(kind, "sd") ? "SD card slot" : kind);
+        return -1;
+    }
+    spi_slave_t *n = !strcmp(kind, "sd") ? sd_new(image, !sd_sc) : flash_new(image);
+    if (!n) {
+        snprintf(err, errlen, "%s: cannot open", image ? image : kind);
+        return -1;
+    }
+    int active = (s->cs >> cs) & 1;         /* (selected now: the new one too) */
+    if (s->slave[cs]) {
+        if (active)
+            s->slave[cs]->select(s->slave[cs], 0);
+        s->slave[cs]->save(s->slave[cs]);
+        s->slave[cs]->destroy(s->slave[cs]);
+    }
+    s->slave[cs] = n;
+    if (active)
+        n->select(n, 1);
+    return 0;
+}
+
 void board_free(machine_t *m)
 {
     for (int i = 0; i < m->ndev; i++)

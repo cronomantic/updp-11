@@ -8,9 +8,16 @@ comes from the same TOML description, so the emulated Xyloni boots the same ROM,
 firmware from its flash and the same BASIC.
 
 ```
+python tools/emu.py --gui               # the desktop application (§7): menus, debugger, console
 python tools/emu.py                     # the Xyloni: window, keyboard, sound, flash and SD
 python tools/emu.py pdp11_classic       # the classic profile: console in the terminal
+python tools/emu.py --program game.bas  # typed into the BASIC and run
 ```
+
+The **desktop application** (§7, Qt 6) is the one for people: the screen with menus, the SD
+card and the flash chosen from the menus or dropped on the window, BASIC programs loaded and
+run, the serial console in its own window and the debugger in panes. The command line
+emulator (§2–§4) is the same core, for the tests and the scripts.
 
 ## 1. How it is built
 
@@ -85,6 +92,7 @@ and prepares:
 | `--swr N` | switch register |
 | `--screen`, `--shot FILE.bmp`, `--wav FILE` | at the end, the screen as text or as a picture; record the sound |
 | `--exact`, `--cctrace FILE` | exact mode (§1); the cycle of every retired instruction |
+| `--program FILE.bas` | a BASIC program typed on the PS/2 keyboard (NEW, its lines, RUN) |
 | `--debug`, `--sym FILE`, `--prof [N]` | the debugger (§4) |
 | `--set W.K=V` | change the machine file |
 | `--stats` | cycles, instructions, interrupts and speed at the end |
@@ -164,6 +172,14 @@ not used to calibrate takes the same cycles per instruction in both modes, withi
 After changing the core or the firmware, `python tools/ccalib.py` calibrates again (a few
 minutes).
 
+The `gui` test ([sim/gui_check.py](../sim/gui_check.py), skipped without CMake, Qt 6 or
+SDL3) builds the desktop application and checks, with no windows, its emulation layer on the
+Xyloni (emu/gui/test_emulator.cpp): typing into the BASIC, a breakpoint and its stop, a step,
+run to an address, step over a JSR, pause and continue, a new SD card with a program saved on
+it, the ROM's monitor on the serial console (what it writes and what it is typed), and the PC
+keys as PS/2 codes; then the application itself, offscreen, types and runs a program given
+with `--program`.
+
 ## 6. Limits
 
 - The fast mode is exact on average (under 0.4 % of error), not cycle by cycle: for code
@@ -171,5 +187,89 @@ minutes).
   real time) and in which the debugger does not stop on breakpoints yet.
 - The flash and SD models are byte level and come from the Python model of the Xyloni; the
   real card on the board is still to be tried.
-- On Windows the AltGr key comes with a false left Ctrl; the Spanish layout of the firmware
-  may see Ctrl held with AltGr (not tried yet).
+- On Windows the AltGr key comes with a false left Ctrl; the SDL window passes it on (the
+  firmware may see Ctrl held with AltGr); the desktop application drops it.
+
+## 7. The desktop application
+
+```
+python tools/emu.py --gui [machine] [--program FILE.bas] [--sd FILE | --nosd] [--fast] [--debug]
+```
+
+[emu/gui](../emu/gui) is a Qt 6 application (C++) around the same core (emu/src, C); the
+sound goes through SDL3. The launcher builds it with CMake (in `emu/build/gui`, again when a
+source changes; on Windows with MSYS2 ucrt64, and the Qt and SDL3 DLLs are put next to it),
+prepares the machine's images (§2: the ROM, the font, the flash with the firmware, the
+symbols) and starts it. Started again with no arguments (`emu/build/gui/updp11gui`), it opens
+the machine of the last time. It does not assemble anything: the ROM and the firmware come
+prepared, and programs are BASIC text or disk images.
+
+**The window**: the machine's screen (4:3, scaled with no smoothing; *Whole pixels* keeps
+it to multiples of 640 × 480), and below the status bar: running or paused (and why: HALT,
+a breakpoint), the speed in MHz and in % of the board's, the card in the slot and the
+board's LEDs. A machine with no screen (`pdp11_classic`) shows its serial console instead.
+
+**The keyboard**: the PC keys are the PS/2 keyboard, by position (Windows, Linux; macOS by
+key, as a US keyboard), with their repeats; the firmware gives them its layout. The **right
+Ctrl** is the emulator's: held, a key is a command (the menus show them). **F11** shows the
+debugger, **F12** is the board's button.
+
+| Right Ctrl + | |
+|---|---|
+| P | pause / continue |
+| R | reset |
+| F | full screen |
+| C | serial console |
+| O | open a card image or a BASIC program |
+| I | insert an SD card image |
+| L | load a BASIC program and run it |
+| S, N | step, step over (paused) |
+
+**The menus**:
+
+- *File*: open (a `.img` goes into the SD slot, a `.bas` is typed and run), insert an SD card
+  image, a new one (its size), the recent ones, eject it; the flash image (the ROM reads the
+  firmware from it at a reset); load a BASIC program and run it, or only type it; a
+  screenshot (PNG); record the sound (WAV) until it is stopped. A card image or a BASIC
+  program can also be dropped on the window.
+- *Machine*: pause, reset, the button, the switches (the switch register, bit by bit or in
+  octal, and the display register), the speed (25 % to 400 % of the board, or as fast as
+  possible), stop typing.
+- *View*: the size (1× to 4×), whole pixels, full screen, the serial console, the debugger,
+  the status bar.
+- *Debug*: continue, step, step over, run to the cursor, remove the breakpoints.
+
+**BASIC programs** are typed into the firmware's keyboard buffer (its symbols
+`KB_BUF`, `KB_HEAD`, `KB_TAIL`), as fast as the BASIC takes them: `NEW`, the lines, `RUN`
+(or only the lines). The text is UTF-8; the Spanish letters become the console's codes.
+
+**The serial console** (the DL11) has a window of its own, which opens by itself the first
+time the machine writes on it: a terminal as a printer (CR, LF, backspace, tab, bell; ANSI
+sequences are dropped); the keys go to the machine (Enter is CR, the arrows ANSI
+sequences); Ctrl+Shift+C copies and Ctrl+Shift+V pastes.
+
+**The debugger**: dockable panes (they can be moved, stacked or floated, and stay where
+they were left) and a toolbar: continue, pause, step, step over (a JSR, EMT, TRAP, IOT or
+BPT whole) and run to the line chosen in the disassembly.
+
+- *Registers*: R0–R7 (with the symbol they point at), the PSW (N Z V C, the priority),
+  the cycles and instructions; a double click changes one while paused.
+- *Disassembly*: the code around the PC, which it follows when the machine stops, or from
+  an address or symbol; the labels of the ROM and the firmware; a double click sets or
+  clears a breakpoint; its menu: run to here, the PC here.
+- *Memory*: words from an address, in octal, and their characters; a double click changes
+  one (while paused). The I/O page is not read (its registers have side effects).
+- *Stack*: the words from SP with their symbols. *Breakpoints*: the list.
+
+Addresses are typed in octal, `0x` hexadecimal, with a final point decimal, as a register
+(`pc`, `sp`, `r0`...) or as a symbol; they are shown in octal with their hexadecimal.
+
+**The settings** of each machine are kept in `emu/build/<machine>/gui.ini` (text): the window
+and the panes, the size, the speed, the card in the slot and the recent ones, the console.
+The command line wins over them (`--sd`, `--nosd`); the flash is always the one prepared,
+with the firmware just assembled.
+
+Other options (the launcher passes the first ones): `--rom`, `--font`, `--flash`, `--sym`,
+`--default-sd`, `--sdsc`, `--set`, `--dir`; and, for the tests, `--grab S FILE` (a picture of
+the window after S seconds, then it quits) and `--screen FILE` (the screen as text at the
+end).
