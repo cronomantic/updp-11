@@ -23,20 +23,17 @@ The SoC: [socs/tang9k.toml](../socs/tang9k.toml) → [rtl/soc/updp11_soc_tang9k.
 
 ## 1. Building and loading
 
-The HDMI module is a git submodule ([third_party/hdmi](https://github.com/cronomantic/hdmi)):
-
 ```
-git submodule update --init
 python tools/gowin_build.py              # boards/tang9k/impl/pnr/updp11_tang9k.fs
 python tools/gowin_build.py --s2         # with button S2 (§5)
 ```
 
 `tools/gowin_build.py` assembles the ROM and the font, writes `boards/tang9k/build/`
-(the macros `GOWIN` and `GW_IDE`, the pins, the gw_sh script) and runs the Gowin IDE
+(the macro `GOWIN`, the pins, the gw_sh script) and runs the Gowin IDE
 (`gw_sh`, looked for in `GOWIN_HOME` or in `C:\Gowin`): synthesis, place and route and the
 bitstream, then the resources and whether timing is met on every clock. On the GW1NR-9 the
-design takes about 90% of the logic and 10 of the 26 block RAMs; the 25.2 MHz clock reaches
-about 36 MHz and the PSRAM's 63 MHz about 70 (it depends on the placement: the script uses
+design takes about 84% of the logic and 10 of the 26 block RAMs; the 25.2 MHz clock reaches
+about 36 MHz and the PSRAM's 63 MHz about 77 (it depends on the placement: the script uses
 the router's `route_option 1`, which leaves more room on a device this full).
 
 To load it, with [openFPGALoader](https://github.com/trabucayre/openFPGALoader):
@@ -125,3 +122,56 @@ finds a good setting with tCKD from 1 to 7 ns (5.5 plus 1.5 of board), RWDS ±0.
 at 50.4 and 75.6 MHz. What only the board can tell: whether the real delays fall inside
 what the IODELAY reaches, as the model says.
 
+## 4. Picture and sound: HDMI
+
+[rtl/periph/updp11_hdmi_out.v](../rtl/periph/updp11_hdmi_out.v), our own small HDMI
+transmitter (HDMI 1.4 §5), takes the VGA's colour and the sound's wave and volume to the
+three TMDS channels (OSER10 serializers at 126 MHz). It does what this machine needs and
+nothing else, in about 430 logic cells (the general `hdmi` module it replaced took about
+970):
+
+- **Picture**: 640×480 at 60 Hz (CEA-861 code 1), the 40×30 text screen as on the
+  Xyloni; each 2-bit component becomes 8 (0, 85, 170, 255) and goes through the TMDS
+  8b/10b code. The module makes its own syncs (the vertical one moving with the leading
+  edge of the horizontal one, as CEA-861 has it); its counters start three pixels behind
+  the VGA's, from the same reset, so the colour arrives just when it is wanted. That is
+  why the VGA timing only restarts with the board's reset, not with the RESET instruction
+  (which the ROM executes at every boot).
+- **Data islands**: one in every line's blanking, with two packets. Per slot, in this
+  order: Audio Clock Regeneration (every millisecond), an audio sample if one is owed, the
+  Audio, AVI and SPD InfoFrames (once a frame), a null packet.
+- **The packets that never change** are constants with their ECC worked out when
+  synthesized: the clock regeneration (N = 6144 and CTS = 25200 are exact, as the audio
+  clock is the pixel clock / 525), the InfoFrames and the null packet. Only the audio
+  sample packet is built as it goes, with its ECC.
+- **Sound**: L-PCM, 16 bits, 48 kHz, one sample per packet, the same on both channels:
+  + or − the volume × 2048 as the square wave is high or low, taken when the packet is
+  made (a level, not a stream: at most a line late).
+
+The test `hdmi` (Icarus, [sim/tb/tb_updp11_hdmi.v](../sim/tb/tb_updp11_hdmi.v)) decodes
+the TMDS characters as a sink: every pixel of three frames against the screen written
+through the bus, the syncs (also inside the data islands), and the packets: their ECC,
+the InfoFrames' checksums, the clock regeneration with N = 6144 and CTS = 25200, 800
+samples a frame with the right values.
+
+## 5. Button S2 and JTAG
+
+S2 is on pin 4, JTAGSEL_N. To read it as a regular input the JTAG pins must be regular IO
+too (`use_jtag_as_gpio`): then JTAG, and so loading with openFPGALoader, only works if
+**S2 is held while the board is powered up**. That is why `gowin_build.py` leaves it out
+by default: `gpio0[4]` reads 0, and the ROM only enters the monitor when there is no
+valid firmware. With `--s2`, S2 is `gpio0[4]` as BTN2 on the Xyloni (held at reset: the
+monitor).
+
+## 6. Simulation and emulator
+
+| Test | What it checks |
+|---|---|
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | §3 |
+| `hdmi` | §4 |
+| `firmware_tang9k` | the firmware booted from the flash at 0 on the whole SoC, with the PSRAM model: the BASIC typed on a modelled keyboard, the screen compared |
+
+The emulator has the machine too ([docs/emu.md](emu.md)): `python tools/emu.py tang9k`
+(or `--gui tang9k`), from the same description: the firmware at 0 in a 4 MB flash.
+
+The board itself has not been tried yet.

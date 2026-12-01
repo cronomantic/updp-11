@@ -131,9 +131,9 @@ module tb_updp11_hdmi;
             dec8[i] = q[8] ? d[i] ^ d[i - 1] : ~(d[i] ^ d[i - 1]);
     endfunction
 
-    wire [9:0] w0 = out.hdmi.tmds_internal[0];
-    wire [9:0] w1 = out.hdmi.tmds_internal[1];
-    wire [9:0] w2 = out.hdmi.tmds_internal[2];
+    wire [9:0] w0 = out.t0;
+    wire [9:0] w1 = out.t1;
+    wire [9:0] w2 = out.t2;
 
     localparam CTRL = 0, VGUARD = 1, VIDEO = 2, IGUARD = 3, ISLAND = 4, ITRAIL = 5;
     int  st = CTRL, nguard = 0, pre_v = 0, pre_i = 0;
@@ -141,12 +141,43 @@ module tb_updp11_hdmi;
     int  hs_at = -1;
     bit  last_vs = 1, last_hs = 1, active = 0;
     int  k = 0;                             // character in the packet
+    bit  first = 0;                         // the island's first character comes
     reg  [31:0] hdr;
     reg  [63:0] sub [0:3];
     int  n_acr = 0, n_samples = 0, n_avi = 0, n_spd = 0, n_aif = 0, n_pos = 0, n_neg = 0;
     int  frame_samples = 0, bad_samples = 0;
 
+    // The BCH ECC of HDMI (x^8 + x^7 + x^6 + 1), bit by bit
+    function automatic [7:0] bch(input [63:0] v, input int n);
+        reg [7:0] e;
+        e = 8'd0;
+        for (int i = 0; i < n; i++)
+            e = (e >> 1) ^ ((e[0] ^ v[i]) ? 8'b10000011 : 8'd0);
+        return e;
+    endfunction
+    int n_ecc = 0;
+
     task automatic packet_done();
+        if (bch({32'd0, hdr}, 24) != hdr[31:24]) begin
+            n_ecc++;
+            if (n_ecc < 5) $display("ERROR: header ECC of packet %02x", hdr[7:0]);
+        end
+        for (int i = 0; i < 4; i++)
+            if (bch(sub[i], 56) != sub[i][63:56]) begin
+                n_ecc++;
+                if (n_ecc < 5) $display("ERROR: subpacket %0d ECC of packet %02x", i, hdr[7:0]);
+            end
+        if (hdr[7]) begin                       // an InfoFrame: everything adds up to 0
+            reg [7:0] sum;
+            sum = hdr[7:0] + hdr[15:8] + hdr[23:16];
+            for (int i = 0; i < 4; i++)
+                for (int j = 0; j < 7; j++)
+                    sum = sum + sub[i][8 * j +: 8];
+            if (sum != 8'd0) begin
+                n_ecc++;
+                $display("ERROR: InfoFrame %02x checksum", hdr[7:0]);
+            end
+        end
         case (hdr[7:0])
         8'h01: begin
             n_acr++;
@@ -178,8 +209,35 @@ module tb_updp11_hdmi;
         endcase
     endtask
 
+    // The syncs, from the control periods and from channel 0 of the data islands
+    task automatic syncs(input bit hsy, input bit vsy);
+        if (!hsy && last_hs && since_video >= 0) begin      // (active low at 640x480)
+            if (since_video != 16 && active) begin
+                errors++;
+                $display("ERROR: hsync %0d pixels after the picture", since_video);
+            end
+            since_video = -1;
+        end
+        if (!vsy && last_vs) begin                         // a new frame
+            if (active && lines != 480) begin
+                errors++;
+                $display("ERROR: frame with %0d lines", lines);
+            end
+            if (active && frames >= 0 && (frame_samples < 798 || frame_samples > 802)) begin
+                errors++;
+                $display("ERROR: %0d samples in a frame", frame_samples);
+            end
+            frame_samples = 0;
+            frames++;
+            lines = 0;
+            y = -1;
+        end
+        last_hs = hsy;
+        last_vs = vsy;
+    endtask
+
     always @(posedge clk) if (!rst) begin
-        int c0, c1, c2;
+        int c0, c1, c2, tc;
         c0 = ctl(w0); c1 = ctl(w1); c2 = ctl(w2);
         if (since_video >= 0)
             since_video++;
@@ -195,29 +253,7 @@ module tb_updp11_hdmi;
             st  = CTRL;
             hsy = c0[0];
             vsy = c0[1];
-            if (!hsy && last_hs && since_video >= 0) begin  // (active low at 640x480)
-                if (since_video != 16 && active) begin
-                    errors++;
-                    $display("ERROR: hsync %0d pixels after the picture", since_video);
-                end
-                since_video = -1;
-            end
-            if (!vsy && last_vs) begin                     // a new frame
-                if (active && lines != 480) begin
-                    errors++;
-                    $display("ERROR: frame with %0d lines", lines);
-                end
-                if (active && frames >= 0 && (frame_samples < 798 || frame_samples > 802)) begin
-                    errors++;
-                    $display("ERROR: %0d samples in a frame", frame_samples);
-                end
-                frame_samples = 0;
-                frames++;
-                lines = 0;
-                y = -1;
-            end
-            last_hs = hsy;
-            last_vs = vsy;
+            syncs(hsy, vsy);
             pre_v = (c1 == 1 && c2 == 0) ? pre_v + 1 : 0;   // CTL0..3 = 1000: video
             pre_i = (c1 == 1 && c2 == 1) ? pre_i + 1 : 0;   // 1010: data island
         end else begin
@@ -227,6 +263,8 @@ module tb_updp11_hdmi;
                     st = VGUARD; nguard = 1;
                 end else if (pre_i >= 8 && w1 == GUARD_B && w2 == GUARD_B) begin
                     st = IGUARD; nguard = 1;
+                    tc = terc4(w0);
+                    syncs(tc[0], tc[1]);
                 end else if (active) begin      // (the first line after the reset has no
                     errors++;                   // preamble: the counters start at pixel 798)
                     if (errors < 10)
@@ -255,9 +293,14 @@ module tb_updp11_hdmi;
                 x++;
             end
             IGUARD: begin
-                st = ISLAND; k = 0;
+                st = ISLAND; k = 0; first = 1;
+                tc = terc4(w0);
+                syncs(tc[0], tc[1]);
             end
             ISLAND: begin
+                tc = terc4(w0);
+                if (tc >= 0)
+                    syncs(tc[0], tc[1]);
                 if (w1 == GUARD_B && w2 == GUARD_B) begin
                     st = ITRAIL;
                     if (k != 0 && active) begin
@@ -271,6 +314,11 @@ module tb_updp11_hdmi;
                         errors++;
                         if (errors < 10) $display("ERROR: not TERC4 in a data island");
                     end
+                    if (active && t0[3] != !first) begin
+                        errors++;
+                        if (errors < 10) $display("ERROR: channel 0 bit 3 is %0d (first %0d)", t0[3], first);
+                    end
+                    first = 0;
                     hdr[k] = t0[2];
                     for (int i = 0; i < 4; i++) begin
                         sub[i][2 * k]     = t1[i];
@@ -281,7 +329,11 @@ module tb_updp11_hdmi;
                         packet_done();
                 end
             end
-            ITRAIL: ;
+            ITRAIL: begin
+                tc = terc4(w0);
+                if (tc >= 0)
+                    syncs(tc[0], tc[1]);
+            end
             default: ;
             endcase
         end
@@ -325,7 +377,7 @@ module tb_updp11_hdmi;
             errors++;
             $display("ERROR: the samples do not follow the wave (%0d +, %0d -)", n_pos, n_neg);
         end
-        errors += perr + bad_samples;
+        errors += perr + bad_samples + n_ecc;
         if (errors == 0)
             $display("PASS: hdmi (3 frames: every pixel, %0d audio samples, %0d ACR packets)",
                      n_samples, n_acr);

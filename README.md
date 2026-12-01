@@ -39,7 +39,6 @@ Documentation:
 | `socs/` | SoC descriptions for the generator (`tools/socgen.py`) |
 | `boards/xyloni/` | Efinity project, constraints and board top level |
 | `boards/tang9k/` | Tang Nano 9K: board top level, pins and clocks (built with `tools/gowin_build.py`) |
-| `third_party/hdmi/` | HDMI module ([cronomantic/hdmi](https://github.com/cronomantic/hdmi)), a git submodule: `git submodule update --init` |
 | `model/` | Reference models in Python (golden model) |
 | `sim/` | Testbenches, models (SRAM, SD card, I²C EEPROM) and test runner |
 | `sw/` | PDP-11 software: ROM monitor, Xyloni firmware (`sw/firmware`), examples, diagnostics, libc (`sw/c`) and SoC maps |
@@ -87,7 +86,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
 | `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM model, the firmware at 0 in the flash |
-| `hdmi` | The HDMI output: the TMDS stream decoded as a sink, every pixel of three frames and the audio packets (needs Verilator; [docs/tang9k.md](docs/tang9k.md) §4) |
+| `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples ([docs/tang9k.md](docs/tang9k.md) §4) |
 | `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
 | `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the Xyloni BASIC with its files (needs a host C compiler) |

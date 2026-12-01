@@ -23,20 +23,17 @@ El SoC: [socs/tang9k.toml](../../socs/tang9k.toml) → [rtl/soc/updp11_soc_tang9
 
 ## 1. Compilar y cargar
 
-El módulo HDMI es un submódulo de git ([third_party/hdmi](https://github.com/cronomantic/hdmi)):
-
 ```
-git submodule update --init
 python tools/gowin_build.py              # boards/tang9k/impl/pnr/updp11_tang9k.fs
 python tools/gowin_build.py --s2         # con el botón S2 (§5)
 ```
 
 `tools/gowin_build.py` ensambla la ROM y la fuente, escribe `boards/tang9k/build/` (las
-macros `GOWIN` y `GW_IDE`, los pines, el guion de gw_sh) y ejecuta el IDE de Gowin (`gw_sh`,
+macro `GOWIN`, los pines, el guion de gw_sh) y ejecuta el IDE de Gowin (`gw_sh`,
 que busca en `GOWIN_HOME` o en `C:\Gowin`): síntesis, emplazamiento y rutado y el bitstream;
 después, los recursos y si se cumplen los tiempos en todos los relojes. En la GW1NR-9 el
-diseño ocupa en torno al 90 % de la lógica y 10 de los 26 bloques de RAM; el reloj de
-25,2 MHz llega a unos 36 MHz y el de 63 MHz de la PSRAM a unos 70 (depende del
+diseño ocupa en torno al 84 % de la lógica y 10 de los 26 bloques de RAM; el reloj de
+25,2 MHz llega a unos 36 MHz y el de 63 MHz de la PSRAM a unos 77 (depende del
 emplazamiento: el guion usa la opción `route_option 1` del rutador, que deja más margen en
 una FPGA tan llena).
 
@@ -129,25 +126,36 @@ el modelo.
 
 ## 4. Imagen y sonido: HDMI
 
-[rtl/periph/updp11_hdmi_out.sv](../../rtl/periph/updp11_hdmi_out.sv) lleva el color de la
-VGA y la onda y el volumen del sonido al módulo `hdmi` de
-[third_party/hdmi](https://github.com/cronomantic/hdmi) (SystemVerilog; serializadores
-OSER10 a 126 MHz):
+[rtl/periph/updp11_hdmi_out.v](../../rtl/periph/updp11_hdmi_out.v), nuestro propio
+transmisor HDMI pequeño (HDMI 1.4 §5), lleva el color de la VGA y la onda y el volumen del
+sonido a los tres canales TMDS (serializadores OSER10 a 126 MHz). Hace lo que esta máquina
+necesita y nada más, en unas 430 celdas de lógica (el módulo `hdmi` general al que
+sustituyó ocupaba unas 970):
 
 - **Imagen**: 640×480 a 60 Hz (código 1 de CEA-861), la pantalla de texto de 40×30 como en
-  la Xyloni; cada componente de 2 bits pasa a 8 (0, 85, 170, 255). El módulo hdmi hace sus
-  propios sincronismos; sus contadores arrancan dos píxeles por detrás de los de la VGA,
-  con el mismo reset, así que el color llega justo cuando hace falta. Por eso la
-  temporización de la VGA solo vuelve a empezar con el reset de la placa, no con la
-  instrucción RESET (que la ROM ejecuta en cada arranque).
-- **Sonido**: L-PCM, 16 bits, 48 kHz (el reloj de audio, 25,2 MHz / 525), los dos canales
-  iguales: + o − el volumen × 2048 según la onda cuadrada esté arriba o abajo.
+  la Xyloni; cada componente de 2 bits pasa a 8 (0, 85, 170, 255) y va por el código
+  8b/10b de TMDS. El módulo hace sus propios sincronismos (el vertical cambia con el flanco
+  de entrada del horizontal, como dice CEA-861); sus contadores arrancan tres píxeles por
+  detrás de los de la VGA, con el mismo reset, así que el color llega justo cuando hace
+  falta. Por eso la temporización de la VGA solo vuelve a empezar con el reset de la
+  placa, no con la instrucción RESET (que la ROM ejecuta en cada arranque).
+- **Islas de datos**: una en el borrado de cada línea, con dos paquetes. En cada hueco, en
+  este orden: la regeneración del reloj de audio (cada milisegundo), una muestra de audio
+  si se debe alguna, las InfoFrames de audio, AVI y SPD (una vez por cuadro), un paquete
+  nulo.
+- **Los paquetes que nunca cambian** son constantes con su ECC calculado al sintetizar: la
+  regeneración del reloj (N = 6144 y CTS = 25200 son exactos, porque el reloj de audio es
+  el de píxel / 525), las InfoFrames y el paquete nulo. Solo el paquete de muestra de audio
+  se construye sobre la marcha, con su ECC.
+- **Sonido**: L-PCM, 16 bits, 48 kHz, una muestra por paquete, la misma en los dos canales:
+  + o − el volumen × 2048 según la onda cuadrada esté arriba o abajo, tomada cuando se
+  hace el paquete (un nivel, no un flujo: como mucho una línea tarde).
 
-La prueba `hdmi` ([sim/hdmi_check.py](../../sim/hdmi_check.py), Verilator: Icarus no acepta
-el módulo) decodifica los caracteres TMDS como un receptor: cada píxel de tres cuadros
-contra la pantalla escrita por el bus, los sincronismos y los paquetes de audio (la
-regeneración del reloj con N = 6144 y CTS = 25200, 800 muestras por cuadro con sus
-valores, las InfoFrames).
+La prueba `hdmi` (Icarus, [sim/tb/tb_updp11_hdmi.v](../../sim/tb/tb_updp11_hdmi.v))
+decodifica los caracteres TMDS como un receptor: cada píxel de tres cuadros contra la
+pantalla escrita por el bus, los sincronismos (también dentro de las islas de datos) y los
+paquetes: su ECC, la suma de control de las InfoFrames, la regeneración del reloj con
+N = 6144 y CTS = 25200, 800 muestras por cuadro con sus valores.
 
 ## 5. El botón S2 y el JTAG
 
@@ -163,7 +171,7 @@ BTN2 en la Xyloni (pulsado en el reset: el monitor).
 | Prueba | Qué comprueba |
 |---|---|
 | `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | §3 |
-| `hdmi` | §4 (necesita Verilator; en Windows, MSYS2 ucrt64) |
+| `hdmi` | §4 |
 | `firmware_tang9k` | el firmware arrancado de la flash en 0 en el SoC entero, con el modelo de la PSRAM: el BASIC tecleado en un teclado modelado, la pantalla comparada |
 
 El emulador también tiene la máquina ([docs/emu.md](emu.md)): `python tools/emu.py tang9k`

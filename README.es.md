@@ -36,7 +36,6 @@ Documentación:
 | `socs/` | Descripciones de SoCs para el generador (`tools/socgen.py`) |
 | `boards/xyloni/` | Proyecto Efinity, restricciones y top de la placa |
 | `boards/tang9k/` | Tang Nano 9K: top de la placa, pines y relojes (se compila con `tools/gowin_build.py`) |
-| `third_party/hdmi/` | Módulo HDMI ([cronomantic/hdmi](https://github.com/cronomantic/hdmi)), un submódulo de git: `git submodule update --init` |
 | `model/` | Modelos de referencia en Python (golden model) |
 | `sim/` | Testbenches, modelos (SRAM, tarjeta SD, EEPROM I²C) y ejecutor de pruebas |
 | `sw/` | Software PDP-11: monitor de la ROM, firmware de la Xyloni (`sw/firmware`), ejemplos, diagnósticos, libc (`sw/c`) y mapas de los SoCs |
@@ -84,7 +83,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |
 | `firmware` | El firmware de la Xyloni ([docs/es/firmware.md](docs/es/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea órdenes de BASIC y se compara la pantalla (letras del español, edición, líneas de dos filas, colores) |
 | `firmware_tang9k` | Lo mismo en el SoC de la Tang Nano 9K: la RAM en el modelo de la PSRAM, el firmware en 0 en la flash |
-| `hdmi` | La salida HDMI: el flujo TMDS decodificado como un receptor, cada píxel de tres cuadros y los paquetes de audio (necesita Verilator; [docs/es/tang9k.md](docs/es/tang9k.md) §4) |
+| `hdmi` | La salida HDMI: nuestro propio transmisor; el flujo TMDS decodificado como un receptor: cada píxel de tres cuadros, los paquetes y su ECC, las muestras de audio ([docs/es/tang9k.md](docs/es/tang9k.md) §4) |
 | `basic` | El BASIC ([docs/es/basic.md](docs/es/basic.md)) en un modelo de la Xyloni en Python: 17 pruebas que teclean y comparan la pantalla (también los ficheros en la flash y en la SD) |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
 | `emu` | El emulador ([docs/es/emu.md](docs/es/emu.md)): la CPU en lockstep con el modelo ISA (1,6 millones de pasos), el desensamblador, el depurador, el monitor, el programa de prueba de periféricos y el BASIC de la Xyloni con sus ficheros (necesita un compilador de C del PC) |

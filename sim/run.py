@@ -265,9 +265,12 @@ def post_gui():
     return gui_check.check()
 
 
-def post_hdmi():
-    import hdmi_check
-    return hdmi_check.check()
+def prep_hdmi():
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import font
+    data, _ = font.read()
+    font.write_hex(os.path.join(BUILD, "font.hex"), data)
+    return []
 
 
 def post_cc():
@@ -410,7 +413,9 @@ TESTS = {
     # Python and the host C compiler: the emulator CPU (emu/) in lockstep with the model
     "emu": (None, [], None, [], post_emu),
     "gui": (None, [], None, [], post_gui),
-    "hdmi": (None, [], None, [], post_hdmi),
+    # HDMI output (rtl/periph/updp11_hdmi_out.v) with the VGA, against a modelled sink
+    "hdmi": ("tb_updp11_hdmi", ["rtl/periph/updp11_vga.v", "rtl/periph/updp11_hdmi_out.v",
+                                "sim/tb/tb_updp11_hdmi.v"], prep_hdmi, ["-g2012"]),
     # The emulator's cycle model (exact mode) against the RTL, cycle by cycle
     "cc": (None, [], None, [], post_cc),
     # Same tests with updp11_core_unified (a single bus port)
