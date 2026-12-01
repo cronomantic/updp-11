@@ -10,7 +10,7 @@ SoC's symbols. What changes:
 | | Xyloni | Tang Nano 9K |
 |---|---|---|
 | Clock | 25 MHz | 25.2 MHz (the exact 640×480 at 60 Hz) |
-| RAM | 23AA02M serial SRAM on a Pmod (248 KB), 4 KB cache | the PSRAM inside the GW1NR-9 (W955D8MBYA, first die: 4088 KB with 22-bit mapping), 8 KB cache |
+| RAM | 23AA02M serial SRAM on a Pmod (248 KB), 4 KB cache | the PSRAM inside the GW1NR-9 (W955D8MBYA, first die: 4088 KB with 22-bit mapping) at 63 MHz, 8 KB cache |
 | BASIC memory | RAM disk and `DIM BANK` in 192 KB, `BANK` 0–3 | in 4032 KB, `BANK` 0–63 |
 | Picture and sound | VGA (2 bits per component) and a PWM pin | **HDMI**: the same picture, and the sound as 48 kHz audio |
 | Flash | W25Q128 (configuration): firmware at 0x200000, 208 file slots from 0x300000 | P25Q32U (4 MB, all ours: the FPGA boots from its own flash): firmware at 0, 60 slots from 0x040000 |
@@ -35,8 +35,9 @@ python tools/gowin_build.py --s2         # with button S2 (§5)
 (the macros `GOWIN` and `GW_IDE`, the pins, the gw_sh script) and runs the Gowin IDE
 (`gw_sh`, looked for in `GOWIN_HOME` or in `C:\Gowin`): synthesis, place and route and the
 bitstream, then the resources and whether timing is met on every clock. On the GW1NR-9 the
-design takes about 85% of the logic and 10 of the 26 block RAMs, and the 25.2 MHz clock
-reaches 28–30 MHz (it depends on the placement).
+design takes about 90% of the logic and 10 of the 26 block RAMs; the 25.2 MHz clock reaches
+about 36 MHz and the PSRAM's 63 MHz about 70 (it depends on the placement: the script uses
+the router's `route_option 1`, which leaves more room on a device this full).
 
 To load it, with [openFPGALoader](https://github.com/trabucayre/openFPGALoader):
 
@@ -66,7 +67,7 @@ ROM enters the monitor on the UART (115200 8N1).
 | UART | TX 17, RX 18 | the BL702's serial port: console and debugger |
 | LEDs 1–4 | 10, 11, 13, 14 | status, or GPIO outputs (as on the Xyloni): heartbeat, CPU stopped, WAIT, serial activity |
 | LED 5 | 15 | timer output (`tim0_out`) |
-| LED 6 | 16 | sound (its PWM) |
+| LED 6 | 16 | sound (its PWM); on steadily if the PSRAM calibration failed |
 | HDMI | clock 69/68, data 0 71/70, 1 73/72, 2 75/74 | |
 | microSD | SCLK 36, MOSI 37, CS 38, MISO 39 | `spi0` CS0 |
 | Flash | MCLK 59, CS 60, MOSI 61, MISO 62 | `spi0` CS1 (the MSPI pins, as regular IO) |
@@ -87,64 +88,40 @@ KB of RAM, the I/O page at `17760000`. The firmware takes its sizes from the SoC
 (`MAP_IO`, `MAP_NFR`), so the RAM disk and `DIM BANK` have 4032 KB and `BANK` goes from 0
 to 63. The second die stays deselected: it is kept for the video.
 
-- **Controller** ([rtl/periph/updp11_psram.v](../rtl/periph/updp11_psram.v)): the same
-  interface as the serial SRAM's (`updp11_sqi`), bursts of a 16-byte cache line. At
-  start-up, RESET#, the 150 µs wait and CR0 (latency 3, fixed, wrapped 16-byte bursts).
-- **Pins** ([rtl/periph/updp11_psram_phy.v](../rtl/periph/updp11_psram_phy.v)): the
-  ODDR and IDDR cells of the I/O, with one clock: CK runs at half the system clock
-  (12.6 MHz) and the data change on its falling edges, so the CK edges fall in the middle
-  of each byte, with no second clock shifted 90° (the PLL gives the HDMI's 126 MHz and
-  CLKDIV the 25.2 from it). CK and CK# leave as a pair (ELVDS_OBUF), as in Gowin's own
-  controller.
-- **Latency**: not assumed but measured: at start-up a read finds the CK cycle of the
-  first data word by its RWDS strobe, and writes use the same one.
-- A cache line takes about 36 cycles (the serial SRAM, about 84).
+- **Its own clock**: the second rPLL of the GW1NR-9 gives 63 MHz and the same 90° later
+  (`clkp`, `clkp90`). CK runs at 63 MHz and comes from `clkp90`, so its edges fall in the
+  middle of the bytes that leave on `clkp` (centre aligned, as the PSRAM wants commands,
+  addresses and write data): one 16-bit word per CK cycle, 126 MB/s at most. The
+  latency count of 3 holds up to 83 MHz.
+- **Controller** ([rtl/periph/updp11_psram.v](../rtl/periph/updp11_psram.v)): on the
+  system side the same interface as the serial SRAM's (`updp11_sqi`), bursts of a 16-byte
+  cache line; the bus side runs on `clkp`, and the two meet through a request and an
+  answer that cross with toggles (the address, the direction and the words wait in
+  registers). Linear bursts. A cache line takes about 23 cycles of the system clock to
+  read and 22 to write (the serial SRAM, about 84; the PSRAM at half the system clock,
+  45 and 49).
+- **Pins** ([rtl/periph/updp11_psram_phy.v](../rtl/periph/updp11_psram_phy.v)): ODDR for
+  the outputs, and for the inputs (DQ and RWDS) an IODELAY (128 steps of 25 ps) and an
+  IDDR. CK and CK# leave as a pair (ELVDS_OBUF), as in Gowin's own controller.
+- **Calibration at start-up**, because the PSRAM gives each read byte between 1 and 5.5 ns
+  after its CK edge (its tCKD, which depends on the chip, the voltage and the
+  temperature), and at 63 MHz that is most of a half cycle. The controller tries every
+  input delay with both ways of pairing the samples (byte A at the rising or at the
+  falling edge of `clkp`), keeps the middle of the longest good run, then finds the
+  write latency (it writes a pattern with each candidate and reads it back), and repeats
+  the first step comparing the pattern. It uses the last 32 bytes of the die (inside the
+  I/O page, never RAM) and takes about 1 ms. The result is in the port `psram_cal` of the
+  SoC ({good, phase, delay, latency}); **LED 6 stays on if it failed**.
 
-Checked against a model of the W955D8MBYA ([sim/tb/hyperram_w955.v](../sim/tb/hyperram_w955.v)),
-which reports what a controller must not do (an access before tVCS, CS# low longer than
-4 µs, CK too fast, contention on DQ or RWDS…), in four variants: tests `psram`,
-`psram_slow` (5.5 ns from CK to data), `psram_lat4` (another latency) and `psram_doff3`
-(the other way of counting the latency).
+Checked against a model of the W955D8MBYA ([sim/tb/hyperram_w955.v](../sim/tb/hyperram_w955.v))
+with the datasheet's timing: a read byte valid from tCKD after its CK edge until shortly
+after the next one, RWDS ±0.4 ns from DQ, the outputs scheduled (it follows CK at any
+speed); and it reports what a controller must not do (an access before tVCS, CS# low
+longer than 4 µs, CS# less than 2 ns before CK, commands, addresses or write data
+changing less than 0.9 ns before or after a CK edge, CK too fast, contention on DQ or
+RWDS…). Tests `psram` (tCKD 3 ns), `psram_slow` (5.5 ns), `psram_lat4` (another latency)
+and `psram_doff3` (the other way of counting the latency); by hand, the calibration also
+finds a good setting with tCKD from 1 to 7 ns (5.5 plus 1.5 of board), RWDS ±0.4 ns, and
+at 50.4 and 75.6 MHz. What only the board can tell: whether the real delays fall inside
+what the IODELAY reaches, as the model says.
 
-## 4. Picture and sound: HDMI
-
-[rtl/periph/updp11_hdmi_out.sv](../rtl/periph/updp11_hdmi_out.sv) takes the VGA's colour
-and the sound's wave and volume to the `hdmi` module of
-[third_party/hdmi](https://github.com/cronomantic/hdmi) (SystemVerilog; OSER10 serializers
-at 126 MHz):
-
-- **Picture**: 640×480 at 60 Hz (CEA-861 code 1), the 40×30 text screen as on the
-  Xyloni; each 2-bit component becomes 8 (0, 85, 170, 255). The hdmi module makes its own
-  syncs; its counters start two pixels behind the VGA's, from the same reset, so the
-  colour arrives just when it is wanted. That is why the VGA timing only restarts with the
-  board's reset, not with the RESET instruction (which the ROM executes at every boot).
-- **Sound**: L-PCM, 16 bits, 48 kHz (the audio clock, 25.2 MHz / 525), both channels the
-  same: + or − the volume × 2048 as the square wave is high or low.
-
-The test `hdmi` ([sim/hdmi_check.py](../sim/hdmi_check.py), Verilator: Icarus does not
-take the module) decodes the TMDS characters as a sink: every pixel of three frames
-against the screen written through the bus, the syncs, and the audio packets (the clock
-regeneration with N = 6144 and CTS = 25200, 800 samples a frame with the right values,
-the InfoFrames).
-
-## 5. Button S2 and JTAG
-
-S2 is on pin 4, JTAGSEL_N. To read it as a regular input the JTAG pins must be regular IO
-too (`use_jtag_as_gpio`): then JTAG, and so loading with openFPGALoader, only works if
-**S2 is held while the board is powered up**. That is why `gowin_build.py` leaves it out
-by default: `gpio0[4]` reads 0, and the ROM only enters the monitor when there is no
-valid firmware. With `--s2`, S2 is `gpio0[4]` as BTN2 on the Xyloni (held at reset: the
-monitor).
-
-## 6. Simulation and emulator
-
-| Test | What it checks |
-|---|---|
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | §3 |
-| `hdmi` | §4 (needs Verilator; on Windows, MSYS2 ucrt64) |
-| `firmware_tang9k` | the firmware booted from the flash at 0 on the whole SoC, with the PSRAM model: the BASIC typed on a modelled keyboard, the screen compared |
-
-The emulator has the machine too ([docs/emu.md](emu.md)): `python tools/emu.py tang9k`
-(or `--gui tang9k`), from the same description: the firmware at 0 in a 4 MB flash.
-
-The board itself has not been tried yet.

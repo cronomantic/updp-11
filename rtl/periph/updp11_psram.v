@@ -1,50 +1,51 @@
 // updp11_psram.v - Controller for a HyperBus PSRAM (the Winbond W955D8MBYA
 // inside the Gowin GW1NR-9 of the Tang Nano 9K), behind the cache
 //
-// The same interface as updp11_sqi (the serial SRAM of the Xyloni): bursts of
-// WORDS words (one cache line, 16 bytes) to write or read, at an address
-// aligned to the line. The pins go through updp11_psram_phy: CK runs at half
-// the clock (12.6 MHz at 25.2), one 16-bit word per CK cycle, each byte
-// centered on a CK edge with only the system clock (no second one shifted 90
-// degrees, which the Gowin PLL could not give along with the HDMI's).
+// The same interface as updp11_sqi (the serial SRAM of the Xyloni) on the
+// system's clock (clk): bursts of WORDS words (one cache line, 16 bytes) to
+// write or read, at an address aligned to the line. The bus runs on its own
+// clock, clkp (63 MHz, with clkp90 for CK: updp11_psram_phy), one 16-bit word
+// per CK cycle; the two sides meet through a request and an answer that cross
+// with toggles (the address, the direction and the words wait in registers).
 //
 // The transactions (W955D8MBYA datasheet, HyperBus): CS# low, three CK cycles
-// of command and address (CA, 48 bits, 6 bytes, first byte on the rising
-// edge), the initial latency and the data, first byte (bits 15-8 of the word)
-// on the rising edge of CK; a write with RWDS low (no byte masked), a read
-// with RWDS as the strobe of the PSRAM. CR0 is written at start-up: fixed
-// latency (twice the count, always), a count of 3 (the smallest), wrapped
-// bursts of 16 bytes (a line), so a burst that starts at the beginning of a
-// line is linear.
+// of command and address (CA, 48 bits, 6 bytes, the first on the rising edge),
+// the initial latency and the data, first byte (bits 15-8 of the word) on the
+// rising edge of CK; a write with RWDS low (no byte masked), a read with RWDS
+// as the strobe of the PSRAM. Linear bursts. CR0 is written at start-up: fixed
+// latency (twice the count, always), a count of 3 (up to 83 MHz).
 //
-// The latency is measured, not assumed: at start-up a read (of address 0)
-// finds the CK cycle of the first data word by its RWDS strobe, and the
-// writes put their data in that same CK cycle, as the datasheet has writes
-// and reads with the same initial latency. Every read also finds its words by
-// RWDS. ready goes high when that is done.
+// Calibration, at start-up, as the PSRAM gives a read byte from 1 to 5.5 ns
+// after each CK edge (its tCKD): the inputs go through an IODELAY (128 steps
+// of 25 ps) and an IDDR, and byte A can be taken at the rising or the falling
+// edge of clkp (phase p). Three steps:
+//   1. Every delay with both phases, reading 16 words: a setting is good if RWDS
+//      gives exactly 16 words, one after the other (that needs no data). The
+//      middle of the longest good run is kept.
+//   2. The write latency (the CK cycle of the first data word): written with
+//      each candidate and read back until the pattern comes back.
+//   3. Step 1 again, now comparing the pattern too, for the final setting.
+// The test words go to the last 32 bytes of the PSRAM (CAL_ADDR: with 22-bit
+// mapping, inside the I/O page, never RAM). cal_info tells the result.
 //
-// Write: wdata holds word 0 when start is given; the controller then asks for
-// the other seven with wnext, one per cycle (the cache gives each one two
-// cycles after it is asked), and keeps them before it starts on the pins.
-// Read: rvalid with each word in rdata, in order (one every two cycles).
-//
-// Times: a cycle of the controller is c; what it sets in cycle c is on the
-// pins from c + 4 (its own register and the PHY's three). CK cycle j takes
-// cycles 2j + 2 (byte A, CK low) and 2j + 3 (byte B, CK high): CK rises at
-// 2j + 7 and falls at 2j + 8, in the middle of A and B on the pins. The
-// PSRAM's byte A of CK cycle j is seen in c = 2j + 8, its B in 2j + 9.
+// Write (system side): wdata holds word 0 when start is given; the controller
+// asks for the other seven with wnext, one per cycle (the cache gives each one
+// two cycles after it is asked), and keeps them before it sends the request.
+// Read: rvalid with each word in rdata, in order, one per cycle.
 
 module updp11_psram #(
     parameter        AW       = 18,         // byte address bits (up to 22: 4 MB)
     parameter        WORDS    = 8,          // words per burst (a 16-byte line)
-    parameter        INIT_CYC = 4000,       // wait after the reset (150 us at 25.2 MHz: 3780)
-    parameter        RST_CYC  = 16,         // RESET# low (at least 200 ns)
+    parameter        INIT_CYC = 10000,      // clkp cycles after the reset (150 us at 63 MHz: 9450)
+    parameter        RST_CYC  = 16,         // clkp cycles of RESET# low (at least 200 ns)
     parameter [15:0] CR0      = 16'h8FEE,   // normal, 50 ohm, latency 3, fixed, wrapped 16 bytes
-    parameter        LAT_DEF  = 8           // first data CK cycle if the measure fails
+    parameter        LAT_LO   = 6,          // write latencies tried (the CK cycle of the
+    parameter        LAT_HI   = 12,         // first data word)
+    parameter        LAT_DEF  = 8           // the one used if none works
 ) (
-    input  wire          clk,
+    input  wire          clk,               // system
     input  wire          rst,
-    output reg           ready,             // initialisation done
+    output wire          ready,             // initialisation done
     output wire          busy,
 
     input  wire          start,             // pulse: start a burst (with !busy and ready)
@@ -55,230 +56,461 @@ module updp11_psram #(
     output reg  [15:0]   rdata,
     output reg           rvalid,            // pulse: rdata valid
 
-    // To updp11_psram_phy
+    // Calibration result (clkp side, stable once ready): {good, phase, delay, latency}
+    output wire [13:0]   cal_info,
+
+    // To updp11_psram_phy (clkp side)
+    input  wire          clkp,
     output reg           reset_n,
-    output reg           ck,
+    output reg           ck_en,
     output reg           cs_n,
-    output reg  [7:0]    dq_o,
+    output reg  [7:0]    dq_a,
+    output reg  [7:0]    dq_b,
     output reg           dq_oe,
     output reg           rwds_oe,
-    input  wire [7:0]    dq_i,
-    input  wire          rwds_i
+    input  wire [7:0]    q_r,
+    input  wire [7:0]    q_f,
+    input  wire          rwds_r,
+    input  wire          rwds_f,
+    output reg           dly_set,
+    output reg           dly_up,
+    output reg           dly_tick
 );
 
-    localparam S_RST = 3'd0, S_WAIT = 3'd1, S_IDLE = 3'd2, S_FILL = 3'd3, S_BUS = 3'd4,
-               S_GAP = 3'd5;
-    localparam K_CR0 = 2'd0, K_WRITE = 2'd1, K_READ = 2'd2, K_CAL = 2'd3;
-    localparam WATCH   = 13;                // reads: RWDS is looked at from this cycle (after
-                                            // the CA's, high with the fixed latency, seen
-                                            // up to c = 12)
-    localparam TIMEOUT = 100;               // a read with no data: give up
+    localparam CAL_WORDS = 16;
+    localparam WATCH     = 10;              // reads: words looked for from this CK cycle (the
+                                            // high RWDS of the CA is seen up to about 9; the
+                                            // data, from about 12)
+    localparam TIMEOUT   = 72;              // a read with no data: give up
+    localparam [21:0] CAL_ADDR = 22'h3FFFE0; // the last 32 bytes (of 4 MB)
+    localparam WB        = (WORDS > 1) ? $clog2(WORDS) : 1;
 
-    reg  [2:0]  st;
-    reg  [1:0]  kind;
-    reg  [15:0] wait_c;
-    reg  [6:0]  c;                          // cycle of the transaction
-    reg  [4:0]  lat;                        // CK cycle of the first data word
-    reg  [47:0] ca;
-    reg  [15:0] wbuf [0:WORDS-1];
-    reg  [3:0]  nw;                         // reads: words received
-    reg  [7:0]  a_byte;                     // read: the first byte of the word
-    reg         have_a;
-    reg         done;                       // reads: all words received
-    reg         cal;                        // the start-up read: measure the latency
-    reg         byte_was;                   // a byte was given in the cycle before (DQ on)
-
-    assign busy = (st != S_IDLE);
-
-    // The CA of a memory transaction (word address A20-A0 from addr)
-    wire [21:0] wa = {{(23 - AW){1'b0}}, addr[AW-1:1]};
-    wire [47:0] ca_mem = {~we, 1'b0, 1'b0, 11'd0, wa[20:9], wa[8:3], 13'd0, wa[2:0]};
-    // CR0 write: write, register space, CR0 (bytes 60 00 01 00 00 00)
-    wire [47:0] ca_cr0 = 48'h6000_0100_0000;
-
-    // CK cycle j of the transaction (cycles 2j + 2 and 2j + 3), and its half
-    wire [6:0]  cm2 = c - 7'd2;
-    wire [5:0]  j   = cm2[6:1];
-    wire        hb  = cm2[0];               // 0: byte A (CK low), 1: byte B (CK high)
-    wire        inj = (c >= 7'd2);
-    // Write data: word j - lat of the buffer
-    wire [5:0]  wj  = j - {1'b0, lat};
-    wire [15:0] ww  = wbuf[wj[2:0]];
+    // ================================================================ system side
+    localparam S_IDLE = 2'd0, S_FILL = 2'd1, S_WAIT = 2'd2, S_OUT = 2'd3;
+    reg  [1:0]    st;
+    reg  [4:0]    c;
+    reg  [15:0]   wbuf [0:WORDS-1];
+    reg  [15:0]   rbuf [0:WORDS-1];         // (written on the clkp side)
+    reg  [AW-1:0] a_s;
+    reg           we_s;
+    reg           req_t = 1'b0;             // toggles: a request
+    reg           ack_t = 1'b0;             // (clkp side) toggles: done
+    reg  [2:0]    ack_s = 3'd0;             // ack_t synchronised
+    reg  [2:0]    rdy_s = 3'd0;
+    reg           cal_done = 1'b0;          // (clkp side)
+    assign busy  = (st != S_IDLE) | rvalid;     // (until the last word is out)
+    assign ready = rdy_s[2];
 
     always @(posedge clk) begin
-        rvalid <= 1'b0;
         wnext  <= 1'b0;
+        rvalid <= 1'b0;
+        ack_s  <= {ack_s[1:0], ack_t};
+        rdy_s  <= {rdy_s[1:0], cal_done};
         if (rst) begin
-            st      <= S_RST;
-            wait_c  <= 16'd0;
-            ready   <= 1'b0;
-            reset_n <= 1'b0;
-            ck      <= 1'b0;
-            cs_n    <= 1'b1;
-            dq_oe   <= 1'b0;
-            rwds_oe <= 1'b0;
-            dq_o    <= 8'd0;
-            lat     <= LAT_DEF[4:0];
-            have_a  <= 1'b0;
-            byte_was <= 1'b0;
-            cal     <= 1'b0;
-        end else begin
-            case (st)
-            // ---- Start-up: RESET# low, then the wait, CR0 and the measure
-            S_RST: begin
-                wait_c <= wait_c + 16'd1;
-                if (wait_c == RST_CYC - 1) begin
-                    reset_n <= 1'b1;
-                    wait_c  <= 16'd0;
-                    st      <= S_WAIT;
-                end
+            st <= S_IDLE;
+        end else case (st)
+        S_IDLE: if (start) begin
+            a_s  <= addr;
+            we_s <= we;
+            c    <= 5'd0;
+            if (we) begin
+                wbuf[0] <= wdata;
+                st      <= S_FILL;
+            end else begin
+                req_t <= ~req_t;
+                st    <= S_WAIT;
             end
-            S_WAIT: begin
-                wait_c <= wait_c + 16'd1;
-                if (wait_c == INIT_CYC - 1) begin
-                    kind <= K_CR0;
-                    ca   <= ca_cr0;
-                    c    <= 7'd0;
-                    st   <= S_BUS;
-                end
+        end
+        S_FILL: begin                       // the other words, two cycles after each wnext
+            c <= c + 5'd1;
+            if (c < WORDS - 1)
+                wnext <= 1'b1;
+            if (c >= 3 && c <= WORDS + 1)
+                wbuf[c - 2] <= wdata;
+            if (c == WORDS + 1) begin
+                req_t <= ~req_t;
+                st    <= S_WAIT;
             end
+        end
+        S_WAIT: if (ack_s[2] != ack_s[1]) begin
+            c  <= 5'd0;
+            st <= we_s ? S_IDLE : S_OUT;
+        end
+        S_OUT: begin
+            rdata  <= rbuf[c[WB-1:0]];
+            rvalid <= 1'b1;
+            c      <= c + 5'd1;
+            if (c == WORDS - 1)
+                st <= S_IDLE;
+        end
+        endcase
+    end
 
-            // ---- Idle: a request
-            S_IDLE: begin
-                if (start) begin
-                    ca <= ca_mem;
-                    c  <= 7'd0;
-                    if (we) begin
-                        wbuf[0] <= wdata;
-                        kind    <= K_WRITE;
-                        st      <= S_FILL;
-                    end else begin
-                        kind <= K_READ;
-                        st   <= S_BUS;
-                    end
-                end
-            end
+    // ================================================================= clkp side
+    reg  [2:0] rst_p = 3'b111;              // the reset, synchronised
+    always @(posedge clkp)
+        rst_p <= {rst_p[1:0], rst};
+    wire rstp = rst_p[2];
 
-            // ---- Write: the other words of the line, before the bus
-            S_FILL: begin
-                c <= c + 7'd1;
-                if (c < WORDS - 1)
-                    wnext <= 1'b1;              // seen in cycle c + 1: word c + 1 here in c + 3
-                if (c >= 3 && c <= WORDS + 1) begin
-                    wbuf[c - 3 + 1] <= wdata;
-                    if (c == WORDS + 1) begin
-                        c  <= 7'd0;
-                        st <= S_BUS;
-                    end
-                end
-            end
+    reg  [1:0] req_s = 2'd0;
+    always @(posedge clkp)
+        req_s <= {req_s[0], req_t};
+    reg        req_seen = 1'b0;             // the last request taken
+    reg        acked;                       // the answer of this one is out
 
-            // ---- On the pins: CS#, the CA, the latency, the data
-            S_BUS: begin
-                c <= c + 7'd1;
-                cs_n <= 1'b0;
-                ck   <= inj & hb;               // CK high in the second half of a CK cycle
+    // ---- The test pattern: every bit changes from byte to byte
+    function [15:0] pat(input [4:0] i);
+        reg [7:0] lo;
+        begin
+            lo  = 8'h5A ^ {i[3:0], i[3:0]} ^ {8{i[0]}} ^ {i[4], 7'd0};
+            pat = {~lo, lo};
+        end
+    endfunction
+
+    // ---- The CA of a memory transaction: linear burst, word address A20-A0
+    function [47:0] mkca(input rd, input [21:0] w);
+        mkca = {rd, 1'b0, 1'b1, 11'd0, w[20:9], w[8:3], 13'd0, w[2:0]};
+    endfunction
+    wire [21:0] wa_sys = {{(23 - AW){1'b0}}, a_s[AW-1:1]};
+    localparam [47:0] CA_CR0 = 48'h6000_0100_0000;      // write, register space, CR0
+
+    // ---- The bus engine: one transaction
+    localparam E_CR0 = 2'd0, E_WR = 2'd1, E_RD = 2'd2;
+    reg         e_run = 1'b0, e_done_t = 1'b0;  // running; (pulse) finished
+    reg  [1:0]  e_kind;
+    reg         e_pat;                      // write the pattern / compare it on reads
+    reg  [4:0]  e_nw;                       // words
+    reg  [4:0]  e_lat;                      // write latency (CK cycle of the first word)
+    reg  [47:0] e_ca;
+    reg  [6:0]  j;                          // CK cycle of the transaction
+    reg  [1:0]  e_src;                      // where the CA comes from: CR0, the test words, the system
+    reg  [1:0]  e_tail;                     // 3: set-up (the CA); 0: on the bus; 1, 2: CS# high, the gap
+    reg  [2:0]  e_gap;
+    reg  [2:0]  e_ph;                       // one-hot: CA (CK cycles 0-2), the CR0 word (3), after
+    // read capture
+    reg         p;                          // phase: 0 byte A at the rising edge, 1 at the falling
+    reg  [7:0]  qf_d;                       // the falling-edge sample of the cycle before
+    reg         rf_d;
+    reg  [7:0]  ba, bb;                     // the two bytes of a possible word (registered)
+    reg         isw;                        // they are a word: RWDS high with A, low with B
+    reg  [4:0]  nw;                         // words received
+    reg         got;                        // some word came already
+    reg         e_ok;                       // the read was right
+    reg         rd_end;                     // all words in
+    // write data: a word counter that starts when the latency is over
+    reg  [6:0]  w_first, w_last;            // CK cycles of the first word and of the end
+    reg         w_on;                       // the data phase
+    reg  [4:0]  wk;                         // the word being sent
+    wire [15:0] ww  = e_pat ? pat(wk) : wbuf[wk[WB-1:0]];
+
+    // ---- The steps of the start-up and the requests
+    localparam F_RST = 4'd0, F_INIT = 4'd1, F_CR0 = 4'd2, F_SWEEP = 4'd3, F_SWRD = 4'd4,
+               F_SWNEXT = 4'd5, F_MOVE = 4'd6, F_LATW = 4'd7, F_LATR = 4'd8, F_IDLE = 4'd9,
+               F_OP = 4'd10, F_SETTLE = 4'd11, F_RUN = 4'd12, F_BEST = 4'd13, F_PICK = 4'd14,
+               F_INIT2 = 4'd15;
+    reg  [3:0]  fs = F_RST, fs_after;
+    reg  [15:0] cnt;                        // waits: counts down...
+    reg         cnt_z;                      // ...and this says it is over (a cycle after 1)
+    reg         d_last;                     // d is 127
+    reg         mode;                       // sweep: 0 RWDS only, 1 with the pattern
+    reg  [6:0]  d, d_to;                    // the delay now, and the one wanted
+    reg  [6:0]  cur_s0, cur_s1, best_s0, best_s1;   // runs of good settings, per phase
+    reg  [7:0]  cur_n0, cur_n1, best_n0, best_n1;
+    reg         pass0, pass1;
+    reg         cal_ok;
+    reg  [4:0]  lat;
+    assign cal_info = {cal_ok, p, d, lat};
+
+    localparam C_CR0 = 2'd0, C_CAL = 2'd1, C_SYS = 2'd2;
+    task start_op(input [1:0] kind, input pt, input [4:0] n, input [4:0] l, input [1:0] src);
+        begin
+            e_kind <= kind;
+            e_pat  <= pt;
+            e_nw   <= n;
+            e_lat  <= l;
+            e_src  <= src;
+            e_run  <= 1'b1;
+            j      <= 7'd0;
+            e_tail <= 2'd3;
+            e_gap  <= 3'd0;
+            rd_end <= 1'b0;
+        end
+    endtask
+
+    always @(posedge clkp) begin
+        e_done_t <= 1'b0;
+        dly_tick <= 1'b0;
+        qf_d     <= q_f;
+        rf_d     <= rwds_f;
+        ba       <= p ? qf_d   : q_r;
+        bb       <= p ? q_r    : q_f;
+        isw      <= p ? (rf_d & ~rwds_r) : (rwds_r & ~rwds_f);
+
+        // ---------------------------------------------------- the engine
+        if (e_run) begin
+            if (e_tail == 2'd3) begin           // set-up: the CA, the data phase
+                e_ca    <= (e_src == C_CR0) ? CA_CR0 :
+                           mkca(e_kind == E_RD, (e_src == C_CAL) ? CAL_ADDR[21:1] : wa_sys);
+                w_first <= {2'b00, e_lat} - 7'd1;
+                w_last  <= {2'b00, e_lat} + {2'b00, e_nw} - 7'd1;
+                w_on    <= 1'b0;
+                wk      <= 5'd0;
+                e_ph    <= 3'b001;
+                e_tail  <= 2'd0;
+            end else if (e_tail == 2'd0) begin
+                j       <= j + 7'd1;
+                cs_n    <= 1'b0;
+                ck_en   <= 1'b1;
+                dq_oe   <= 1'b0;
                 rwds_oe <= 1'b0;
-                byte_was <= 1'b0;
-                dq_oe <= byte_was;              // (the byte of the cycle before is still out)
-                if (inj && j < 3) begin         // the CA: CK cycles 0-2
-                    dq_o  <= ca[47:40];
-                    ca    <= {ca[39:0], 8'd0};
+                if (j == 7'd2)
+                    e_ph <= 3'b010;
+                else if (e_ph[1])
+                    e_ph <= 3'b100;
+                if (e_ph[0]) begin              // the CA: CK cycles 0-2
+                    {dq_a, dq_b} <= e_ca[47:32];
+                    e_ca  <= {e_ca[31:0], 16'd0};
                     dq_oe <= 1'b1;
-                    byte_was <= 1'b1;
                 end
-                case (kind)
-                K_CR0: if (inj && j == 3) begin // the register: right after the CA
-                    dq_o  <= hb ? CR0[7:0] : CR0[15:8];
+                case (e_kind)
+                E_CR0: if (e_ph[1]) begin       // the register: right after the CA
+                    {dq_a, dq_b} <= CR0;
                     dq_oe <= 1'b1;
-                    byte_was <= 1'b1;
-                end else if (inj && j >= 4) begin
-                    ck <= 1'b0;
-                    if (hb) begin               // (after CK fell)
-                        cs_n <= 1'b1;
-                        st   <= S_GAP;
-                        cal  <= 1'b1;
-                    end
+                end else if (e_ph[2]) begin
+                    ck_en  <= 1'b0;
+                    e_tail <= 2'd1;
                 end
-                K_WRITE: if (inj && j >= 3) begin
-                    if (c >= 7'd10)             // RWDS low (no mask), once the PSRAM let it go
-                                                // (on the pins from 14; it does at 12)
+                E_WR: if (j >= 7'd3) begin
+                    if (j >= 7'd4)              // RWDS low: no byte masked
                         rwds_oe <= 1'b1;
-                    if (j >= lat && j < lat + WORDS) begin
-                        dq_o  <= hb ? ww[7:0] : ww[15:8];
+                    if (j == w_first)
+                        w_on <= 1'b1;           // the words from the next cycle
+                    if (w_on) begin
+                        {dq_a, dq_b} <= ww;
                         dq_oe <= 1'b1;
-                        byte_was <= 1'b1;
-                    end else if (j >= lat + WORDS) begin
-                        ck <= 1'b0;
-                        if (hb) begin
-                            rwds_oe <= 1'b0;
-                            cs_n    <= 1'b1;
-                            st      <= S_GAP;
-                        end
+                        wk    <= wk + 5'd1;
+                        if (j == w_last)
+                            w_on <= 1'b0;
+                    end else if (j > w_last) begin
+                        ck_en   <= 1'b0;
+                        rwds_oe <= 1'b0;
+                        e_tail  <= 2'd1;
                     end
                 end
-                default: if (inj && j >= 3) begin   // reads: CK until the last word is in
-                    if (done || c >= TIMEOUT) begin
-                        ck <= 1'b0;
-                        if (hb) begin
-                            cs_n <= 1'b1;
-                            st   <= S_GAP;
-                            if (kind == K_CAL) begin
-                                cal <= 1'b0;
-                                if (!done)
-                                    lat <= LAT_DEF[4:0];
-                            end
-                        end
-                    end
+                default: if (rd_end || j >= TIMEOUT) begin
+                    ck_en  <= 1'b0;
+                    e_tail <= 2'd1;
                 end
                 endcase
-            end
-
-            // ---- CS# high between transactions (tRWR, 36 ns), then the next
-            S_GAP: begin
-                c <= c + 7'd1;
-                dq_oe <= 1'b0;
-                if (c[0]) begin
-                    c <= 7'd0;
-                    if (cal) begin              // after CR0: the measure
-                        kind <= K_CAL;
-                        ca   <= {1'b1, 47'd0};  // read, memory, address 0
-                        st   <= S_BUS;
-                    end else begin
-                        ready <= 1'b1;
-                        st    <= S_IDLE;
-                    end
+            end else if (e_tail == 2'd1) begin  // CS# high after the last CK
+                cs_n   <= 1'b1;
+                e_tail <= 2'd2;
+            end else begin                      // tRWR: at least 36 ns high
+                e_gap <= e_gap + 3'd1;
+                if (e_gap == 3'd3) begin
+                    e_run    <= 1'b0;
+                    e_done_t <= 1'b1;
                 end
             end
-            default: st <= S_RST;
-            endcase
-
-            // ---- Reads: the words by their RWDS strobe (byte A with RWDS
-            // high, sampled in the middle; byte B in the next cycle)
-            have_a <= 1'b0;
-            if (st == S_BUS && (kind == K_READ || kind == K_CAL)) begin
-                if (c == 0) begin
-                    nw   <= 4'd0;
-                    done <= 1'b0;
-                end
-                if (have_a && !done) begin
-                    if (kind == K_READ) begin
-                        rdata  <= {a_byte, dq_i};
-                        rvalid <= 1'b1;
-                    end
-                    nw <= nw + 4'd1;
-                    if (nw == WORDS - 1)
-                        done <= 1'b1;
-                end
-                if (c >= WATCH && rwds_i && !have_a && !done) begin
-                    a_byte <= dq_i;
-                    have_a <= 1'b1;
-                    if (kind == K_CAL && nw == 0)
-                        lat <= cm2[5:1] - 5'd3; // seen in c = 2j + 8: j = (c - 8) / 2
-                end
-            end else
-                done <= 1'b0;
         end
+
+        // ---------------------------------------------------- read capture
+        if (e_run && e_kind == E_RD && e_tail == 2'd0) begin
+            if (j == 7'd0) begin
+                nw     <= 5'd0;
+                got    <= 1'b0;
+                e_ok   <= 1'b1;
+                rd_end <= 1'b0;
+            end else if (j >= WATCH && !rd_end) begin
+                if (isw) begin
+                    nw  <= nw + 5'd1;
+                    got <= 1'b1;
+                    if (e_pat) begin
+                        if ({ba, bb} != pat(nw))
+                            e_ok <= 1'b0;
+                    end else if (nw < WORDS)
+                        rbuf[nw[WB-1:0]] <= {ba, bb};
+                    if (nw == e_nw - 5'd1)
+                        rd_end <= 1'b1;
+                end else if (got)
+                    e_ok <= 1'b0;               // a gap among the words
+                if (j >= TIMEOUT - 1)
+                    e_ok <= 1'b0;               // not all of them
+            end
+        end
+
+        // ---------------------------------------------------- the steps
+        if (cnt != 16'd0)
+            cnt <= cnt - 16'd1;
+        cnt_z <= (cnt == 16'd1);
+        if (rstp) begin
+            fs       <= F_RST;
+            cnt      <= RST_CYC;
+            cnt_z    <= 1'b0;
+            reset_n  <= 1'b0;
+            cs_n     <= 1'b1;
+            ck_en    <= 1'b0;
+            dq_oe    <= 1'b0;
+            rwds_oe  <= 1'b0;
+            dq_a     <= 8'd0;
+            dq_b     <= 8'd0;
+            e_run    <= 1'b0;
+            cal_done <= 1'b0;
+            cal_ok   <= 1'b0;
+            dly_set  <= 1'b1;
+            dly_up   <= 1'b1;
+            d        <= 7'd0;
+            p        <= 1'b0;
+            lat      <= LAT_DEF[4:0];
+            rd_end   <= 1'b0;
+            mode     <= 1'b0;
+        end else case (fs)
+        F_RST: if (cnt_z) begin
+            reset_n <= 1'b1;
+            cnt     <= INIT_CYC;
+            cnt_z   <= 1'b0;
+            fs      <= F_INIT;
+        end
+        F_INIT: if (cnt_z)
+            fs <= F_INIT2;
+        F_INIT2: begin
+            start_op(E_CR0, 1'b0, 5'd1, 5'd0, C_CR0);
+            fs <= F_CR0;
+        end
+        F_CR0: if (e_done_t) begin
+            mode <= 1'b0;
+            fs   <= F_SWEEP;
+        end
+
+        // ---- A sweep: every delay, both phases
+        F_SWEEP: begin
+            dly_set  <= 1'b1;                   // back to 0
+            d        <= 7'd0;
+            cur_n0   <= 8'd0;  cur_n1  <= 8'd0;
+            best_n0  <= 8'd0;  best_n1 <= 8'd0;
+            p        <= 1'b0;
+            d_last   <= 1'b0;
+            cnt      <= 16'd8;
+            cnt_z    <= 1'b0;
+            fs_after <= F_SWRD;
+            fs       <= F_SETTLE;
+        end
+        F_SETTLE: begin                         // let the delay settle
+            dly_set <= 1'b0;
+            if (cnt_z) begin
+                start_op(E_RD, mode, CAL_WORDS[4:0], 5'd0, C_CAL);
+                fs <= fs_after;
+            end
+        end
+        F_SWRD: if (e_done_t) begin
+            if (!p) begin                       // the same delay, the other phase
+                pass0 <= e_ok;
+                p     <= 1'b1;
+                start_op(E_RD, mode, CAL_WORDS[4:0], 5'd0, C_CAL);
+            end else begin
+                pass1 <= e_ok;
+                p     <= 1'b0;
+                fs    <= F_RUN;
+            end
+        end
+        F_RUN: begin                            // the runs of good delays, per phase
+            if (pass0) begin
+                if (cur_n0 == 8'd0) cur_s0 <= d;
+                cur_n0 <= cur_n0 + 8'd1;
+            end else
+                cur_n0 <= 8'd0;
+            if (pass1) begin
+                if (cur_n1 == 8'd0) cur_s1 <= d;
+                cur_n1 <= cur_n1 + 8'd1;
+            end else
+                cur_n1 <= 8'd0;
+            fs <= F_BEST;
+        end
+        F_BEST: begin                           // the longest ones
+            if (cur_n0 > best_n0) begin
+                best_n0 <= cur_n0;
+                best_s0 <= cur_s0;
+            end
+            if (cur_n1 > best_n1) begin
+                best_n1 <= cur_n1;
+                best_s1 <= cur_s1;
+            end
+            fs <= F_SWNEXT;
+        end
+        F_SWNEXT: if (d_last) begin             // the end: the longest run of the two phases
+            cal_ok <= (best_n0 != 8'd0 || best_n1 != 8'd0);
+            p      <= (best_n1 > best_n0);
+            dly_up <= 1'b0;
+            fs     <= F_PICK;
+        end else begin                          // one more step
+            dly_up   <= 1'b1;
+            dly_tick <= 1'b1;
+            d        <= d + 7'd1;
+            d_last   <= (d == 7'd126);
+            cnt      <= 16'd8;
+            cnt_z    <= 1'b0;
+            fs_after <= F_SWRD;
+            fs       <= F_SETTLE;
+        end
+        F_PICK: begin                           // and its middle
+            d_to <= !cal_ok ? 7'd0 : p ? best_s1 + best_n1[7:1] : best_s0 + best_n0[7:1];
+            fs   <= F_MOVE;
+        end
+        F_MOVE: if (dly_tick) begin
+        end else if (d != d_to) begin
+            dly_tick <= 1'b1;
+            d        <= d - 7'd1;
+        end else if (!mode) begin               // after step 1: the latency
+            lat <= LAT_LO[4:0];
+            start_op(E_WR, 1'b1, CAL_WORDS[4:0], LAT_LO[4:0], C_CAL);
+            fs  <= F_LATW;
+        end else begin                          // after step 3: ready
+            cal_done <= 1'b1;
+            fs       <= F_IDLE;
+        end
+
+        // ---- The write latency: write the pattern, read it back
+        F_LATW: if (e_done_t) begin
+            start_op(E_RD, 1'b1, CAL_WORDS[4:0], 5'd0, C_CAL);
+            fs <= F_LATR;
+        end
+        F_LATR: if (e_done_t) begin
+            if (e_ok) begin
+                mode <= 1'b1;                   // step 3
+                fs   <= F_SWEEP;
+            end else if (lat == LAT_HI[4:0]) begin
+                cal_ok   <= 1'b0;               // none: give up
+                lat      <= LAT_DEF[4:0];
+                cal_done <= 1'b1;
+                fs       <= F_IDLE;
+            end else begin
+                lat <= lat + 5'd1;
+                start_op(E_WR, 1'b1, CAL_WORDS[4:0], lat + 5'd1, C_CAL);
+                fs  <= F_LATW;
+            end
+        end
+
+        // ---- Requests from the system side
+        // (the answer goes as soon as the words are in, or out: CS# and the gap
+        // follow while the system side carries on)
+        F_IDLE: if (req_s[1] != req_seen) begin
+            req_seen <= req_s[1];
+            acked    <= 1'b0;
+            start_op(we_s ? E_WR : E_RD, 1'b0, WORDS[4:0], lat, C_SYS);
+            fs <= F_OP;
+        end
+        F_OP: begin
+            if (!acked && (e_kind == E_RD ? rd_end : e_tail != 2'd0)) begin
+                ack_t <= ~ack_t;
+                acked <= 1'b1;
+            end
+            if (e_done_t) begin
+                if (!acked)
+                    ack_t <= ~ack_t;
+                fs <= F_IDLE;
+            end
+        end
+        endcase
     end
 
 endmodule

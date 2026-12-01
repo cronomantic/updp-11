@@ -743,12 +743,15 @@ SQI_IDLE = """        assign sram_cs_n = 1'b1, sram_sck = 1'b0, sram_sio_o = 4'b
 PSRAM_CTRL = """        updp11_psram #(.AW(@QAW@), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
             .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
-            .rdata(q_rdata), .rvalid(q_rvalid),
-            .reset_n(psram_reset_n), .ck(psram_ck), .cs_n(psram_cs_n), .dq_o(psram_dq_o),
-            .dq_oe(psram_dq_oe), .rwds_oe(psram_rwds_oe), .dq_i(psram_dq_i), .rwds_i(psram_rwds_i)
+            .rdata(q_rdata), .rvalid(q_rvalid), .cal_info(psram_cal),
+            .clkp(psram_clk), .reset_n(psram_reset_n), .ck_en(psram_ck_en), .cs_n(psram_cs_n),
+            .dq_a(psram_dq_a), .dq_b(psram_dq_b), .dq_oe(psram_dq_oe), .rwds_oe(psram_rwds_oe),
+            .q_r(psram_q_r), .q_f(psram_q_f), .rwds_r(psram_rwds_r), .rwds_f(psram_rwds_f),
+            .dly_set(psram_dly_set), .dly_up(psram_dly_up), .dly_tick(psram_dly_tick)
         );"""
-PSRAM_IDLE = """        assign psram_reset_n = 1'b0, psram_ck = 1'b0, psram_cs_n = 1'b1, psram_dq_o = 8'd0,
-               psram_dq_oe = 1'b0, psram_rwds_oe = 1'b0;"""
+PSRAM_IDLE = """        assign psram_reset_n = 1'b0, psram_ck_en = 1'b0, psram_cs_n = 1'b1, psram_dq_a = 8'd0,
+               psram_dq_b = 8'd0, psram_dq_oe = 1'b0, psram_rwds_oe = 1'b0, psram_dly_set = 1'b1,
+               psram_dly_up = 1'b0, psram_dly_tick = 1'b0, psram_cal = 14'd0;"""
 
 
 def gen_verilog(s):
@@ -795,8 +798,9 @@ def gen_verilog(s):
         a("//\n"
           "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
           "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The PSRAM\n"
-          "// controller (updp11_psram) gives its pins through updp11_psram_phy, which the board\n"
-          "// instantiates (the I/O primitives of the FPGA); with HAS_SRAM = 0 they stay inactive.\n\n")
+          "// controller (updp11_psram) runs its bus on psram_clk (63 MHz) and gives its pins\n"
+          "// through updp11_psram_phy, which the board instantiates (the I/O primitives of the\n"
+          "// FPGA, with psram_clk 90 degrees later for CK); with HAS_SRAM = 0 they stay inactive.\n\n")
 
     # Parameters and ports
     a(f"module {s.module} #(\n")
@@ -813,7 +817,7 @@ def gen_verilog(s):
         params += [(f"parameter SQI_HALF = {s.sqi_half}", "SCK = clk / (2 SQI_HALF)"),
                    ("parameter SQI_INIT = CLK_HZ / 5000", "initial SRAM wait (200 us)")]
     else:
-        params += [("parameter PSRAM_INIT = CLK_HZ / 6000", "initial PSRAM wait (167 us)")]
+        params += [("parameter PSRAM_INIT = 10000", "initial PSRAM wait, psram_clk cycles (159 us at 63 MHz)")]
     a(_decl(params))
     a(") (\n")
     ports = [("input  wire       clk", ""), ("input  wire       rst", ""),
@@ -828,11 +832,16 @@ def gen_verilog(s):
                   ("output wire [3:0] sram_sio_o", ""), ("output wire [3:0] sram_sio_oe", ""),
                   ("input  wire [3:0] sram_sio_i", "")]
     else:
-        ports += [("// HyperBus PSRAM (to updp11_psram_phy)", None),
-                  ("output wire       psram_reset_n", ""), ("output wire       psram_ck", ""),
-                  ("output wire       psram_cs_n", ""), ("output wire [7:0] psram_dq_o", ""),
-                  ("output wire       psram_dq_oe", ""), ("output wire       psram_rwds_oe", ""),
-                  ("input  wire [7:0] psram_dq_i", ""), ("input  wire       psram_rwds_i", "")]
+        ports += [("// HyperBus PSRAM (to updp11_psram_phy, on psram_clk)", None),
+                  ("input  wire        psram_clk", "63 MHz"),
+                  ("output wire        psram_reset_n", ""), ("output wire        psram_ck_en", ""),
+                  ("output wire        psram_cs_n", ""), ("output wire [7:0]  psram_dq_a", ""),
+                  ("output wire [7:0]  psram_dq_b", ""), ("output wire        psram_dq_oe", ""),
+                  ("output wire        psram_rwds_oe", ""), ("input  wire [7:0]  psram_q_r", ""),
+                  ("input  wire [7:0]  psram_q_f", ""), ("input  wire        psram_rwds_r", ""),
+                  ("input  wire        psram_rwds_f", ""), ("output wire        psram_dly_set", ""),
+                  ("output wire        psram_dly_up", ""), ("output wire        psram_dly_tick", ""),
+                  ("output wire [13:0] psram_cal", "calibration: {good, phase, delay, latency}")]
     for d in devs:
         if d.ports():
             ports += [None, (f"// {d.descr} '{d.name}'", None)] + [(x, "") for x in d.ports()]

@@ -15,3 +15,10 @@ set_clock_groups -asynchronous -group [get_clocks {clk}] -group [get_clocks {clk
 // The reset of the HDMI serializers (OSER10, asynchronous): released once,
 // after the PLL has locked
 set_false_path -from [get_pins {rst_s0/Q}] -to [get_pins {hdmi/hdmi_0/serializer/gwSer*/RESET}]
+
+// The PSRAM's (the second rPLL): 63 MHz, and the same 90 degrees later for CK.
+// Its controller meets the system through toggles and registers that stay still
+// while they cross (updp11_psram): the two sides are not related.
+create_generated_clock -name clkp -source [get_ports {clk27}] -master_clock clk27 -divide_by 3 -multiply_by 7 [get_pins {pllp/CLKOUT}]
+create_generated_clock -name clkp90 -source [get_ports {clk27}] -master_clock clk27 -divide_by 3 -multiply_by 7 -phase 90 [get_pins {pllp/CLKOUTP}]
+set_clock_groups -asynchronous -group [get_clocks {clk clk_x5}] -group [get_clocks {clkp clkp90}]

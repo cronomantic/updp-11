@@ -3,29 +3,39 @@
 //
 // What updp11_psram uses (datasheet A01-001, 2019): CS# low with CK idle, the
 // 48-bit command and address over three CK cycles (first byte on the rising
-// edge), the memory (wrapped bursts of 16, 32, 64 or 128 bytes, CR0[1:0]) and
-// register spaces (ID0, ID1, CR0, CR1; a register write takes its word right
-// after the CA), the initial latency of CR0[7:4] (3 to 6 clocks), fixed (2x,
-// CR0[3]) or variable (here: 2x when refresh_due), counted from the third CA
-// cycle (the first data word in CK cycle 2 + latency), RWDS high during the CA
-// when the latency is 2x, read data edge aligned with RWDS (first byte, bits
-// 15-8, after the rising edge of CK) and write data sampled on the CK edges
-// with RWDS as the byte mask. RESET# low brings the registers back to their
-// defaults.
+// edge), the memory (wrapped bursts of 16, 32, 64 or 128 bytes, CR0[1:0], or
+// linear ones with CA bit 45) and register spaces (ID0, ID1, CR0, CR1; a
+// register write takes its word right after the CA), the initial latency of
+// CR0[7:4] (3 to 6 clocks), fixed (2x, CR0[3]) or variable (here: 2x when
+// refresh_due), counted from the third CA cycle (the first data word in CK
+// cycle 2 + latency), RWDS high during the CA when the latency is 2x, read data
+// edge aligned with RWDS (first byte, bits 15-8, after the rising edge of CK)
+// and write data sampled on the CK edges with RWDS as the byte mask. RESET#
+// low brings the registers back to their defaults.
+//
+// Read timing (tCKD, tCKDI, tDSS): a byte is valid from TCKD after its CK edge
+// until TCKDI after the next one (X in between), and RWDS moves TDSS after DQ;
+// TCKD may include the board's delay. The outputs are scheduled, not waited
+// for: the model follows CK at any speed.
 //
 // It reports with "FAIL" what a controller should not do: an access before
 // tVCS (150 us) after power-up or before tRH after RESET#, CS# low longer than
-// tCSM (4 us), less than tRWR (36 ns) between transactions, CK faster than
-// 166 MHz, contention on RWDS or DQ, and a transaction that is not a whole
-// CA.
+// tCSM (4 us), less than tRWR (36 ns) between transactions, CS# falling less
+// than tCSS (2 ns) before the first CK edge, CK faster than 166 MHz, the
+// command, address or write data changing less than tIS (0.9 ns) before or
+// tIH (0.9 ns) after a CK edge, contention on RWDS or DQ, and a transaction
+// that is not a whole CA.
 
 `timescale 1ns/1ps
 
 module hyperram_w955 #(
-    parameter      AW   = 17,               // word address bits modelled (2^AW words)
-    parameter real TCKD = 3.0,              // CK edge to DQ and RWDS (1 to 5.5 ns)
-    parameter real TVCS = 150000.0,         // power-up wait (ns)
-    parameter      DOFF = 2                 // the latency counted from CA cycle DOFF (2: the
+    parameter      AW    = 17,              // word address bits modelled (2^AW words)
+    parameter real TCKD  = 3.0,             // CK edge to DQ and RWDS valid (1 to 5.5 ns)
+    parameter real TCKDI = -1.0,            // CK edge to the old byte invalid (0 to 4.6 ns;
+                                            // < 0: TCKD - 1, at least 0)
+    parameter real TDSS  = 0.0,             // RWDS after DQ (-0.4 to 0.4 ns)
+    parameter real TVCS  = 150000.0,        // power-up wait (ns)
+    parameter      DOFF  = 2                // the latency counted from CA cycle DOFF (2: the
                                             // third; 3: after the CA, the other reading)
 ) (
     input  wire       ck,
@@ -35,6 +45,9 @@ module hyperram_w955 #(
     inout  wire [7:0] dq,
     inout  wire       rwds
 );
+    localparam real TIS = 0.9, TIH = 0.9, TCSS = 2.0;
+    localparam real TI = (TCKDI >= 0.0) ? TCKDI : ((TCKD > 1.0) ? TCKD - 1.0 : 0.0);
+
     reg  [15:0] mem [0:(1 << AW) - 1];
     reg  [15:0] cr0, cr1;
     reg  [7:0]  dout;
@@ -50,7 +63,7 @@ module hyperram_w955 #(
     reg         is_read, is_reg, active;
     reg  [AW-1:0] wa;                       // word address of the burst
     reg  [15:0] wword;
-    real        t_cs_fall, t_cs_rise, t_ready, t_last_edge;
+    real        t_cs_fall, t_cs_rise, t_ready, t_last_edge, t_dq;
     integer     errors = 0;
 
     integer     k0;
@@ -63,15 +76,20 @@ module hyperram_w955 #(
         roe = 1'b0;
         rout = 1'b0;
         active = 1'b0;
+        is_read = 1'b0;
+        e = 0;
+        dstart = 99;
         t_ready = TVCS;
         t_cs_rise = -1000.0;
         t_last_edge = -1000.0;
+        t_dq = -1000.0;
     end
 
     task fail(input [8*80-1:0] msg);
         begin
             errors = errors + 1;
-            $display("FAIL: hyperram (t=%0t): %0s", $time, msg);
+            if (errors < 20)
+                $display("FAIL: hyperram (t=%0t): %0s", $time, msg);
         end
     endtask
 
@@ -96,14 +114,18 @@ module hyperram_w955 #(
         endcase
     endfunction
 
-    // The word address of data word n of a wrapped burst starting at wa
+    // The word address of data word n of a burst starting at wa
     function [AW-1:0] waddr;
         input [AW-1:0] start;
         input integer n;
         integer bw;
         begin
-            bw = burst_words(cr0[1:0]);
-            waddr = (start & ~(bw - 1)) | ((start + n) & (bw - 1));
+            if (ca[45])
+                waddr = start + n;          // linear
+            else begin
+                bw = burst_words(cr0[1:0]);
+                waddr = (start & ~(bw - 1)) | ((start + n) & (bw - 1));
+            end
         end
     endfunction
 
@@ -141,6 +163,8 @@ module hyperram_w955 #(
         e = 0;
         ca = 48'd0;
         active = 1'b1;
+        is_read = 1'b0;
+        dstart = 99;
         doe = 1'b0;
         // RWDS during the CA: high = the latency is 2x
         roe  = 1'b1;
@@ -154,27 +178,40 @@ module hyperram_w955 #(
             fail("CS# low longer than tCSM (4 us)");
         t_cs_rise = $realtime;
         active = 1'b0;
-        #(TCKD) begin
-            doe = 1'b0;
-            roe = 1'b0;
-        end
+        doe <= #(TCKD) 1'b0;
+        roe <= #(TCKD) 1'b0;
     end
 
     // ---- Contention: the controller drives what the memory drives
     always @(rwds)
-        if (roe && rwds === 1'bx)
+        if (roe && rwds === 1'bx && rout !== 1'bx)
             fail("contention on RWDS");
     always @(dq)
         #0.1 if (doe && dq !== dout)
             fail("contention on DQ");
 
+    // ---- Setup and hold of what the controller drives (CA, write data)
+    wire master = active && !doe && (e < 6 || (!is_read && e >= 2 * dstart));
+    always @(dq) begin
+        if (master && $realtime - t_last_edge < TIH && t_last_edge > t_cs_fall)
+            fail("DQ changes less than tIH after a CK edge");
+        t_dq = $realtime;
+    end
+
+    // ---- CK# (checked a moment later: both come from the same edge)
+    always @(ck)
+        #0.05 if (active && (ck === 1'b1 || ck === 1'b0) && ck_n !== ~ck)
+            fail("CK# is not the complement of CK");
+
     // ---- CK edges while selected
     always @(ck) begin
         if (active && (ck === 1'b1 || ck === 1'b0)) begin
-            if (ck_n !== ~ck)
-                fail("CK# is not the complement of CK");
-            if (t_last_edge > 0 && $realtime - t_last_edge < 3.0)
+            if (t_last_edge > t_cs_fall && $realtime - t_last_edge < 3.0)
                 fail("CK faster than 166 MHz");
+            if (e == 0 && $realtime - t_cs_fall < TCSS)
+                fail("CK less than tCSS after CS# falls");
+            if (master && $realtime - t_dq < TIS)
+                fail("DQ changes less than tIS before a CK edge");
             t_last_edge = $realtime;
             edge_(ck);
         end
@@ -198,10 +235,8 @@ module hyperram_w955 #(
                     total = latency(cr0[7:4]) * ((cr0[3] | rout) ? 2 : 1);
                     dstart = DOFF + total;
                     // after the CA: RWDS low during a read's latency, released for a write
-                    #(TCKD) begin
-                        roe  = is_read;
-                        rout = 1'b0;
-                    end
+                    roe  <= #(TCKD) is_read;
+                    rout <= #(TCKD) 1'b0;
                     if (!is_read && is_reg)
                         dstart = 3;         // a register write: no latency
                 end
@@ -209,13 +244,13 @@ module hyperram_w955 #(
                 n = cyc - dstart;
                 if (is_read) begin          // edge aligned: first byte after the rising edge
                     a = waddr(wa, n);
-                    #(TCKD) begin
-                        doe  = 1'b1;
-                        roe  = 1'b1;
-                        rout = rising;
-                        rv = is_reg ? reg_read(ca) : mem[a];
-                        dout = rising ? rv[15:8] : rv[7:0];
-                    end
+                    rv = is_reg ? reg_read(ca) : mem[a];
+                    doe  <= #(TI) 1'b1;
+                    dout <= #(TI) 8'hxx;    // the old byte is gone...
+                    dout <= #(TCKD) (rising ? rv[15:8] : rv[7:0]);  // ...the new one is valid
+                    roe  <= #(TI) 1'b1;
+                    rout <= #(TI + TDSS) 1'bx;
+                    rout <= #(TCKD + TDSS) rising;
                 end else if (is_reg) begin  // a register write: one word
                     if (rising)
                         wword[15:8] = dq;

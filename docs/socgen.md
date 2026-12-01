@@ -126,10 +126,14 @@ the console UART and is a second bus master. The SRAM pins are always in the int
 
 **With `sram_type = "psram"`** the external RAM is a HyperBus PSRAM (the one inside the
 GW1NR-9 of the Tang Nano 9K, [tang9k.md](tang9k.md)): the controller `updp11_psram`, with the
-same interface to the cache, and the ports `psram_reset_n`, `psram_ck`, `psram_cs_n`,
-`psram_dq_o[7:0]`, `psram_dq_oe`, `psram_rwds_oe`, `psram_dq_i[7:0]`, `psram_rwds_i`,
-which the board takes to the pins through `updp11_psram_phy` (the FPGA's DDR I/O cells).
-The parameter `PSRAM_INIT` (`CLK_HZ / 6000`, 167 µs) replaces `SQI_HALF` and `SQI_INIT`.
+same interface to the cache. Its bus runs on its own clock, the input `psram_clk` (63 MHz),
+and the ports that go to `updp11_psram_phy` in the board (the FPGA's DDR I/O cells, with
+`psram_clk` 90° later for CK) are on it: `psram_reset_n`, `psram_ck_en`, `psram_cs_n`,
+`psram_dq_a[7:0]`, `psram_dq_b[7:0]`, `psram_dq_oe`, `psram_rwds_oe`, `psram_q_r[7:0]`,
+`psram_q_f[7:0]`, `psram_rwds_r`, `psram_rwds_f`, `psram_dly_set`, `psram_dly_up`,
+`psram_dly_tick`; `psram_cal[13:0]` gives the start-up calibration ({good, phase, delay,
+latency}, [tang9k.md](tang9k.md) §3). The parameter `PSRAM_INIT` (10000 cycles of
+`psram_clk`, 159 µs at 63 MHz) replaces `SQI_HALF` and `SQI_INIT`.
 
 **The `[flash]` section** gives the symbols `FLASH_FW` and `FLASH_SLOTS` (address bits
 23–16: 64 KB units) and `FLASH_NSLOTS`, which the ROM ([sw/monitor/xyloni.s](../sw/monitor/xyloni.s))

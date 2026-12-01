@@ -7,7 +7,9 @@
 //
 // Clocks: the 27 MHz oscillator (pin 52) -> rPLL, 126 MHz (27 x 14 / 3; VCO
 // 504 MHz) -> CLKDIV / 5 = 25.2 MHz, the system and pixel clock; the 126 MHz
-// is the HDMI serializers' (OSER10, 10 bits in 5 cycles).
+// is the HDMI serializers' (OSER10, 10 bits in 5 cycles). The second rPLL:
+// 63 MHz (27 x 7 / 3; VCO 504 MHz) for the PSRAM, and the same 90 degrees later
+// (CLKOUTP) for its CK.
 //
 //   S1 (pin 3, active low)           reset
 //   S2 (pin 4, active low)           gpio0[4]: 1 = pressed; only with S2_BUTTON
@@ -21,7 +23,8 @@
 //          stopped (HALT, debugger, breakpoint), LED3 CPU in WAIT, LED4 serial
 //          console activity
 //     5    timer wave output (tim0_out)
-//     6    sound (its PWM: brighter with the volume)
+//     6    sound (its PWM: brighter with the volume); steadily on if the PSRAM
+//          calibration failed (or has not finished)
 //   HDMI (clock 69/68, data 0 71/70, 1 73/72, 2 75/74): the screen and the sound
 //   SPI (spi0), CS0: microSD socket (SCLK 36, MOSI 37, CS 38, MISO 39)
 //   SPI (spi0), CS1: the P25Q32U flash (MCLK 59, CS 60, MOSI 61, MISO 62; the
@@ -30,8 +33,8 @@
 //   PS/2 keyboard: clock pin 25, data pin 26 (3.3 V: a 5 V keyboard needs the
 //     same dividers as on the Xyloni, docs/tang9k.md)
 //
-// RAM: the first PSRAM die of the GW1NR-9 (W955D8MBYA, 4 MB; 256 KB used) through
-// updp11_psram_phy, with an 8 KB cache. The second die stays deselected.
+// RAM: the first PSRAM die of the GW1NR-9 (W955D8MBYA, 4 MB, 22-bit mapping) through
+// updp11_psram_phy at 63 MHz, with an 8 KB cache. The second die stays deselected.
 
 module updp11_tang9k (
     input  wire        clk27,
@@ -92,14 +95,29 @@ module updp11_tang9k (
         .HCLKIN(clk_x5), .RESETN(pll_lock), .CALIB(1'b0), .CLKOUT(clk)
     );
 
-    // ---- Reset: until the PLL locks, while S1 is pressed, and then for 1024
+    // The PSRAM's: 63 MHz and the same 90 degrees later (PSDA_SEL: 4 x 22.5)
+    wire clkp, clkp90, pllp_lock;
+    rPLL #(
+        .FCLKIN("27"), .DEVICE("GW1NR-9C"),
+        .IDIV_SEL(2), .FBDIV_SEL(6), .ODIV_SEL(8),      // 27 x 7 / 3 = 63 MHz, VCO 504 MHz
+        .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"),
+        .DYN_SDIV_SEL(2), .PSDA_SEL("0100"), .DUTYDA_SEL("1000"), .DYN_DA_EN("false"),
+        .CLKFB_SEL("internal"), .CLKOUT_BYPASS("false"), .CLKOUTP_BYPASS("false"),
+        .CLKOUTD_BYPASS("false"), .CLKOUTD_SRC("CLKOUT"), .CLKOUTD3_SRC("CLKOUT")
+    ) pllp (
+        .CLKIN(clk27), .CLKOUT(clkp), .LOCK(pllp_lock), .CLKOUTP(clkp90), .CLKOUTD(), .CLKOUTD3(),
+        .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0), .FBDSEL(6'd0), .IDSEL(6'd0),
+        .ODSEL(6'd0), .PSDA(4'd0), .DUTYDA(4'd0), .FDLY(4'd0)
+    );
+
+    // ---- Reset: until both PLLs lock, while S1 is pressed, and then for 1024
     // cycles
     reg [2:0]  s1_s = 3'b000;
     reg [10:0] rcnt = 11'd0;
     reg        rst  = 1'b1;
     always @(posedge clk) begin
         s1_s <= {s1_s[1:0], s1_n};
-        if (!pll_lock || !s1_s[2]) begin
+        if (!pll_lock || !pllp_lock || !s1_s[2]) begin
             rcnt <= 11'd0;
             rst  <= 1'b1;
         end else if (!rcnt[10]) begin
@@ -133,8 +151,10 @@ module updp11_tang9k (
     assign fl_sck  = spi_sck;  assign fl_mosi = spi_mosi; assign fl_cs_n = spi_cs_n[1];
 
     // PSRAM, die 0
-    wire       p_reset_n, p_ck, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_i;
-    wire [7:0] p_dq_o, p_dq_i;
+    wire        p_reset_n, p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f;
+    wire        p_dly_set, p_dly_up, p_dly_tick;
+    wire [7:0]  p_dq_a, p_dq_b, p_q_r, p_q_f;
+    wire [13:0] p_cal;
 
     updp11_soc_tang9k #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
@@ -144,9 +164,11 @@ module updp11_tang9k (
         .clk(clk), .rst(rst),
         .uart_rxd(uart_rx), .uart_txd(uart_tx),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
-        .psram_reset_n(p_reset_n), .psram_ck(p_ck), .psram_cs_n(p_cs_n), .psram_dq_o(p_dq_o),
-        .psram_dq_oe(p_dq_oe), .psram_rwds_oe(p_rwds_oe), .psram_dq_i(p_dq_i),
-        .psram_rwds_i(p_rwds_i),
+        .psram_clk(clkp), .psram_reset_n(p_reset_n), .psram_ck_en(p_ck_en), .psram_cs_n(p_cs_n),
+        .psram_dq_a(p_dq_a), .psram_dq_b(p_dq_b), .psram_dq_oe(p_dq_oe),
+        .psram_rwds_oe(p_rwds_oe), .psram_q_r(p_q_r), .psram_q_f(p_q_f),
+        .psram_rwds_r(p_rwds_r), .psram_rwds_f(p_rwds_f), .psram_dly_set(p_dly_set),
+        .psram_dly_up(p_dly_up), .psram_dly_tick(p_dly_tick), .psram_cal(p_cal),
         .gpio0_i({btn2, led}), .gpio0_o(g_o), .gpio0_oe(g_oe),
         .tim0_out(tim_out),
         .spi0_sck(spi_sck), .spi0_mosi(spi_mosi), .spi0_miso(spi_miso), .spi0_cs_n(spi_cs_n),
@@ -156,8 +178,10 @@ module updp11_tang9k (
     );
 
     updp11_psram_phy phy (
-        .clk(clk), .ck(p_ck), .cs_n(p_cs_n), .dq_o(p_dq_o), .dq_oe(p_dq_oe),
-        .rwds_oe(p_rwds_oe), .dq_i(p_dq_i), .rwds_i(p_rwds_i),
+        .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en), .cs_n(p_cs_n), .dq_a(p_dq_a), .dq_b(p_dq_b),
+        .dq_oe(p_dq_oe), .rwds_a(1'b0), .rwds_b(1'b0), .rwds_oe(p_rwds_oe), .q_r(p_q_r),
+        .q_f(p_q_f), .rwds_r(p_rwds_r), .rwds_f(p_rwds_f), .dly_set(p_dly_set),
+        .dly_up(p_dly_up), .dly_tick(p_dly_tick),
         .psram_ck(O_psram_ck[0]), .psram_ck_n(O_psram_ck_n[0]), .psram_cs_n(O_psram_cs_n[0]),
         .psram_dq(IO_psram_dq[7:0]), .psram_rwds(IO_psram_rwds[0])
     );
@@ -189,6 +213,6 @@ module updp11_tang9k (
     assign status = {act != 0, waiting, halted, dbg_active ? beat[21] : beat[23]};
     // Each LED comes from the GPIO if software has made it an output
     assign led = (g_oe[3:0] & g_o[3:0]) | (~g_oe[3:0] & status);
-    assign led_n = ~{snd, tim_out, led};
+    assign led_n = ~{snd | ~p_cal[13], tim_out, led};
 
 endmodule

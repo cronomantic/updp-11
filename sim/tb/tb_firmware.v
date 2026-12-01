@@ -38,17 +38,24 @@ module tb_firmware;
     reg        kclk = 1, kdat = 1;
 
 `ifdef TANG9K
-    wire       p_reset_n, p_ck, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_i;
-    wire [7:0] p_dq_o, p_dq_i, dq;
+    reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later
+    initial #3.3 forever #7.937 clkp = ~clkp;
+    always @(clkp) clkp90 <= #3.968 clkp;
+    wire       p_reset_n, p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f;
+    wire       p_dly_set, p_dly_up, p_dly_tick;
+    wire [7:0] p_dq_a, p_dq_b, p_q_r, p_q_f, dq;
+    wire [13:0] p_cal;
     wire       ck, ck_n, pcs_n, rwds;
 
     updp11_soc_tang9k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
                         .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
-        .psram_reset_n(p_reset_n), .psram_ck(p_ck), .psram_cs_n(p_cs_n), .psram_dq_o(p_dq_o),
-        .psram_dq_oe(p_dq_oe), .psram_rwds_oe(p_rwds_oe), .psram_dq_i(p_dq_i),
-        .psram_rwds_i(p_rwds_i),
+        .psram_clk(clkp), .psram_reset_n(p_reset_n), .psram_ck_en(p_ck_en), .psram_cs_n(p_cs_n),
+        .psram_dq_a(p_dq_a), .psram_dq_b(p_dq_b), .psram_dq_oe(p_dq_oe),
+        .psram_rwds_oe(p_rwds_oe), .psram_q_r(p_q_r), .psram_q_f(p_q_f),
+        .psram_rwds_r(p_rwds_r), .psram_rwds_f(p_rwds_f), .psram_dly_set(p_dly_set),
+        .psram_dly_up(p_dly_up), .psram_dly_tick(p_dly_tick), .psram_cal(p_cal),
         .gpio0_i(5'b00000), .gpio0_o(g_o), .gpio0_oe(g_oe),
         .tim0_out(),
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
@@ -58,8 +65,10 @@ module tb_firmware;
     );
 
     updp11_psram_phy phy (
-        .clk(clk), .ck(p_ck), .cs_n(p_cs_n), .dq_o(p_dq_o), .dq_oe(p_dq_oe),
-        .rwds_oe(p_rwds_oe), .dq_i(p_dq_i), .rwds_i(p_rwds_i),
+        .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en), .cs_n(p_cs_n), .dq_a(p_dq_a), .dq_b(p_dq_b),
+        .dq_oe(p_dq_oe), .rwds_a(1'b0), .rwds_b(1'b0), .rwds_oe(p_rwds_oe), .q_r(p_q_r),
+        .q_f(p_q_f), .rwds_r(p_rwds_r), .rwds_f(p_rwds_f), .dly_set(p_dly_set),
+        .dly_up(p_dly_up), .dly_tick(p_dly_tick),
         .psram_ck(ck), .psram_ck_n(ck_n), .psram_cs_n(pcs_n), .psram_dq(dq), .psram_rwds(rwds)
     );
     hyperram_w955 #(.AW(21)) psram (                 // the whole die: 4 MB

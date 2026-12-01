@@ -26,8 +26,9 @@
 //
 // With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:
 // it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The PSRAM
-// controller (updp11_psram) gives its pins through updp11_psram_phy, which the board
-// instantiates (the I/O primitives of the FPGA); with HAS_SRAM = 0 they stay inactive.
+// controller (updp11_psram) runs its bus on psram_clk (63 MHz) and gives its pins
+// through updp11_psram_phy, which the board instantiates (the I/O primitives of the
+// FPGA, with psram_clk 90 degrees later for CK); with HAS_SRAM = 0 they stay inactive.
 
 module updp11_soc_tang9k #(
     parameter CLK_HZ   = 25200000,
@@ -37,7 +38,7 @@ module updp11_soc_tang9k #(
     parameter ROM_HI   = "monitor_hi.hex",
     parameter HAS_SRAM = 1,               // 1: RAM in the PSRAM, with cache
     parameter CACHE_KB = 8,               // cache size: 1, 2, 4, 8, 16 or 32 KB
-    parameter PSRAM_INIT = CLK_HZ / 6000  // initial PSRAM wait (167 us)
+    parameter PSRAM_INIT = 10000          // initial PSRAM wait, psram_clk cycles (159 us at 63 MHz)
 ) (
     input  wire       clk,
     input  wire       rst,
@@ -48,15 +49,23 @@ module updp11_soc_tang9k #(
     output wire       bus_init,
     output wire       dbg_active,         // the UART is in debug mode
 
-    // HyperBus PSRAM (to updp11_psram_phy)
-    output wire       psram_reset_n,
-    output wire       psram_ck,
-    output wire       psram_cs_n,
-    output wire [7:0] psram_dq_o,
-    output wire       psram_dq_oe,
-    output wire       psram_rwds_oe,
-    input  wire [7:0] psram_dq_i,
-    input  wire       psram_rwds_i,
+    // HyperBus PSRAM (to updp11_psram_phy, on psram_clk)
+    input  wire        psram_clk,         // 63 MHz
+    output wire        psram_reset_n,
+    output wire        psram_ck_en,
+    output wire        psram_cs_n,
+    output wire [7:0]  psram_dq_a,
+    output wire [7:0]  psram_dq_b,
+    output wire        psram_dq_oe,
+    output wire        psram_rwds_oe,
+    input  wire [7:0]  psram_q_r,
+    input  wire [7:0]  psram_q_f,
+    input  wire        psram_rwds_r,
+    input  wire        psram_rwds_f,
+    output wire        psram_dly_set,
+    output wire        psram_dly_up,
+    output wire        psram_dly_tick,
+    output wire [13:0] psram_cal,         // calibration: {good, phase, delay, latency}
 
     // GPIO 'gpio0'
     input  wire [4:0] gpio0_i,
@@ -196,16 +205,19 @@ module updp11_soc_tang9k #(
         updp11_psram #(.AW(22), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
             .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
-            .rdata(q_rdata), .rvalid(q_rvalid),
-            .reset_n(psram_reset_n), .ck(psram_ck), .cs_n(psram_cs_n), .dq_o(psram_dq_o),
-            .dq_oe(psram_dq_oe), .rwds_oe(psram_rwds_oe), .dq_i(psram_dq_i), .rwds_i(psram_rwds_i)
+            .rdata(q_rdata), .rvalid(q_rvalid), .cal_info(psram_cal),
+            .clkp(psram_clk), .reset_n(psram_reset_n), .ck_en(psram_ck_en), .cs_n(psram_cs_n),
+            .dq_a(psram_dq_a), .dq_b(psram_dq_b), .dq_oe(psram_dq_oe), .rwds_oe(psram_rwds_oe),
+            .q_r(psram_q_r), .q_f(psram_q_f), .rwds_r(psram_rwds_r), .rwds_f(psram_rwds_f),
+            .dly_set(psram_dly_set), .dly_up(psram_dly_up), .dly_tick(psram_dly_tick)
         );
     end else begin : g_nosram
         assign c_cyc = b_cyc, c_stb = b_stb, c_we = b_we, c_adr = p_adr,
                c_sel = b_sel, c_wdat = b_wdat;
         assign b_rdat = c_rdat, b_ack = c_ack, b_err = c_err, b_stall = c_stall;
-        assign psram_reset_n = 1'b0, psram_ck = 1'b0, psram_cs_n = 1'b1, psram_dq_o = 8'd0,
-               psram_dq_oe = 1'b0, psram_rwds_oe = 1'b0;
+        assign psram_reset_n = 1'b0, psram_ck_en = 1'b0, psram_cs_n = 1'b1, psram_dq_a = 8'd0,
+               psram_dq_b = 8'd0, psram_dq_oe = 1'b0, psram_rwds_oe = 1'b0, psram_dly_set = 1'b1,
+               psram_dly_up = 1'b0, psram_dly_tick = 1'b0, psram_cal = 14'd0;
     end endgenerate
 
     // ------------------------------------------------------------- Decoder

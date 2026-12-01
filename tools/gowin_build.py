@@ -97,6 +97,9 @@ def main():
     ap = argparse.ArgumentParser(description="Bitstream with the Gowin IDE")
     ap.add_argument("board", nargs="?", default="tang9k", choices=sorted(BOARDS))
     ap.add_argument("--s2", action="store_true", help="button S2 as gpio0[4] (JTAG then needs S2 held at power-up)")
+    ap.add_argument("--place", type=int, default=None, help="gw_sh place_option (0-4)")
+    ap.add_argument("--route", type=int, default=1,
+                    help="gw_sh route_option (0-2; 1 by default: it meets timing with room at 90%% full)")
     a = ap.parse_args()
     cfg = BOARDS[a.board]
     proj = cfg["project"]
@@ -147,8 +150,12 @@ def main():
             f"set_option -use_jtag_as_gpio {int(a.s2)}",
             "set_option -gen_text_timing_rpt 1",
             "set_option -rpt_auto_place_io_info 1",
-            "set_option -timing_driven 1",
-            "run all"]
+            "set_option -timing_driven 1"]
+    if a.place is not None:
+        tcl.append(f"set_option -place_option {a.place}")
+    if a.route is not None:
+        tcl.append(f"set_option -route_option {a.route}")
+    tcl.append("run all")
     script = os.path.join(build, "build.tcl")
     with open(script, "w", newline="\n") as f:
         f.write("\n".join(tcl) + "\n")

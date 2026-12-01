@@ -127,10 +127,14 @@ en la interfaz; con `HAS_SRAM = 0` quedan inactivos.
 
 **Con `sram_type = "psram"`** la RAM externa es una PSRAM HyperBus (la que lleva dentro la
 GW1NR-9 de la Tang Nano 9K, [tang9k.md](tang9k.md)): el controlador `updp11_psram`, con la
-misma interfaz hacia la caché, y los puertos `psram_reset_n`, `psram_ck`, `psram_cs_n`,
-`psram_dq_o[7:0]`, `psram_dq_oe`, `psram_rwds_oe`, `psram_dq_i[7:0]`, `psram_rwds_i`, que la
-placa lleva a los pines con `updp11_psram_phy` (las celdas de E/S DDR de la FPGA). El
-parámetro `PSRAM_INIT` (`CLK_HZ / 6000`, 167 µs) sustituye a `SQI_HALF` y `SQI_INIT`.
+misma interfaz hacia la caché. Su bus funciona con su propio reloj, la entrada `psram_clk`
+(63 MHz), y los puertos que van a `updp11_psram_phy` en la placa (las celdas de E/S DDR de la
+FPGA, con `psram_clk` 90° más tarde para CK) van con él: `psram_reset_n`, `psram_ck_en`,
+`psram_cs_n`, `psram_dq_a[7:0]`, `psram_dq_b[7:0]`, `psram_dq_oe`, `psram_rwds_oe`,
+`psram_q_r[7:0]`, `psram_q_f[7:0]`, `psram_rwds_r`, `psram_rwds_f`, `psram_dly_set`,
+`psram_dly_up`, `psram_dly_tick`; `psram_cal[13:0]` da la calibración del arranque ({bien,
+fase, retardo, latencia}, [tang9k.md](tang9k.md) §3). El parámetro `PSRAM_INIT` (10000
+ciclos de `psram_clk`, 159 µs a 63 MHz) sustituye a `SQI_HALF` y `SQI_INIT`.
 
 **La sección `[flash]`** da los símbolos `FLASH_FW` y `FLASH_SLOTS` (los bits 23–16 de la
 dirección: unidades de 64 KB) y `FLASH_NSLOTS`, que usan la ROM
