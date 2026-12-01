@@ -2,11 +2,12 @@
 // and bytes), reads it back, tests CSR, FRM and the interrupt, and dumps the
 // VGA output of two frames (vga_samples.txt) with the expected contents
 // (vga_screen.txt) for sim/vga_check.py, which rebuilds the image from the
-// syncs and compares it pixel by pixel.
+// syncs and compares it pixel by pixel. At the end, a bus INIT (rst) resets the
+// registers and not the timing; the board's reset (rst_t) restarts the timing.
 `timescale 1ns/1ps
 
 module tb_updp11_vga;
-    reg clk = 0, rst = 1;
+    reg clk = 0, rst = 1, rst_t = 1;
     always #20 clk = ~clk;              // 25 MHz: system and pixel clock
 
     reg         cyc = 0, sstb = 0, rstb = 0, we = 0;
@@ -20,7 +21,7 @@ module tb_updp11_vga;
     wire        hs, vs;
 
     updp11_vga #(.FONT("font.hex")) dut (
-        .clk(clk), .rst(rst), .rst_t(rst),
+        .clk(clk), .rst(rst), .rst_t(rst_t),
         .cyc_i(cyc), .scr_stb(sstb), .we_i(we), .adr_i(adr), .sel_i(sel), .dat_i(dat),
         .scr_dat_o(sq), .scr_ack(sack), .reg_stb(rstb), .reg_dat_o(rq), .reg_ack(rack),
         .irq(irq), .irq_ack(irq_ack),
@@ -45,7 +46,7 @@ module tb_updp11_vga;
     reg [7:0]  pc, pk;                  // pattern color and character
     reg [7:0]  um [0:511];              // user-defined characters
     reg [15:0] q;
-    integer i, f, n, fr0;
+    integer i, f, n, fr0, p0, p1;
 
     // Output dump: {hs, vs, r, g, b} per pixel
     reg dump = 0;
@@ -59,7 +60,7 @@ module tb_updp11_vga;
 
     initial begin
         repeat (4) @(posedge clk);
-        @(negedge clk) rst = 0;
+        @(negedge clk) begin rst = 0; rst_t = 0; end
 
         // Screen: words with a pattern, then single bytes
         for (i = 0; i < 2048; i = i + 1) begin
@@ -139,6 +140,19 @@ module tb_updp11_vga;
         end
         @(negedge clk) dump = 0;
         $fclose(fd);
+
+        // A bus INIT (the RESET instruction): the registers, not the timing
+        @(negedge clk) p0 = dut.vc * 800 + dut.hc;
+        rst = 1;
+        repeat (3) @(negedge clk);
+        rst = 0;
+        @(negedge clk) p1 = dut.vc * 800 + dut.hc;
+        check(p1 == (p0 + 4) % (800 * 525), "bus INIT keeps the timing");
+        bus(0, 0, 11'd0, 2'b11, 0, q); check(q[0] == 1'b0, "bus INIT clears UCH");
+        // The board's reset: the timing starts again
+        @(negedge clk) rst_t = 1;
+        @(negedge clk) rst_t = 0;
+        @(negedge clk); check(dut.vc == 0 && dut.hc == 1, "board reset restarts timing");
 
         if (errors == 0) $display("PASS: VGA bus and registers");
         else             $display("FAIL: %0d errors", errors);

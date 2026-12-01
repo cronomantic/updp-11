@@ -259,6 +259,8 @@ static void vga_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
     }
 }
 
+/* The registers, with any reset; the timing (the next retrace) only with the
+   board's: a RESET instruction does not move it (updp11_vga, rst_t) */
 static void vga_init(machine_t *m, device_t *d)
 {
     vga_t *s = d->st;
@@ -266,7 +268,8 @@ static void vga_init(machine_t *m, device_t *d)
     s->frames = 0;
     s->uadr = 0;
     machine_irq(m, d->irq, 0);
-    s->vbl_at = m->cycles + VGA_VBL;
+    if (m->board_reset || !s->vbl_at)
+        s->vbl_at = m->cycles + VGA_VBL;
     machine_schedule(m, d, s->vbl_at);
 }
 

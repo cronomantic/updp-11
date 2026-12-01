@@ -73,6 +73,9 @@ struct machine {
     int mapping, map_en;
     uint8_t frame[8];
 
+    int board_reset;            /* 1 during machine_reset (the board's reset), 0 in a
+                                   RESET instruction (the bus INIT only) */
+
     /* Devices: dev_of[(pa - io_base) / 2] = index + 1, or 0 */
     device_t dev[MAX_DEVS];
     int ndev;

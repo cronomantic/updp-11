@@ -388,7 +388,9 @@ void machine_reset(machine_t *m)
     memset(m->frame, 0, sizeof m->frame);
     memset(m->irq_req, 0, sizeof m->irq_req);
     m->next = NEVER;
+    m->board_reset = 1;
     bus_init(m);
+    m->board_reset = 0;
     memset(m->cpu.r, 0, sizeof m->cpu.r);
     m->cpu.r[7] = (uint16_t)cfg_num(cpu, "reset_pc", 0174000);
     m->cpu.psw = 0340;
