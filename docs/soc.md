@@ -671,7 +671,13 @@ nominal; monitors accept 25.0).
   (`EFX_DPRAM_5K`): the CPU reads and writes on one side and the VGA reads on the other.
   8 blocks for the screen, 1 for the user-defined characters and 4 for the font.
 - **VGA**: 640×480 at 60 Hz, 800-pixel line (640 + 16 + 96 + 48) and 525-line frame
-  (480 + 10 + 2 + 33); both syncs active low.
+  (480 + 10 + 2 + 33); both syncs active low. The timing restarts only with the board's
+  reset (`rst_t`), not with the bus INIT (`rst`, the RESET instruction): the picture is
+  not cut, and an HDMI output that follows it stays in step (the Tang Nano 9K,
+  [tang9k.md](tang9k.md) §4).
+- On a write, the CPU's side of the screen RAM does not read (what a write returns is not
+  used): the "normal" mode of the dual-port block RAMs, which the Gowin GW1N-9 has (it
+  does not have read-before-write).
 
 Synthesis: 98 LUTs, 55 ADDs and 91 FFs; 4 RAM blocks (the font) and 9 dual-port ones (the
 screen and the user-defined characters). Test `vga`: writes a full screen and the 64
@@ -712,6 +718,9 @@ volume, without interrupts (durations, with the line clock or the timer).
   volume, for an amplifier or a small speaker (with a transistor).
 - Changing FRQ does not cut the wave: it takes effect from the next half period.
 - On the Xyloni it comes out on J3 pin 3 (IO0).
+- The wave and the volume are outputs too (`wave`, `vol`; in a generated SoC, with
+  `level = true`), for a digital audio output: on the Tang Nano 9K, the HDMI audio
+  ([tang9k.md](tang9k.md) §4).
 
 Synthesis: 51 LUTs, 17 ADDs and 59 FFs. Test `sound`: from the pin it measures the period
 of the wave and the on-time ratio (½ × VOL/16) with several FRQ and VOL. Example:

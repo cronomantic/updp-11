@@ -128,3 +128,8 @@ SR0            = 177572         ; bit 0: enable mapping
 MAP_EN         = 1              ; SR0: mapping enabled
 MAP_IO         = 7600           ; KISAR of the I/O page (760000)
 
+; Flash on CS1 of the SPI (address bits 23-16: 64 KB units)
+FLASH_FW       = 40             ; the firmware (0x200000)
+FLASH_SLOTS    = 60             ; the first file slot (0x300000)
+FLASH_NSLOTS   = 320            ; file slots (208), of 64 KB
+

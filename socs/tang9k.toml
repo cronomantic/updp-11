@@ -1,0 +1,90 @@
+# tang9k.toml - Tang Nano 9K SoC: the Xyloni micro (socs/xyloni.toml), with the
+# RAM in the HyperBus PSRAM of the GW1NR-9 and the picture and the sound over
+# HDMI (docs/socgen.md)
+#
+#   python tools/socgen.py socs/tang9k.toml
+#
+# Instantiated by boards/tang9k/updp11_tang9k.v, which connects the ports:
+#   gpio0[3:0]  LEDs 1-4, shared with the status (see the board top level)
+#   gpio0[4]    button S2 (1 = pressed)
+#   sound       HDMI audio (wave and volume: level = true); its PWM on LED 6
+#   tim0_out    LED 5
+#   spi0        CS0: microSD socket (CS 38, MOSI 37, SCLK 36, MISO 39)
+#               CS1: the 32 Mbit SPI flash (CS 60, MCLK 59, MOSI 61, MISO 62)
+#   vga         HDMI (updp11_hdmi_out: 40x30 characters, 640x480 at 60 Hz)
+#   kbd         PS/2 keyboard on pins 25 (clock) and 26 (data)
+# The same peripherals at the same addresses as the Xyloni: the same ROM and
+# the same firmware, assembled with this SoC's symbols (the flash addresses
+# differ).
+
+[soc]
+module      = "updp11_soc_tang9k"
+description = "Tang Nano 9K SoC: classic profile with mapping registers, PSRAM, GPIO, timer, SPI, VGA (over HDMI), keyboard and sound"
+clock_hz    = 25200000          # rPLL 126 MHz / 5 (also the HDMI pixel clock)
+
+[cpu]
+eis      = true
+reset_pc = 0o174000
+
+[memory]
+sram      = true                # the first PSRAM die of the GW1NR-9 (4 MB, 256 KB used)
+sram_type = "psram"
+cache_kb  = 8                   # the block RAM is plentiful here (26 blocks of 2 KB)
+mapping   = true                # mapping registers: 256 KB (248 of RAM)
+
+[rom]
+base    = 0o174000
+kb      = 1
+file    = "monitor"
+
+[flash]                         # P25Q32U (CS1 of the SPI): the GW1NR-9 boots from its own
+size_mb  = 4                    # flash, so this one is all ours
+firmware = 0x000000             # 256 KB
+slots    = 0x040000             # the files: 60 slots of 64 KB, to the end
+nslots   = 60
+
+[console]
+baud      = 115200
+debugger  = true
+
+[[device]]
+type = "kw11l"
+hz   = 50
+
+[[device]]
+type = "swr"
+
+[[device]]
+type   = "gpio"                 # 176000, vector 300
+bits   = 5
+
+[[device]]
+type = "timer"                  # 176010, vector 304, BR6
+
+[[device]]
+type = "spi"                    # 176020, vector 310
+cs   = 2                        # 0 microSD, 1 flash
+
+[[device]]
+type = "vga"                    # registers at 176030, vector 314; screen at 160000
+
+[[device]]
+type = "ps2"                    # keyboard: 176040, vector 320
+
+[[device]]
+type  = "sound"                 # 176050: one voice with volume
+level = true                    # the wave and the volume, for the HDMI audio
+
+[emulator]
+rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
+firmware = "sw/firmware/firmware.s"  # into the flash at 0 (tools/firmware.py)
+spi0     = ["sd", "flash"]         # CS0 microSD, CS1 flash
+gpio0    = ["led", "led", "led", "led", "button"]
+
+[output]
+verilog = "rtl/soc/updp11_soc_tang9k.v"
+c       = "sw/socs/tang9k/updp11_soc.h"
+gnu     = "sw/socs/tang9k/updp11_soc.inc"
+asm11   = "sw/socs/tang9k/updp11_soc.mac"
+doc     = "docs/socs/updp11_soc_tang9k.md"
+emu     = "emu/socs/tang9k.emu"

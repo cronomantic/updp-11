@@ -32,6 +32,12 @@ base    = 0o174000
 kb      = 1
 file    = "monitor"
 
+[flash]                         # W25Q128JV configuration flash (CS1 of the SPI)
+size_mb  = 16
+firmware = 0x200000             # 2 MB: after the bitstream and what the board ships with
+slots    = 0x300000             # the files: 208 slots of 64 KB, to the end
+nslots   = 208
+
 [console]
 baud      = 115200
 debugger  = true

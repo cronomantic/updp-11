@@ -54,6 +54,7 @@ reset_pc = 0o174000             # inside the ROM
 
 [memory]
 sram       = true               # HAS_SRAM: RAM in the serial SRAM with cache
+sram_type  = "sqi"              # "sqi": a 23AA02M (updp11_sqi); "psram": a HyperBus PSRAM (updp11_psram)
 ram_kb     = 8                  # block RAM (without SRAM)
 cache_kb   = 8                  # SRAM cache: 1 to 32 KB
 sram_top   = 0o160000           # end of the RAM with SRAM (the rest, I/O and ROM)
@@ -64,6 +65,12 @@ mapping    = false              # mapping registers: 18-bit physical addresses
 base    = 0o174000
 kb      = 1
 file    = "monitor"             # monitor_lo.hex, monitor_hi.hex (tools/mkrom.py)
+
+[flash]                         # optional: the flash on CS1 of the SPI (the ROM, the firmware, the tools)
+size_mb  = 16
+firmware = 0x200000             # where the ROM finds the firmware (64 KB aligned)
+slots    = 0x300000             # the firmware's files: 64 KB slots from here...
+nslots   = 208                  # ...this many (by default, to the end)
 
 [console]
 baud      = 115200
@@ -78,7 +85,7 @@ priority = 5                    # optional: BR1 to BR7
 
 [emulator]                      # optional: only for the emulator
 rom   = "sw/monitor/xyloni.s"   # ROM source (assembled with this SoC's asm11 symbols)
-firmware = "sw/firmware/firmware.s"   # optional: into the flash at 0x200000
+firmware = "sw/firmware/firmware.s"   # optional: into the flash at [flash] firmware
 spi0  = ["sd", "flash"]         # per chip select: sd, flash or none
 gpio0 = ["led", "led", "button"]   # per bit: led, button or none
 
@@ -114,6 +121,19 @@ at `177560 (FF70)`, with vectors `060 (30)` and `064 (34)`, BR4. With the debugg
 the console UART and is a second bus master. The SRAM pins are always in the interface; with
 `HAS_SRAM = 0` they stay inactive.
 
+**With `sram_type = "psram"`** the external RAM is a HyperBus PSRAM (the one inside the
+GW1NR-9 of the Tang Nano 9K, [tang9k.md](tang9k.md)): the controller `updp11_psram`, with the
+same interface to the cache, and the ports `psram_reset_n`, `psram_ck`, `psram_cs_n`,
+`psram_dq_o[7:0]`, `psram_dq_oe`, `psram_rwds_oe`, `psram_dq_i[7:0]`, `psram_rwds_i`,
+which the board takes to the pins through `updp11_psram_phy` (the FPGA's DDR I/O cells).
+The parameter `PSRAM_INIT` (`CLK_HZ / 6000`, 167 µs) replaces `SQI_HALF` and `SQI_INIT`.
+
+**The `[flash]` section** gives the symbols `FLASH_FW` and `FLASH_SLOTS` (address bits
+23–16: 64 KB units) and `FLASH_NSLOTS`, which the ROM ([sw/monitor/xyloni.s](../sw/monitor/xyloni.s))
+and the firmware's file layer ([sw/firmware/stcore.s](../sw/firmware/stcore.s)) use; the
+tools (`tools/flash.py --board`, `tools/sdcard.py --flash --board`, the emulator) read it
+from the description too.
+
 ## 3. Devices
 
 | `type` | What it is | Address | Vector, priority | Parameters | Ports (`n` = name) |
@@ -124,9 +144,9 @@ the console UART and is a second bus master. The SRAM pins are always in the int
 | `timer` | timer (§8.2) | block | floating, BR6 | — | `n_out` |
 | `spi` | SPI (§8.3) | block | floating, BR4 | `cs` (1–4, 1) | `n_sck`, `n_mosi`, `n_miso`, `n_cs_n` |
 | `i2c` | I²C (§8.4) | block | floating, BR4 | — | `n_scl_i`, `n_scl_oe`, `n_sda_i`, `n_sda_oe` |
-| `vga` | 40×30 text screen (§8.6); the system clock must run at 25 MHz | registers in the block; screen at `screen` (`160000`, 4 KB) | floating, BR4 | `screen`, `font` (`"font.hex"`) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs` |
+| `vga` | 40×30 text screen (§8.6); the system clock must run at 25 MHz (25.2 for HDMI); its timing restarts only with the board's reset (`rst`), not with the bus INIT | registers in the block; screen at `screen` (`160000`, 4 KB) | floating, BR4 | `screen`, `font` (`"font.hex"`) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs` |
 | `ps2` | PS/2 keyboard (§8.7) | block | floating, BR4 | — | `n_clk`, `n_dat` |
-| `sound` | one square-wave voice with volume (§8.8) | block | — | — | `n_out` |
+| `sound` | one square-wave voice with volume (§8.8) | block | — | `level` (`false`): the wave and the volume as ports too, for a digital audio output | `n_out`; with `level`, `n_wave`, `n_vol` (4 bits) |
 
 - **Addresses**: the DEC ones go at their own address; ours, in the block from `io_block`,
   8 bytes each and in the order of the description. `base` can be set.
@@ -156,7 +176,7 @@ bits, by type: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS1
 `VGA_SCREEN`, `VGA_VBL`, `VGA_IE`, `VGA_UCH`, `VGA_USER`, `VGA_COLS`, `VGA_ROWS`, `COLOR_BLACK`…`COLOR_WHITE`; `KBD_CSR`,
 `KBD_BUF`, `PS2_DONE`, `PS2_IE`, `PS2_ERROR`, `PS2_OVERRUN`, `PS2_FRAMING`;
 `SOUND_FRQ`, `SOUND_VOL`. With mapping: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
-and `MAP_IO`.
+and `MAP_IO`. With `[flash]`: `FLASH_FW`, `FLASH_SLOTS`, `FLASH_NSLOTS`.
 
 In C they are macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` is the clock of the description.
 

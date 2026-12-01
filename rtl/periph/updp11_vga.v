@@ -34,7 +34,10 @@ module updp11_vga #(
     parameter FONT = "font.hex"
 ) (
     input  wire        clk,             // system and pixel clock: 25 MHz
-    input  wire        rst,
+    input  wire        rst,             // the registers (the bus INIT too)
+    input  wire        rst_t,           // the timing: the board's reset only, so that a
+                                        // RESET instruction does not cut the picture (and
+                                        // an HDMI output stays in step: updp11_hdmi_out)
 
     // Screen: 4 KB
     input  wire        cyc_i,
@@ -66,7 +69,7 @@ module updp11_vga #(
     // (480 + 10 + 2 + 33); both syncs active low
     reg  [9:0] hc, vc;
     always @(posedge clk) begin
-        if (rst) begin
+        if (rst_t) begin
             hc <= 10'd0; vc <= 10'd0;
         end else if (hc == 10'd799) begin
             hc <= 10'd0;
@@ -77,7 +80,9 @@ module updp11_vga #(
 
     // ---------------------------------------------------------------- RAM
     // Two 2,048-entry byte lanes: side A, the CPU (read and write);
-    // side B, the VGA (read)
+    // side B, the VGA (read). On a write, side A does not read (what a write
+    // gives back is not used): the "normal" mode of the dual-port block RAMs,
+    // the only ones the Gowin GW1N-9 has besides write-through
     reg  [7:0] ram_ch [0:2047];
     reg  [7:0] ram_co [0:2047];
     reg  [7:0] qa_ch, qa_co;
@@ -85,11 +90,11 @@ module updp11_vga #(
 
     always @(posedge clk) begin
         if (acc & we_i & sel_i[0]) ram_ch[adr_i] <= dat_i[7:0];
-        qa_ch <= ram_ch[adr_i];
+        else                       qa_ch <= ram_ch[adr_i];
     end
     always @(posedge clk) begin
         if (acc & we_i & sel_i[1]) ram_co[adr_i] <= dat_i[15:8];
-        qa_co <= ram_co[adr_i];
+        else                       qa_co <= ram_co[adr_i];
     end
     assign scr_dat_o = {qa_co, qa_ch};
 
@@ -107,7 +112,7 @@ module updp11_vga #(
     wire       wudat = cyc_i & reg_stb & we_i & sel_i[0] & (adr_i[2:1] == 2'd3);
     always @(posedge clk) begin
         if (wudat) uram[uadr] <= dat_i[7:0];
-        udat <= uram[uadr];
+        else       udat <= uram[uadr];          // (UADR moves on after the write)
     end
 
     // Stage 0: character address (row x 40 + column)

@@ -21,8 +21,9 @@ slots, each with a 512-byte header ("uPB1" for a program, "uPD1" for data; the
 name, the length, the sum and, for data, two words: the BBC load and
 execution addresses) and the file: a program's text as LIST prints it, one
 line per LF, or the bytes of a data file (the files of converted programs). The
-card is used whole: 128 slots from block 0. The flash: 208 slots from
-0x300000. The Spanish letters of the console (codes 10-1F) are UTF-8 in the
+card is used whole: 128 slots from block 0. The flash: as the SoC description
+has it (--board: on the Xyloni, 208 slots from 0x300000; on the Tang Nano 9K,
+60 from 0x040000). The Spanish letters of the console (codes 10-1F) are UTF-8 in the
 files on the PC.
 
 Safety: a device is only opened if the system says it is removable (and it
@@ -44,7 +45,14 @@ TXT_MAX = SLOT - HDR
 MAGIC = b"uPB1"                     # a BASIC program
 MAGIC_D = b"uPD1"                   # data
 CARD = (0, 128, 0x00)               # first slot, slots, byte of an empty header
-FLASH = (0x300000, 208, 0xFF)
+FLASH = (0x300000, 208, 0xFF)       # the Xyloni's (flash_layout gives a board's)
+
+
+def flash_layout(board="xyloni"):
+    """(first slot, slots, byte of an empty header) of a board's flash."""
+    import firmware
+    fl = firmware.layout(board)
+    return (fl.slots, fl.nslots, 0xFF)
 
 
 class CardError(Exception):
@@ -275,6 +283,8 @@ def main(argv=None):
     ap.add_argument("command", nargs="?", default="dir")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--flash", action="store_true", help="the target is a flash image")
+    ap.add_argument("--board", default="xyloni", choices=("xyloni", "tang9k"),
+                    help="--flash: the board whose flash it is (its slots)")
     ap.add_argument("--force", action="store_true", help="write even if it does not look like ours")
     ap.add_argument("--yes", action="store_true", help="format a device")
     ap.add_argument("--data", action="store_true", help="put: the file as data, byte for byte")
@@ -297,7 +307,7 @@ def main(argv=None):
             print(f"{path}: {mb} MB, every slot free")
             return 0
         write = o.command in ("put", "del", "format")
-        layout = FLASH if o.flash else CARD
+        layout = flash_layout(o.board) if o.flash else CARD
         t = Target(o.target, write)
         try:
             s = Store(t, layout)

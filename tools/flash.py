@@ -1,8 +1,10 @@
-"""Xyloni configuration flash, through the debugger (docs/soc.md section 8.9).
+"""The flash of a board, through the debugger (docs/soc.md section 8.9).
 
-The flash (128 Mbit) is on CS1 of the SPI. The bitstream takes the start; the
-firmware booted by the ROM (sw/monitor/xyloni.s) goes at FL_FW = 0x200000, with
-the header from tools/firmware.py. To use it, the tool halts the CPU, loads
+The flash is on CS1 of the SPI. On the Xyloni (128 Mbit, the configuration
+flash) the bitstream takes the start; the firmware booted by the ROM
+(sw/monitor/xyloni.s) goes at FL_FW = 0x200000, with the header from
+tools/firmware.py. On the Tang Nano 9K (--board tang9k: 32 Mbit, all ours) it
+goes at 0. The addresses come from the SoC description ([flash]). To use it, the tool halts the CPU, loads
 sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
 
   python tools/flash.py [-p COMn] id                 manufacturer, type and capacity
@@ -24,8 +26,9 @@ tools/sdcard.py does on a card. The writer goes into the RAM, so the BASIC
 that was running is lost: when done, the board boots again (the firmware
 starts, and runs BOOT if there is one), unless --noboot.
 
-From the factory, the flash holds a bitstream at 0x000000 and a RISC-V
-application at 0x0E0000-0x13FFFF: the tool does not write below FL_FW.
+From the factory, the Xyloni flash holds a bitstream at 0x000000 and a
+RISC-V application at 0x0E0000-0x13FFFF: the tool does not write below the
+firmware's address.
 Flash addresses are in hexadecimal (0x optional). With --boot, after
 programming it jumps to 174000 as in a cold boot and the ROM boots the
 firmware; otherwise the CPU stays halted (BTN1 resets it).
@@ -42,7 +45,8 @@ import firmware  # noqa: E402
 from asm11 import Assembler, AsmError  # noqa: E402
 from updp11dbg import Debugger, DebugError  # noqa: E402
 
-INC = os.path.join(ROOT, "sw", "socs", "xyloni")
+INC = os.path.join(ROOT, "sw", "socs", "xyloni")     # (main: the board's)
+BOARD = "xyloni"
 WRITER = os.path.join(ROOT, "sw", "flash", "writer.s")
 BUF = 0o10000                   # buffer in RAM: 010000-157777 (the screen is at 160000)
 BUF_MAX = 0o150000              # 53.248 bytes
@@ -68,6 +72,8 @@ def assemble_file(path, listing=False):
 
 class Flash:
     """Flash operations with an open debugger session."""
+
+    fw = firmware.FL_FW                 # the firmware's address (main: the board's)
 
     def __init__(self, dbg):
         self.d = dbg
@@ -119,8 +125,8 @@ class Flash:
         """Erase what is needed from adr (4 KB aligned), program and verify."""
         if adr % SECTOR:
             raise FlashError(f"0x{adr:06X} is not 4 KB aligned")
-        if adr < firmware.FL_FW:
-            raise FlashError(f"0x{adr:06X}: the bitstream is below 0x{firmware.FL_FW:06X}")
+        if adr < self.fw:
+            raise FlashError(f"0x{adr:06X}: the bitstream is below 0x{self.fw:06X}")
         data = bytes(data) + (b"\xff" if len(data) % 2 else b"")
         step = BUF_MAX - BUF_MAX % SECTOR
         for off in range(0, len(data), step):
@@ -142,7 +148,7 @@ class Flash:
 
     def erase_fw(self):
         """Set the firmware header to FF (erases its first sector)."""
-        self.write(firmware.FL_FW, b"\xff" * 16)
+        self.write(self.fw, b"\xff" * 16)
 
     def boot(self):
         self.d.wreg(8, PSW_HIGH)
@@ -169,7 +175,7 @@ def basic(f, args):
     import sdcard
     if not args:
         raise FlashError("basic dir | get NAME [FILE] | put FILE [NAME] | del NAME")
-    s = sdcard.Store(SlotTarget(f), sdcard.FLASH, quick=True)
+    s = sdcard.Store(SlotTarget(f), sdcard.flash_layout(BOARD), quick=True)
     c = args[0]
     try:
         if c == "dir":
@@ -231,8 +237,11 @@ def dump(adr, data):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Xyloni configuration flash")
-    ap.add_argument("-p", "--port", help="serial port (otherwise the Xyloni is looked for)")
+    global INC, BOARD
+    ap = argparse.ArgumentParser(description="The flash of a board")
+    ap.add_argument("-p", "--port", help="serial port (otherwise the board is looked for)")
+    ap.add_argument("--board", default="xyloni", choices=firmware.BOARDS,
+                    help="the board: its SoC description gives the flash addresses")
     ap.add_argument("command", choices=["id", "program", "erase", "read", "write", "cmd", "basic"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--boot", action="store_true",
@@ -240,6 +249,9 @@ def main():
     ap.add_argument("--noboot", action="store_true",
                     help="basic: leave the CPU halted when done")
     o = ap.parse_args()
+    BOARD = o.board
+    INC = os.path.join(ROOT, "sw", "socs", o.board)
+    Flash.fw = firmware.layout(o.board).fw
     import load
     try:
         port = o.port or load.find_port()
@@ -257,9 +269,9 @@ def main():
                 if entry is None:
                     raise FlashError(f"{o.args[0]}: no entry address (.end start)")
                 img = firmware.image(words, entry)
-                f.write(firmware.FL_FW, img)
+                f.write(f.fw, img)
                 print(f"firmware: {len(img) - 10} bytes from {min(words):06o} to {max(words) + 2:06o},"
-                      f" entry {entry:06o}, at 0x{firmware.FL_FW:06X}; verified")
+                      f" entry {entry:06o}, at 0x{f.fw:06X}; verified")
                 if o.boot:
                     f.boot()
                     print("booting")

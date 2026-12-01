@@ -4,7 +4,7 @@ Usage:
   python tools/emu.py [machine] [emulator options]
   python tools/emu.py --gui [machine] [options]     the desktop application
 
-machine: a machine file (.emu), or the name of one in emu/socs/ (xyloni,
+machine: a machine file (.emu), or the name of one in emu/socs/ (xyloni, tang9k,
 pdp11_classic); xyloni by default. The launcher:
   1. builds the emulator (emu/build/) with the host C compiler, if a source
      is newer than the executable;
@@ -220,8 +220,9 @@ def write_syms(path, sym, lo=0, hi=0o200000):
     return path
 
 
-def flash_image(d, src, inc):
-    """d/flash.img with the firmware of src at FL_FW (the rest is kept)."""
+def flash_image(d, src, inc, address=None, size=FLASH_SIZE):
+    """d/flash.img with the firmware of src at address (FL_FW by default; the
+    rest is kept)."""
     from asm11 import Assembler
     import firmware
     asm = Assembler(inc)
@@ -231,12 +232,14 @@ def flash_image(d, src, inc):
     if asm.entry is None:
         raise SystemExit(f"{src}: no entry address (.end start)")
     img = firmware.image(words, asm.entry)
+    at = firmware.FL_FW if address is None else address
     fp = os.path.join(d, "flash.img")
-    data = bytearray(open(fp, "rb").read()) if os.path.isfile(fp) else bytearray(b"\xff" * FLASH_SIZE)
-    data[len(data):FLASH_SIZE] = b"\xff" * (FLASH_SIZE - len(data))
-    end = firmware.FL_FW + 0x100000                 # the firmware area: 1 MB
-    data[firmware.FL_FW:end] = b"\xff" * (end - firmware.FL_FW)
-    data[firmware.FL_FW:firmware.FL_FW + len(img)] = img
+    data = bytearray(open(fp, "rb").read()) if os.path.isfile(fp) else bytearray(b"\xff" * size)
+    data[len(data):size] = b"\xff" * (size - len(data))
+    del data[size:]
+    end = at + min(0x40000, size - at)              # the firmware area: 256 KB
+    data[at:end] = b"\xff" * (end - at)
+    data[at:at + len(img)] = img
     with open(fp, "wb") as f:
         f.write(data)
     return fp
@@ -275,7 +278,9 @@ def prepare(path, d, sd=True):
             args += ["--rom", rp]
         elif tp == "firmware" and "source" in kv:
             inc = [os.path.join(ROOT, kv["include"])] if "include" in kv else []
-            args += ["--flash", flash_image(d, os.path.join(ROOT, kv["source"]), inc),
+            fa = num(kv["address"]) if "address" in kv else None
+            fs = num(kv["flash_size"]) if "flash_size" in kv else FLASH_SIZE
+            args += ["--flash", flash_image(d, os.path.join(ROOT, kv["source"]), inc, fa, fs),
                      "--sym", os.path.join(d, "fw.sym")]
         elif tp == "spi" and sd and "sd" in kv.get("attach", "").split(",") and "--sd" not in args:
             args += ["--sd", os.path.join(d, "sd.img")]

@@ -11,6 +11,7 @@ desde su flash y el mismo BASIC.
 python tools/emu.py --gui               # la aplicación de escritorio (§7): menús, depurador, consola
 python tools/emu.py                     # la Xyloni: ventana, teclado, sonido, flash y SD
 python tools/emu.py pdp11_classic       # el perfil clásico: consola en el terminal
+python tools/emu.py tang9k              # el mismo micro en la Tang Nano 9K (docs/es/tang9k.md)
 python tools/emu.py --program juego.bas # tecleado en el BASIC y ejecutado
 ```
 

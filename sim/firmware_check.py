@@ -1,4 +1,6 @@
-"""The Xyloni firmware (sw/firmware/) on the board SoC (sim/tb/tb_firmware.v).
+"""The Xyloni firmware (sw/firmware/) on the board SoC (sim/tb/tb_firmware.v);
+with board "tang9k", on the Tang Nano 9K SoC (the RAM in the PSRAM model, the
+firmware at the flash address of its description).
 
 gen(dir): assembles the board ROM and the firmware (its image goes to fw.hex, for
 the flash), and writes to keys.hex what is typed: scan codes from set 2 with
@@ -18,19 +20,26 @@ import socgen  # noqa: E402
 import keyboard  # noqa: E402
 from asm11 import Assembler  # noqa: E402
 
-SOC = os.path.join(ROOT, "socs", "xyloni.toml")
 ROM = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
 FW = os.path.join(ROOT, "sw", "firmware", "firmware.s")
-INC = os.path.join(ROOT, "sw", "socs", "xyloni")
+
+
+def soc(board):
+    return os.path.join(ROOT, "socs", board + ".toml")
+
+
+def inc(board):
+    return os.path.join(ROOT, "sw", "socs", board)
 
 SHIFT, ALTGR_E0, CAPS = 0x12, 0x11, 0x58
 ENTER, BACKSPACE = 0x5A, 0x66
 LEFT, RIGHT, DELETE, INSERT = 0x6B, 0x74, 0x71, 0x70      # with E0
 
 
-def sources():
-    return socgen.Soc(SOC).rtl_files() + ["sim/tb/sram_23aa02m.v", "sim/tb/spi_flash_model.v",
-                                          "sim/tb/tb_firmware.v"]
+def sources(board="xyloni"):
+    mem = ["sim/tb/sram_23aa02m.v"] if board == "xyloni" else           ["rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v"]
+    return socgen.Soc(soc(board)).rtl_files() + mem + ["sim/tb/spi_flash_model.v",
+                                                       "sim/tb/tb_firmware.v"]
 
 
 # ------------------------------------------------------------ typing
@@ -92,10 +101,10 @@ EXPECTED = ["uPDP-11 BASIC",
 COLORS = [(0, 0, 0x1E), (4, 0, 0x1F)]
 
 
-def gen(d):
+def gen(d, board="xyloni"):
     os.makedirs(d, exist_ok=True)
-    mkrom.build(ROM, 0o174000, 512, os.path.join(d, "rom"), [INC])
-    asm = Assembler([INC])
+    mkrom.build(ROM, 0o174000, 512, os.path.join(d, "rom"), [inc(board)])
+    asm = Assembler([inc(board)])
     words, _ = asm.run(open(FW, encoding="utf-8").read(), FW)
     img = firmware.image(words, asm.entry)
     with open(os.path.join(d, "fw.hex"), "w", newline="\n") as f:
@@ -124,7 +133,7 @@ def row_text(row):
     return s.rstrip(" ")
 
 
-def check(d):
+def check(d, board="xyloni"):
     path = os.path.join(d, "screen.txt")
     if not os.path.isfile(path):
         print("FAIL: no screen dump")
@@ -150,5 +159,5 @@ def check(d):
             print(f"FAIL: color at ({f}, {c}): {co[f][c]:02X}, expected {want:02X}")
             ok = False
     if ok:
-        print("PASS: firmware (console and BASIC)")
+        print(f"PASS: firmware (console and BASIC{', ' + board if board != 'xyloni' else ''})")
     return ok

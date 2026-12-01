@@ -11,6 +11,8 @@
 // cycles (PWM at clock / 16: 1.56 MHz at 25 MHz) and off the rest; while it
 // is 0, off. A resistor and a capacitor (e.g. 1 kOhm and 10 nF) remove the
 // PWM and leave the wave with its volume, for an amplifier or a speaker.
+// The wave and the volume are also outputs (wave, vol), for a digital audio
+// output (the HDMI of the Tang Nano 9K: updp11_hdmi_out).
 
 module updp11_sound (
     input  wire        clk,
@@ -27,13 +29,14 @@ module updp11_sound (
     output wire        err_o,
     output wire        stall_o,
 
-    output reg         snd                // output (PWM)
+    output reg         snd,               // output (PWM)
+    output reg         wave,              // the square wave
+    output reg  [3:0]  vol                // VOL
 );
 
     reg [15:0] frq, cnt;
-    reg [3:0]  vol, pwm;
+    reg [3:0]  pwm;
     reg [2:0]  pre;                     // divide by 8
-    reg        wave;
 
     wire acc = cyc_i & stb_i;
     wire wr  = acc & we_i;

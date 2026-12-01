@@ -352,7 +352,7 @@ class VGA(NewDevice):
         n = self.name
         font = self.d.get("font", "font.hex")
         return f"""    updp11_vga #(.FONT("{font}")) {n} (
-        .clk(clk), .rst(init),
+        .clk(clk), .rst(init), .rst_t(rst),
         .cyc_i(s_cyc), .scr_stb(s_stb[{k + 1}]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .scr_dat_o(s_rdat[{k + 1}*16 +: 16]), .scr_ack(s_ack[{k + 1}]),
         .reg_stb(s_stb[{k}]), .reg_dat_o(s_rdat[{k}*16 +: 16]), .reg_ack(s_ack[{k}]),
@@ -399,17 +399,31 @@ class Sound(Device):
     def default_name(self, idx):
         return "sound" if idx == 0 else f"sound{idx}"
 
+    def params(self):
+        return {"level": False}
+
+    def level(self):
+        """The wave and the volume as ports too (a digital audio output)."""
+        v = self.d.get("level", False)
+        if not isinstance(v, bool):
+            raise SocError(f"{self.name}: level = true or false")
+        return v
+
     def ports(self):
-        return [f"output wire {self.name}_out"]
+        p = [f"output wire {self.name}_out"]
+        if self.level():
+            p += [f"output wire {self.name}_wave", f"output wire [3:0] {self.name}_vol"]
+        return p
 
     def instance(self, k):
         n = self.name
+        lv = f",\n        .wave({n}_wave), .vol({n}_vol)" if self.level() else ""
         return f"""    updp11_sound {n} (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
         .stall_o(s_stall[{k}]),
-        .snd({n}_out)
+        .snd({n}_out){lv}
     );
 """
 
@@ -451,8 +465,15 @@ class Soc:
         self.eis = c.get("eis", True)
         self.reset_pc = c.get("reset_pc", 0o174000)
 
-        m = self.sec("memory", {"sram", "ram_kb", "cache_kb", "sram_top", "sqi_half", "mapping"})
+        m = self.sec("memory", {"sram", "sram_type", "ram_kb", "cache_kb", "sram_top", "sqi_half",
+                                "mapping"})
         self.sram = m.get("sram", False)
+        # The external RAM: "sqi" (a 23AA02M serial SRAM, updp11_sqi) or "psram" (a
+        # HyperBus PSRAM, updp11_psram; its pins through updp11_psram_phy, in the board)
+        self.sram_type = m.get("sram_type", "sqi")
+        if self.sram_type not in ("sqi", "psram"):
+            raise SocError('[memory]: sram_type = "sqi" or "psram"')
+        self.ext = "serial SRAM" if self.sram_type == "sqi" else "PSRAM"
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
         # Mapping registers (updp11_map): 18-bit physical addresses
@@ -475,6 +496,23 @@ class Soc:
         log2(self.rom_kb)
         if self.rom_base & (self.rom_kb * 1024 - 1):
             raise SocError("the ROM is not aligned to its size")
+
+        # The flash on CS1 of the SPI: where the ROM finds the firmware and where the
+        # firmware keeps its files (slots of 64 KB), in bytes
+        f = self.sec("flash", {"size_mb", "firmware", "slots", "nslots"})
+        self.flash = bool(f)
+        if f:
+            self.fl_size = f.get("size_mb", 16) << 20
+            self.fl_fw = f.get("firmware", 0x200000)
+            self.fl_slots = f.get("slots", 0x300000)
+            self.fl_nslots = f.get("nslots", (self.fl_size - self.fl_slots) >> 16)
+            for k, v in (("firmware", self.fl_fw), ("slots", self.fl_slots)):
+                if v & 0xFFFF or not 0 <= v < self.fl_size:
+                    raise SocError(f"[flash]: {k} is a multiple of 64 KB inside the flash")
+            if self.fl_nslots < 1 or self.fl_slots + (self.fl_nslots << 16) > self.fl_size:
+                raise SocError("[flash]: the slots go past the end of the flash")
+            if self.fl_slots <= self.fl_fw < self.fl_slots + (self.fl_nslots << 16):
+                raise SocError("[flash]: the firmware is among the slots")
 
         k = self.sec("console", {"baud", "debugger"})
         self.baud = k.get("baud", 115200)
@@ -622,7 +660,8 @@ class Soc:
         f += list(DL11.rtl)
         for d in self.devs:
             f += [x for x in d.rtl if x not in f]
-        f += ["rtl/soc/updp11_dbg.v", "rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v"]
+        f += ["rtl/soc/updp11_dbg.v", "rtl/soc/updp11_cache.v",
+              "rtl/periph/updp11_sqi.v" if self.sram_type == "sqi" else "rtl/periph/updp11_psram.v"]
         if self.mapping:
             f.append("rtl/soc/updp11_map.v")
         f.append(os.path.relpath(self.outputs()["verilog"], ROOT).replace("\\", "/"))
@@ -639,11 +678,11 @@ class Soc:
         top16 = min(self.sram_top, 0o160000)
         if self.mapping:
             rows.append((0, top16 - 1,
-                         f"RAM in the serial SRAM, with cache (HAS_SRAM = 1): {self.sram_top // 1024} KB "
+                         f"RAM in the {self.ext}, with cache (HAS_SRAM = 1): {self.sram_top // 1024} KB "
                          f"physical, 56 KB at a time through the mapping registers"))
         else:
             rows.append((0, top16 - 1,
-                         f"RAM, {top16 // 1024} KB in the serial SRAM, with cache (HAS_SRAM = 1)"))
+                         f"RAM, {top16 // 1024} KB in the {self.ext}, with cache (HAS_SRAM = 1)"))
         rows.append((self.rom_base, self.rom_base + self.rom_kb * 1024 - 1,
                      f"ROM ({self.rom_file}), {self.rom_kb} KB"))
         if self.mapping:
@@ -678,6 +717,25 @@ def _decl(items):
             out.append(f"    {code}" + (f"{' ' * max(1, 38 - len(code))}// {x[1]}" if x[1] else "")
                        + "\n")
     return "".join(out)
+
+
+SQI_CTRL = """        updp11_sqi #(.HALF(SQI_HALF), .INIT_CYC(SQI_INIT), .WORDS(8)) sqi (
+            .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
+            .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
+            .rdata(q_rdata), .rvalid(q_rvalid),
+            .cs_n(sram_cs_n), .sck(sram_sck), .sio_o(sram_sio_o), .sio_oe(sram_sio_oe),
+            .sio_i(sram_sio_i)
+        );"""
+SQI_IDLE = """        assign sram_cs_n = 1'b1, sram_sck = 1'b0, sram_sio_o = 4'b1111, sram_sio_oe = 4'b0000;"""
+PSRAM_CTRL = """        updp11_psram #(.AW(18), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
+            .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
+            .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
+            .rdata(q_rdata), .rvalid(q_rvalid),
+            .reset_n(psram_reset_n), .ck(psram_ck), .cs_n(psram_cs_n), .dq_o(psram_dq_o),
+            .dq_oe(psram_dq_oe), .rwds_oe(psram_rwds_oe), .dq_i(psram_dq_i), .rwds_i(psram_rwds_i)
+        );"""
+PSRAM_IDLE = """        assign psram_reset_n = 1'b0, psram_ck = 1'b0, psram_cs_n = 1'b1, psram_dq_o = 8'd0,
+               psram_dq_oe = 1'b0, psram_rwds_oe = 1'b0;"""
 
 
 def gen_verilog(s):
@@ -715,10 +773,17 @@ def gen_verilog(s):
           "// in an updp11_wb_arb2 arbiter.\n")
     else:
         a(" No debugger.\n")
-    a("//\n"
-      "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
-      "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The SRAM\n"
-      "// pins are always in the interface; with HAS_SRAM = 0 they stay inactive.\n\n")
+    if s.sram_type == "sqi":
+        a("//\n"
+          "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
+          "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The SRAM\n"
+          "// pins are always in the interface; with HAS_SRAM = 0 they stay inactive.\n\n")
+    else:
+        a("//\n"
+          "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
+          "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The PSRAM\n"
+          "// controller (updp11_psram) gives its pins through updp11_psram_phy, which the board\n"
+          "// instantiates (the I/O primitives of the FPGA); with HAS_SRAM = 0 they stay inactive.\n\n")
 
     # Parameters and ports
     a(f"module {s.module} #(\n")
@@ -729,10 +794,13 @@ def gen_verilog(s):
         params.append((f"parameter LINE_HZ  = {lc.d.get('hz', 50)}", ""))
     params += [(f'parameter ROM_LO   = "{s.rom_file}_lo.hex"', ""),
                (f'parameter ROM_HI   = "{s.rom_file}_hi.hex"', ""),
-               (f"parameter HAS_SRAM = {int(s.sram)}", "1: RAM in the serial SRAM, with cache"),
-               (f"parameter CACHE_KB = {s.cache_kb}", "cache size: 1, 2, 4, 8, 16 or 32 KB"),
-               (f"parameter SQI_HALF = {s.sqi_half}", "SCK = clk / (2 SQI_HALF)"),
-               ("parameter SQI_INIT = CLK_HZ / 5000", "initial SRAM wait (200 us)")]
+               (f"parameter HAS_SRAM = {int(s.sram)}", f"1: RAM in the {s.ext}, with cache"),
+               (f"parameter CACHE_KB = {s.cache_kb}", "cache size: 1, 2, 4, 8, 16 or 32 KB")]
+    if s.sram_type == "sqi":
+        params += [(f"parameter SQI_HALF = {s.sqi_half}", "SCK = clk / (2 SQI_HALF)"),
+                   ("parameter SQI_INIT = CLK_HZ / 5000", "initial SRAM wait (200 us)")]
+    else:
+        params += [("parameter PSRAM_INIT = CLK_HZ / 6000", "initial PSRAM wait (167 us)")]
     a(_decl(params))
     a(") (\n")
     ports = [("input  wire       clk", ""), ("input  wire       rst", ""),
@@ -740,10 +808,18 @@ def gen_verilog(s):
              ("output wire       halted", ""), ("output wire       waiting", ""),
              ("output wire       bus_init", ""),
              ("output wire       dbg_active", "the UART is in debug mode"),
-             None, ("// 23AA02M serial SRAM (SQI)", None),
-             ("output wire       sram_cs_n", ""), ("output wire       sram_sck", ""),
-             ("output wire [3:0] sram_sio_o", ""), ("output wire [3:0] sram_sio_oe", ""),
-             ("input  wire [3:0] sram_sio_i", "")]
+             None]
+    if s.sram_type == "sqi":
+        ports += [("// 23AA02M serial SRAM (SQI)", None),
+                  ("output wire       sram_cs_n", ""), ("output wire       sram_sck", ""),
+                  ("output wire [3:0] sram_sio_o", ""), ("output wire [3:0] sram_sio_oe", ""),
+                  ("input  wire [3:0] sram_sio_i", "")]
+    else:
+        ports += [("// HyperBus PSRAM (to updp11_psram_phy)", None),
+                  ("output wire       psram_reset_n", ""), ("output wire       psram_ck", ""),
+                  ("output wire       psram_cs_n", ""), ("output wire [7:0] psram_dq_o", ""),
+                  ("output wire       psram_dq_oe", ""), ("output wire       psram_rwds_oe", ""),
+                  ("input  wire [7:0] psram_dq_i", ""), ("input  wire       psram_rwds_i", "")]
     for d in devs:
         if d.ports():
             ports += [None, (f"// {d.descr} '{d.name}'", None)] + [(x, "") for x in d.ports()]
@@ -858,7 +934,7 @@ def gen_verilog(s):
           "    wire        p_io = 1'b0;                // (only with mapping)\n\n")
 
     # Cache and SRAM
-    a("""    // ------------------------------------------------- Serial SRAM cache
+    a("""    // ------------------------------------------------- @EXT@ cache
     generate if (HAS_SRAM) begin : g_sram
         wire        q_ready, q_busy, q_start, q_we, q_wnext, q_rvalid;
         wire [17:0] q_addr;
@@ -884,21 +960,17 @@ def gen_verilog(s):
         assign c_cyc = cm_cyc, c_stb = cm_stb, c_we = cm_we, c_adr = cm_adr,
                c_sel = cm_sel, c_wdat = cm_dat;
 
-        updp11_sqi #(.HALF(SQI_HALF), .INIT_CYC(SQI_INIT), .WORDS(8)) sqi (
-            .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
-            .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
-            .rdata(q_rdata), .rvalid(q_rvalid),
-            .cs_n(sram_cs_n), .sck(sram_sck), .sio_o(sram_sio_o), .sio_oe(sram_sio_oe),
-            .sio_i(sram_sio_i)
-        );
+@CTRL@
     end else begin : g_nosram
         assign c_cyc = b_cyc, c_stb = b_stb, c_we = b_we, c_adr = p_adr,
                c_sel = b_sel, c_wdat = b_wdat;
         assign b_rdat = c_rdat, b_ack = c_ack, b_err = c_err, b_stall = c_stall;
-        assign sram_cs_n = 1'b1, sram_sck = 1'b0, sram_sio_o = 4'b1111, sram_sio_oe = 4'b0000;
+@IDLE@
     end endgenerate
 
-""")
+""".replace("@EXT@", "Serial SRAM" if s.sram_type == "sqi" else "PSRAM").replace(
+        "@CTRL@", SQI_CTRL if s.sram_type == "sqi" else PSRAM_CTRL).replace(
+        "@IDLE@", SQI_IDLE if s.sram_type == "sqi" else PSRAM_IDLE))
 
     # Decoder
     names = [n for n, _ in slaves]
@@ -1071,6 +1143,13 @@ def symbols(s):
         groups.append(("Mapping bits and values",
                        [("MAP_EN", 1, "SR0: mapping enabled"),
                         ("MAP_IO", 0o7600, "KISAR of the I/O page (760000)")], "bit"))
+    if s.flash:
+        groups.append(("Flash on CS1 of the SPI (address bits 23-16: 64 KB units)",
+                       [("FLASH_FW", s.fl_fw >> 16, f"the firmware (0x{s.fl_fw:06X})"),
+                        ("FLASH_SLOTS", s.fl_slots >> 16,
+                         f"the first file slot (0x{s.fl_slots:06X})"),
+                        ("FLASH_NSLOTS", s.fl_nslots, f"file slots ({s.fl_nslots}), of 64 KB")],
+                       "bit"))
     return groups
 
 
@@ -1131,7 +1210,7 @@ def gen_doc(s):
          f"| Clock | {s.clk_hz} Hz (parameter `CLK_HZ`) |\n",
          f"| CPU | updp11_core_unified, {'with' if s.eis else 'without'} EIS, starts at "
          f"`{oh(s.reset_pc)}` |\n",
-         f"| Memory | {'serial SRAM with a ' + str(s.cache_kb) + ' KB cache' if s.sram else str(s.ram_kb) + ' KB of block RAM'}"
+         f"| Memory | {s.ext + ' with a ' + str(s.cache_kb) + ' KB cache' if s.sram else str(s.ram_kb) + ' KB of block RAM'}"
          f" by default (`HAS_SRAM = {int(s.sram)}`) |\n",
          f"| Console | DL11 at {s.baud} baud{', with the debugger' if s.dbg else ', no debugger'} |\n\n",
          "## Map\n\n| Addresses | | |\n|---|---|---|\n"]
@@ -1179,7 +1258,8 @@ def gen_emu(s):
          f"rom rom base={o(s.rom_base)} kb={s.rom_kb} file={s.rom_file}"
          + (f" source={s.emu_rom} include={inc}" if s.emu_rom else "") + "\n"]
     if s.emu_fw:
-        L.append(f"firmware fw source={s.emu_fw} include={inc}\n")
+        fl = f" address=0x{s.fl_fw:06X} flash_size=0x{s.fl_size:06X}" if s.flash else ""
+        L.append(f"firmware fw source={s.emu_fw} include={inc}{fl}\n")
     if s.mapping:
         L.append(f"map map par={o(MAP_PAR)} sr0={o(MAP_SR0)}\n")
     c = s.con

@@ -11,6 +11,7 @@ firmware from its flash and the same BASIC.
 python tools/emu.py --gui               # the desktop application (§7): menus, debugger, console
 python tools/emu.py                     # the Xyloni: window, keyboard, sound, flash and SD
 python tools/emu.py pdp11_classic       # the classic profile: console in the terminal
+python tools/emu.py tang9k              # the same micro on the Tang Nano 9K (docs/tang9k.md)
 python tools/emu.py --program game.bas  # typed into the BASIC and run
 ```
 

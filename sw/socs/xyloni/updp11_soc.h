@@ -140,4 +140,9 @@
 #define MAP_EN         01                     /* SR0: mapping enabled */
 #define MAP_IO         07600                  /* KISAR of the I/O page (760000) */
 
+/* Flash on CS1 of the SPI (address bits 23-16: 64 KB units) */
+#define FLASH_FW       040                    /* the firmware (0x200000) */
+#define FLASH_SLOTS    060                    /* the first file slot (0x300000) */
+#define FLASH_NSLOTS   0320                   /* file slots (208), of 64 KB */
+
 #endif

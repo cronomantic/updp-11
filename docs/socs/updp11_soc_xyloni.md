@@ -220,6 +220,14 @@ At equal priority, the one earlier in the table wins.
 | `MAP_EN` | `000001 (0001)` | SR0: mapping enabled |
 | `MAP_IO` | `007600 (0F80)` | KISAR of the I/O page (760000) |
 
+**Flash on CS1 of the SPI (address bits 23-16: 64 KB units)**
+
+| Symbol | Value | |
+|---|---|---|
+| `FLASH_FW` | `000040 (0020)` | the firmware (0x200000) |
+| `FLASH_SLOTS` | `000060 (0030)` | the first file slot (0x300000) |
+| `FLASH_NSLOTS` | `000320 (00D0)` | file slots (208), of 64 KB |
+
 ## Peripheral pins
 
 | Device | Port |

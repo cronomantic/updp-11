@@ -660,7 +660,13 @@ nominal; los monitores aceptan 25,0).
   (`EFX_DPRAM_5K`): la CPU lee y escribe por un lado y la VGA lee por el otro. 8 bloques la
   pantalla, 1 los caracteres de usuario y 4 la fuente.
 - **VGA**: 640×480 a 60 Hz, línea de 800 píxeles (640 + 16 + 96 + 48) y cuadro de 525
-  líneas (480 + 10 + 2 + 33); las dos sincronías, activas a 0.
+  líneas (480 + 10 + 2 + 33); las dos sincronías, activas a 0. La temporización solo
+  vuelve a empezar con el reset de la placa (`rst_t`), no con el INIT del bus (`rst`, la
+  instrucción RESET): la imagen no se corta, y una salida HDMI que la sigue no pierde el
+  paso (la Tang Nano 9K, [tang9k.md](tang9k.md) §4).
+- En una escritura, el lado de la CPU de la RAM de pantalla no lee (lo que devuelve una
+  escritura no se usa): el modo «normal» de los bloques de RAM de doble puerto, que tiene
+  la Gowin GW1N-9 (no tiene el de leer antes de escribir).
 
 Síntesis: 98 LUT, 55 ADD y 91 FF; 4 bloques de RAM (la fuente) y 9 de doble puerto (la
 pantalla y los caracteres de usuario). Prueba `vga`: escribe una pantalla completa y los 64
@@ -702,6 +708,9 @@ volumen, sin interrupciones (las duraciones, con el reloj de línea o el tempori
   para un amplificador o un altavoz pequeño (con un transistor).
 - Cambiar FRQ no corta la onda: vale desde el semiperiodo siguiente.
 - En la Xyloni sale por J3 pin 3 (IO0).
+- La onda y el volumen también son salidas (`wave`, `vol`; en un SoC generado, con
+  `level = true`), para una salida de audio digital: en la Tang Nano 9K, el audio del
+  HDMI ([tang9k.md](tang9k.md) §4).
 
 Síntesis: 51 LUT, 17 ADD y 59 FF. Prueba `sound`: desde el pin mide el periodo de la onda y la
 proporción de tiempo encendido (½ × VOL/16) con varios FRQ y VOL. Ejemplo:

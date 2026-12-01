@@ -1,8 +1,9 @@
 ; xyloni.s - Xyloni ROM: boots the firmware from the flash or the monitor
 ;
 ; ROM at 174000-175777 (F800-FBFF). On a cold start it reads the firmware header
-; from the configuration flash (CS1 of the SPI, docs/soc.md §8.9), at
-; FL_FW = 0x200000 (2 MB: after the bitstream and what the board ships with).
+; from the flash (CS1 of the SPI, docs/soc.md §8.9), at the address of the SoC
+; description (FLASH_FW in updp11_soc.mac: 0x200000 on the Xyloni, after the
+; bitstream and what the board ships with; 0 on the Tang Nano 9K).
 ; It wakes the flash up first (ABh): after configuration it is in deep power-down.
 ;   +0  FW_MAG (050165, "uP")      +6  entry point
 ;   +2  load address                +10 sum of the words (modulo 2^16)
@@ -17,7 +18,7 @@
 
 FW_MAG = 050165                 ; "uP"
 FL_CS  = 1000                   ; CS1 in the SPI CSR: the flash
-FL_A2  = 40                     ; FL_FW >> 16
+FL_A2  = FLASH_FW                ; bits 23-16 of the firmware's address
 
         . = 174000
 cold:   br  cold1

@@ -6,7 +6,9 @@ A CPU compatible with Digital's **PDP-11**, written in Verilog, with a micro-ope
 pipeline, meant as a **general-purpose core** for SoCs: from a "classic" PDP-11 to a video
 game console (in another project), with its own tools.
 
-Initial platform: the **Efinix Xyloni** board (Trion T8F81C2 FPGA).
+Initial platform: the **Efinix Xyloni** board (Trion T8F81C2 FPGA). The same micro also
+runs on the **Sipeed Tang Nano 9K** (Gowin GW1NR-9), with its PSRAM and HDMI
+([docs/tang9k.md](docs/tang9k.md)).
 
 The documentation is also available in Spanish: [README.es.md](README.es.md) and
 [docs/es/](docs/es/).
@@ -25,6 +27,7 @@ Documentation:
 - [docs/basic.md](docs/basic.md) — the Xyloni BASIC: commands, functions, data and memory.
 - [docs/emu.md](docs/emu.md) — the PC emulator (C, with a Qt 6 desktop application): the machine from the same description, menus, SD card and BASIC programs, serial console, debugger and profiler.
 - [docs/conv6502.md](docs/conv6502.md) — the 6502 to PDP-11 source converter (ca65, DASM and beebasm sources, for PET and BBC Micro programs).
+- [docs/tang9k.md](docs/tang9k.md) — the Xyloni micro on the Tang Nano 9K: the PSRAM controller, picture and sound over HDMI, building with the Gowin IDE.
 
 ## Structure
 
@@ -32,9 +35,11 @@ Documentation:
 |---|---|
 | `rtl/core/` | The `updp11` core (no peripherals), with its optional bus arbiter |
 | `rtl/soc/` | Wishbone interconnect (decoder), memories, cache, interrupt controller, debugger and the generated SoCs (classic profile and Xyloni) |
-| `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI); peripheral library: GPIO, timer, SPI, I²C |
+| `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI), HyperBus PSRAM, HDMI output; peripheral library: GPIO, timer, SPI, I²C |
 | `socs/` | SoC descriptions for the generator (`tools/socgen.py`) |
 | `boards/xyloni/` | Efinity project, constraints and board top level |
+| `boards/tang9k/` | Tang Nano 9K: board top level, pins and clocks (built with `tools/gowin_build.py`) |
+| `third_party/hdmi/` | HDMI module ([cronomantic/hdmi](https://github.com/cronomantic/hdmi)), a git submodule: `git submodule update --init` |
 | `model/` | Reference models in Python (golden model) |
 | `sim/` | Testbenches, models (SRAM, SD card, I²C EEPROM) and test runner |
 | `sw/` | PDP-11 software: ROM monitor, Xyloni firmware (`sw/firmware`), examples, diagnostics, libc (`sw/c`) and SoC maps |
@@ -72,6 +77,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `unified_*` | The same core tests with `updp11_core_unified` (a single bus port) |
 | `soc` | PDP-11 profile SoC: ROM monitor, console, line clock and interrupts |
 | `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | The same with the RAM in the serial SRAM (23AA02M model) and the cache (the last one, 1 KB) |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | HyperBus PSRAM controller and its DDR pins, against a W955D8MBYA model that checks the bus timing: start-up, the measured latency, line writes and reads ([docs/tang9k.md](docs/tang9k.md) §3) |
 | `sqi_*`, `cache_*` | SQI controller of the SRAM and write-back cache (8 KB; 1, 2 and 32 KB in `cache_1k`, `cache_2k`, `cache_32k`; 18-bit addresses in `cache_18`), against the 23AA02M model |
 | `mapping` | Mapping registers (KISAR0-7, SR0) with the SRAM: all 248 KB, in a generated SoC |
 | `sdspi_*` | SD card SPI controller (SDHC and SDSC) against a card model |
@@ -79,6 +85,8 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `vga` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
+| `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM model, the firmware at 0 in the flash |
+| `hdmi` | The HDMI output: the TMDS stream decoded as a sink, every pixel of three frames and the audio packets (needs Verilator; [docs/tang9k.md](docs/tang9k.md) §4) |
 | `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
 | `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the Xyloni BASIC with its files (needs a host C compiler) |
@@ -107,6 +115,9 @@ python tools/efx_synth.py           # all the blocks and the core
 python tools/efx_synth.py core      # only the core
 python tools/efx_build.py           # Xyloni bitstream (boards/xyloni/outflow/)
 ```
+
+For the Tang Nano 9K, the Gowin IDE (looked for in `GOWIN_HOME` or in `C:\Gowin`):
+`python tools/gowin_build.py` ([docs/tang9k.md](docs/tang9k.md)).
 
 ## On the board
 

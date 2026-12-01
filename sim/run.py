@@ -195,6 +195,16 @@ def post_firmware():
     return firmware_check.check(BUILD)
 
 
+def prep_firmware_tang9k():
+    import firmware_check
+    return firmware_check.gen(BUILD, "tang9k")
+
+
+def post_firmware_tang9k():
+    import firmware_check
+    return firmware_check.check(BUILD, "tang9k")
+
+
 def prep_mapping():
     import socgen_check
     return socgen_check.map_gen(BUILD)
@@ -250,6 +260,11 @@ def post_gui():
     return gui_check.check()
 
 
+def post_hdmi():
+    import hdmi_check
+    return hdmi_check.check()
+
+
 def post_cc():
     import cc_check
     d = os.path.join(BUILD, "cc")
@@ -272,6 +287,8 @@ FETCH_TOP = "tb_updp11_fetch"
 DEC = ["rtl/soc/updp11_wb_dec.v", "sim/tb/tb_updp11_wb_dec.v"]
 DEC_TOP = "tb_updp11_wb_dec"
 SQI = ["rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v", "sim/tb/tb_updp11_sqi.v"]
+PSRAM = ["rtl/periph/updp11_psram.v", "rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v",
+         "sim/tb/tb_updp11_psram.v"]
 CACHE = ["rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v",
          "sim/tb/tb_updp11_cache.v"]
 SDSPI = ["rtl/periph/updp11_sdspi.v", "sim/tb/sdcard_model.v", "sim/tb/tb_updp11_sdspi.v"]
@@ -298,6 +315,12 @@ TESTS = {
                  prep_core_dbg, []),
     "sqi_h1": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=1"]),
     "sqi_h2": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=2"]),
+    "psram": ("tb_updp11_psram", PSRAM, None, []),
+    "psram_slow": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.TCKD=5.5"]),
+    "psram_lat4": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.CR0=16'h8FFE",
+                                                    "-Ptb_updp11_psram.LAT_EXPECT=10"]),
+    "psram_doff3": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.DOFF=3",
+                                                     "-Ptb_updp11_psram.LAT_EXPECT=9"]),
     "cache_h1": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=1"]),
     "cache_h2": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=2"]),
     "cache_1k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=1"]),
@@ -366,6 +389,9 @@ TESTS = {
     "flash": ("tb_soc_flash", "flash", prep_flash, [], post_flash),
     # Xyloni firmware (sw/firmware/): console on the screen and the keyboard
     "firmware": ("tb_firmware", "firmware", prep_firmware, [], post_firmware),
+    # The same on the Tang Nano 9K SoC: the RAM in the PSRAM (model), the firmware at 0
+    "firmware_tang9k": ("tb_firmware", "firmware_tang9k", prep_firmware_tang9k, ["-DTANG9K"],
+                        post_firmware_tang9k),
     # Python only: tools/load.py against the monitor on the ISA model
     "load": (None, [], None, [], post_load),
     # Python only: the firmware BASIC on the Xyloni model (sim/xyloni_model.py)
@@ -378,6 +404,7 @@ TESTS = {
     # Python and the host C compiler: the emulator CPU (emu/) in lockstep with the model
     "emu": (None, [], None, [], post_emu),
     "gui": (None, [], None, [], post_gui),
+    "hdmi": (None, [], None, [], post_hdmi),
     # The emulator's cycle model (exact mode) against the RTL, cycle by cycle
     "cc": (None, [], None, [], post_cc),
     # Same tests with updp11_core_unified (a single bus port)
@@ -429,6 +456,9 @@ def run(name):
     elif srcs == "firmware":
         import firmware_check
         srcs = firmware_check.sources()
+    elif srcs == "firmware_tang9k":
+        import firmware_check
+        srcs = firmware_check.sources("tang9k")
     cmd += [os.path.join(ROOT, s) for s in srcs]
     comp = subprocess.run(cmd, capture_output=True, text=True)
     if comp.returncode != 0:
@@ -461,7 +491,7 @@ def cc_available():
 
 
 # Long tests first, to spread the parallel work better
-SLOW = ["diag", "gcc", "firmware", "maindec", "unified_core", "core", "unified_directed",
+SLOW = ["diag", "gcc", "firmware", "firmware_tang9k", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 
@@ -506,7 +536,8 @@ def main():
     global BUILD
     args = sys.argv[1:]
     jobs = os.cpu_count() or 1
-    if args[:1] == ["--build"]:             # child process of run_parallel
+    child = args[:1] == ["--build"]
+    if child:                               # child process of run_parallel: one test, by its name
         BUILD = os.path.abspath(args[1])
         args = args[2:]
         jobs = 1
@@ -517,7 +548,7 @@ def main():
             jobs, args = int(args[0][2:]), args[1:]
     names = []
     for arg in args or list(TESTS):
-        match = [t for t in TESTS if t == arg or t.startswith(arg)]
+        match = [t for t in TESTS if t == arg or (not child and t.startswith(arg))]
         if not match:
             print(f"Unknown test: {arg} (available: {', '.join(TESTS)})")
             return 2

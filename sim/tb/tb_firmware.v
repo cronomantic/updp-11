@@ -7,18 +7,27 @@
 // per bit, PAUSA (pause) cycles between bytes). At the end it dumps the
 // screen to screen.txt: one line per cell, "row column char colour" in hex.
 // Checked by sim/firmware_check.py.
+//
+// With TANG9K defined, the Tang Nano 9K SoC instead (socs/tang9k.toml): the RAM
+// in the PSRAM (updp11_psram_phy and the W955D8MBYA model, with its real
+// start-up wait), the firmware at 0 in the flash, 25.2 MHz.
 `timescale 1ns/1ps
 
 module tb_firmware;
+`ifdef TANG9K
+    parameter CLK_HZ  = 25200000;
+    localparam FW = 24'h000000;
+`else
     parameter CLK_HZ  = 25000000;       // the real one: the keyboard uses it for its timeout
+    localparam FW = 24'h200000;
+`endif
     parameter BAUD    = 115200;
     parameter ESPERA  = 20000;          // cycles after the welcome text before typing
     parameter PAUSA   = 3000;           // cycles between keyboard bytes
     parameter FIN     = 200000;         // cycles after the last key
-    localparam FW = 24'h200000;
 
     reg clk = 0, rst = 1;
-    always #20 clk = ~clk;              // 25 MHz
+    always #(500000000.0 / CLK_HZ) clk = ~clk;
 
     wire       txd, halted, waiting, bus_init, dbg_active;
     wire       cs_n, sck;
@@ -28,6 +37,35 @@ module tb_firmware;
     wire [4:0] g_o, g_oe;
     reg        kclk = 1, kdat = 1;
 
+`ifdef TANG9K
+    wire       p_reset_n, p_ck, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_i;
+    wire [7:0] p_dq_o, p_dq_i, dq;
+    wire       ck, ck_n, pcs_n, rwds;
+
+    updp11_soc_tang9k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
+                        .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
+        .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
+        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
+        .psram_reset_n(p_reset_n), .psram_ck(p_ck), .psram_cs_n(p_cs_n), .psram_dq_o(p_dq_o),
+        .psram_dq_oe(p_dq_oe), .psram_rwds_oe(p_rwds_oe), .psram_dq_i(p_dq_i),
+        .psram_rwds_i(p_rwds_i),
+        .gpio0_i(5'b00000), .gpio0_o(g_o), .gpio0_oe(g_oe),
+        .tim0_out(),
+        .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
+        .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
+        .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
+        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(), .sound_wave(), .sound_vol()
+    );
+
+    updp11_psram_phy phy (
+        .clk(clk), .ck(p_ck), .cs_n(p_cs_n), .dq_o(p_dq_o), .dq_oe(p_dq_oe),
+        .rwds_oe(p_rwds_oe), .dq_i(p_dq_i), .rwds_i(p_rwds_i),
+        .psram_ck(ck), .psram_ck_n(ck_n), .psram_cs_n(pcs_n), .psram_dq(dq), .psram_rwds(rwds)
+    );
+    hyperram_w955 #(.AW(17)) psram (
+        .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(p_reset_n), .dq(dq), .rwds(rwds)
+    );
+`else
     updp11_soc_xyloni #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
                         .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
@@ -49,6 +87,7 @@ module tb_firmware;
     wire #1 sck_d = sck;
     wire #1 cs_d = cs_n;
     sram_23aa02m sram (.cs_n(cs_d), .sck(sck_d), .sio(sio));
+`endif
 
     spi_flash_model #(.SIZE(4 * 1024 * 1024), .DPD(1)) fl (
         .cs_n(s_cs_n[1]), .sck(s_sck), .mosi(s_mosi), .miso(fl_miso));
@@ -76,21 +115,32 @@ module tb_firmware;
     endtask
 
     reg [7:0] keys [0:4095];
-    integer   fo, f, c;
+    integer   fo, f, c, boot_max;
     initial begin
         for (i = 0; i < 4096; i = i + 1) keys[i] = 8'hxx;
         $readmemh("keys.hex", keys);
         n = 0;
         while (n < 4096 && keys[n] !== 8'hxx) n = n + 1;
+        if (!$value$plusargs("boot=%d", boot_max))
+            boot_max = 6000000;             // (+boot=N: another limit for the welcome text)
         repeat (5) @(posedge clk);
         @(negedge clk) rst = 0;
         i = 0;
-        while (soc.vga.ram_ch[80] !== "R" && i < 6000000) begin
+        while (soc.vga.ram_ch[80] !== "R" && i < boot_max) begin
             @(posedge clk);
             i = i + 1;
         end
         $display("welcome text after %0d cycles", i);
-        if (i >= 6000000) $display("FAIL: the firmware does not boot");
+        if (i >= boot_max) begin
+            $display("FAIL: the firmware does not boot (PC=%o)", soc.cpu.core.w_pc);
+            for (f = 0; f < 3; f = f + 1) begin
+                $write("row %0d: ", f);
+                for (c = 0; c < 40; c = c + 1)
+                    $write("%s", (soc.vga.ram_ch[f * 40 + c] >= 8'h20 &&
+                                  soc.vga.ram_ch[f * 40 + c] < 8'h7F) ? soc.vga.ram_ch[f * 40 + c] : ".");
+                $write("\n");
+            end
+        end
         repeat (ESPERA) @(posedge clk);
         for (i = 0; i < n; i = i + 1) begin
             ps2(keys[i]);
@@ -105,6 +155,9 @@ module tb_firmware;
         $fclose(fo);
         $display("keys: %0d bytes; halted=%0d PC=%o", n, halted, soc.cpu.core.w_pc);
         if (fl.errors != 0) $display("FAIL: %0d errors in the flash model", fl.errors);
+`ifdef TANG9K
+        if (psram.errors != 0) $display("FAIL: %0d errors in the PSRAM model", psram.errors);
+`endif
         $finish;
     end
 endmodule

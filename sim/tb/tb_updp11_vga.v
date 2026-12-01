@@ -20,7 +20,7 @@ module tb_updp11_vga;
     wire        hs, vs;
 
     updp11_vga #(.FONT("font.hex")) dut (
-        .clk(clk), .rst(rst),
+        .clk(clk), .rst(rst), .rst_t(rst),
         .cyc_i(cyc), .scr_stb(sstb), .we_i(we), .adr_i(adr), .sel_i(sel), .dat_i(dat),
         .scr_dat_o(sq), .scr_ack(sack), .reg_stb(rstb), .reg_dat_o(rq), .reg_ack(rack),
         .irq(irq), .irq_ack(irq_ack),

@@ -332,7 +332,7 @@ module updp11_soc_xyloni #(
     );
 
     updp11_vga #(.FONT("font.hex")) vga (
-        .clk(clk), .rst(init),
+        .clk(clk), .rst(init), .rst_t(rst),
         .cyc_i(s_cyc), .scr_stb(s_stb[9]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .scr_dat_o(s_rdat[9*16 +: 16]), .scr_ack(s_ack[9]),
         .reg_stb(s_stb[8]), .reg_dat_o(s_rdat[8*16 +: 16]), .reg_ack(s_ack[8]),

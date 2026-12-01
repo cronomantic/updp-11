@@ -14,7 +14,8 @@
 ;   +24 aux1     data: free for the program (the BBC load address)
 ;   +26 aux2     data: idem (the BBC execution address)
 ; A slot without either magic is free. Flash (CS1 of the SPI): FL_SLOTS slots
-; from 0x300000 (after the bitstream, the factory data and the firmware). SD
+; from FL_BASE, as the SoC description has them ([flash]: FLASH_SLOTS and
+; FLASH_NSLOTS in updp11_soc.mac; on the Xyloni, 208 from 0x300000). SD
 ; (CS0): the whole card is ours, SD_SLOTS slots from block 0, 128 blocks each.
 ; RAM: the extra memory (frames 7-30), files packed in 512-byte blocks as on
 ; the SD; its "slot" is the block of the header.
@@ -23,8 +24,8 @@
 ; does not answer), e_full, e_long (a file over 65024 bytes) and e_value (a bad
 ; name). docs/basic.md section 7 and docs/firmware.md.
 
-FL_SLOTS = 208.                 ; 0x300000-0xFFFFFF
-FL_BASE  = 60                   ; address bits 23-16 of slot 0 (0x30)
+FL_SLOTS = FLASH_NSLOTS
+FL_BASE  = FLASH_SLOTS          ; address bits 23-16 of slot 0
 SD_SLOTS = 128.                 ; 8 MB of the card
 HDR_LEN  = 28.                  ; bytes of the header that are used
 TXT_MAX  = 65024.               ; 64 KB - 512
