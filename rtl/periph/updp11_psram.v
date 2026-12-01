@@ -25,8 +25,14 @@
 //   2. The write latency (the CK cycle of the first data word): written with
 //      each candidate and read back until the pattern comes back.
 //   3. Step 1 again, now comparing the pattern too, for the final setting.
-// The test words go to the last 32 bytes of the PSRAM (CAL_ADDR: with 22-bit
-// mapping, inside the I/O page, never RAM). cal_info tells the result.
+// The test words go to the last 32 bytes of the last die (with mapping, inside
+// the I/O page, never RAM) and to the first 32 bytes of the others (the low
+// vectors, which the ROM writes at every boot). cal_info tells the result.
+//
+// Two dies (DIES = 2, as in the GW1NR-9, 8 MB): each has its own pins (its own
+// updp11_psram_phy) except the data out, which both take; the highest address
+// bit picks the die. Each one is calibrated by itself, one after the other,
+// and keeps its phase and latency (its delay is in its own IODELAYs).
 //
 // Write (system side): wdata holds word 0 when start is given; the controller
 // asks for the other seven with wnext, one per cycle (the cache gives each one
@@ -34,7 +40,8 @@
 // Read: rvalid with each word in rdata, in order, one per cycle.
 
 module updp11_psram #(
-    parameter        AW       = 18,         // byte address bits (up to 22: 4 MB)
+    parameter        AW       = 18,         // byte address bits (up to 22: 4 MB; 23 with two dies)
+    parameter        DIES     = 1,          // 1 or 2 (then the top address bit picks the die)
     parameter        WORDS    = 8,          // words per burst (a 16-byte line)
     parameter        INIT_CYC = 10000,      // clkp cycles after the reset (150 us at 63 MHz: 9450)
     parameter        RST_CYC  = 16,         // clkp cycles of RESET# low (at least 200 ns)
@@ -56,25 +63,26 @@ module updp11_psram #(
     output reg  [15:0]   rdata,
     output reg           rvalid,            // pulse: rdata valid
 
-    // Calibration result (clkp side, stable once ready): {good, phase, delay, latency}
-    output wire [13:0]   cal_info,
+    // Calibration result (clkp side, stable once ready), per die (die 0 in the low
+    // bits): {good, phase, delay, latency}
+    output wire [14*DIES-1:0] cal_info,
 
-    // To updp11_psram_phy (clkp side)
-    input  wire          clkp,
-    output reg           reset_n,
-    output reg           ck_en,
-    output reg           cs_n,
-    output reg  [7:0]    dq_a,
-    output reg  [7:0]    dq_b,
-    output reg           dq_oe,
-    output reg           rwds_oe,
-    input  wire [7:0]    q_r,
-    input  wire [7:0]    q_f,
-    input  wire          rwds_r,
-    input  wire          rwds_f,
-    output reg           dly_set,
-    output reg           dly_up,
-    output reg           dly_tick
+    // To updp11_psram_phy (clkp side): one per die; dq_a, dq_b and reset_n go to all
+    input  wire              clkp,
+    output reg               reset_n,
+    output reg  [DIES-1:0]   ck_en,
+    output reg  [DIES-1:0]   cs_n,
+    output reg  [7:0]        dq_a,
+    output reg  [7:0]        dq_b,
+    output reg  [DIES-1:0]   dq_oe,
+    output reg  [DIES-1:0]   rwds_oe,
+    input  wire [8*DIES-1:0] q_r,
+    input  wire [8*DIES-1:0] q_f,
+    input  wire [DIES-1:0]   rwds_r,
+    input  wire [DIES-1:0]   rwds_f,
+    output reg  [DIES-1:0]   dly_set,
+    output reg               dly_up,
+    output reg  [DIES-1:0]   dly_tick
 );
 
     localparam CAL_WORDS = 16;
@@ -82,7 +90,7 @@ module updp11_psram #(
                                             // high RWDS of the CA is seen up to about 9; the
                                             // data, from about 12)
     localparam TIMEOUT   = 72;              // a read with no data: give up
-    localparam [21:0] CAL_ADDR = 22'h3FFFE0; // the last 32 bytes (of 4 MB)
+    localparam [20:0] CAL_TOP = 21'h1FFFF0; // the last 32 bytes of a die (word address)
     localparam WB        = (WORDS > 1) ? $clog2(WORDS) : 1;
 
     // ================================================================ system side
@@ -171,7 +179,9 @@ module updp11_psram #(
     function [47:0] mkca(input rd, input [21:0] w);
         mkca = {rd, 1'b0, 1'b1, 11'd0, w[20:9], w[8:3], 13'd0, w[2:0]};
     endfunction
-    wire [21:0] wa_sys = {{(23 - AW){1'b0}}, a_s[AW-1:1]};
+    wire [23:0] a_x    = {{(24 - AW){1'b0}}, a_s};
+    wire [21:0] wa_sys = {1'b0, a_x[21:1]};         // the word in its die
+    wire        dd_sys = (DIES > 1) & a_x[22];      // the die
     localparam [47:0] CA_CR0 = 48'h6000_0100_0000;      // write, register space, CR0
 
     // ---- The bus engine: one transaction
@@ -187,6 +197,14 @@ module updp11_psram #(
     reg  [1:0]  e_tail;                     // 3: set-up (the CA); 0: on the bus; 1, 2: CS# high, the gap
     reg  [2:0]  e_gap;
     reg  [2:0]  e_ph;                       // one-hot: CA (CK cycles 0-2), the CR0 word (3), after
+    // the die of the transaction
+    reg         dd;                         // its number
+    wire [DIES-1:0] dm = (DIES > 1 && dd) ? {1'b1, {(DIES-1){1'b0}}} : {{(DIES-1){1'b0}}, 1'b1};
+    wire [7:0]  q_r_d    = (DIES > 1 && dd) ? q_r[8*DIES-1 -: 8] : q_r[7:0];
+    wire [7:0]  q_f_d    = (DIES > 1 && dd) ? q_f[8*DIES-1 -: 8] : q_f[7:0];
+    wire        rwds_r_d = (DIES > 1 && dd) ? rwds_r[DIES-1] : rwds_r[0];
+    wire        rwds_f_d = (DIES > 1 && dd) ? rwds_f[DIES-1] : rwds_f[0];
+    wire [21:0] wa_cal   = (dd == DIES - 1) ? {1'b0, CAL_TOP} : 22'd0;
     // read capture
     reg         p;                          // phase: 0 byte A at the rising edge, 1 at the falling
     reg  [7:0]  qf_d;                       // the falling-edge sample of the cycle before
@@ -204,22 +222,30 @@ module updp11_psram #(
     wire [15:0] ww  = e_pat ? pat(wk) : wbuf[wk[WB-1:0]];
 
     // ---- The steps of the start-up and the requests
-    localparam F_RST = 4'd0, F_INIT = 4'd1, F_CR0 = 4'd2, F_SWEEP = 4'd3, F_SWRD = 4'd4,
-               F_SWNEXT = 4'd5, F_MOVE = 4'd6, F_LATW = 4'd7, F_LATR = 4'd8, F_IDLE = 4'd9,
-               F_OP = 4'd10, F_SETTLE = 4'd11, F_RUN = 4'd12, F_BEST = 4'd13, F_PICK = 4'd14,
-               F_INIT2 = 4'd15;
-    reg  [3:0]  fs = F_RST, fs_after;
+    localparam F_RST = 5'd0, F_INIT = 5'd1, F_CR0 = 5'd2, F_SWEEP = 5'd3, F_SWRD = 5'd4,
+               F_SWNEXT = 5'd5, F_MOVE = 5'd6, F_LATW = 5'd7, F_LATR = 5'd8, F_IDLE = 5'd9,
+               F_OP = 5'd10, F_SETTLE = 5'd11, F_RUN = 5'd12, F_BEST = 5'd13, F_PICK = 5'd14,
+               F_INIT2 = 5'd15, F_DIE = 5'd16;
+    reg  [4:0]  fs = F_RST, fs_after;
     reg  [15:0] cnt;                        // waits: counts down...
     reg         cnt_z;                      // ...and this says it is over (a cycle after 1)
     reg         d_last;                     // d is 127
     reg         mode;                       // sweep: 0 RWDS only, 1 with the pattern
     reg  [6:0]  d, d_to;                    // the delay now, and the one wanted
+    reg         d_at, d_wait;               // d is d_to (registered); wait for it
     reg  [6:0]  cur_s0, cur_s1, best_s0, best_s1;   // runs of good settings, per phase
     reg  [7:0]  cur_n0, cur_n1, best_n0, best_n1;
     reg         pass0, pass1;
     reg         cal_ok;
     reg  [4:0]  lat;
-    assign cal_info = {cal_ok, p, d, lat};
+    // what each die got
+    reg  [DIES-1:0]   ok_v, p_v;
+    reg  [7*DIES-1:0] d_v;
+    reg  [5*DIES-1:0] lat_v;
+    genvar gi;
+    generate for (gi = 0; gi < DIES; gi = gi + 1) begin : g_info
+        assign cal_info[14*gi +: 14] = {ok_v[gi], p_v[gi], d_v[7*gi +: 7], lat_v[5*gi +: 5]};
+    end endgenerate
 
     localparam C_CR0 = 2'd0, C_CAL = 2'd1, C_SYS = 2'd2;
     task start_op(input [1:0] kind, input pt, input [4:0] n, input [4:0] l, input [1:0] src);
@@ -239,18 +265,18 @@ module updp11_psram #(
 
     always @(posedge clkp) begin
         e_done_t <= 1'b0;
-        dly_tick <= 1'b0;
-        qf_d     <= q_f;
-        rf_d     <= rwds_f;
-        ba       <= p ? qf_d   : q_r;
-        bb       <= p ? q_r    : q_f;
-        isw      <= p ? (rf_d & ~rwds_r) : (rwds_r & ~rwds_f);
+        dly_tick <= {DIES{1'b0}};
+        qf_d     <= q_f_d;
+        rf_d     <= rwds_f_d;
+        ba       <= p ? qf_d   : q_r_d;
+        bb       <= p ? q_r_d  : q_f_d;
+        isw      <= p ? (rf_d & ~rwds_r_d) : (rwds_r_d & ~rwds_f_d);
 
         // ---------------------------------------------------- the engine
         if (e_run) begin
             if (e_tail == 2'd3) begin           // set-up: the CA, the data phase
                 e_ca    <= (e_src == C_CR0) ? CA_CR0 :
-                           mkca(e_kind == E_RD, (e_src == C_CAL) ? CAL_ADDR[21:1] : wa_sys);
+                           mkca(e_kind == E_RD, (e_src == C_CAL) ? wa_cal : wa_sys);
                 w_first <= {2'b00, e_lat} - 7'd1;
                 w_last  <= {2'b00, e_lat} + {2'b00, e_nw} - 7'd1;
                 w_on    <= 1'b0;
@@ -259,10 +285,10 @@ module updp11_psram #(
                 e_tail  <= 2'd0;
             end else if (e_tail == 2'd0) begin
                 j       <= j + 7'd1;
-                cs_n    <= 1'b0;
-                ck_en   <= 1'b1;
-                dq_oe   <= 1'b0;
-                rwds_oe <= 1'b0;
+                cs_n    <= ~dm;
+                ck_en   <= dm;
+                dq_oe   <= {DIES{1'b0}};
+                rwds_oe <= {DIES{1'b0}};
                 if (j == 7'd2)
                     e_ph <= 3'b010;
                 else if (e_ph[1])
@@ -270,40 +296,40 @@ module updp11_psram #(
                 if (e_ph[0]) begin              // the CA: CK cycles 0-2
                     {dq_a, dq_b} <= e_ca[47:32];
                     e_ca  <= {e_ca[31:0], 16'd0};
-                    dq_oe <= 1'b1;
+                    dq_oe <= dm;
                 end
                 case (e_kind)
                 E_CR0: if (e_ph[1]) begin       // the register: right after the CA
                     {dq_a, dq_b} <= CR0;
-                    dq_oe <= 1'b1;
+                    dq_oe <= dm;
                 end else if (e_ph[2]) begin
-                    ck_en  <= 1'b0;
+                    ck_en  <= {DIES{1'b0}};
                     e_tail <= 2'd1;
                 end
                 E_WR: if (j >= 7'd3) begin
                     if (j >= 7'd4)              // RWDS low: no byte masked
-                        rwds_oe <= 1'b1;
+                        rwds_oe <= dm;
                     if (j == w_first)
                         w_on <= 1'b1;           // the words from the next cycle
                     if (w_on) begin
                         {dq_a, dq_b} <= ww;
-                        dq_oe <= 1'b1;
+                        dq_oe <= dm;
                         wk    <= wk + 5'd1;
                         if (j == w_last)
                             w_on <= 1'b0;
                     end else if (j > w_last) begin
-                        ck_en   <= 1'b0;
-                        rwds_oe <= 1'b0;
+                        ck_en   <= {DIES{1'b0}};
+                        rwds_oe <= {DIES{1'b0}};
                         e_tail  <= 2'd1;
                     end
                 end
                 default: if (rd_end || j >= TIMEOUT) begin
-                    ck_en  <= 1'b0;
+                    ck_en  <= {DIES{1'b0}};
                     e_tail <= 2'd1;
                 end
                 endcase
             end else if (e_tail == 2'd1) begin  // CS# high after the last CK
-                cs_n   <= 1'b1;
+                cs_n   <= {DIES{1'b1}};
                 e_tail <= 2'd2;
             end else begin                      // tRWR: at least 36 ns high
                 e_gap <= e_gap + 3'd1;
@@ -343,25 +369,31 @@ module updp11_psram #(
         if (cnt != 16'd0)
             cnt <= cnt - 16'd1;
         cnt_z <= (cnt == 16'd1);
+        d_at  <= (d == d_to);               // (out of the steps' logic: timing)
         if (rstp) begin
             fs       <= F_RST;
             cnt      <= RST_CYC;
             cnt_z    <= 1'b0;
             reset_n  <= 1'b0;
-            cs_n     <= 1'b1;
-            ck_en    <= 1'b0;
-            dq_oe    <= 1'b0;
-            rwds_oe  <= 1'b0;
+            cs_n     <= {DIES{1'b1}};
+            ck_en    <= {DIES{1'b0}};
+            dq_oe    <= {DIES{1'b0}};
+            rwds_oe  <= {DIES{1'b0}};
             dq_a     <= 8'd0;
             dq_b     <= 8'd0;
             e_run    <= 1'b0;
             cal_done <= 1'b0;
             cal_ok   <= 1'b0;
-            dly_set  <= 1'b1;
+            dly_set  <= {DIES{1'b1}};
             dly_up   <= 1'b1;
             d        <= 7'd0;
             p        <= 1'b0;
             lat      <= LAT_DEF[4:0];
+            dd       <= 1'b0;
+            ok_v     <= {DIES{1'b0}};
+            p_v      <= {DIES{1'b0}};
+            d_v      <= {(7*DIES){1'b0}};
+            lat_v    <= {DIES{LAT_DEF[4:0]}};
             rd_end   <= 1'b0;
             mode     <= 1'b0;
         end else case (fs)
@@ -373,7 +405,7 @@ module updp11_psram #(
         end
         F_INIT: if (cnt_z)
             fs <= F_INIT2;
-        F_INIT2: begin
+        F_INIT2: begin                          // (again for each die)
             start_op(E_CR0, 1'b0, 5'd1, 5'd0, C_CR0);
             fs <= F_CR0;
         end
@@ -384,7 +416,7 @@ module updp11_psram #(
 
         // ---- A sweep: every delay, both phases
         F_SWEEP: begin
-            dly_set  <= 1'b1;                   // back to 0
+            dly_set  <= dm;                     // back to 0
             d        <= 7'd0;
             cur_n0   <= 8'd0;  cur_n1  <= 8'd0;
             best_n0  <= 8'd0;  best_n1 <= 8'd0;
@@ -396,7 +428,7 @@ module updp11_psram #(
             fs       <= F_SETTLE;
         end
         F_SETTLE: begin                         // let the delay settle
-            dly_set <= 1'b0;
+            dly_set <= {DIES{1'b0}};
             if (cnt_z) begin
                 start_op(E_RD, mode, CAL_WORDS[4:0], 5'd0, C_CAL);
                 fs <= fs_after;
@@ -444,7 +476,7 @@ module updp11_psram #(
             fs     <= F_PICK;
         end else begin                          // one more step
             dly_up   <= 1'b1;
-            dly_tick <= 1'b1;
+            dly_tick <= dm;
             d        <= d + 7'd1;
             d_last   <= (d == 7'd126);
             cnt      <= 16'd8;
@@ -453,21 +485,21 @@ module updp11_psram #(
             fs       <= F_SETTLE;
         end
         F_PICK: begin                           // and its middle
-            d_to <= !cal_ok ? 7'd0 : p ? best_s1 + best_n1[7:1] : best_s0 + best_n0[7:1];
-            fs   <= F_MOVE;
+            d_to   <= !cal_ok ? 7'd0 : p ? best_s1 + best_n1[7:1] : best_s0 + best_n0[7:1];
+            d_wait <= 1'b1;
+            fs     <= F_MOVE;
         end
-        F_MOVE: if (dly_tick) begin
-        end else if (d != d_to) begin
-            dly_tick <= 1'b1;
+        F_MOVE: if (dly_tick != {DIES{1'b0}} || d_wait) begin
+            d_wait <= 1'b0;                 // (d_at follows d a cycle later)
+        end else if (!d_at) begin
+            dly_tick <= dm;
             d        <= d - 7'd1;
         end else if (!mode) begin               // after step 1: the latency
             lat <= LAT_LO[4:0];
             start_op(E_WR, 1'b1, CAL_WORDS[4:0], LAT_LO[4:0], C_CAL);
             fs  <= F_LATW;
-        end else begin                          // after step 3: ready
-            cal_done <= 1'b1;
-            fs       <= F_IDLE;
-        end
+        end else                                // after step 3: this die is done
+            fs <= F_DIE;
 
         // ---- The write latency: write the pattern, read it back
         F_LATW: if (e_done_t) begin
@@ -479,14 +511,31 @@ module updp11_psram #(
                 mode <= 1'b1;                   // step 3
                 fs   <= F_SWEEP;
             end else if (lat == LAT_HI[4:0]) begin
-                cal_ok   <= 1'b0;               // none: give up
-                lat      <= LAT_DEF[4:0];
-                cal_done <= 1'b1;
-                fs       <= F_IDLE;
+                cal_ok <= 1'b0;                 // none: give up
+                lat    <= LAT_DEF[4:0];
+                fs     <= F_DIE;
             end else begin
                 lat <= lat + 5'd1;
                 start_op(E_WR, 1'b1, CAL_WORDS[4:0], lat + 5'd1, C_CAL);
                 fs  <= F_LATW;
+            end
+        end
+
+        // ---- A die done: keep what it got, then the next one, or ready
+        F_DIE: begin
+            ok_v[dd]         <= cal_ok;
+            p_v[dd]          <= p;
+            d_v[7*dd +: 7]   <= d;
+            lat_v[5*dd +: 5] <= lat;
+            if (dd == DIES - 1) begin
+                cal_done <= 1'b1;
+                fs       <= F_IDLE;
+            end else begin
+                dd     <= 1'b1;
+                cal_ok <= 1'b0;
+                lat    <= LAT_DEF[4:0];
+                mode   <= 1'b0;
+                fs     <= F_INIT2;
             end
         end
 
@@ -496,7 +545,9 @@ module updp11_psram #(
         F_IDLE: if (req_s[1] != req_seen) begin
             req_seen <= req_s[1];
             acked    <= 1'b0;
-            start_op(we_s ? E_WR : E_RD, 1'b0, WORDS[4:0], lat, C_SYS);
+            dd       <= dd_sys;
+            p        <= p_v[dd_sys];
+            start_op(we_s ? E_WR : E_RD, 1'b0, WORDS[4:0], lat_v[5*dd_sys +: 5], C_SYS);
             fs <= F_OP;
         end
         F_OP: begin

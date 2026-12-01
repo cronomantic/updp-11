@@ -14,6 +14,7 @@ void cc_cache_init(cc_cache_t *k, int paw, uint32_t top, int kb)
 {
     memset(k, 0, sizeof *k);
     k->paw = paw;
+    k->qmask = (1u << (paw > 18 ? paw : 18)) - 1;   /* q_addr: 18 bits, or more */
     k->top = top;
     int aw = 0;
     while ((1 << aw) < kb * 1024)
@@ -198,7 +199,7 @@ void cc_cache_clock(cc_cache_t *k, const cc_cache_in_t *in)
     case ST_WB0:
         q_start = 1;
         k->q_we = 1;
-        k->q_addr = (k->vtag << aw | b_idx << 4) & 0777777;
+        k->q_addr = (k->vtag << aw | b_idx << 4) & k->qmask;
         k->wi = 0;
         k->st = ST_WB;
         break;
@@ -211,7 +212,7 @@ void cc_cache_clock(cc_cache_t *k, const cc_cache_in_t *in)
     case ST_RF0:
         q_start = 1;
         k->q_we = 0;
-        k->q_addr = (b_tag << aw | b_idx << 4) & 0777777;
+        k->q_addr = (b_tag << aw | b_idx << 4) & k->qmask;
         k->ri = 0;
         k->st = ST_RF;
         break;
@@ -285,7 +286,7 @@ int cc_cache_peek(const cc_cache_t *k, const cc_sqi_t *q, uint32_t pa, uint16_t 
         *v = (uint16_t)(k->dhi[w] << 8 | k->dlo[w]);
         return 1;
     }
-    *v = (uint16_t)(q->mem[pa & 0777776] | q->mem[(pa & 0777776) + 1] << 8);
+    *v = (uint16_t)(q->mem[pa & q->amask] | q->mem[(pa & q->amask) + 1] << 8);
     return 0;
 }
 
@@ -293,12 +294,13 @@ int cc_cache_peek(const cc_cache_t *k, const cc_sqi_t *q, uint32_t pa, uint16_t 
 enum { S_WAIT, S_RST, S_GAP1, S_EQIO, S_GAP2, S_IDLE, S_HDR, S_DUMMY, S_DATA, S_END, S_GAP,
        S_WRSR, S_GAP3 };
 
-void cc_sqi_init(cc_sqi_t *q, int half, int init_cyc)
+void cc_sqi_init(cc_sqi_t *q, int half, int init_cyc, uint32_t bytes)
 {
     memset(q, 0, sizeof *q);
     q->half = half;
     q->init_cyc = init_cyc;
-    q->mem = calloc(256 * 1024, 1);
+    q->mem = calloc(bytes, 1);
+    q->amask = (bytes - 1) & ~1u;
     cc_sqi_reset(q);
 }
 
@@ -375,7 +377,7 @@ void cc_sqi_clock(cc_sqi_t *q, int start, int we, uint32_t addr, uint16_t wdata)
     case S_IDLE:
         if (start) {
             q->wr = we;
-            q->addr = addr & 0777776;
+            q->addr = addr & q->amask;
             q->word = 0;
             q->cs_n = 0;
             q->st = S_HDR;
@@ -410,14 +412,14 @@ void cc_sqi_clock(cc_sqi_t *q, int start, int we, uint32_t addr, uint16_t wdata)
     case S_DATA:
         if (q->wr) {
             if (launch && q->nib == 0) {        /* takes the word */
-                uint32_t a = (q->addr + 2u * q->word) & 0777776;
+                uint32_t a = (q->addr + 2u * q->word) & q->amask;
                 q->mem[a] = (uint8_t)wdata;
                 q->mem[a + 1] = (uint8_t)(wdata >> 8);
                 q->word++;
                 wnext = 1;
             }
         } else if (rise && q->nib == 3) {       /* the last nibble of a word */
-            uint32_t a = (q->addr + 2u * q->word) & 0777776;
+            uint32_t a = (q->addr + 2u * q->word) & q->amask;
             q->rdata = (uint16_t)(q->mem[a] | q->mem[a + 1] << 8);
             q->word++;
             rvalid = 1;

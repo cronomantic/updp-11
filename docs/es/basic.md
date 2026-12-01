@@ -79,10 +79,11 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `SOUND f, v [, d]` | nota de f Hz (48 o más; 0 calla) a volumen v (0–15); con d, dura d sesentavos de segundo |
 | `BEEP` | pitido |
 | `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
-| `BANK n`, `BANK` | PEEK, POKE, DEEK y DOKE van a la memoria física n × 64 KB + dirección (n 0–3; 0–63 en la Tang Nano 9K, §6); BANK solo vuelve a la vista normal |
+| `BANK n`, `BANK` | PEEK, POKE, DEEK y DOKE van a la memoria física n × 64 KB + dirección (n 0–3; 0–127 en la Tang Nano 9K, §6); BANK solo vuelve a la vista normal |
 | `SYS a` | llama en código máquina a la dirección a (vuelve con `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | distribución del teclado |
 | `SAVE "nombre"`, `LOAD "nombre"`, `DIR`, `KILL "nombre"` | programas en la flash, en la microSD o en el disco RAM (§7) |
+| `SERVE` | la microSD para el PC, por la línea serie, hasta Esc (§7) |
 
 **PLAY** recibe una cadena de música como en GW-BASIC. Las notas pasan a una cola en el
 momento (un fallo da `?ILLEGAL QUANTITY` en la línea del PLAY) y las toca la interrupción
@@ -153,8 +154,8 @@ primeros (sus 8 KB últimos, el marco 7, no son la pantalla sino el principio de
 el banco 3 acaba con la página de E/S; `BANK` solo vuelve a la vista normal. BANK dura hasta
 que se cambia (también tras un error). El firmware llega a esa memoria poniendo un marco en la
 página 5 (`120000`–`137777`) un momento, con los registros de mapeo ([soc.md](soc.md) §4.2).
-En la Tang Nano 9K ([tang9k.md](tang9k.md)) la memoria extra son 4032 KB (físicas
-`160000`–`17757777`) y los bancos van de 0 a 63; lo demás es igual.
+En la Tang Nano 9K ([tang9k.md](tang9k.md)) la memoria extra son 8128 KB (físicas
+`160000`–`37757777`, los dos dados de PSRAM) y los bancos van de 0 a 127; lo demás es igual.
 
 **Matrices grandes.** `DIM BANK A(300,300)` pone los elementos de la matriz en la memoria
 extra, hasta los 192 KB enteros menos lo que ocupe el disco RAM: los 90.601 enteros del
@@ -248,6 +249,40 @@ python tools/sdcard.py \\.\PhysicalDrive2 del JUEGO
 python tools/sdcard.py \\.\PhysicalDrive2 format --yes      todos los huecos libres (la tarjeta pasa a ser nuestra)
 python tools/sdcard.py create tarjeta.img                   una imagen nueva de tarjeta (32 MB)
 ```
+
+**La tarjeta en la placa, con `SERVE`.** `SERVE` convierte el BASIC en un servidor de la
+tarjeta para el PC, por la línea serie (el UART de la consola, el cable USB: 115200 bits/s),
+así que la tarjeta no tiene que salir de la placa; dice `SD SERVER (ESC ENDS)` y espera, y Esc
+(o el PC) lo termina. En el PC, el destino `serial:PUERTO` de `sdcard.py` (necesita
+pyserial), con las mismas órdenes, y `quit` para terminar SERVE desde allí:
+
+```
+python tools/sdcard.py serial:COM5 dir              (Linux: serial:/dev/ttyUSB1)
+python tools/sdcard.py serial:COM5 put juego.bas
+python tools/sdcard.py serial:COM5 get JUEGO juego.bas
+python tools/sdcard.py serial:COM5 quit
+```
+
+Va bloque a bloque (512 bytes, unos 45 ms cada uno): un hueco de 64 KB tarda unos 6 s, y
+`dir` lee las 128 cabeceras, otros 6 s. El protocolo, para otro programa: el PC envía un
+paquete (la orden, el número de bloque, 16 bits, primero el byte bajo, 512 bytes de datos en
+una escritura, y un CRC) y la placa responde (un estado, los datos, un CRC):
+
+| Orden | Paquete | Respuesta |
+|---|---|---|
+| `I` (`49`) información | `I`, 0, 0, CRC | estado, `uP` y la versión (1), CRC; inicializa la tarjeta |
+| `R` (`52`) leer | `R`, bloque, CRC | estado, los 512 bytes, CRC |
+| `W` (`57`) escribir | `W`, bloque, los 512 bytes, CRC | estado, CRC |
+| `Q` (`51`) salir | `Q`, 0, 0, CRC | estado, CRC; SERVE termina |
+
+El CRC es CRC-16/XMODEM (polinomio `1021`, inicial 0) de todos los bytes anteriores, primero el
+byte bajo. Estado: 0 hecho, 1 el paquete llegó dañado (no se hace nada: hay que repetirlo), 2
+la tarjeta no responde, 3 orden desconocida; los datos solo vienen con el estado 0. Un paquete
+con más de un cuarto de segundo entre dos de sus bytes se descarta, así que tras un fallo el
+PC espera eso y lo vuelve a enviar. Los bloques son los de la tarjeta, desde 0 (se llega a los
+primeros 32 MB): los huecos de §7 son de 128 bloques. Los bytes que llegan cuando SERVE no
+está en marcha se ignoran. El depurador hardware comparte la línea, pero solo despierta con un
+BREAK y su firma ([soc.md](soc.md) §7), que estos paquetes nunca envían.
 
 Solo abre un disco que el sistema da por extraíble (y que no es el de arranque ni el del
 sistema), y no escribe nada en una tarjeta que no parezca nuestra (un programa en algún

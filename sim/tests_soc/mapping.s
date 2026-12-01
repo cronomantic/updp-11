@@ -1,18 +1,19 @@
 ; mapping.s - Test of the mapping registers (updp11_map)
 ;
 ; Goes in the ROM of the test SoCs sim/socs/mapping.toml (test "mapping": 18
-; bits, the serial SRAM) and sim/socs/mapping22.toml (test "mapping22": 22
-; bits, the PSRAM) and uses their generated map (updp11_soc.mac: MAP_IO, the
-; I/O frame, and MAP_NFR, the RAM frames). Writes "ok" or "bad N" (N = test)
-; on the console and HALTs.
+; bits, the serial SRAM), sim/socs/mapping22.toml (test "mapping22": 22 bits,
+; the PSRAM) and sim/socs/mapping23.toml (test "mapping23": 23 bits with MAPX,
+; the two PSRAM dies) and uses their generated map (updp11_soc.mac: MAP_IO, the
+; I/O frame, MAP_NFR, the RAM frames, and with 23 bits MAPX and MAP_XIO).
+; Writes "ok" or "bad N" (N = test) on the console and HALTs.
 ;
 ;   1  KISAR: written and read back; bits 6-0 read as 0, and every frame bit
-;      is kept (all ones: the I/O frame)
+;      is kept (all ones: the I/O frame); MAPX: bits 7-0 kept, 15-8 read as 0
 ;   2  SR0: bit 0 is written and read back
 ;   3  identity mapping (page 7 to the I/O page): RAM stays the same
 ;   4  page 1 walks frames 7 to MAP_NFR - 1 (from 56 KB to the I/O page: 248
-;      KB with 18 bits, 4088 KB with 22): each one keeps its own data; frame
-;      1 is not touched
+;      KB with 18 bits, 4088 KB with 22, 8184 KB with 23): each one keeps its
+;      own data; frame 1 is not touched
 ;   5  two pages on the same frame see the same data
 ;   6  without mapping, page 1 goes back to frame 1
 ;   7  RESET turns mapping off
@@ -57,6 +58,16 @@ k1:     mov r1, (r0)+
         cmp @#KISAR7, #MAP_IO
         beq .+6
         jmp fail
+        .if df MAPX
+        mov #177777, @#MAPX
+        cmp @#MAPX, #377
+        beq .+6
+        jmp fail
+        mov #MAP_XIO, @#MAPX            ; page 7 on the I/O page
+        cmp @#MAPX, #MAP_XIO
+        beq .+6
+        jmp fail
+        .endc
 
 ; ---- 2 SR0
         inc r5
@@ -82,9 +93,7 @@ k1:     mov r1, (r0)+
 ; ---- 4 frames 7 to MAP_NFR - 1 through page 1
         inc r5
         mov #7, r1                      ; frame
-m1:     mov r1, r2
-        ash #7, r2                      ; KISAR = frame * 200
-        mov r2, @#KISAR1
+m1:     jsr pc, kis1
         mov r1, r3
         mul #3, r3                      ; odd register: the low part
         inc r3                          ; frame * 3 + 1
@@ -94,9 +103,7 @@ m1:     mov r1, r2
         cmp r1, #MAP_NFR
         blo m1
         mov #7, r1
-m2:     mov r1, r2
-        ash #7, r2
-        mov r2, @#KISAR1
+m2:     jsr pc, kis1
         mov r1, r3
         mul #3, r3
         inc r3
@@ -109,7 +116,8 @@ m2:     mov r1, r2
         inc r1
         cmp r1, #MAP_NFR
         blo m2
-        mov #200, @#KISAR1              ; identity
+        mov #1, r1                      ; identity
+        jsr pc, kis1
         cmp @#20000, #MARK
         beq .+6
         jmp fail
@@ -161,6 +169,19 @@ fail:   mov #msgbad, r1
         jsr pc, putc
         mov r5, r0
         halt
+
+; Page 1 on frame R1 (KISAR1 = frame x 200; with MAPX, its bit 9 in MAPX bit 1)
+kis1:   mov r1, r2
+        ash #7, r2
+        mov r2, @#KISAR1
+        .if df MAPX
+        mov #MAP_XIO, r2
+        bit #1000, r1
+        beq 1$
+        bis #2, r2
+1$:     mov r2, @#MAPX
+        .endc
+        rts pc
 
 putc:   tstb @#XCSR
         bpl putc

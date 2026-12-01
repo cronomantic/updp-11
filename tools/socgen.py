@@ -433,6 +433,7 @@ TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound)
 # Mapping registers (updp11_map), at the KT11 addresses
 MAP_PAR = 0o172340              # KISAR0-7
 MAP_SR0 = 0o177572              # SR0
+MAP_X   = 0o172360              # MAPX (23 bits, not DEC): where KDSAR0 would be
 
 
 def high(paw):
@@ -481,13 +482,16 @@ class Soc:
         self.ext = "serial SRAM" if self.sram_type == "sqi" else "PSRAM"
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
-        # Mapping registers (updp11_map): 18-bit physical addresses (256 KB), or 22
-        # (4 MB, as on the 22-bit PDP-11s)
+        # Mapping registers (updp11_map): 18-bit physical addresses (256 KB), 22
+        # (4 MB, as on the 22-bit PDP-11s) or 23 (8 MB, with MAPX: the two dies of
+        # the GW1NR-9's PSRAM)
         self.mapping = m.get("mapping", False)
         pb = m.get("phys_bits", 18)
-        if pb not in (18, 22) or (pb != 18 and not self.mapping):
-            raise SocError("[memory]: phys_bits = 18 or 22, and only with mapping")
+        if pb not in (18, 22, 23) or (pb != 18 and not self.mapping):
+            raise SocError("[memory]: phys_bits = 18, 22 or 23, and only with mapping")
         self.paw = pb if self.mapping else 16
+        self.mapx = self.paw == 23
+        self.dies = 2 if self.paw == 23 else 1      # PSRAM dies (4 MB each)
         # The I/O page: the last 8 KB of the physical space
         self.io_base = ((1 << self.paw) - 1) & ~0o17777
         # End of RAM with SRAM, in physical addresses: with mapping, the whole SRAM
@@ -499,8 +503,8 @@ class Soc:
             raise SocError("sram_top goes past the I/O page")
         if self.mapping and self.sram_top != self.io_base:
             raise SocError(f"with mapping, the SRAM always reaches the I/O page ({self.io_base:o})")
-        if self.paw == 22 and self.sram_type == "sqi":
-            raise SocError("22-bit mapping needs a larger RAM than the 23AA02M (sram_type = \"psram\")")
+        if self.paw >= 22 and self.sram_type == "sqi":
+            raise SocError(f"{self.paw}-bit mapping needs a larger RAM than the 23AA02M (sram_type = \"psram\")")
 
         r = self.sec("rom", {"base", "kb", "file"})
         self.rom_base = r.get("base", 0o174000)
@@ -632,6 +636,8 @@ class Soc:
         wins = [(self.rom_base, self.rom_kb * 1024, "ROM"), (0o177776, 2, "PSW")]
         if self.mapping:
             wins += [(MAP_PAR, 16, "KISAR"), (MAP_SR0, 2, "SR0")]
+        if self.mapx:
+            wins.append((MAP_X, 2, "MAPX"))
         # In the 16-bit space (with mapping off)
         ram_end = min(self.sram_top, 0o160000) if self.sram else self.ram_kb * 1024
         wins.append((0, ram_end, "RAM"))
@@ -701,6 +707,8 @@ class Soc:
         if self.mapping:
             rows.append((MAP_PAR, MAP_PAR + 15, "mapping registers KISAR0-7"))
             rows.append((MAP_SR0, MAP_SR0 + 1, "SR0: enable mapping"))
+        if self.mapx:
+            rows.append((MAP_X, MAP_X + 1, "MAPX: physical bit 22 of each page"))
         for d in [self.con] + self.devs:
             v = ", ".join(f"vector {o6(i[2])[3:]} ({i[2]:02X})" for i in d.irqs)
             pr = sorted({i[3] for i in d.irqs})
@@ -740,7 +748,7 @@ SQI_CTRL = """        updp11_sqi #(.HALF(SQI_HALF), .INIT_CYC(SQI_INIT), .WORDS(
             .sio_i(sram_sio_i)
         );"""
 SQI_IDLE = """        assign sram_cs_n = 1'b1, sram_sck = 1'b0, sram_sio_o = 4'b1111, sram_sio_oe = 4'b0000;"""
-PSRAM_CTRL = """        updp11_psram #(.AW(@QAW@), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
+PSRAM_CTRL = """        updp11_psram #(.AW(@QAW@), .DIES(@DIES@), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
             .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
             .rdata(q_rdata), .rvalid(q_rvalid), .cal_info(psram_cal),
@@ -749,9 +757,9 @@ PSRAM_CTRL = """        updp11_psram #(.AW(@QAW@), .INIT_CYC(PSRAM_INIT), .WORDS
             .q_r(psram_q_r), .q_f(psram_q_f), .rwds_r(psram_rwds_r), .rwds_f(psram_rwds_f),
             .dly_set(psram_dly_set), .dly_up(psram_dly_up), .dly_tick(psram_dly_tick)
         );"""
-PSRAM_IDLE = """        assign psram_reset_n = 1'b0, psram_ck_en = 1'b0, psram_cs_n = 1'b1, psram_dq_a = 8'd0,
-               psram_dq_b = 8'd0, psram_dq_oe = 1'b0, psram_rwds_oe = 1'b0, psram_dly_set = 1'b1,
-               psram_dly_up = 1'b0, psram_dly_tick = 1'b0, psram_cal = 14'd0;"""
+PSRAM_IDLE = """        assign psram_reset_n = 1'b0, psram_ck_en = 0, psram_cs_n = ~0, psram_dq_a = 8'd0,
+               psram_dq_b = 8'd0, psram_dq_oe = 0, psram_rwds_oe = 0, psram_dly_set = ~0,
+               psram_dly_up = 1'b0, psram_dly_tick = 0, psram_cal = 0;"""
 
 
 def gen_verilog(s):
@@ -763,8 +771,10 @@ def gen_verilog(s):
         first[id(d)] = len(slaves)
         slaves.append((d.up, d))
         slaves += [(d.up + suf, (b, w)) for suf, b, w, _ in d.extra()]
-    if s.mapping:                         # mapping registers: the last two
+    if s.mapping:                         # mapping registers: the last two (three with MAPX)
         slaves += [("KISAR", None), ("SR0", None)]
+        if s.mapx:
+            slaves.append(("MAPX", None))
     ns = len(slaves)
     has_lclk = any(isinstance(d, KW11L) for d in devs)
     has_swr = any(isinstance(d, SWR) for d in devs)
@@ -832,16 +842,23 @@ def gen_verilog(s):
                   ("output wire [3:0] sram_sio_o", ""), ("output wire [3:0] sram_sio_oe", ""),
                   ("input  wire [3:0] sram_sio_i", "")]
     else:
-        ports += [("// HyperBus PSRAM (to updp11_psram_phy, on psram_clk)", None),
+        nd = s.dies
+
+        def w(n):                       # a width per die
+            return f"[{n * nd - 1}:0]".ljust(7) if n * nd > 1 else " " * 7
+        ports += [(f"// HyperBus PSRAM (to updp11_psram_phy, on psram_clk)"
+                   + (f": {nd} dies, one bit (or byte) each" if nd > 1 else ""), None),
                   ("input  wire        psram_clk", "63 MHz"),
-                  ("output wire        psram_reset_n", ""), ("output wire        psram_ck_en", ""),
-                  ("output wire        psram_cs_n", ""), ("output wire [7:0]  psram_dq_a", ""),
-                  ("output wire [7:0]  psram_dq_b", ""), ("output wire        psram_dq_oe", ""),
-                  ("output wire        psram_rwds_oe", ""), ("input  wire [7:0]  psram_q_r", ""),
-                  ("input  wire [7:0]  psram_q_f", ""), ("input  wire        psram_rwds_r", ""),
-                  ("input  wire        psram_rwds_f", ""), ("output wire        psram_dly_set", ""),
-                  ("output wire        psram_dly_up", ""), ("output wire        psram_dly_tick", ""),
-                  ("output wire [13:0] psram_cal", "calibration: {good, phase, delay, latency}")]
+                  ("output wire        psram_reset_n", ""),
+                  (f"output wire {w(1)}psram_ck_en", ""), (f"output wire {w(1)}psram_cs_n", ""),
+                  ("output wire [7:0]  psram_dq_a", ""), ("output wire [7:0]  psram_dq_b", ""),
+                  (f"output wire {w(1)}psram_dq_oe", ""), (f"output wire {w(1)}psram_rwds_oe", ""),
+                  (f"input  wire {w(8)}psram_q_r", ""), (f"input  wire {w(8)}psram_q_f", ""),
+                  (f"input  wire {w(1)}psram_rwds_r", ""), (f"input  wire {w(1)}psram_rwds_f", ""),
+                  (f"output wire {w(1)}psram_dly_set", ""), ("output wire        psram_dly_up", ""),
+                  (f"output wire {w(1)}psram_dly_tick", ""),
+                  (f"output wire {w(14)}psram_cal",
+                   "calibration: {good, phase, delay, latency}" + (" per die" if nd > 1 else ""))]
     for d in devs:
         if d.ports():
             ports += [None, (f"// {d.descr} '{d.name}'", None)] + [(x, "") for x in d.ports()]
@@ -874,6 +891,8 @@ def gen_verilog(s):
     if s.mapping:
         lp("KISAR", phys(MAP_PAR, P), physmask(0o177760, P), "mapping registers, 16 bytes")
         lp("SR0", phys(MAP_SR0, P), physmask(0o177776, P), "mapping enable, 2 bytes")
+    if s.mapx:
+        lp("MAPX", phys(MAP_X, P), physmask(0o177776, P), "physical bit 22 of each page, 2 bytes")
     a("\n    // System reset: external or RESET instruction (Unibus INIT)\n"
       "    wire init = rst | bus_init;\n\n")
 
@@ -1109,9 +1128,12 @@ def gen_verilog(s):
         a(d.instance(first[id(d)]))
         a("\n")
 
-    # Mapping registers: the last two slaves
+    # Mapping registers: the last two slaves (three with MAPX)
     if s.mapping:
-        k = ns - 2
+        k = ns - (3 if s.mapx else 2)
+        x = k + 2
+        mx = (f".mapx_stb(s_stb[{x}]), .mapx_dat_o(s_rdat[{x}*16 +: 16]), .mapx_ack(s_ack[{x}])"
+              if s.mapx else ".mapx_stb(1'b0), .mapx_dat_o(), .mapx_ack()")
         a(f"""    // --------------------------------------------------- Mapping registers
     updp11_map #(.PAW({P})) map (
         .clk(clk), .rst(rst), .init(init),
@@ -1119,11 +1141,14 @@ def gen_verilog(s):
         .cyc_i(s_cyc), .par_stb(s_stb[{k}]), .sr0_stb(s_stb[{k + 1}]), .we_i(s_we),
         .adr_i(s_adr[3:1]), .sel_i(s_sel), .dat_i(s_wdat),
         .par_dat_o(s_rdat[{k}*16 +: 16]), .par_ack(s_ack[{k}]),
-        .sr0_dat_o(s_rdat[{k + 1}*16 +: 16]), .sr0_ack(s_ack[{k + 1}])
+        .sr0_dat_o(s_rdat[{k + 1}*16 +: 16]), .sr0_ack(s_ack[{k + 1}]),
+        {mx}
     );
     assign s_err[{k}] = 1'b0, s_err[{k + 1}] = 1'b0, s_stall[{k}] = 1'b0, s_stall[{k + 1}] = 1'b0;
-
 """)
+        if s.mapx:
+            a(f"    assign s_err[{x}] = 1'b0, s_stall[{x}] = 1'b0;\n")
+        a("\n")
 
     # Interrupts
     irqs = [i for d in [s.con] + devs for i in d.irqs]
@@ -1139,6 +1164,7 @@ def gen_verilog(s):
     a("        .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack)\n")
     a("    );\n\nendmodule\n")
     return "".join(L).replace("@PAW1@", str(P - 1)).replace("@PAW@", str(P)).replace(
+        "@DIES@", str(s.dies)).replace(
         "@QAW1@", str(max(P, 18) - 1)).replace("@QAW@", str(max(P, 18)))
 
 
@@ -1158,18 +1184,23 @@ def symbols(s):
             seen.add(d.kind)
             groups.append((f"Bits and values: {d.descr}", list(d.bits), "bit"))
     if s.mapping:
-        fb = "15-7" if s.paw == 22 else "11-7"
+        fb = "15-7" if s.paw >= 22 else "11-7"
         rows = [(f"KISAR{n}", MAP_PAR + 2 * n,
                  f"page {n} ({n * 0o20000:06o}): 8 KB frame in bits {fb}")
                 for n in range(8)]
         rows.append(("SR0", MAP_SR0, "bit 0: enable mapping"))
-        groups.append((f"mapping registers at {oh(MAP_PAR)} and {oh(MAP_SR0)}", rows, "reg"))
-        groups.append(("Mapping bits and values",
-                       [("MAP_EN", 1, "SR0: mapping enabled"),
-                        ("MAP_IO", s.io_base >> 6, f"KISAR of the I/O page ({s.io_base:o})"),
-                        ("MAP_NFR", s.sram_top >> 13,
-                         f"RAM frames: 0 to {(s.sram_top >> 13) - 1} ({s.sram_top // 1024} KB)")],
-                       "bit"))
+        if s.mapx:
+            rows.append(("MAPX", MAP_X, "bit n: physical address bit 22 of page n"))
+        groups.append((f"mapping registers at {oh(MAP_PAR)} and {oh(MAP_SR0)}"
+                       + (f", {oh(MAP_X)}" if s.mapx else ""), rows, "reg"))
+        bits = [("MAP_EN", 1, "SR0: mapping enabled"),
+                ("MAP_IO", (s.io_base >> 6) & 0o177777, f"KISAR of the I/O page ({s.io_base:o})"
+                 + (", with its MAPX bit" if s.mapx else "")),
+                ("MAP_NFR", s.sram_top >> 13,
+                 f"RAM frames: 0 to {(s.sram_top >> 13) - 1} ({s.sram_top // 1024} KB)")]
+        if s.mapx:
+            bits.append(("MAP_XIO", 0o200, "MAPX: page 7 in the I/O page, pages 0-6 below 4 MB"))
+        groups.append(("Mapping bits and values", bits, "bit"))
     if s.flash:
         groups.append(("Flash on CS1 of the SPI (address bits 23-16: 64 KB units)",
                        [("FLASH_FW", s.fl_fw >> 16, f"the firmware (0x{s.fl_fw:06X})"),
@@ -1289,7 +1320,8 @@ def gen_emu(s):
         fl = f" address=0x{s.fl_fw:06X} flash_size=0x{s.fl_size:06X}" if s.flash else ""
         L.append(f"firmware fw source={s.emu_fw} include={inc}{fl}\n")
     if s.mapping:
-        L.append(f"map map par={o(MAP_PAR)} sr0={o(MAP_SR0)}\n")
+        L.append(f"map map par={o(MAP_PAR)} sr0={o(MAP_SR0)}"
+                 + (f" mapx={o(MAP_X)}" if s.mapx else "") + "\n")
     c = s.con
     L.append(f"dl11 {c.name} base={o(c.base)} vector={o(c.irqs[0][2])} priority={c.irqs[0][3]} "
              f"irq=0 tx_vector={o(c.irqs[1][2])} tx_irq=1 baud={s.baud} debugger={int(s.dbg)}\n")

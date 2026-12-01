@@ -41,11 +41,11 @@ module tb_firmware;
     reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later
     initial #3.3 forever #7.937 clkp = ~clkp;
     always @(clkp) clkp90 <= #3.968 clkp;
-    wire       p_reset_n, p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f;
-    wire       p_dly_set, p_dly_up, p_dly_tick;
-    wire [7:0] p_dq_a, p_dq_b, p_q_r, p_q_f, dq;
-    wire [13:0] p_cal;
-    wire       ck, ck_n, pcs_n, rwds;
+    wire       p_reset_n, p_dly_up;
+    wire [1:0] p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f, p_dly_set, p_dly_tick;
+    wire [7:0] p_dq_a, p_dq_b;
+    wire [15:0] p_q_r, p_q_f;
+    wire [27:0] p_cal;
 
     updp11_soc_tang9k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
                         .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
@@ -64,16 +64,24 @@ module tb_firmware;
         .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(), .sound_wave(), .sound_vol()
     );
 
-    updp11_psram_phy phy (
-        .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en), .cs_n(p_cs_n), .dq_a(p_dq_a), .dq_b(p_dq_b),
-        .dq_oe(p_dq_oe), .rwds_a(1'b0), .rwds_b(1'b0), .rwds_oe(p_rwds_oe), .q_r(p_q_r),
-        .q_f(p_q_f), .rwds_r(p_rwds_r), .rwds_f(p_rwds_f), .dly_set(p_dly_set),
-        .dly_up(p_dly_up), .dly_tick(p_dly_tick),
-        .psram_ck(ck), .psram_ck_n(ck_n), .psram_cs_n(pcs_n), .psram_dq(dq), .psram_rwds(rwds)
-    );
-    hyperram_w955 #(.AW(21)) psram (                 // the whole die: 4 MB
-        .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(p_reset_n), .dq(dq), .rwds(rwds)
-    );
+    // One PHY and one W955D8MBYA model (4 MB) per die
+    genvar g;
+    generate for (g = 0; g < 2; g = g + 1) begin : die
+        wire       ck, ck_n, pcs_n, rwds;
+        wire [7:0] dq;
+        updp11_psram_phy phy (
+            .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en[g]), .cs_n(p_cs_n[g]), .dq_a(p_dq_a),
+            .dq_b(p_dq_b), .dq_oe(p_dq_oe[g]), .rwds_a(1'b0), .rwds_b(1'b0),
+            .rwds_oe(p_rwds_oe[g]), .q_r(p_q_r[8*g +: 8]), .q_f(p_q_f[8*g +: 8]),
+            .rwds_r(p_rwds_r[g]), .rwds_f(p_rwds_f[g]), .dly_set(p_dly_set[g]),
+            .dly_up(p_dly_up), .dly_tick(p_dly_tick[g]),
+            .psram_ck(ck), .psram_ck_n(ck_n), .psram_cs_n(pcs_n), .psram_dq(dq),
+            .psram_rwds(rwds)
+        );
+        hyperram_w955 #(.AW(21)) psram (
+            .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(p_reset_n), .dq(dq), .rwds(rwds)
+        );
+    end endgenerate
 `else
     updp11_soc_xyloni #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
                         .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
@@ -165,7 +173,8 @@ module tb_firmware;
         $display("keys: %0d bytes; halted=%0d PC=%o", n, halted, soc.cpu.core.w_pc);
         if (fl.errors != 0) $display("FAIL: %0d errors in the flash model", fl.errors);
 `ifdef TANG9K
-        if (psram.errors != 0) $display("FAIL: %0d errors in the PSRAM model", psram.errors);
+        if (die[0].psram.errors + die[1].psram.errors != 0)
+            $display("FAIL: %0d errors in the PSRAM models", die[0].psram.errors + die[1].psram.errors);
 `endif
         $finish;
     end

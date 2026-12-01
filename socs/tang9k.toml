@@ -1,5 +1,5 @@
 # tang9k.toml - Tang Nano 9K SoC: the Xyloni micro (socs/xyloni.toml), with the
-# RAM in the HyperBus PSRAM of the GW1NR-9 and the picture and the sound over
+# RAM in the HyperBus PSRAM of the GW1NR-9 (both dies) and the picture and the sound over
 # HDMI (docs/socgen.md)
 #
 #   python tools/socgen.py socs/tang9k.toml
@@ -27,11 +27,11 @@ eis      = true
 reset_pc = 0o174000
 
 [memory]
-sram      = true                # the first PSRAM die of the GW1NR-9 (4 MB)
+sram      = true                # the two PSRAM dies of the GW1NR-9 (8 MB)
 sram_type = "psram"
-cache_kb  = 8                   # the block RAM is plentiful here (26 blocks of 2 KB)
+cache_kb  = 32                  # the block RAM is plentiful here (26 blocks of 2 KB)
 mapping   = true                # mapping registers...
-phys_bits = 22                  # ...with 22-bit physical addresses: the whole die (4088 KB of RAM)
+phys_bits = 23                  # ...with 23-bit physical addresses (MAPX): both dies (8184 KB of RAM)
 
 [rom]
 base    = 0o174000

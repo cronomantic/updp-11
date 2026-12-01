@@ -4,10 +4,11 @@
 // See docs/socgen.md and docs/soc.md. Map:
 //
 //   000000-017777 (0000-1FFF)  RAM, 8 KB of block RAM (HAS_SRAM = 0)
-//   000000-157777 (0000-DFFF)  RAM in the PSRAM, with cache (HAS_SRAM = 1): 4088 KB physical, 56 KB at a time through the mapping registers
+//   000000-157777 (0000-DFFF)  RAM in the PSRAM, with cache (HAS_SRAM = 1): 8184 KB physical, 56 KB at a time through the mapping registers
 //   174000-175777 (F800-FBFF)  ROM (monitor), 1 KB
 //   172340-172357 (F4E0-F4EF)  mapping registers KISAR0-7
 //   177572        (FF7A)       SR0: enable mapping
+//   172360        (F4F0)       MAPX: physical bit 22 of each page
 //   177560-177567 (FF70-FF77)  DL11 console 'con'  vector 060 (30), vector 064 (34), BR4
 //   177546        (FF66)       KW11-L line clock 'lclk'  vector 100 (40), BR6
 //   177570        (FF78)       console switches / display 'swr'
@@ -37,7 +38,7 @@ module updp11_soc_tang9k #(
     parameter ROM_LO   = "monitor_lo.hex",
     parameter ROM_HI   = "monitor_hi.hex",
     parameter HAS_SRAM = 1,               // 1: RAM in the PSRAM, with cache
-    parameter CACHE_KB = 8,               // cache size: 1, 2, 4, 8, 16 or 32 KB
+    parameter CACHE_KB = 32,              // cache size: 1, 2, 4, 8, 16 or 32 KB
     parameter PSRAM_INIT = 10000          // initial PSRAM wait, psram_clk cycles (159 us at 63 MHz)
 ) (
     input  wire       clk,
@@ -49,23 +50,23 @@ module updp11_soc_tang9k #(
     output wire       bus_init,
     output wire       dbg_active,         // the UART is in debug mode
 
-    // HyperBus PSRAM (to updp11_psram_phy, on psram_clk)
+    // HyperBus PSRAM (to updp11_psram_phy, on psram_clk): 2 dies, one bit (or byte) each
     input  wire        psram_clk,         // 63 MHz
     output wire        psram_reset_n,
-    output wire        psram_ck_en,
-    output wire        psram_cs_n,
+    output wire [1:0]  psram_ck_en,
+    output wire [1:0]  psram_cs_n,
     output wire [7:0]  psram_dq_a,
     output wire [7:0]  psram_dq_b,
-    output wire        psram_dq_oe,
-    output wire        psram_rwds_oe,
-    input  wire [7:0]  psram_q_r,
-    input  wire [7:0]  psram_q_f,
-    input  wire        psram_rwds_r,
-    input  wire        psram_rwds_f,
-    output wire        psram_dly_set,
+    output wire [1:0]  psram_dq_oe,
+    output wire [1:0]  psram_rwds_oe,
+    input  wire [15:0] psram_q_r,
+    input  wire [15:0] psram_q_f,
+    input  wire [1:0]  psram_rwds_r,
+    input  wire [1:0]  psram_rwds_f,
+    output wire [1:0]  psram_dly_set,
     output wire        psram_dly_up,
-    output wire        psram_dly_tick,
-    output wire [13:0] psram_cal,         // calibration: {good, phase, delay, latency}
+    output wire [1:0]  psram_dly_tick,
+    output wire [27:0] psram_cal,         // calibration: {good, phase, delay, latency} per die
 
     // GPIO 'gpio0'
     input  wire [4:0] gpio0_i,
@@ -98,23 +99,24 @@ module updp11_soc_tang9k #(
     output wire [3:0] sound_vol
 );
 
-    // 22-bit physical addresses (mapping registers): the I/O page is
-    // at 17760000-17777777
-    localparam [21:0] RAM_BASE = 22'o00000000, RAM_MASK = 22'o17760000;   // 8 KB (without SRAM)
-    localparam [21:0] RAM_TOP  = 22'o17760000;   // end of RAM with SRAM
-    localparam [21:0] ROM_BASE = 22'o17774000, ROM_MASK = 22'o17776000;   // 1 KB
-    localparam [21:0] CON_BASE = 22'o17777560, CON_MASK = 22'o17777770;   // 8 bytes
-    localparam [21:0] LCLK_BASE = 22'o17777546, LCLK_MASK = 22'o17777776;   // 2 bytes
-    localparam [21:0] SWR_BASE = 22'o17777570, SWR_MASK = 22'o17777776;   // 2 bytes
-    localparam [21:0] GPIO0_BASE = 22'o17776000, GPIO0_MASK = 22'o17777770;   // 8 bytes
-    localparam [21:0] TIM0_BASE = 22'o17776010, TIM0_MASK = 22'o17777770;   // 8 bytes
-    localparam [21:0] SPI0_BASE = 22'o17776020, SPI0_MASK = 22'o17777770;   // 8 bytes
-    localparam [21:0] VGA_BASE = 22'o17776030, VGA_MASK = 22'o17777770;   // 8 bytes
-    localparam [21:0] VGA_SCREEN_BASE = 22'o17760000, VGA_SCREEN_MASK = 22'o17770000;   // 4096 bytes
-    localparam [21:0] KBD_BASE = 22'o17776040, KBD_MASK = 22'o17777770;   // 8 bytes
-    localparam [21:0] SOUND_BASE = 22'o17776050, SOUND_MASK = 22'o17777770;   // 8 bytes
-    localparam [21:0] KISAR_BASE = 22'o17772340, KISAR_MASK = 22'o17777760;   // mapping registers, 16 bytes
-    localparam [21:0] SR0_BASE = 22'o17777572, SR0_MASK = 22'o17777776;   // mapping enable, 2 bytes
+    // 23-bit physical addresses (mapping registers): the I/O page is
+    // at 37760000-37777777
+    localparam [22:0] RAM_BASE = 23'o00000000, RAM_MASK = 23'o37760000;   // 8 KB (without SRAM)
+    localparam [22:0] RAM_TOP  = 23'o37760000;   // end of RAM with SRAM
+    localparam [22:0] ROM_BASE = 23'o37774000, ROM_MASK = 23'o37776000;   // 1 KB
+    localparam [22:0] CON_BASE = 23'o37777560, CON_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] LCLK_BASE = 23'o37777546, LCLK_MASK = 23'o37777776;   // 2 bytes
+    localparam [22:0] SWR_BASE = 23'o37777570, SWR_MASK = 23'o37777776;   // 2 bytes
+    localparam [22:0] GPIO0_BASE = 23'o37776000, GPIO0_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] TIM0_BASE = 23'o37776010, TIM0_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] SPI0_BASE = 23'o37776020, SPI0_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] VGA_BASE = 23'o37776030, VGA_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] VGA_SCREEN_BASE = 23'o37760000, VGA_SCREEN_MASK = 23'o37770000;   // 4096 bytes
+    localparam [22:0] KBD_BASE = 23'o37776040, KBD_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] SOUND_BASE = 23'o37776050, SOUND_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] KISAR_BASE = 23'o37772340, KISAR_MASK = 23'o37777760;   // mapping registers, 16 bytes
+    localparam [22:0] SR0_BASE = 23'o37777572, SR0_MASK = 23'o37777776;   // mapping enable, 2 bytes
+    localparam [22:0] MAPX_BASE = 23'o37772360, MAPX_MASK = 23'o37777776;   // physical bit 22 of each page, 2 bytes
 
     // System reset: external or RESET instruction (Unibus INIT)
     wire init = rst | bus_init;
@@ -126,7 +128,7 @@ module updp11_soc_tang9k #(
     wire [1:0]  b_sel;
     wire [15:0] b_wdat, b_rdat;
     wire        c_cyc, c_stb, c_we, c_ack, c_err, c_stall;  // to the decoder
-    wire [21:1] c_adr;               // physical
+    wire [22:1] c_adr;               // physical
     wire [1:0]  c_sel;
     wire [15:0] c_wdat, c_rdat;
     // Debugging
@@ -173,20 +175,20 @@ module updp11_soc_tang9k #(
         .s_ack_i(b_ack), .s_err_i(b_err), .s_stall_i(b_stall)
     );
 
-    wire [21:1] p_adr;                      // physical, from the mapping registers (updp11_map)
+    wire [22:1] p_adr;                      // physical, from the mapping registers (updp11_map)
     wire        p_io;                       // ... and whether it is in the I/O page
 
     // ------------------------------------------------- PSRAM cache
     generate if (HAS_SRAM) begin : g_sram
         wire        q_ready, q_busy, q_start, q_we, q_wnext, q_rvalid;
-        wire [21:0] q_addr;
+        wire [22:0] q_addr;
         wire [15:0] q_wdata, q_rdata;
         wire        cm_cyc, cm_stb, cm_we;
-        wire [21:1] cm_adr;
+        wire [22:1] cm_adr;
         wire [1:0]  cm_sel;
         wire [15:0] cm_dat;
 
-        updp11_cache #(.PAW(22), .TOP(RAM_TOP), .KB(CACHE_KB)) cache (
+        updp11_cache #(.PAW(23), .TOP(RAM_TOP), .KB(CACHE_KB)) cache (
             .clk(clk), .rst(rst),
             .s_cyc_i(b_cyc), .s_stb_i(b_stb), .s_we_i(b_we), .s_adr_i(p_adr), .s_io_i(p_io),
             .s_sel_i(b_sel),
@@ -202,7 +204,7 @@ module updp11_soc_tang9k #(
         assign c_cyc = cm_cyc, c_stb = cm_stb, c_we = cm_we, c_adr = cm_adr,
                c_sel = cm_sel, c_wdat = cm_dat;
 
-        updp11_psram #(.AW(22), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
+        updp11_psram #(.AW(23), .DIES(2), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
             .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
             .rdata(q_rdata), .rvalid(q_rvalid), .cal_info(psram_cal),
@@ -215,26 +217,26 @@ module updp11_soc_tang9k #(
         assign c_cyc = b_cyc, c_stb = b_stb, c_we = b_we, c_adr = p_adr,
                c_sel = b_sel, c_wdat = b_wdat;
         assign b_rdat = c_rdat, b_ack = c_ack, b_err = c_err, b_stall = c_stall;
-        assign psram_reset_n = 1'b0, psram_ck_en = 1'b0, psram_cs_n = 1'b1, psram_dq_a = 8'd0,
-               psram_dq_b = 8'd0, psram_dq_oe = 1'b0, psram_rwds_oe = 1'b0, psram_dly_set = 1'b1,
-               psram_dly_up = 1'b0, psram_dly_tick = 1'b0, psram_cal = 14'd0;
+        assign psram_reset_n = 1'b0, psram_ck_en = 0, psram_cs_n = ~0, psram_dq_a = 8'd0,
+               psram_dq_b = 8'd0, psram_dq_oe = 0, psram_rwds_oe = 0, psram_dly_set = ~0,
+               psram_dly_up = 1'b0, psram_dly_tick = 0, psram_cal = 0;
     end endgenerate
 
     // ------------------------------------------------------------- Decoder
-    // Slaves: 0 RAM, 1 ROM, 2 CON, 3 LCLK, 4 SWR, 5 GPIO0, 6 TIM0, 7 SPI0, 8 VGA, 9 VGA_SCREEN, 10 KBD, 11 SOUND, 12 KISAR, 13 SR0
-    localparam NS = 14;
+    // Slaves: 0 RAM, 1 ROM, 2 CON, 3 LCLK, 4 SWR, 5 GPIO0, 6 TIM0, 7 SPI0, 8 VGA, 9 VGA_SCREEN, 10 KBD, 11 SOUND, 12 KISAR, 13 SR0, 14 MAPX
+    localparam NS = 15;
     wire          s_cyc, s_we;
     wire [NS-1:0] s_stb, s_ack, s_err, s_stall;
-    wire [21:1]   s_adr;
+    wire [22:1]   s_adr;
     wire [1:0]    s_sel;
     wire [15:0]   s_wdat;
     wire [NS*16-1:0] s_rdat;
 
     updp11_wb_dec #(
-        .N(NS), .PAW(22),
-        .BASES({SR0_BASE, KISAR_BASE, SOUND_BASE, KBD_BASE, VGA_SCREEN_BASE, VGA_BASE, SPI0_BASE, TIM0_BASE, GPIO0_BASE, SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
-        .MASKS({SR0_MASK, KISAR_MASK, SOUND_MASK, KBD_MASK, VGA_SCREEN_MASK, VGA_MASK, SPI0_MASK, TIM0_MASK, GPIO0_MASK, SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
-        .VAR_LAT(14'b00000000000000)         // all fixed latency: ack on the next cycle, no stall
+        .N(NS), .PAW(23),
+        .BASES({MAPX_BASE, SR0_BASE, KISAR_BASE, SOUND_BASE, KBD_BASE, VGA_SCREEN_BASE, VGA_BASE, SPI0_BASE, TIM0_BASE, GPIO0_BASE, SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
+        .MASKS({MAPX_MASK, SR0_MASK, KISAR_MASK, SOUND_MASK, KBD_MASK, VGA_SCREEN_MASK, VGA_MASK, SPI0_MASK, TIM0_MASK, GPIO0_MASK, SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
+        .VAR_LAT(15'b000000000000000)         // all fixed latency: ack on the next cycle, no stall
     ) dec (
         .clk(clk), .rst(rst),
         .m_cyc_i(c_cyc), .m_stb_i(c_stb), .m_we_i(c_we), .m_adr_i(c_adr), .m_sel_i(c_sel),
@@ -379,15 +381,17 @@ module updp11_soc_tang9k #(
     );
 
     // --------------------------------------------------- Mapping registers
-    updp11_map #(.PAW(22)) map (
+    updp11_map #(.PAW(23)) map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
         .cyc_i(s_cyc), .par_stb(s_stb[12]), .sr0_stb(s_stb[13]), .we_i(s_we),
         .adr_i(s_adr[3:1]), .sel_i(s_sel), .dat_i(s_wdat),
         .par_dat_o(s_rdat[12*16 +: 16]), .par_ack(s_ack[12]),
-        .sr0_dat_o(s_rdat[13*16 +: 16]), .sr0_ack(s_ack[13])
+        .sr0_dat_o(s_rdat[13*16 +: 16]), .sr0_ack(s_ack[13]),
+        .mapx_stb(s_stb[14]), .mapx_dat_o(s_rdat[14*16 +: 16]), .mapx_ack(s_ack[14])
     );
     assign s_err[12] = 1'b0, s_err[13] = 1'b0, s_stall[12] = 1'b0, s_stall[13] = 1'b0;
+    assign s_err[14] = 1'b0, s_stall[14] = 1'b0;
 
     // ---------------------------------------------------------- Interrupts
     // Sources: 0 con_rx_irq (060, BR4); 1 con_tx_irq (064, BR4); 2 lclk_irq (100, BR6); 3 gpio0_irq (300, BR4); 4 tim0_irq (304, BR6); 5 spi0_irq (310, BR4); 6 vga_irq (314, BR4); 7 kbd_irq (320, BR4)

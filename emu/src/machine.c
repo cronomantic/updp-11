@@ -163,19 +163,38 @@ static void ignore_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t
 static uint16_t par_rd(machine_t *m, device_t *d, uint32_t off)
 {
     (void)d;
-    return (uint16_t)(m->frame[off >> 1] << 7);
+    return (uint16_t)((m->frame[off >> 1] & 0777) << 7);
 }
 
-/* The frame: bits 11-7 of the KISAR with 18-bit addresses, 15-7 with 22 */
+/* The frame: bits 11-7 of the KISAR with 18-bit addresses, 15-7 with 22 or 23
+ * (with 23, its top bit is in MAPX and stays) */
 static void par_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
 {
     (void)d;
     uint16_t *f = &m->frame[off >> 1];
-    unsigned mask = (1u << (m->paw - 13)) - 1;
+    unsigned mask = (1u << (m->paw > 22 ? 9 : m->paw - 13)) - 1;
     if (sel & 1)
-        *f = (uint16_t)((*f & mask & ~1u) | ((v >> 7) & 1));
+        *f = (uint16_t)((*f & ~1u) | ((v >> 7) & 1));
     if (sel & 2)
-        *f = (uint16_t)((*f & 1) | ((v >> 7) & mask & ~1u));
+        *f = (uint16_t)((*f & ~(mask & ~1u)) | ((v >> 7) & mask & ~1u));
+}
+
+/* MAPX (23 bits): bit n is physical bit 22 of page n (frame bit 9) */
+static uint16_t mapx_rd(machine_t *m, device_t *d, uint32_t off)
+{
+    (void)d; (void)off;
+    uint16_t v = 0;
+    for (int n = 0; n < 8; n++)
+        v |= (uint16_t)(((m->frame[n] >> 9) & 1) << n);
+    return v;
+}
+
+static void mapx_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
+{
+    (void)d; (void)off;
+    if (sel & 1)
+        for (int n = 0; n < 8; n++)
+            m->frame[n] = (uint16_t)((m->frame[n] & 0777) | (((v >> n) & 1) << 9));
 }
 
 static uint16_t sr0_rd(machine_t *m, device_t *d, uint32_t off)
@@ -274,8 +293,8 @@ int machine_init(machine_t *m, const char *emu_path, const char *rom_path,
     m->clock_hz = cfg_num(soc, "clock_hz", 25000000);
     m->mapping = (int)cfg_num(mem, "mapping", 0);
     m->paw = m->mapping ? (int)cfg_num(mem, "phys_bits", 18) : 16;
-    if (m->paw != 16 && m->paw != 18 && m->paw != 22) {
-        snprintf(err, errlen, "%s: phys_bits = 18 or 22", emu_path);
+    if (m->paw != 16 && m->paw != 18 && m->paw != 22 && m->paw != 23) {
+        snprintf(err, errlen, "%s: phys_bits = 18, 22 or 23", emu_path);
         return -1;
     }
     m->io_base = m->mapping ? ((1u << m->paw) - 1) & ~017777u : IO16;
@@ -322,6 +341,13 @@ int machine_init(machine_t *m, const char *emu_path, const char *rom_path,
         d->wr = sr0_wr;
         if (add_window(m, d, (uint32_t)cfg_num(map, "sr0", 0177572), 2, err, errlen))
             return -1;
+        if (m->paw > 22) {
+            d = machine_add_dev(m, "mapx", "map", err, errlen);
+            d->rd = mapx_rd;
+            d->wr = mapx_wr;
+            if (add_window(m, d, (uint32_t)cfg_num(map, "mapx", 0172360), 2, err, errlen))
+                return -1;
+        }
     }
 
     /* Devices, in the order of the file */

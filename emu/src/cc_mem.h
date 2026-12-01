@@ -7,6 +7,7 @@
 
 typedef struct {
     int paw, aw, iw, tw;
+    uint32_t qmask;             /* q_addr bits */
     uint32_t top;
     uint8_t *dlo, *dhi;
     uint16_t *tmem;
@@ -45,7 +46,8 @@ typedef struct {
 
 typedef struct cc_sqi_s {
     int half, init_cyc;
-    uint8_t *mem;               /* the 256 KB of the SRAM */
+    uint8_t *mem;               /* the SRAM: 256 KB (or the PSRAM's size) */
+    uint32_t amask;             /* its byte address bits, word aligned */
     /* registers */
     int st, ready, cs_n, sck, rvalid, wnext, wr, nib, h, per;
     unsigned wait_c, word;
@@ -61,7 +63,7 @@ void cc_cache_clock(cc_cache_t *k, const cc_cache_in_t *in);
  * returns 1 if it came from the cache */
 int  cc_cache_peek(const cc_cache_t *k, const struct cc_sqi_s *q, uint32_t pa, uint16_t *v);
 
-void cc_sqi_init(cc_sqi_t *q, int half, int init_cyc);
+void cc_sqi_init(cc_sqi_t *q, int half, int init_cyc, uint32_t bytes);
 void cc_sqi_free(cc_sqi_t *q);
 void cc_sqi_reset(cc_sqi_t *q);
 void cc_sqi_clock(cc_sqi_t *q, int start, int we, uint32_t addr, uint16_t wdata);

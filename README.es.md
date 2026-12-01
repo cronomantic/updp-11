@@ -73,20 +73,21 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
 | `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché (la última, de 1 KB) |
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | Controlador de la PSRAM HyperBus y sus pines DDR, a 63 MHz con su propio reloj, contra un modelo de la W955D8MBYA que comprueba los tiempos del bus: la calibración del arranque (retardo y fase de lectura, latencia de escritura), escrituras y lecturas de líneas ([docs/es/tang9k.md](docs/es/tang9k.md) §3) |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die` | Controlador de la PSRAM HyperBus y sus pines DDR, a 63 MHz con su propio reloj, contra un modelo de la W955D8MBYA que comprueba los tiempos del bus: la calibración del arranque (retardo y fase de lectura, latencia de escritura), escrituras y lecturas de líneas; con dos dados, cada uno calibrado por su cuenta ([docs/es/tang9k.md](docs/es/tang9k.md) §3) |
 | `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`; direcciones de 18 bits en `cache_18`), contra el modelo de la 23AA02M |
 | `mapping` | Registros de mapeo (KISAR0-7, SR0) con la SRAM: los 248 KB, en un SoC generado |
 | `mapping22` | Lo mismo con mapeo de 22 bits y el modelo de la PSRAM: los 4088 KB |
+| `mapping23` | Lo mismo con mapeo de 23 bits (MAPX) y los dos dados de la PSRAM: los 8184 KB |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound` | GPIO, temporizador, SPI, I²C, teclado PS/2 y sonido de la biblioteca de periféricos (docs/es/soc.md §8) |
 | `vga` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez |
 | `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |
 | `firmware` | El firmware de la Xyloni ([docs/es/firmware.md](docs/es/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea órdenes de BASIC y se compara la pantalla (letras del español, edición, líneas de dos filas, colores) |
-| `firmware_tang9k` | Lo mismo en el SoC de la Tang Nano 9K: la RAM en el modelo de la PSRAM, el firmware en 0 en la flash |
+| `firmware_tang9k` | Lo mismo en el SoC de la Tang Nano 9K: la RAM en los modelos de la PSRAM (los dos dados), el firmware en 0 en la flash |
 | `hdmi` | La salida HDMI: nuestro propio transmisor; el flujo TMDS decodificado como un receptor: cada píxel de tres cuadros, los paquetes y su ECC, las muestras de audio ([docs/es/tang9k.md](docs/es/tang9k.md) §4) |
 | `basic` | El BASIC ([docs/es/basic.md](docs/es/basic.md)) en un modelo de la Xyloni en Python: 17 pruebas que teclean y comparan la pantalla (también los ficheros en la flash y en la SD) |
 | `sd_hc`, `sd_sc` | Tarjeta SD por software (libc) por el SPI de un SoC generado, contra un modelo de tarjeta SDHC y SDSC (necesita la toolchain) |
-| `emu` | El emulador ([docs/es/emu.md](docs/es/emu.md)): la CPU en lockstep con el modelo ISA (1,6 millones de pasos), el desensamblador, el depurador, el monitor, el programa de prueba de periféricos y el BASIC de la Xyloni con sus ficheros (necesita un compilador de C del PC) |
+| `emu` | El emulador ([docs/es/emu.md](docs/es/emu.md)): la CPU en lockstep con el modelo ISA (1,6 millones de pasos), el desensamblador, el depurador, el monitor, el programa de prueba de periféricos y el BASIC de la Xyloni con sus ficheros, también `sdcard.py` con SERVE (necesita un compilador de C del PC) |
 | `gui` | La aplicación de escritorio del emulador ([docs/es/emu.md](docs/es/emu.md) §7): su capa de emulación sin ventanas (BASIC tecleado, puntos de parada, pasos, tarjeta SD, consola serie, teclas) y la aplicación ejecutando un programa fuera de pantalla (necesita CMake, Qt 6 y SDL3) |
 | `cc` | El modelo de ciclos del emulador (modo exacto) contra el RTL con Icarus Verilog, ciclo a ciclo: los programas dirigidos y los 300 aleatorios en el core, y `mapping.s` en la SoC con la SRAM serie y la caché (necesita un compilador de C del PC) |
 | `socgen` | Generador de SoCs: lo generado está al día y un SoC con todos los periféricos pasa su programa de prueba ([docs/es/socgen.md](docs/es/socgen.md)) |

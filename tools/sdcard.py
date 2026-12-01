@@ -9,11 +9,14 @@
                                                     any file as data (the BBC addresses)
   python tools/sdcard.py TARGET del NAME            delete a program
   python tools/sdcard.py TARGET format [--yes]      every slot free (the card becomes ours)
+  python tools/sdcard.py serial:PORT quit           the board leaves SERVE
   python tools/sdcard.py create IMAGE [MB]          a new card image (32 MB)
 
 TARGET is a card image (as the emulator's emu/build/xyloni/sd.img), the card
 itself (Windows: \\\\.\\PhysicalDriveN from an administrator console; Linux:
-/dev/sdX), or with --flash an image of the configuration flash (the
+/dev/sdX), the card in the board while its BASIC runs SERVE (serial:PORT, as
+serial:COM5 or serial:/dev/ttyUSB1: the console's UART, block by block; needs
+pyserial), or with --flash an image of the configuration flash (the
 emulator's emu/build/xyloni/flash.img).
 
 The format is the firmware's (sw/firmware/stcore.s, docs/basic.md §7): 64 KB
@@ -32,10 +35,12 @@ not look like ours (some header "uPB1"/"uPD1", or every one empty) unless --forc
 format on a device asks for --yes.
 """
 import argparse
+import binascii
 import json
 import os
 import subprocess
 import sys
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -144,6 +149,95 @@ class Target:
                                 "If the card has a volume (FAT...), remove it first: on Windows, "
                                 "diskpart: select disk N, clean")
             raise
+
+
+# ------------------------------------------------ the card in the board: SERVE
+SERVE_BAUD = 115200
+SERVE_ERR = {1: "the board got a damaged packet", 2: "the card in the board does not answer",
+             3: "the board does not know the command"}
+
+
+def serve_crc(data):
+    """CRC-16/XMODEM (polynomial 1021, initial 0), as the firmware's crc16."""
+    return binascii.crc_hqx(bytes(data), 0)
+
+
+def serve_packet(cmd, blk=0, data=b""):
+    """A packet for SERVE: the command letter, the block (16 bits), the data, the CRC
+    (docs/basic.md §7.5)."""
+    p = cmd.encode() + blk.to_bytes(2, "little") + bytes(data)
+    return p + serve_crc(p).to_bytes(2, "little")
+
+
+class SerialTarget:
+    """The card in the board, while its BASIC runs SERVE: blocks of 512 bytes read and
+    written over the console's UART (serial:PORT; any pyserial URL). The blocks read
+    are kept: the board's card does not change behind our back while it serves."""
+    device = True                       # a real card: format asks for --yes
+
+    def __init__(self, port, ser=None):
+        self.path = "serial:" + port
+        if ser is None:
+            try:
+                import serial
+            except ImportError:
+                raise CardError("serial: needs pyserial (pip install pyserial)")
+            try:
+                ser = serial.serial_for_url(port, SERVE_BAUD, timeout=1.0)
+            except (serial.SerialException, ValueError) as e:
+                raise CardError(f"{port}: {e}")
+        self.ser = ser                  # (or a stand-in with the same methods: the tests)
+        self.cache = {}
+        if self.cmd("I", n=3)[:2] != b"uP":
+            raise CardError(f"{self.path}: this is not SERVE answering")
+
+    def close(self):
+        self.ser.close()
+
+    def cmd(self, c, blk=0, data=b"", n=0):
+        """Send a command, get its answer (n bytes); a damaged one is tried again."""
+        pkt = serve_packet(c, blk, data)
+        for _ in range(4):
+            self.ser.reset_input_buffer()
+            self.ser.write(pkt)
+            st = self.ser.read(1)
+            if not st:
+                raise CardError(f"{self.path}: no answer (is the board's BASIC running SERVE?)")
+            body = self.ser.read(n) if st[0] == 0 else b""
+            crc = self.ser.read(2)
+            if len(body) == (n if st[0] == 0 else 0) and len(crc) == 2 \
+                    and int.from_bytes(crc, "little") == serve_crc(st + body):
+                if st[0] == 0:
+                    return body
+                if st[0] != 1:
+                    raise CardError(f"{self.path}: {SERVE_ERR.get(st[0], f'status {st[0]}')}")
+            time.sleep(0.3)             # the board drops what it had of a packet
+        raise CardError(f"{self.path}: the line keeps failing")
+
+    def block(self, b):
+        if b > 0xFFFF:
+            raise CardError("SERVE reaches the first 32 MB of the card")
+        if b not in self.cache:
+            self.cache[b] = self.cmd("R", b, n=512)
+        return self.cache[b]
+
+    def read(self, off, n):
+        a, e = off // 512, (off + n + 511) // 512
+        data = b"".join(self.block(b) for b in range(a, e))
+        return data[off - a * 512:off - a * 512 + n]
+
+    def write(self, off, data):
+        pos = 0
+        while pos < len(data):
+            b, k = divmod(off + pos, 512)
+            m = min(512 - k, len(data) - pos)
+            buf = bytearray(self.block(b) if m < 512 else bytes(512))
+            buf[k:k + m] = data[pos:pos + m]
+            if b > 0xFFFF:
+                raise CardError("SERVE reaches the first 32 MB of the card")
+            self.cmd("W", b, buf)
+            self.cache[b] = bytes(buf)
+            pos += m
 
 
 def is_device(path):
@@ -308,9 +402,18 @@ def main(argv=None):
             return 0
         write = o.command in ("put", "del", "format")
         layout = flash_layout(o.board) if o.flash else CARD
-        t = Target(o.target, write)
+        serial = o.target.startswith("serial:")
+        if serial and o.flash:
+            raise CardError("serial: is the card in the board, not the flash")
+        t = SerialTarget(o.target[7:]) if serial else Target(o.target, write)
         try:
-            s = Store(t, layout)
+            if o.command == "quit":
+                if not serial:
+                    raise CardError("quit: only for serial:PORT")
+                t.cmd("Q")
+                print("the board has left SERVE")
+                return 0
+            s = Store(t, layout, quick=serial)
             used, ours = s.scan()
             if write and not ours and not o.force and o.command != "format":
                 raise CardError("this does not look like a card of ours (no program, and some "

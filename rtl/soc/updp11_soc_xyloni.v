@@ -366,7 +366,8 @@ module updp11_soc_xyloni #(
         .cyc_i(s_cyc), .par_stb(s_stb[12]), .sr0_stb(s_stb[13]), .we_i(s_we),
         .adr_i(s_adr[3:1]), .sel_i(s_sel), .dat_i(s_wdat),
         .par_dat_o(s_rdat[12*16 +: 16]), .par_ack(s_ack[12]),
-        .sr0_dat_o(s_rdat[13*16 +: 16]), .sr0_ack(s_ack[13])
+        .sr0_dat_o(s_rdat[13*16 +: 16]), .sr0_ack(s_ack[13]),
+        .mapx_stb(1'b0), .mapx_dat_o(), .mapx_ack()
     );
     assign s_err[12] = 1'b0, s_err[13] = 1'b0, s_stall[12] = 1'b0, s_stall[13] = 1'b0;
 

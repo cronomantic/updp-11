@@ -537,6 +537,93 @@ def set_sdcard(d):
     return sdcard_safety(sd)
 
 
+class FakeServe:
+    """SERVE in Python on a card image, as tools/sdcard.py sees the serial port: it
+    keeps what the PC sends and what the board should answer."""
+
+    def __init__(self, img):
+        import sdcard
+        self.crc = sdcard.serve_crc
+        self.img = bytearray(img)
+        self.sent, self.ans, self.rx = bytearray(), bytearray(), bytearray()
+
+    def reset_input_buffer(self):
+        self.rx.clear()
+
+    def write(self, pkt):
+        self.sent += pkt
+        c, blk, data = chr(pkt[0]), int.from_bytes(pkt[1:3], "little"), pkt[3:-2]
+        body = b""
+        if c == "I":
+            body = b"uP\x01"
+        elif c == "R":
+            body = bytes(self.img[blk * 512:blk * 512 + 512])
+        elif c == "W":
+            self.img[blk * 512:blk * 512 + 512] = data
+        a = b"\0" + body
+        a += self.crc(a).to_bytes(2, "little")
+        self.ans += a
+        self.rx += a
+
+    def read(self, n):
+        r = bytes(self.rx[:n])
+        del self.rx[:n]
+        return r
+
+    def close(self):
+        pass
+
+
+def set_serve(d):
+    """SERVE: tools/sdcard.py puts a program on a card through a model of SERVE (and
+    QUITs); the same bytes go to the firmware's SERVE in the emulator, on the console,
+    which must answer the same and leave the card the same."""
+    import emu
+    import sdcard
+    exe = emulator(d)
+    sd = os.path.join(d, "serve")
+    os.makedirs(sd, exist_ok=True)
+    img, inp, out = (os.path.join(sd, f) for f in ("card.img", "in.bin", "out.bin"))
+    if os.path.exists(img):
+        os.remove(img)
+    src = os.path.join(sd, "hola.bas")
+    with open(src, "w", encoding="utf-8", newline="") as f:
+        f.write('10 PRINT "HOLA"\n')
+    if sdcard.main(["create", img, "8"]) or sdcard.main([img, "put", src]):
+        print("ERROR serve: create / put")
+        return False
+    fake = FakeServe(open(img, "rb").read())
+    t = sdcard.SerialTarget("model", ser=fake)
+    s = sdcard.Store(t, sdcard.CARD, quick=True)
+    s.save("SRV", sdcard.to_console("10 PRINT 6*7\n20 PRINT \"SERVED\"\n"))
+    t.cmd("Q")
+    with open(inp, "wb") as f:
+        f.write(b"\0" + fake.sent)         # (the first byte waits in the UART: SERVE drops it)
+    path = emu.machine_path("xyloni")
+    args = emu.prepare(path, os.path.join(d, "xyloni_serve"), sd=False)
+    r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", "14", "--screen",
+                                       "--sd", img, "--serial-in", inp, "--serial-out", out,
+                                       "--ps2", emu.keys_to_ps2("SERVE\n"), path],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    lines = [x.rstrip() for x in r.stdout.splitlines()]
+    got = open(out, "rb").read() if os.path.exists(out) else b""
+    if got != bytes(fake.ans):
+        k = next((i for i in range(min(len(got), len(fake.ans))) if got[i] != fake.ans[i]),
+                 min(len(got), len(fake.ans)))
+        print(f"ERROR serve: the answers differ from byte {k} ({len(got)} bytes, "
+              f"{len(fake.ans)} expected)\n" + "\n".join(lines))
+        return False
+    if open(img, "rb").read() != bytes(fake.img):
+        print("ERROR serve: the card is not as the model left it")
+        return False
+    if "SERVER DONE" not in lines:
+        print("ERROR serve: SERVE does not end with QUIT\n" + "\n".join(lines))
+        return False
+    print(f"ok  serve: tools/sdcard.py put through SERVE ({len(fake.sent)} bytes sent, "
+          f"{len(got)} answered)")
+    return True
+
+
 def sdcard_safety(sd):
     """tools/sdcard.py writes only on a card of ours: one with a program, or with every
     header empty. A foreign card (data in a header, no program) needs --force; a card
@@ -642,7 +729,8 @@ def check(d):
         print("SKIP emu: no host C compiler")
         return None
     ok = all([set_config(d), set_dis(d), set_debugger(d), set_monitor(d), set_mapping(d),
-              set_sdcard(d), set_boot(d), set_perif(d), set_basic(d), set_directed(exe, d),
+              set_sdcard(d), set_serve(d), set_boot(d), set_perif(d), set_basic(d),
+              set_directed(exe, d),
               set_diag(exe, d), set_core(exe, d), set_fuzz(exe, d, True), set_fuzz(exe, d, False)])
     print("PASS" if ok else "FAIL")
     return ok

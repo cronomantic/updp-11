@@ -76,20 +76,21 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `unified_*` | The same core tests with `updp11_core_unified` (a single bus port) |
 | `soc` | PDP-11 profile SoC: ROM monitor, console, line clock and interrupts |
 | `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | The same with the RAM in the serial SRAM (23AA02M model) and the cache (the last one, 1 KB) |
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | HyperBus PSRAM controller and its DDR pins, at 63 MHz on its own clock, against a W955D8MBYA model that checks the bus timing: the start-up calibration (read delay and phase, write latency), line writes and reads ([docs/tang9k.md](docs/tang9k.md) §3) |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die` | HyperBus PSRAM controller and its DDR pins, at 63 MHz on its own clock, against a W955D8MBYA model that checks the bus timing: the start-up calibration (read delay and phase, write latency), line writes and reads; with two dies, each calibrated by itself ([docs/tang9k.md](docs/tang9k.md) §3) |
 | `sqi_*`, `cache_*` | SQI controller of the SRAM and write-back cache (8 KB; 1, 2 and 32 KB in `cache_1k`, `cache_2k`, `cache_32k`; 18-bit addresses in `cache_18`), against the 23AA02M model |
 | `mapping` | Mapping registers (KISAR0-7, SR0) with the SRAM: all 248 KB, in a generated SoC |
 | `mapping22` | The same with 22-bit mapping and the PSRAM model: all 4088 KB |
+| `mapping23` | The same with 23-bit mapping (MAPX) and the two PSRAM dies: all 8184 KB |
 | `sdspi_*` | SD card SPI controller (SDHC and SDSC) against a card model |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound` | GPIO, timer, SPI, I²C, PS/2 keyboard and sound from the peripheral library (docs/soc.md §8) |
 | `vga` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
-| `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM model, the firmware at 0 in the flash |
+| `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM models (both dies), the firmware at 0 in the flash |
 | `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples ([docs/tang9k.md](docs/tang9k.md) §4) |
 | `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
-| `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the Xyloni BASIC with its files (needs a host C compiler) |
+| `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the Xyloni BASIC with its files, also `sdcard.py` through SERVE (needs a host C compiler) |
 | `gui` | The emulator's desktop application ([docs/emu.md](docs/emu.md) §7): its emulation layer with no windows (BASIC typed, breakpoints, steps, SD card, serial console, keys) and the application running a program offscreen (needs CMake, Qt 6 and SDL3) |
 | `cc` | The emulator's cycle model (exact mode) against the RTL with Icarus Verilog, cycle by cycle: the directed and 300 random programs on the core, and `mapping.s` on the SoC with the serial SRAM and the cache (needs a host C compiler) |
 | `socgen` | SoC generator: the generated output is up to date and a SoC with all the peripherals passes its test program ([docs/socgen.md](docs/socgen.md)) |

@@ -60,7 +60,7 @@ cache_kb   = 8                  # SRAM cache: 1 to 32 KB
 sram_top   = 0o160000           # end of the RAM with SRAM (the rest, I/O and ROM)
 sqi_half   = 1
 mapping    = false              # mapping registers: 18-bit physical addresses
-phys_bits  = 18                 # with mapping: 18 (256 KB) or 22 (4 MB, needs sram_type = "psram")
+phys_bits  = 18                 # with mapping: 18 (256 KB), 22 (4 MB) or 23 (8 MB); 22 and 23 need sram_type = "psram"
 
 [rom]
 base    = 0o174000
@@ -106,7 +106,9 @@ know is an error, so that a typo does not go unnoticed.
 and the cache: the decoder and the cache work with 18-bit physical addresses, the I/O page
 sits at `760000`–`777777` and the SRAM gives 248 KB (`sram_top` is then `0o760000`, and
 cannot be changed). With `phys_bits = 22`, 22-bit physical addresses: the I/O page at
-`17760000`–`17777777` and 4088 KB of RAM (`MAP_IO` = `177600`, `MAP_NFR` = 511). The
+`17760000`–`17777777` and 4088 KB of RAM (`MAP_IO` = `177600`, `MAP_NFR` = 511). With
+`phys_bits = 23`, the register MAPX too (`172360`) and two PSRAM dies: the I/O page at
+`37760000`–`37777777` and 8184 KB of RAM (`MAP_NFR` = 1023, `MAP_XIO` = `200`). The
 addresses in the description are the 16-bit ones.
 
 **The `[emulator]` section** says what the Verilog does not need to know: the source of the
@@ -132,7 +134,11 @@ and the ports that go to `updp11_psram_phy` in the board (the FPGA's DDR I/O cel
 `psram_dq_a[7:0]`, `psram_dq_b[7:0]`, `psram_dq_oe`, `psram_rwds_oe`, `psram_q_r[7:0]`,
 `psram_q_f[7:0]`, `psram_rwds_r`, `psram_rwds_f`, `psram_dly_set`, `psram_dly_up`,
 `psram_dly_tick`; `psram_cal[13:0]` gives the start-up calibration ({good, phase, delay,
-latency}, [tang9k.md](tang9k.md) §3). The parameter `PSRAM_INIT` (10000 cycles of
+latency}, [tang9k.md](tang9k.md) §3). With `phys_bits = 23` there are two dies, each with its
+own `updp11_psram_phy`: `psram_ck_en`, `psram_cs_n`, `psram_dq_oe`, `psram_rwds_oe`,
+`psram_rwds_r`, `psram_rwds_f`, `psram_dly_set` and `psram_dly_tick` have one bit per die,
+`psram_q_r` and `psram_q_f` one byte (die 0 in the low bits) and `psram_cal` 28 bits; the
+rest go to both. The parameter `PSRAM_INIT` (10000 cycles of
 `psram_clk`, 159 µs at 63 MHz) replaces `SQI_HALF` and `SQI_INIT`.
 
 **The `[flash]` section** gives the symbols `FLASH_FW` and `FLASH_SLOTS` (address bits

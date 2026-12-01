@@ -20,6 +20,10 @@
  *   --scale N       window size: N times 640 x 480 (default 2)
  *   --input FILE    type the file on the console (LF -> CR), then the keyboard
  *   --type TEXT     the same with a text ("\n" -> CR)
+ *   --serial-in FILE  the file on the console as it is (binary: a program on
+ *                   the PC talking to the machine, as tools/sdcard.py to SERVE)
+ *   --serial-out FILE what the machine sends on the console, also to the file
+ *                   (as it is)
  *   --seconds S     end after S seconds of emulated time
  *   --fast          do not hold back to real time
  *   --swr N         switch register (octal)
@@ -93,10 +97,14 @@ static void add_ps2(const char *s)
     }
 }
 
+static FILE *serial_out;
+
 static void con_out(void *ctx, uint8_t ch)
 {
     (void)ctx;
     putchar(ch);
+    if (serial_out)
+        fputc(ch, serial_out);
 }
 
 static void halted(void *ctx)
@@ -113,7 +121,14 @@ static void add_input(const char *s, size_t n)
         inbuf[inlen++] = s[i] == '\n' ? '\r' : s[i];
 }
 
-static int read_file(const char *path)
+static void add_raw(const char *s, size_t n)
+{
+    inbuf = realloc(inbuf, inlen + n);
+    memcpy(inbuf + inlen, s, n);
+    inlen += n;
+}
+
+static int read_file(const char *path, int raw)
 {
     FILE *f = fopen(path, "rb");
     if (!f) {
@@ -123,7 +138,7 @@ static int read_file(const char *path)
     char buf[4096];
     size_t n;
     while ((n = fread(buf, 1, sizeof buf, f)) > 0)
-        add_input(buf, n);
+        (raw ? add_raw : add_input)(buf, n);
     fclose(f);
     return 0;
 }
@@ -202,7 +217,8 @@ static int dbg_idle(void *ctx)
 static void usage(void)
 {
     fprintf(stderr, "usage: updp11emu [--rom FILE] [--font FILE] [--flash FILE] [--sd FILE] "
-                    "[--sdsc] [--input FILE] [--type TEXT] [--seconds S] [--fast] [--swr N] "
+                    "[--sdsc] [--input FILE] [--type TEXT] [--serial-in FILE] "
+                    "[--serial-out FILE] [--seconds S] [--fast] [--swr N] "
                     "[--set W.K=V] [--bench perif] [--headless] [--scale N] [--stats] "
                     "machine.emu\n");
     exit(2);
@@ -234,8 +250,16 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--scale") && i + 1 < argc)
             scale = atoi(argv[++i]);
         else if (!strcmp(a, "--input") && i + 1 < argc) {
-            if (read_file(argv[++i]))
+            if (read_file(argv[++i], 0))
                 return 1;
+        } else if (!strcmp(a, "--serial-in") && i + 1 < argc) {
+            if (read_file(argv[++i], 1))
+                return 1;
+        } else if (!strcmp(a, "--serial-out") && i + 1 < argc) {
+            if (!(serial_out = fopen(argv[++i], "wb"))) {
+                fprintf(stderr, "%s: cannot write\n", argv[i]);
+                return 1;
+            }
         } else if (!strcmp(a, "--type") && i + 1 < argc) {
             /* "\n" written as two characters also ends a line */
             const char *t = argv[++i];
@@ -450,6 +474,8 @@ int main(int argc, char **argv)
 #endif
     (void)window;
     fflush(stdout);
+    if (serial_out)
+        fclose(serial_out);
     board_save(m);
     if (wav) {
         wav_header(wav_samples);

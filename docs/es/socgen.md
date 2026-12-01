@@ -61,7 +61,7 @@ cache_kb   = 8                  # caché de la SRAM: 1 a 32 KB
 sram_top   = 0o160000           # fin de la RAM con SRAM (el resto, E/S y ROM)
 sqi_half   = 1
 mapping    = false              # registros de mapeo: direcciones físicas de 18 bits
-phys_bits  = 18                 # con mapeo: 18 (256 KB) o 22 (4 MB, necesita sram_type = "psram")
+phys_bits  = 18                 # con mapeo: 18 (256 KB), 22 (4 MB) o 23 (8 MB); 22 y 23 necesitan sram_type = "psram"
 
 [rom]
 base    = 0o174000
@@ -107,7 +107,9 @@ conoce es un error, para que una errata no pase desapercibida.
 la caché: el decodificador y la caché trabajan con direcciones físicas de 18 bits, la página
 de E/S queda en `760000`–`777777` y la SRAM da 248 KB (`sram_top` es entonces `0o760000`,
 y no se puede cambiar). Con `phys_bits = 22`, direcciones físicas de 22 bits: la página de E/S
-en `17760000`–`17777777` y 4088 KB de RAM (`MAP_IO` = `177600`, `MAP_NFR` = 511). Las
+en `17760000`–`17777777` y 4088 KB de RAM (`MAP_IO` = `177600`, `MAP_NFR` = 511). Con
+`phys_bits = 23`, también el registro MAPX (`172360`) y dos dados de PSRAM: la página de E/S
+en `37760000`–`37777777` y 8184 KB de RAM (`MAP_NFR` = 1023, `MAP_XIO` = `200`). Las
 direcciones de la descripción son las de 16 bits.
 
 **La sección `[emulator]`** dice lo que el Verilog no necesita saber: la fuente de la ROM y
@@ -133,7 +135,11 @@ FPGA, con `psram_clk` 90° más tarde para CK) van con él: `psram_reset_n`, `ps
 `psram_cs_n`, `psram_dq_a[7:0]`, `psram_dq_b[7:0]`, `psram_dq_oe`, `psram_rwds_oe`,
 `psram_q_r[7:0]`, `psram_q_f[7:0]`, `psram_rwds_r`, `psram_rwds_f`, `psram_dly_set`,
 `psram_dly_up`, `psram_dly_tick`; `psram_cal[13:0]` da la calibración del arranque ({bien,
-fase, retardo, latencia}, [tang9k.md](tang9k.md) §3). El parámetro `PSRAM_INIT` (10000
+fase, retardo, latencia}, [tang9k.md](tang9k.md) §3). Con `phys_bits = 23` hay dos dados,
+cada uno con su `updp11_psram_phy`: `psram_ck_en`, `psram_cs_n`, `psram_dq_oe`,
+`psram_rwds_oe`, `psram_rwds_r`, `psram_rwds_f`, `psram_dly_set` y `psram_dly_tick` tienen un
+bit por dado, `psram_q_r` y `psram_q_f` un byte (el dado 0 en los bits bajos) y `psram_cal`
+28 bits; los demás van a los dos. El parámetro `PSRAM_INIT` (10000
 ciclos de `psram_clk`, 159 µs a 63 MHz) sustituye a `SQI_HALF` y `SQI_INIT`.
 
 **La sección `[flash]`** da los símbolos `FLASH_FW` y `FLASH_SLOTS` (los bits 23–16 de la

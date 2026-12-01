@@ -1,6 +1,7 @@
 ; storage.s - BASIC programs on the flash, the microSD and the RAM: disk:
-; SAVE, LOAD, DIR and KILL. The files themselves are stcore.s (shared with the
-; support libraries of tools/conv6502.py); docs/basic.md section 7.
+; SAVE, LOAD, DIR and KILL, and SERVE (the card for the PC). The files
+; themselves are stcore.s (shared with the support libraries of
+; tools/conv6502.py); docs/basic.md section 7.
 
 ; The file name in the string at descriptor R0 -> st_dev and stname (st_sname)
 st_name:
@@ -191,6 +192,178 @@ s_dir:  clr st_dev
         jsr pc, puts
         jmp end_stmt
 
+; SERVE: the microSD for the PC, block by block, over the serial line (the
+; console's UART, 115200 8N1; tools/sdcard.py with a target serial:PORT), until
+; ESC or the PC's QUIT. docs/basic.md section 7.5. A packet from the PC:
+;   command, block (16 bits, low byte first), [512 bytes: WRITE], CRC
+; and the answer:
+;   status, [3 bytes: INFO; 512: READ], CRC
+; The CRC: CRC-16/XMODEM (polynomial 1021, initial 0) of the bytes before it,
+; low byte first. Commands: "I" INFO (initialises the card; "uP", version 1),
+; "R" READ, "W" WRITE, "Q" QUIT. Status: 0 good, 1 bad CRC (not executed), 2
+; the card does not answer, 3 unknown command. A packet with more than
+; SV_TMO frames (60 Hz) between two bytes is dropped.
+SV_TMO  = 15.
+
+s_serve:
+        jsr pc, fresh_line
+        mov #m_serve, r0
+        jsr pc, puts
+        jsr pc, sd_init         ; (if there is no card, INFO will try again)
+        clr kb_break
+        tstb @#RCSR             ; what came before is not ours
+        bpl sv_next
+        tst @#RBUF
+sv_next:
+        clr sv_inpk
+        jsr pc, sv_getc         ; the command
+        jcs sv_esc
+        mov r0, sv_cmd
+        inc sv_inpk
+        jsr pc, sv_getc         ; the block
+        jcs sv_drop
+        movb r0, sv_blk
+        jsr pc, sv_getc
+        jcs sv_drop
+        movb r0, sv_blk+1
+        cmp sv_cmd, #'W
+        bne 2$
+        mov #sdbuf, r4          ; the data of WRITE
+        mov #512., r2
+1$:     jsr pc, sv_getc
+        jcs sv_drop
+        movb r0, (r4)+
+        sob r2, 1$
+2$:     jsr pc, sv_getc         ; the CRC
+        jcs sv_drop
+        movb r0, sv_crc
+        jsr pc, sv_getc
+        jcs sv_drop
+        movb r0, sv_crc+1
+        clr r3                  ; is it right?
+        mov sv_cmd, r0
+        jsr pc, crc16
+        movb sv_blk, r0
+        jsr pc, crc16
+        movb sv_blk+1, r0
+        jsr pc, crc16
+        cmp sv_cmd, #'W
+        bne 4$
+        mov #sdbuf, r4
+        mov #512., r2
+3$:     movb (r4)+, r0
+        jsr pc, crc16
+        sob r2, 3$
+4$:     clr r2                  ; R2 = status
+        cmp r3, sv_crc
+        beq 5$
+        mov #1, r2
+        br  sv_ans
+5$:     mov sv_blk, r3
+        mov #sdbuf, r4
+        cmp sv_cmd, #'I
+        bne 6$
+        jsr pc, sd_init
+        br  sv_card
+6$:     cmp sv_cmd, #'R
+        bne 7$
+        jsr pc, sd_read
+        br  sv_card
+7$:     cmp sv_cmd, #'W
+        bne 8$
+        jsr pc, sd_write
+        br  sv_card
+8$:     cmp sv_cmd, #'Q
+        beq sv_ans
+        mov #3, r2              ; unknown
+        br  sv_ans
+sv_card:
+        bcc sv_ans
+        mov #2, r2
+sv_ans: clr r3                  ; the answer
+        mov r2, r0
+        jsr pc, sv_putc
+        tst r2
+        bne 3$
+        cmp sv_cmd, #'I
+        bne 1$
+        mov #'u, r0
+        jsr pc, sv_putc
+        mov #'P, r0
+        jsr pc, sv_putc
+        mov #1, r0
+        jsr pc, sv_putc
+1$:     cmp sv_cmd, #'R
+        bne 3$
+        mov #sdbuf, r4
+        mov #512., r2
+2$:     movb (r4)+, r0
+        jsr pc, sv_putc
+        sob r2, 2$
+        clr r2
+3$:     mov r3, r4              ; the CRC
+        movb r4, r0
+        jsr pc, sv_putc
+        swab r4
+        movb r4, r0
+        jsr pc, sv_putc
+        tst r2
+        jne sv_next
+        cmp sv_cmd, #'Q         ; QUIT: done
+        beq sv_end
+        jbr sv_next
+sv_drop:
+        tst kb_break            ; a packet cut short: drop it (or ESC)
+        bne sv_esc
+        jbr sv_next
+sv_esc: clr kb_break
+sv_end: mov #m_served, r0
+        jsr pc, puts
+        jmp end_stmt
+
+; A byte from the serial line -> R0, C = 0; C = 1 on ESC or, inside a packet
+; (sv_inpk), after SV_TMO frames without one
+sv_getc:
+        mov r1, -(sp)
+        mov @#VGA_FRM, r1
+1$:     tstb @#RCSR
+        bmi 2$
+        tst kb_break
+        bne 8$
+        tst sv_inpk
+        beq 1$
+        mov @#VGA_FRM, r0
+        sub r1, r0
+        cmp r0, #SV_TMO
+        blo 1$
+8$:     mov (sp)+, r1
+        sec
+        rts pc
+2$:     mov @#RBUF, r0
+        bic #177400, r0
+        mov (sp)+, r1
+        clc
+        rts pc
+
+; Send the byte R0 over the serial line, adding it to the CRC in R3
+sv_putc:
+        tstb @#XCSR
+        bpl sv_putc
+        mov r0, @#XBUF
+; CRC-16/XMODEM: R3 with the byte R0 (R0 is lost)
+crc16:  mov r1, -(sp)
+        swab r0
+        bic #377, r0
+        xor r0, r3
+        mov #8., r1
+1$:     asl r3
+        bcc 2$
+        mov #10041, r0          ; 1021 hex
+        xor r0, r3
+2$:     sob r1, 1$
+        mov (sp)+, r1
+        rts pc
+
 ; A line of DIR: "NAME"    length, from hdbuf
 dir_entry:
         mov r4, -(sp)
@@ -224,9 +397,17 @@ dir_entry:
 
 ; ---------------------------------------------------------------- data
 m_data: .asciz / DATA/
+m_serve: .ascii /SD SERVER (ESC ENDS)/
+        .byte 12, 0
+m_served: .ascii /SERVER DONE/
+        .byte 12, 0
 m_slots: .ascii / SLOTS FREE/
         .byte 12, 0
         .even
 outhook: .word 0                ; if not 0, p_putc goes there (SAVE)
+sv_cmd: .word 0                 ; SERVE: the command, the block, the CRC received
+sv_blk: .word 0
+sv_crc: .word 0
+sv_inpk: .word 0                ; 1: inside a packet (time limit)
 st_run: .word 0                 ; LOAD then RUN (autoboot)
 errjmp: .word 0                 ; if not 0, an error jumps there quietly

@@ -125,7 +125,7 @@
 #define PS2_OVERRUN    040000                 /* the previous byte was lost */
 #define PS2_FRAMING    020000                 /* bad frame (start, parity or stop) */
 
-/* mapping registers at 172340 (F4E0) and 177572 (FF7A) */
+/* mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0) */
 #define KISAR0         UPDP11_REG(0172340)    /* page 0 (000000): 8 KB frame in bits 15-7 */
 #define KISAR1         UPDP11_REG(0172342)    /* page 1 (020000): 8 KB frame in bits 15-7 */
 #define KISAR2         UPDP11_REG(0172344)    /* page 2 (040000): 8 KB frame in bits 15-7 */
@@ -135,11 +135,13 @@
 #define KISAR6         UPDP11_REG(0172354)    /* page 6 (140000): 8 KB frame in bits 15-7 */
 #define KISAR7         UPDP11_REG(0172356)    /* page 7 (160000): 8 KB frame in bits 15-7 */
 #define SR0            UPDP11_REG(0177572)    /* bit 0: enable mapping */
+#define MAPX           UPDP11_REG(0172360)    /* bit n: physical address bit 22 of page n */
 
 /* Mapping bits and values */
 #define MAP_EN         01                     /* SR0: mapping enabled */
-#define MAP_IO         0177600                /* KISAR of the I/O page (17760000) */
-#define MAP_NFR        0777                   /* RAM frames: 0 to 510 (4088 KB) */
+#define MAP_IO         0177600                /* KISAR of the I/O page (37760000), with its MAPX bit */
+#define MAP_NFR        01777                  /* RAM frames: 0 to 1022 (8184 KB) */
+#define MAP_XIO        0200                   /* MAPX: page 7 in the I/O page, pages 0-6 below 4 MB */
 
 /* Flash on CS1 of the SPI (address bits 23-16: 64 KB units) */
 #define FLASH_FW       0                      /* the firmware (0x000000) */

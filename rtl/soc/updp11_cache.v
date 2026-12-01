@@ -3,7 +3,7 @@
 // See docs/soc.md section 6. Wishbone B4 pipelined slave towards the masters
 // (CPU and debugger, behind their arbiter) and master towards the decoder:
 //
-//  - Physical addresses (PAW bits: 16, or 18 or 22 with the mapping registers)
+//  - Physical addresses (PAW bits: 16, or 18, 22 or 23 with the mapping registers)
 //    below TOP: cached memory, backed by the serial SRAM (updp11_sqi).
 //    KB kilobytes (1 to 32, power of 2; 8 on the Xyloni), direct mapped,
 //    16-byte lines (KB x 64 lines), write-back. A hit answers on the next
@@ -23,7 +23,7 @@
 // real RAM.
 
 module updp11_cache #(
-    parameter            PAW = 16,          // physical address width: 16, or 18 or 22 (with mapping)
+    parameter            PAW = 16,          // physical address width: 16, or 18, 22 or 23 (with mapping)
     parameter [PAW-1:0]  TOP = 'o160000,    // first uncached address
     parameter            KB  = 8,           // size: 1, 2, 4, 8, 16 or 32 KB
     parameter            QAW = (PAW > 18) ? PAW : 18   // q_addr bits (not to be set)
@@ -75,8 +75,8 @@ module updp11_cache #(
     localparam integer DW = AW - 1;             // word in the data memory
     localparam integer XW = TW + 2;             // stored tag: {valid, dirty, tag}
 
-    initial if (PAW != 16 && PAW != 18 && PAW != 22) begin
-        $display("updp11_cache: PAW = %0d is not valid (16, 18 or 22)", PAW);
+    initial if (PAW != 16 && PAW != 18 && PAW != 22 && PAW != 23) begin
+        $display("updp11_cache: PAW = %0d is not valid (16, 18, 22 or 23)", PAW);
         $finish;
     end
     initial if (KB < 1 || KB > 32 || (1 << $clog2(KB)) != KB) begin

@@ -6,7 +6,7 @@ Tang Nano 9K SoC: classic profile with mapping registers, PSRAM, GPIO, timer, SP
 |---|---|
 | Clock | 25200000 Hz (parameter `CLK_HZ`) |
 | CPU | updp11_core_unified, with EIS, starts at `174000 (F800)` |
-| Memory | PSRAM with a 8 KB cache by default (`HAS_SRAM = 1`) |
+| Memory | PSRAM with a 32 KB cache by default (`HAS_SRAM = 1`) |
 | Console | DL11 at 115200 baud, with the debugger |
 
 ## Map
@@ -14,10 +14,11 @@ Tang Nano 9K SoC: classic profile with mapping registers, PSRAM, GPIO, timer, SP
 | Addresses | | |
 |---|---|---|
 | `000000`–`017777` | `0000`–`1FFF` | RAM, 8 KB of block RAM (HAS_SRAM = 0) |
-| `000000`–`157777` | `0000`–`DFFF` | RAM in the PSRAM, with cache (HAS_SRAM = 1): 4088 KB physical, 56 KB at a time through the mapping registers |
+| `000000`–`157777` | `0000`–`DFFF` | RAM in the PSRAM, with cache (HAS_SRAM = 1): 8184 KB physical, 56 KB at a time through the mapping registers |
 | `174000`–`175777` | `F800`–`FBFF` | ROM (monitor), 1 KB |
 | `172340`–`172357` | `F4E0`–`F4EF` | mapping registers KISAR0-7 |
 | `177572`–`177573` | `FF7A`–`FF7B` | SR0: enable mapping |
+| `172360`–`172361` | `F4F0`–`F4F1` | MAPX: physical bit 22 of each page |
 | `177560`–`177567` | `FF70`–`FF77` | DL11 console 'con'  vector 060 (30), vector 064 (34), BR4 |
 | `177546`–`177547` | `FF66`–`FF67` | KW11-L line clock 'lclk'  vector 100 (40), BR6 |
 | `177570`–`177571` | `FF78`–`FF79` | console switches / display 'swr' |
@@ -199,7 +200,7 @@ At equal priority, the one earlier in the table wins.
 | `PS2_OVERRUN` | `040000 (4000)` | the previous byte was lost |
 | `PS2_FRAMING` | `020000 (2000)` | bad frame (start, parity or stop) |
 
-**mapping registers at 172340 (F4E0) and 177572 (FF7A)**
+**mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)**
 
 | Symbol | Value | |
 |---|---|---|
@@ -212,14 +213,16 @@ At equal priority, the one earlier in the table wins.
 | `KISAR6` | `172354 (F4EC)` | page 6 (140000): 8 KB frame in bits 15-7 |
 | `KISAR7` | `172356 (F4EE)` | page 7 (160000): 8 KB frame in bits 15-7 |
 | `SR0` | `177572 (FF7A)` | bit 0: enable mapping |
+| `MAPX` | `172360 (F4F0)` | bit n: physical address bit 22 of page n |
 
 **Mapping bits and values**
 
 | Symbol | Value | |
 |---|---|---|
 | `MAP_EN` | `000001 (0001)` | SR0: mapping enabled |
-| `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (17760000) |
-| `MAP_NFR` | `000777 (01FF)` | RAM frames: 0 to 510 (4088 KB) |
+| `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (37760000), with its MAPX bit |
+| `MAP_NFR` | `001777 (03FF)` | RAM frames: 0 to 1022 (8184 KB) |
+| `MAP_XIO` | `000200 (0080)` | MAPX: page 7 in the I/O page, pages 0-6 below 4 MB |
 
 **Flash on CS1 of the SPI (address bits 23-16: 64 KB units)**
 

@@ -4,7 +4,8 @@
 // to soc_output.txt (checked by run.py).
 //
 // With PSRAM22 defined, sim/socs/mapping22.toml instead: 22-bit mapping, the RAM
-// in the W955D8MBYA model (4 MB, through updp11_psram_phy).
+// in the W955D8MBYA model (4 MB, through updp11_psram_phy). With PSRAM23 (and
+// PSRAM22), sim/socs/mapping23.toml: 23-bit mapping (MAPX), two dies, two models.
 `timescale 1ns/1ps
 
 module tb_soc_mapping;
@@ -28,6 +29,43 @@ module tb_soc_mapping;
     reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later
     initial #3.3 forever #7.937 clkp = ~clkp;
     always @(clkp) clkp90 <= #3.968 clkp;
+`ifdef PSRAM23
+    wire       p_reset_n, p_dly_up;
+    wire [1:0] p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f, p_dly_set, p_dly_tick;
+    wire [7:0] p_dq_a, p_dq_b;
+    wire [15:0] p_q_r, p_q_f;
+    wire [27:0] p_cal;
+
+    updp11_soc_mapping23 #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .PSRAM_INIT(10000),
+                           .ROM_LO("mapping_lo.hex"), .ROM_HI("mapping_hi.hex")) soc (
+        .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
+        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
+        .psram_clk(clkp), .psram_reset_n(p_reset_n), .psram_ck_en(p_ck_en), .psram_cs_n(p_cs_n),
+        .psram_dq_a(p_dq_a), .psram_dq_b(p_dq_b), .psram_dq_oe(p_dq_oe),
+        .psram_rwds_oe(p_rwds_oe), .psram_q_r(p_q_r), .psram_q_f(p_q_f),
+        .psram_rwds_r(p_rwds_r), .psram_rwds_f(p_rwds_f), .psram_dly_set(p_dly_set),
+        .psram_dly_up(p_dly_up), .psram_dly_tick(p_dly_tick), .psram_cal(p_cal)
+    );
+    // One PHY and one W955D8MBYA model (4 MB) per die
+    genvar g;
+    generate for (g = 0; g < 2; g = g + 1) begin : die
+        wire       ck, ck_n, pcs_n, rwds;
+        wire [7:0] dq;
+        updp11_psram_phy phy (
+            .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en[g]), .cs_n(p_cs_n[g]), .dq_a(p_dq_a),
+            .dq_b(p_dq_b), .dq_oe(p_dq_oe[g]), .rwds_a(1'b0), .rwds_b(1'b0),
+            .rwds_oe(p_rwds_oe[g]), .q_r(p_q_r[8*g +: 8]), .q_f(p_q_f[8*g +: 8]),
+            .rwds_r(p_rwds_r[g]), .rwds_f(p_rwds_f[g]), .dly_set(p_dly_set[g]),
+            .dly_up(p_dly_up), .dly_tick(p_dly_tick[g]),
+            .psram_ck(ck), .psram_ck_n(ck_n), .psram_cs_n(pcs_n), .psram_dq(dq),
+            .psram_rwds(rwds)
+        );
+        hyperram_w955 #(.AW(21)) psram (
+            .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(p_reset_n), .dq(dq), .rwds(rwds)
+        );
+    end endgenerate
+    wire [31:0] merr = die[0].psram.errors + die[1].psram.errors;
+`else
     wire       p_reset_n, p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f;
     wire       p_dly_set, p_dly_up, p_dly_tick;
     wire [7:0] p_dq_a, p_dq_b, p_q_r, p_q_f, dq;
@@ -54,6 +92,8 @@ module tb_soc_mapping;
     hyperram_w955 #(.AW(21)) sram (
         .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(p_reset_n), .dq(dq), .rwds(rwds)
     );
+    wire [31:0] merr = sram.errors;
+`endif
 `else
     updp11_soc_mapping #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
                        .ROM_LO("mapping_lo.hex"), .ROM_HI("mapping_hi.hex")) soc (
@@ -70,6 +110,7 @@ module tb_soc_mapping;
     wire #1 sck_d = sck;
     wire #1 cs_d = cs_n;
     sram_23aa02m sram (.cs_n(cs_d), .sck(sck_d), .sio(sio));
+    wire [31:0] merr = sram.errors;
 `endif
 
     integer cyc = 0, n_hi = 0;
@@ -120,7 +161,7 @@ module tb_soc_mapping;
                  cyc, halted, soc.cpu.core.rf.regs[0], n_hi);
         if (!halted)    $display("FAIL: does not reach HALT");
         if (n_hi < 20)  $display("FAIL: the SRAM above 56 KB is barely used");
-        if (sram.errors != 0) $display("FAIL: %0d errors in the SRAM model", sram.errors);
+        if (merr != 0)  $display("FAIL: %0d errors in the SRAM model", merr);
         $finish;
     end
 endmodule

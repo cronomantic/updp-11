@@ -10,8 +10,8 @@ símbolos de este SoC. Lo que cambia:
 | | Xyloni | Tang Nano 9K |
 |---|---|---|
 | Reloj | 25 MHz | 25,2 MHz (los 640×480 a 60 Hz exactos) |
-| RAM | SRAM serie 23AA02M en un Pmod (248 KB), caché de 4 KB | la PSRAM de dentro de la GW1NR-9 (W955D8MBYA, primer dado: 4088 KB con mapeo de 22 bits) a 63 MHz, caché de 8 KB |
-| Memoria del BASIC | disco RAM y `DIM BANK` en 192 KB, `BANK` 0–3 | en 4032 KB, `BANK` 0–63 |
+| RAM | SRAM serie 23AA02M en un Pmod (248 KB), caché de 4 KB | la PSRAM de dentro de la GW1NR-9 (W955D8MBYA, los dos dados: 8184 KB con mapeo de 23 bits) a 63 MHz, caché de 32 KB |
+| Memoria del BASIC | disco RAM y `DIM BANK` en 192 KB, `BANK` 0–3 | en 8128 KB, `BANK` 0–127 |
 | Imagen y sonido | VGA (2 bits por componente) y un pin con PWM | **HDMI**: la misma imagen, y el sonido como audio a 48 kHz |
 | Flash | W25Q128 (la de configuración): firmware en 0x200000, 208 huecos de ficheros desde 0x300000 | P25Q32U (4 MB, toda nuestra: la FPGA arranca de su propia flash): firmware en 0, 60 huecos desde 0x040000 |
 | Botón para el monitor | BTN2 | S2, solo con `--s2` (ver §5) |
@@ -31,9 +31,13 @@ python tools/gowin_build.py --s2         # con el botón S2 (§5)
 `tools/gowin_build.py` ensambla la ROM y la fuente, escribe `boards/tang9k/build/` (las
 macro `GOWIN`, los pines, el guion de gw_sh) y ejecuta el IDE de Gowin (`gw_sh`,
 que busca en `GOWIN_HOME` o en `C:\Gowin`): síntesis, emplazamiento y rutado y el bitstream;
-después, los recursos y si se cumplen los tiempos en todos los relojes. En la GW1NR-9 el
-diseño ocupa en torno al 84 % de la lógica y 10 de los 26 bloques de RAM; el reloj de
-25,2 MHz llega a unos 36 MHz y el de 63 MHz de la PSRAM a unos 77 (depende del
+después, los recursos y si se cumplen los tiempos en todos los relojes. La síntesis de
+Gowin a veces se cuelga en su paso de inferencia con este diseño (las mismas fuentes compilan
+en unos 3 minutos otras veces): si el registro deja de crecer 5 minutos, el guion la para y
+vuelve a empezar con `impl/` vacío, hasta 3 veces. En la
+GW1NR-9 el diseño ocupa en torno al 87 % de la lógica y 23 de los 26 bloques de RAM (la mayoría,
+la caché de 32 KB); el reloj de 25,2 MHz llega a unos 32 MHz y el de 63 MHz de la
+PSRAM a unos 67 (con un dado llegaba a 77; depende del
 emplazamiento: el guion usa la opción `route_option 1` del rutador, que deja más margen en
 una FPGA tan llena).
 
@@ -65,7 +69,7 @@ ROM entra en el monitor por la UART (115200 8N1).
 | UART | TX 17, RX 18 | el puerto serie del BL702: consola y depurador |
 | LED 1–4 | 10, 11, 13, 14 | estado, o salidas del GPIO (como en la Xyloni): latido, CPU parada, WAIT, actividad serie |
 | LED 5 | 15 | salida del temporizador (`tim0_out`) |
-| LED 6 | 16 | el sonido (su PWM); encendido fijo si falló la calibración de la PSRAM |
+| LED 6 | 16 | el sonido (su PWM); encendido fijo si falló la calibración de alguno de los dados de la PSRAM |
 | HDMI | reloj 69/68, datos 0 71/70, 1 73/72, 2 75/74 | |
 | microSD | SCLK 36, MOSI 37, CS 38, MISO 39 | `spi0` CS0 |
 | Flash | MCLK 59, CS 60, MOSI 61, MISO 62 | `spi0` CS1 (los pines MSPI, como E/S normales) |
@@ -80,11 +84,13 @@ las sube a 5 V (las líneas PS/2 son de colector abierto).
 ## 3. La RAM: la PSRAM
 
 La GW1NR-9 lleva dos dados de PSRAM HyperBus de 32 Mbit (W955D8MBYA, x8 DDR) en pines
-propios (`O_psram_*`, `IO_psram_*`: sin restricciones). El SoC usa el primer dado entero,
-detrás de la caché, con **registros de mapeo de 22 bits** (`phys_bits = 22`, [soc.md](soc.md)
-§4.2): 4088 KB de RAM, la página de E/S en `17760000`. El firmware toma sus tamaños de los
-símbolos del SoC (`MAP_IO`, `MAP_NFR`), así que el disco RAM y `DIM BANK` tienen 4032 KB y
-`BANK` va de 0 a 63. El segundo dado se queda sin seleccionar: se reserva para el vídeo.
+propios (`O_psram_*`, `IO_psram_*`: sin restricciones), cada uno con su CK, CS#, DQ y RWDS.
+El SoC usa los dos, 8 MB, detrás de una caché de 32 KB, con **registros de mapeo de 23 bits**
+(`phys_bits = 23`, [soc.md](soc.md) §4.2: los KISAR de la KT11 y nuestro MAPX para el bit
+22): 8184 KB de RAM, la página de E/S en `37760000`. El bit físico 22 elige el dado: los
+primeros 4 MB son el dado 0 y el resto el dado 1. El firmware toma sus tamaños de los
+símbolos del SoC (`MAP_IO`, `MAP_NFR`, y MAPX si está), así que el disco RAM y `DIM BANK`
+tienen 8128 KB y `BANK` va de 0 a 127.
 
 - **Su propio reloj**: el segundo rPLL de la GW1NR-9 da 63 MHz y lo mismo 90° más tarde
   (`clkp`, `clkp90`). CK va a 63 MHz y sale de `clkp90`, así que sus flancos caen en mitad
@@ -98,18 +104,25 @@ símbolos del SoC (`MAP_IO`, `MAP_NFR`), así que el disco RAM y `DIM BANK` tien
   las palabras esperan en registros). Ráfagas lineales. Leer una línea de caché cuesta unos
   23 ciclos del reloj del sistema y escribirla 22 (la SRAM serie, unos 84; la PSRAM a la
   mitad del reloj del sistema, 45 y 49).
-- **Pines** ([rtl/periph/updp11_psram_phy.v](../../rtl/periph/updp11_psram_phy.v)): ODDR
-  para las salidas, y para las entradas (DQ y RWDS) un IODELAY (128 pasos de 25 ps) y un
-  IDDR. CK y CK# salen como par (ELVDS_OBUF), como en el controlador del propio Gowin.
+- **Pines** ([rtl/periph/updp11_psram_phy.v](../../rtl/periph/updp11_psram_phy.v)), un
+  juego por dado: ODDR para las salidas, y para las entradas (DQ y RWDS) un IODELAY (128
+  pasos de 25 ps) y un IDDR. CK y CK# salen como par (ELVDS_OBUF), como en el controlador
+  del propio Gowin. Un solo controlador lleva los dos dados (`DIES = 2`): los datos de
+  salida van a los dos, y el dado de cada transacción recibe CS#, CK y las habilitaciones
+  de salida, y son sus entradas las que se miran.
 - **Calibración al arrancar**, porque la PSRAM da cada byte leído entre 1 y 5,5 ns después
   de su flanco de CK (su tCKD, que depende del chip, la tensión y la temperatura), y a
   63 MHz eso es casi medio ciclo. El controlador prueba cada retardo de entrada con las dos
   formas de emparejar las muestras (el byte A en el flanco de subida o en el de bajada de
   `clkp`), se queda con el centro de la racha buena más larga, después busca la latencia de
   escritura (escribe un patrón con cada candidata y lo vuelve a leer) y repite el primer
-  paso comparando el patrón. Usa los últimos 32 bytes del dado (dentro de la página de E/S,
-  nunca RAM) y tarda en torno a 1 ms. El resultado está en el puerto `psram_cal` del SoC
-  ({bien, fase, retardo, latencia}); **el LED 6 se queda encendido si ha fallado**.
+  paso comparando el patrón. **Cada dado se calibra por su cuenta**, uno detrás de otro, y
+  guarda su propio ajuste (el retardo está en sus IODELAY; la fase y la latencia, en el
+  controlador), porque los dos pueden no tener los mismos retardos. Usa los últimos 32
+  bytes del dado 1 (dentro de la página de E/S, nunca RAM) y los 32 primeros del dado 0
+  (los vectores bajos, que la ROM escribe en cada arranque), y tarda en torno a 2 ms. El
+  resultado está en el puerto `psram_cal` del SoC ({bien, fase, retardo, latencia} por
+  dado); **el LED 6 se queda encendido si alguno ha fallado**.
 
 Comprobado contra un modelo de la W955D8MBYA ([sim/tb/hyperram_w955.v](../../sim/tb/hyperram_w955.v))
 con los tiempos de la hoja de datos: un byte leído es válido desde tCKD después de su
@@ -118,8 +131,9 @@ programadas (sigue a CK a cualquier velocidad); y avisa de lo que un controlador
 hacer (un acceso antes de tVCS, CS# bajo más de 4 µs, CS# menos de 2 ns antes de CK,
 órdenes, direcciones o datos que cambian menos de 0,9 ns antes o después de un flanco de
 CK, CK demasiado rápido, conflicto en DQ o RWDS…). Las pruebas `psram` (tCKD de 3 ns),
-`psram_slow` (5,5 ns), `psram_lat4` (otra latencia) y `psram_doff3` (la otra forma de
-contar la latencia); a mano, la calibración también encuentra un ajuste bueno con tCKD de
+`psram_slow` (5,5 ns), `psram_lat4` (otra latencia), `psram_doff3` (la otra forma de
+contar la latencia) y `psram_2die` (dos dados, dos modelos, con tCKD de 3 y 5 ns: cada uno
+recibe su propio retardo); a mano, la calibración también encuentra un ajuste bueno con tCKD de
 1 a 7 ns (5,5 más 1,5 de placa), RWDS a ±0,4 ns, y a 50,4 y 75,6 MHz. Lo que solo puede
 decir la placa: si los retardos reales caen dentro de lo que alcanza el IODELAY, como dice
 el modelo.
@@ -170,9 +184,10 @@ BTN2 en la Xyloni (pulsado en el reset: el monitor).
 
 | Prueba | Qué comprueba |
 |---|---|
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | §3 |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die` | §3 |
+| `mapping23` | el mapeo de 23 bits (MAPX) en los dos dados: todos los marcos hasta 8184 KB ([soc.md](soc.md) §4.2) |
 | `hdmi` | §4 |
-| `firmware_tang9k` | el firmware arrancado de la flash en 0 en el SoC entero, con el modelo de la PSRAM: el BASIC tecleado en un teclado modelado, la pantalla comparada |
+| `firmware_tang9k` | el firmware arrancado de la flash en 0 en el SoC entero, con un modelo de la PSRAM por dado: el BASIC tecleado en un teclado modelado, la pantalla comparada |
 
 El emulador también tiene la máquina ([docs/emu.md](emu.md)): `python tools/emu.py tang9k`
 (o `--gui tang9k`), desde la misma descripción: el firmware en 0 en una flash de 4 MB.

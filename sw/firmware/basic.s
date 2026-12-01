@@ -55,35 +55,36 @@ T_PLOT=244
 T_UNPLOT=245
 T_PLAY=246
 T_BANK=247
-T_ELSE=250
-T_THEN=251
-T_TO=252
-T_STEP=253
-T_TAB=254
-T_SPC=255
-T_AND=256
-T_OR=257
-T_NOT=260
-T_XOR=261
-T_MOD=262
-T_ABS=263
-T_SGN=264
-T_RND=265
-T_PEEK=266
-T_DEEK=267
-T_LEN=270
-T_LEFT=271
-T_MID=272
-T_RIGHT=273
-T_CHR=274
-T_ASC=275
-T_STR=276
-T_VAL=277
-T_HEX=300
-T_OCT=301
-T_FRE=302
-T_TIME=303
-T_POINT=304
+T_SERVE=250
+T_ELSE=251
+T_THEN=252
+T_TO=253
+T_STEP=254
+T_TAB=255
+T_SPC=256
+T_AND=257
+T_OR=260
+T_NOT=261
+T_XOR=262
+T_MOD=263
+T_ABS=264
+T_SGN=265
+T_RND=266
+T_PEEK=267
+T_DEEK=270
+T_LEN=271
+T_LEFT=272
+T_MID=273
+T_RIGHT=274
+T_CHR=275
+T_ASC=276
+T_STR=277
+T_VAL=300
+T_HEX=301
+T_OCT=302
+T_FRE=303
+T_TIME=304
+T_POINT=305
 
 kwtab:  .asciz /END/
         .asciz /FOR/
@@ -125,6 +126,7 @@ kwtab:  .asciz /END/
         .asciz /UNPLOT/
         .asciz /PLAY/
         .asciz /BANK/
+        .asciz /SERVE/
         .asciz /ELSE/
         .asciz /THEN/
         .asciz /TO/
@@ -161,7 +163,8 @@ stmtab: .word s_end, s_for, s_next, s_data, s_input, s_dim, s_read, s_let
         .word s_goto, s_run, s_if, s_restore, s_gosub, s_return, s_rem, s_stop
         .word s_on, s_print, s_list, s_new, s_cont, s_cls, s_locate, s_color
         .word s_char, s_sound, s_beep, s_poke, s_doke, s_sys, s_save, s_load
-        .word s_dir, s_kill, s_get, s_keyb, s_plot, s_unplot, s_play, s_bank, s_else
+        .word s_dir, s_kill, s_get, s_keyb, s_plot, s_unplot, s_play, s_bank, s_serve
+        .word s_else
 
 ; ------------------------------------------------------------- startup
 basic:  mov #STACK, sp

@@ -113,7 +113,7 @@ PS2_ERROR = 0100000             / OVERRUN or FRAMING
 PS2_OVERRUN = 040000            / the previous byte was lost
 PS2_FRAMING = 020000            / bad frame (start, parity or stop)
 
-/ mapping registers at 172340 (F4E0) and 177572 (FF7A)
+/ mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)
 KISAR0 = 0172340                / page 0 (000000): 8 KB frame in bits 15-7
 KISAR1 = 0172342                / page 1 (020000): 8 KB frame in bits 15-7
 KISAR2 = 0172344                / page 2 (040000): 8 KB frame in bits 15-7
@@ -123,11 +123,13 @@ KISAR5 = 0172352                / page 5 (120000): 8 KB frame in bits 15-7
 KISAR6 = 0172354                / page 6 (140000): 8 KB frame in bits 15-7
 KISAR7 = 0172356                / page 7 (160000): 8 KB frame in bits 15-7
 SR0 = 0177572                   / bit 0: enable mapping
+MAPX = 0172360                  / bit n: physical address bit 22 of page n
 
 / Mapping bits and values
 MAP_EN = 01                     / SR0: mapping enabled
-MAP_IO = 0177600                / KISAR of the I/O page (17760000)
-MAP_NFR = 0777                  / RAM frames: 0 to 510 (4088 KB)
+MAP_IO = 0177600                / KISAR of the I/O page (37760000), with its MAPX bit
+MAP_NFR = 01777                 / RAM frames: 0 to 1022 (8184 KB)
+MAP_XIO = 0200                  / MAPX: page 7 in the I/O page, pages 0-6 below 4 MB
 
 / Flash on CS1 of the SPI (address bits 23-16: 64 KB units)
 FLASH_FW = 00                   / the firmware (0x000000)

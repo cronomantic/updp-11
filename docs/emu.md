@@ -88,6 +88,7 @@ and prepares:
 | `--fast` | do not hold back to real time |
 | `--seconds S` | end after S seconds of emulated time |
 | `--input FILE`, `--type TEXT` | type on the console (DL11); `\n` is Enter |
+| `--serial-in FILE`, `--serial-out FILE` | the file on the console as it is (binary: a program talking to the machine, as `sdcard.py` to SERVE), and what the machine sends on it, to a file |
 | `--keys TEXT` | type on the PS/2 keyboard (Spanish layout, the firmware's); waits 0.9 s for the boot |
 | `--flash FILE`, `--sd FILE`, `--sdsc`, `--nosd` | other images; an SDSC card; no card |
 | `--swr N` | switch register |

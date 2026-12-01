@@ -61,8 +61,10 @@ int machine_exact(machine_t *m, const char *cctrace, char *err, int errlen)
     if (x->sram) {
         uint32_t top = m->mapping ? m->io_base : m->ram_top;
         cc_cache_init(&x->cache, m->paw, top, (int)cfg_num(mem, "cache_kb", 8));
+        /* (its timing is the serial SRAM's; its size, the whole physical space) */
         cc_sqi_init(&x->sqi, (int)cfg_num(mem, "sqi_half", 1),
-                    (int)cfg_num(mem, "sqi_init", m->clock_hz / 5000));
+                    (int)cfg_num(mem, "sqi_init", m->clock_hz / 5000),
+                    1u << (m->paw > 18 ? m->paw : 18));
         /* the RAM is the SRAM: what the loaders put in m->ram goes there */
         memcpy(x->sqi.mem, m->ram, m->ram_top);
         x->old_ram = m->ram;

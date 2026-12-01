@@ -80,10 +80,11 @@ order.
 | `SOUND f, v [, d]` | note of f Hz (48 or more; 0 silences) at volume v (0–15); with d, it lasts d sixtieths of a second |
 | `BEEP` | beep |
 | `POKE a, b`, `DOKE a, w` | writes a byte or a word (DOKE, at an even address) |
-| `BANK n`, `BANK` | PEEK, POKE, DEEK and DOKE go to the physical memory n × 64 KB + address (n 0–3; 0–63 on the Tang Nano 9K, §6); BANK alone, back to the normal view |
+| `BANK n`, `BANK` | PEEK, POKE, DEEK and DOKE go to the physical memory n × 64 KB + address (n 0–3; 0–127 on the Tang Nano 9K, §6); BANK alone, back to the normal view |
 | `SYS a` | calls machine code at address a (it returns with `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | keyboard layout |
 | `SAVE "name"`, `LOAD "name"`, `DIR`, `KILL "name"` | programs on the flash, the microSD or the RAM disk (§7) |
+| `SERVE` | the microSD for the PC, over the serial line, until Esc (§7) |
 
 **PLAY** takes a music string as in GW-BASIC. The notes are turned into a queue at once (a
 mistake gives `?ILLEGAL QUANTITY` on the line of the PLAY) and the screen retrace interrupt
@@ -153,8 +154,8 @@ not the screen but the start of the RAM disk) and bank 3 ends with the I/O page;
 goes back to the normal view. BANK lasts until it is changed (also after an error). The
 firmware reaches that memory by putting a frame on page 5 (`120000`–`137777`) for a moment,
 with the mapping registers ([soc.md](soc.md) §4.2). On the Tang Nano 9K ([tang9k.md](tang9k.md))
-the extra memory is 4032 KB (physical `160000`–`17757777`) and the banks go from 0 to 63;
-everything else is the same.
+the extra memory is 8128 KB (physical `160000`–`37757777`, both PSRAM dies) and the banks go
+from 0 to 127; everything else is the same.
 
 **Big arrays.** `DIM BANK A(300,300)` puts the elements of the array in the extra memory, up to
 the whole 192 KB less what the RAM disk holds: the 90,601 integers of the example take 177 KB.
@@ -244,6 +245,40 @@ python tools/sdcard.py \\.\PhysicalDrive2 del GAME
 python tools/sdcard.py \\.\PhysicalDrive2 format --yes      every slot free (the card becomes ours)
 python tools/sdcard.py create card.img                      a new card image (32 MB)
 ```
+
+**The card in the board, through `SERVE`.** `SERVE` turns the BASIC into a server of the card
+for the PC, over the serial line (the console's UART, the USB cable: 115200 bits/s), so the
+card need not leave the board; it says `SD SERVER (ESC ENDS)` and waits, and Esc (or the PC)
+ends it. On the PC, the target `serial:PORT` of `sdcard.py` (it needs pyserial), with the same
+commands, and `quit` to end SERVE from there:
+
+```
+python tools/sdcard.py serial:COM5 dir              (Linux: serial:/dev/ttyUSB1)
+python tools/sdcard.py serial:COM5 put game.bas
+python tools/sdcard.py serial:COM5 get GAME game.bas
+python tools/sdcard.py serial:COM5 quit
+```
+
+It goes block by block (512 bytes, about 45 ms each): a 64 KB slot takes about 6 s, and
+`dir` reads the 128 headers, another 6 s. The protocol, for another program: the PC sends a
+packet (the command, the block number, 16 bits, low byte first, 512 bytes of data for a
+write, and a CRC), the board answers (a status, the data, a CRC):
+
+| Command | Packet | Answer |
+|---|---|---|
+| `I` (`49`) info | `I`, 0, 0, CRC | status, `uP` and the version (1), CRC; it initialises the card |
+| `R` (`52`) read | `R`, block, CRC | status, the 512 bytes, CRC |
+| `W` (`57`) write | `W`, block, the 512 bytes, CRC | status, CRC |
+| `Q` (`51`) quit | `Q`, 0, 0, CRC | status, CRC; SERVE ends |
+
+The CRC is CRC-16/XMODEM (polynomial `1021`, initial 0) of all the bytes before it, low byte
+first. Status: 0 done, 1 the packet arrived damaged (nothing done: send it again), 2 the card
+does not answer, 3 unknown command; the data only come with status 0. A packet with more
+than a quarter of a second between two of its bytes is dropped, so after a failure the PC
+waits that long and sends it again. The blocks are the card's own, from 0 (the first 32 MB
+can be reached): the slots of §7 are 128 blocks each. Bytes that arrive while SERVE is not
+running are ignored. The hardware debugger shares the line but only wakes on a BREAK and its
+signature ([soc.md](soc.md) §7), which these packets never send.
 
 It only opens a disk the system calls removable (and not the boot or the system disk), and
 it writes nothing on a card that does not look like ours (a program in some slot, or every

@@ -17,9 +17,9 @@
 ; from FL_BASE, as the SoC description has them ([flash]: FLASH_SLOTS and
 ; FLASH_NSLOTS in updp11_soc.mac; on the Xyloni, 208 from 0x300000). SD
 ; (CS0): the whole card is ours, SD_SLOTS slots from block 0, 128 blocks each.
-; RAM: the extra memory (frames 7 up to MAP_NFR - 1: 7-30 on the Xyloni, 7-510
-; with the 22-bit mapping of the Tang Nano 9K), files packed in 512-byte blocks as on
-; the SD; its "slot" is the block of the header.
+; RAM: the extra memory (frames 7 up to MAP_NFR - 1: 7-30 on the Xyloni, 7-1022
+; with the 23-bit mapping of the Tang Nano 9K), files packed in 512-byte blocks as
+; on the SD; its "slot" is the block of the header.
 ;
 ; Who includes it defines the errors it jumps to: e_device (no card, or it
 ; does not answer), e_full, e_long (a file over 65024 bytes) and e_value (a bad
@@ -36,7 +36,7 @@ SD_CS    = 400                  ; CS0: the card
 XM_PAGE = 120000                ; page 5: the window
 XM_ID5 = 1200                   ; page 5 on its own frame
 RD_BASE = 160000                ; physical address of block 0 (frame 7)
-RD_BLKS = <MAP_NFR - 7> * 16.   ; frames 7 to MAP_NFR - 1 (384 on the Xyloni, 8064 with 22 bits)
+RD_BLKS = <MAP_NFR - 7> * 16.   ; frames 7 to MAP_NFR - 1 (384 on the Xyloni, 16256 with 23 bits)
 
 ; ------------------------------------------------------------------ SPI
 ; Transfer the low byte of R0; R0 = the byte received
@@ -760,15 +760,25 @@ xm_map: mov #KISAR0, r0
         add #200, r1
         sob r2, 1$
         mov #MAP_IO, (r0)
+        .if df MAPX
+        mov #MAP_XIO, @#MAPX    ; (23 bits: bit 22 of the I/O page)
+        .endc
         mov #MAP_EN, @#SR0
         rts pc
 
-; Physical address R0 (bits 21-16) : R1 -> R1 = its address in the window,
+; Physical address R0 (bits 22-16) : R1 -> R1 = its address in the window,
 ; with its frame mapped into page 5 (until xm_off)
 xm_win: mov r1, -(sp)
-        ashc #-6, r0            ; R1 = address / 64
+        ashc #-6, r0            ; R1 = address / 64 (R0: bit 22)
         bic #177, r1            ; the 8 KB frame
         mov r1, @#KISAR5
+        .if df MAPX
+        bic #40, @#MAPX         ; bit 22 of page 5
+        ror r0
+        bcc 1$
+        bis #40, @#MAPX
+1$:
+        .endc
         mov #MAP_EN, @#SR0      ; (a RESET in SYS code turns it off)
         mov (sp)+, r1
         bic #160000, r1
@@ -776,6 +786,9 @@ xm_win: mov r1, -(sp)
         rts pc
 
 xm_off: mov #XM_ID5, @#KISAR5
+        .if df MAPX
+        bic #40, @#MAPX
+        .endc
         rts pc
 
 ; Block R3 -> R0:R1 = its physical address

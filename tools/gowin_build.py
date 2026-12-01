@@ -8,7 +8,10 @@ Steps, in boards/<board>/:
      and the screen font (font.hex, tools/font.py).
   2. Write build/: the macros (defines.v: GOWIN, for the I/O primitives), the
      pins (the .cst; with --s2, button S2 too) and the gw_sh script.
-  3. Run gw_sh: synthesis, place and route, bitstream (impl/pnr/<project>.fs).
+  3. Run gw_sh: synthesis, place and route, bitstream (impl/pnr/<project>.fs),
+     from an empty impl/. The synthesis sometimes hangs in its inference step
+     with this design: if the log stops growing for 5 minutes, it is stopped
+     and run again (3 attempts).
   4. Summarise resources and timing.
 
 --s2: button S2 (pin 4) as gpio0[4], the button the ROM looks at to stay in the
@@ -23,8 +26,10 @@ import argparse
 import glob
 import os
 import re
+import shutil
 import subprocess
 import sys
+import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -86,6 +91,30 @@ def summary(bdir, proj):
                 viol[kind] = int(m.group(1))
     return res, timing, viol
 
+
+
+STALL = 300                             # seconds without a new line in the log: hung
+TRIES = 3
+
+
+def run_watched(cmd, cwd, log):
+    """Run cmd with its output to log; None if the log stops growing for STALL seconds
+    (the process is then stopped), else its exit code."""
+    with open(log, "w", encoding="utf-8", errors="replace") as f:
+        p = subprocess.Popen(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=f,
+                             stderr=subprocess.STDOUT, text=True)
+        size, since = -1, time.time()
+        while p.poll() is None:
+            time.sleep(5)
+            n = os.path.getsize(log)
+            if n != size:
+                size, since = n, time.time()
+            elif time.time() - since > STALL:
+                subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                               capture_output=True) if os.name == "nt" else p.kill()
+                p.wait()
+                return None
+        return p.returncode
 
 def main():
     ap = argparse.ArgumentParser(description="Bitstream with the Gowin IDE")
@@ -149,12 +178,21 @@ def main():
     with open(script, "w", newline="\n") as f:
         f.write("\n".join(tcl) + "\n")
 
-    # 3. gw_sh
+    # 3. gw_sh. Its synthesis sometimes hangs in the inference step with this
+    # design (the same sources build in about 3 minutes other times): if the log
+    # stops growing for STALL seconds, stop it and start again, from an empty impl/
     log = os.path.join(build, "build.log")
     print("Building with the Gowin IDE (this may take a few minutes)...")
-    with open(log, "w", encoding="utf-8", errors="replace") as f:
-        r = subprocess.run([os.path.join(home, "bin", "gw_sh.exe"), fwd(script)], cwd=bdir,
-                           stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, text=True)
+    for attempt in range(1, TRIES + 1):
+        shutil.rmtree(os.path.join(bdir, "impl"), ignore_errors=True)
+        rc = run_watched([os.path.join(home, "bin", "gw_sh.exe"), fwd(script)], bdir, log)
+        if rc is not None:
+            break
+        print(f"gw_sh made no progress for {STALL // 60} minutes (attempt {attempt} of {TRIES}): "
+              + ("again" if attempt < TRIES else "giving up"))
+    else:
+        return 1
+    r = subprocess.CompletedProcess([], rc)
     txt = open(log, encoding="utf-8", errors="replace").read()
     errors = [x for x in txt.splitlines() if x.startswith("ERROR")]
     fs = os.path.join(bdir, "impl", "pnr", proj + ".fs")

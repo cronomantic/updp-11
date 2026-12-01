@@ -88,6 +88,7 @@ C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) 
 | `--fast` | no frenar al tiempo real |
 | `--seconds S` | terminar tras S segundos de tiempo emulado |
 | `--input FICHERO`, `--type TEXTO` | teclear en la consola (DL11); `\n` es Intro |
+| `--serial-in FICHERO`, `--serial-out FICHERO` | el fichero a la consola tal cual (binario: un programa que habla con la máquina, como `sdcard.py` con SERVE), y lo que la máquina envía por ella, a un fichero |
 | `--keys TEXTO` | teclear en el teclado PS/2 (distribución española, la del firmware); espera 0,9 s al arranque |
 | `--flash FICHERO`, `--sd FICHERO`, `--sdsc`, `--nosd` | otras imágenes; una tarjeta SDSC; sin tarjeta |
 | `--swr N` | registro de interruptores |

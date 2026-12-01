@@ -24,7 +24,7 @@
 //          console activity
 //     5    timer wave output (tim0_out)
 //     6    sound (its PWM: brighter with the volume); steadily on if the PSRAM
-//          calibration failed (or has not finished)
+//          calibration of either die failed (or has not finished)
 //   HDMI (clock 69/68, data 0 71/70, 1 73/72, 2 75/74): the screen and the sound
 //   SPI (spi0), CS0: microSD socket (SCLK 36, MOSI 37, CS 38, MISO 39)
 //   SPI (spi0), CS1: the P25Q32U flash (MCLK 59, CS 60, MOSI 61, MISO 62; the
@@ -33,8 +33,8 @@
 //   PS/2 keyboard: clock pin 25, data pin 26 (3.3 V: a 5 V keyboard needs the
 //     same dividers as on the Xyloni, docs/tang9k.md)
 //
-// RAM: the first PSRAM die of the GW1NR-9 (W955D8MBYA, 4 MB, 22-bit mapping) through
-// updp11_psram_phy at 63 MHz, with an 8 KB cache. The second die stays deselected.
+// RAM: the two PSRAM dies of the GW1NR-9 (W955D8MBYA, 4 MB each: 8 MB, 23-bit
+// mapping), each through its own updp11_psram_phy at 63 MHz, with a 32 KB cache.
 
 module updp11_tang9k (
     input  wire        clk27,
@@ -150,16 +150,17 @@ module updp11_tang9k (
     assign sd_sck  = spi_sck;  assign sd_mosi = spi_mosi; assign sd_cs_n = spi_cs_n[0];
     assign fl_sck  = spi_sck;  assign fl_mosi = spi_mosi; assign fl_cs_n = spi_cs_n[1];
 
-    // PSRAM, die 0
-    wire        p_reset_n, p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f;
-    wire        p_dly_set, p_dly_up, p_dly_tick;
-    wire [7:0]  p_dq_a, p_dq_b, p_q_r, p_q_f;
-    wire [13:0] p_cal;
+    // PSRAM: one bit (or byte) per die
+    wire        p_reset_n, p_dly_up;
+    wire [1:0]  p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f, p_dly_set, p_dly_tick;
+    wire [7:0]  p_dq_a, p_dq_b;
+    wire [15:0] p_q_r, p_q_f;
+    wire [27:0] p_cal;
 
     updp11_soc_tang9k #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
         .ROM_LO("monitor_lo.hex"), .ROM_HI("monitor_hi.hex"),
-        .HAS_SRAM(1), .CACHE_KB(8)
+        .HAS_SRAM(1), .CACHE_KB(32)
     ) soc (
         .clk(clk), .rst(rst),
         .uart_rxd(uart_rx), .uart_txd(uart_tx),
@@ -177,20 +178,25 @@ module updp11_tang9k (
         .sound_out(snd), .sound_wave(snd_wave), .sound_vol(snd_vol)
     );
 
-    updp11_psram_phy phy (
-        .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en), .cs_n(p_cs_n), .dq_a(p_dq_a), .dq_b(p_dq_b),
-        .dq_oe(p_dq_oe), .rwds_a(1'b0), .rwds_b(1'b0), .rwds_oe(p_rwds_oe), .q_r(p_q_r),
-        .q_f(p_q_f), .rwds_r(p_rwds_r), .rwds_f(p_rwds_f), .dly_set(p_dly_set),
-        .dly_up(p_dly_up), .dly_tick(p_dly_tick),
+    updp11_psram_phy phy0 (
+        .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en[0]), .cs_n(p_cs_n[0]), .dq_a(p_dq_a),
+        .dq_b(p_dq_b), .dq_oe(p_dq_oe[0]), .rwds_a(1'b0), .rwds_b(1'b0),
+        .rwds_oe(p_rwds_oe[0]), .q_r(p_q_r[7:0]), .q_f(p_q_f[7:0]), .rwds_r(p_rwds_r[0]),
+        .rwds_f(p_rwds_f[0]), .dly_set(p_dly_set[0]), .dly_up(p_dly_up),
+        .dly_tick(p_dly_tick[0]),
         .psram_ck(O_psram_ck[0]), .psram_ck_n(O_psram_ck_n[0]), .psram_cs_n(O_psram_cs_n[0]),
         .psram_dq(IO_psram_dq[7:0]), .psram_rwds(IO_psram_rwds[0])
     );
+    updp11_psram_phy phy1 (
+        .clk(clkp), .clk90(clkp90), .ck_en(p_ck_en[1]), .cs_n(p_cs_n[1]), .dq_a(p_dq_a),
+        .dq_b(p_dq_b), .dq_oe(p_dq_oe[1]), .rwds_a(1'b0), .rwds_b(1'b0),
+        .rwds_oe(p_rwds_oe[1]), .q_r(p_q_r[15:8]), .q_f(p_q_f[15:8]), .rwds_r(p_rwds_r[1]),
+        .rwds_f(p_rwds_f[1]), .dly_set(p_dly_set[1]), .dly_up(p_dly_up),
+        .dly_tick(p_dly_tick[1]),
+        .psram_ck(O_psram_ck[1]), .psram_ck_n(O_psram_ck_n[1]), .psram_cs_n(O_psram_cs_n[1]),
+        .psram_dq(IO_psram_dq[15:8]), .psram_rwds(IO_psram_rwds[1])
+    );
     assign O_psram_reset_n = {2{p_reset_n}};
-    // Die 1: deselected, CK low, its DQ and RWDS free
-    assign O_psram_cs_n[1] = 1'b1;
-    ELVDS_OBUF ck1 (.I(1'b0), .O(O_psram_ck[1]), .OB(O_psram_ck_n[1]));
-    assign IO_psram_dq[15:8] = 8'hzz;
-    assign IO_psram_rwds[1]  = 1'bz;
 
     updp11_hdmi_out #(.CLK_HZ(CLK_HZ)) hdmi (
         .clk(clk), .clk_x5(clk_x5), .rst(rst),
@@ -213,6 +219,6 @@ module updp11_tang9k (
     assign status = {act != 0, waiting, halted, dbg_active ? beat[21] : beat[23]};
     // Each LED comes from the GPIO if software has made it an output
     assign led = (g_oe[3:0] & g_o[3:0]) | (~g_oe[3:0] & status);
-    assign led_n = ~{snd | ~p_cal[13], tim_out, led};
+    assign led_n = ~{snd | ~(p_cal[13] & p_cal[27]), tim_out, led};
 
 endmodule
