@@ -10,7 +10,8 @@ SoC's symbols. What changes:
 | | Xyloni | Tang Nano 9K |
 |---|---|---|
 | Clock | 25 MHz | 25.2 MHz (the exact 640×480 at 60 Hz) |
-| RAM | 23AA02M serial SRAM on a Pmod, 4 KB cache | the PSRAM inside the GW1NR-9 (W955D8MBYA, first die), 8 KB cache |
+| RAM | 23AA02M serial SRAM on a Pmod (248 KB), 4 KB cache | the PSRAM inside the GW1NR-9 (W955D8MBYA, first die: 4088 KB with 22-bit mapping), 8 KB cache |
+| BASIC memory | RAM disk and `DIM BANK` in 192 KB, `BANK` 0–3 | in 4032 KB, `BANK` 0–63 |
 | Picture and sound | VGA (2 bits per component) and a PWM pin | **HDMI**: the same picture, and the sound as 48 kHz audio |
 | Flash | W25Q128 (configuration): firmware at 0x200000, 208 file slots from 0x300000 | P25Q32U (4 MB, all ours: the FPGA boots from its own flash): firmware at 0, 60 slots from 0x040000 |
 | Button for the monitor | BTN2 | S2, only with `--s2` (see §5) |
@@ -34,8 +35,8 @@ python tools/gowin_build.py --s2         # with button S2 (§5)
 (the macros `GOWIN` and `GW_IDE`, the pins, the gw_sh script) and runs the Gowin IDE
 (`gw_sh`, looked for in `GOWIN_HOME` or in `C:\Gowin`): synthesis, place and route and the
 bitstream, then the resources and whether timing is met on every clock. On the GW1NR-9 the
-design takes about 83% of the logic and 10 of the 26 block RAMs, and the 25.2 MHz clock
-reaches about 27.8 MHz.
+design takes about 85% of the logic and 10 of the 26 block RAMs, and the 25.2 MHz clock
+reaches 28–30 MHz (it depends on the placement).
 
 To load it, with [openFPGALoader](https://github.com/trabucayre/openFPGALoader):
 
@@ -80,9 +81,11 @@ up to 5 V (PS/2 lines are open collector).
 ## 3. RAM: the PSRAM
 
 The GW1NR-9 carries two 32 Mbit HyperBus PSRAM dies (W955D8MBYA, x8 DDR) on its own
-pins (`O_psram_*`, `IO_psram_*`: no constraints). The SoC uses the first die, 256 KB of
-it (248 of RAM with the mapping registers), behind the cache; the second one stays
-deselected.
+pins (`O_psram_*`, `IO_psram_*`: no constraints). The SoC uses the whole first die, behind
+the cache, with **22-bit mapping registers** (`phys_bits = 22`, [soc.md](soc.md) §4.2): 4088
+KB of RAM, the I/O page at `17760000`. The firmware takes its sizes from the SoC's symbols
+(`MAP_IO`, `MAP_NFR`), so the RAM disk and `DIM BANK` have 4032 KB and `BANK` goes from 0
+to 63. The second die stays deselected: it is kept for the video.
 
 - **Controller** ([rtl/periph/updp11_psram.v](../rtl/periph/updp11_psram.v)): the same
   interface as the serial SRAM's (`updp11_sqi`), bursts of a 16-byte cache line. At

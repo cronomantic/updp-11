@@ -435,14 +435,19 @@ MAP_PAR = 0o172340              # KISAR0-7
 MAP_SR0 = 0o177572              # SR0
 
 
+def high(paw):
+    """The physical address bits above the 16-bit space (all ones: the I/O page)."""
+    return ((1 << paw) - 1) & ~0o177777
+
+
 def phys(a, paw):
     """16-bit address with mapping off -> physical: page 7 is the I/O page."""
-    return a | 0o600000 if paw == 18 and a >= 0o160000 else a
+    return a | high(paw) if paw > 16 and a >= 0o160000 else a
 
 
 def physmask(mask, paw):
     """Mask of an I/O page window, with the extra physical bits."""
-    return mask | 0o600000 if paw == 18 else mask
+    return mask | high(paw)
 
 
 # ---------------------------------------------------------------------------
@@ -466,7 +471,7 @@ class Soc:
         self.reset_pc = c.get("reset_pc", 0o174000)
 
         m = self.sec("memory", {"sram", "sram_type", "ram_kb", "cache_kb", "sram_top", "sqi_half",
-                                "mapping"})
+                                "mapping", "phys_bits"})
         self.sram = m.get("sram", False)
         # The external RAM: "sqi" (a 23AA02M serial SRAM, updp11_sqi) or "psram" (a
         # HyperBus PSRAM, updp11_psram; its pins through updp11_psram_phy, in the board)
@@ -476,18 +481,26 @@ class Soc:
         self.ext = "serial SRAM" if self.sram_type == "sqi" else "PSRAM"
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
-        # Mapping registers (updp11_map): 18-bit physical addresses
+        # Mapping registers (updp11_map): 18-bit physical addresses (256 KB), or 22
+        # (4 MB, as on the 22-bit PDP-11s)
         self.mapping = m.get("mapping", False)
-        self.paw = 18 if self.mapping else 16
+        pb = m.get("phys_bits", 18)
+        if pb not in (18, 22) or (pb != 18 and not self.mapping):
+            raise SocError("[memory]: phys_bits = 18 or 22, and only with mapping")
+        self.paw = pb if self.mapping else 16
+        # The I/O page: the last 8 KB of the physical space
+        self.io_base = ((1 << self.paw) - 1) & ~0o17777
         # End of RAM with SRAM, in physical addresses: with mapping, the whole SRAM
-        # except the I/O page (248 KB)
-        self.sram_top = m.get("sram_top", 0o760000 if self.mapping else 0o160000)
+        # except the I/O page (248 KB with 18 bits; 4088 KB with 22)
+        self.sram_top = m.get("sram_top", self.io_base if self.mapping else 0o160000)
         self.sqi_half = m.get("sqi_half", 1)
         log2(self.ram_kb)
-        if self.sram_top > (0o760000 if self.mapping else 0o160000):
+        if self.sram_top > self.io_base:
             raise SocError("sram_top goes past the I/O page")
-        if self.mapping and self.sram_top != 0o760000:
-            raise SocError("with mapping, the SRAM always reaches the I/O page (760000)")
+        if self.mapping and self.sram_top != self.io_base:
+            raise SocError(f"with mapping, the SRAM always reaches the I/O page ({self.io_base:o})")
+        if self.paw == 22 and self.sram_type == "sqi":
+            raise SocError("22-bit mapping needs a larger RAM than the 23AA02M (sram_type = \"psram\")")
 
         r = self.sec("rom", {"base", "kb", "file"})
         self.rom_base = r.get("base", 0o174000)
@@ -727,7 +740,7 @@ SQI_CTRL = """        updp11_sqi #(.HALF(SQI_HALF), .INIT_CYC(SQI_INIT), .WORDS(
             .sio_i(sram_sio_i)
         );"""
 SQI_IDLE = """        assign sram_cs_n = 1'b1, sram_sck = 1'b0, sram_sio_o = 4'b1111, sram_sio_oe = 4'b0000;"""
-PSRAM_CTRL = """        updp11_psram #(.AW(18), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
+PSRAM_CTRL = """        updp11_psram #(.AW(@QAW@), .INIT_CYC(PSRAM_INIT), .WORDS(8)) psram (
             .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
             .rdata(q_rdata), .rvalid(q_rvalid),
@@ -835,8 +848,8 @@ def gen_verilog(s):
           f"{name}_MASK = {P}'o{mask:0{(P + 2) // 3}o};   // {com}\n")
 
     if s.mapping:
-        a("    // 18-bit physical addresses (mapping registers): the I/O page is\n"
-          "    // at 760000-777777\n")
+        a(f"    // {P}-bit physical addresses (mapping registers): the I/O page is\n"
+          f"    // at {s.io_base:o}-{(1 << P) - 1:o}\n")
     lp("RAM", 0, full & ~(s.ram_kb * 1024 - 1), f"{s.ram_kb} KB (without SRAM)")
     a(f"    localparam [{P - 1}:0] RAM_TOP  = {P}'o{s.sram_top:0{(P + 2) // 3}o};"
       f"   // end of RAM with SRAM\n")
@@ -927,7 +940,7 @@ def gen_verilog(s):
 
     # Physical address: from the mapping registers, or the same
     if s.mapping:
-        a("    wire [17:1] p_adr;                      // physical, from the mapping registers (updp11_map)\n"
+        a(f"    wire [{P - 1}:1] p_adr;                      // physical, from the mapping registers (updp11_map)\n"
           "    wire        p_io;                       // ... and whether it is in the I/O page\n\n")
     else:
         a("    wire [15:1] p_adr = b_adr;              // physical: without mapping, the same\n"
@@ -937,7 +950,7 @@ def gen_verilog(s):
     a("""    // ------------------------------------------------- @EXT@ cache
     generate if (HAS_SRAM) begin : g_sram
         wire        q_ready, q_busy, q_start, q_we, q_wnext, q_rvalid;
-        wire [17:0] q_addr;
+        wire [@QAW1@:0] q_addr;
         wire [15:0] q_wdata, q_rdata;
         wire        cm_cyc, cm_stb, cm_we;
         wire [@PAW1@:1] cm_adr;
@@ -1091,7 +1104,7 @@ def gen_verilog(s):
     if s.mapping:
         k = ns - 2
         a(f"""    // --------------------------------------------------- Mapping registers
-    updp11_map map (
+    updp11_map #(.PAW({P})) map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
         .cyc_i(s_cyc), .par_stb(s_stb[{k}]), .sr0_stb(s_stb[{k + 1}]), .we_i(s_we),
@@ -1116,7 +1129,8 @@ def gen_verilog(s):
     a("        .req({" + ", ".join(i[0] for i in reversed(irqs)) + "}), .ack(irq_acks),\n")
     a("        .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack)\n")
     a("    );\n\nendmodule\n")
-    return "".join(L).replace("@PAW1@", str(P - 1)).replace("@PAW@", str(P))
+    return "".join(L).replace("@PAW1@", str(P - 1)).replace("@PAW@", str(P)).replace(
+        "@QAW1@", str(max(P, 18) - 1)).replace("@QAW@", str(max(P, 18)))
 
 
 # ---------------------------------------------------------------------------
@@ -1135,14 +1149,18 @@ def symbols(s):
             seen.add(d.kind)
             groups.append((f"Bits and values: {d.descr}", list(d.bits), "bit"))
     if s.mapping:
+        fb = "15-7" if s.paw == 22 else "11-7"
         rows = [(f"KISAR{n}", MAP_PAR + 2 * n,
-                 f"page {n} ({n * 0o20000:06o}): 8 KB frame in bits 11-7")
+                 f"page {n} ({n * 0o20000:06o}): 8 KB frame in bits {fb}")
                 for n in range(8)]
         rows.append(("SR0", MAP_SR0, "bit 0: enable mapping"))
         groups.append((f"mapping registers at {oh(MAP_PAR)} and {oh(MAP_SR0)}", rows, "reg"))
         groups.append(("Mapping bits and values",
                        [("MAP_EN", 1, "SR0: mapping enabled"),
-                        ("MAP_IO", 0o7600, "KISAR of the I/O page (760000)")], "bit"))
+                        ("MAP_IO", s.io_base >> 6, f"KISAR of the I/O page ({s.io_base:o})"),
+                        ("MAP_NFR", s.sram_top >> 13,
+                         f"RAM frames: 0 to {(s.sram_top >> 13) - 1} ({s.sram_top // 1024} KB)")],
+                       "bit"))
     if s.flash:
         groups.append(("Flash on CS1 of the SPI (address bits 23-16: 64 KB units)",
                        [("FLASH_FW", s.fl_fw >> 16, f"the firmware (0x{s.fl_fw:06X})"),
@@ -1254,7 +1272,8 @@ def gen_emu(s):
          f"soc {s.module} clock_hz={s.clk_hz}\n",
          f"cpu cpu eis={int(s.eis)} reset_pc={o(s.reset_pc)}\n",
          f"memory ram sram={int(s.sram)} ram_kb={s.ram_kb} cache_kb={s.cache_kb} "
-         f"sram_top={o(s.sram_top)} sqi_half={s.sqi_half} mapping={int(s.mapping)}\n",
+         f"sram_top={o(s.sram_top)} sqi_half={s.sqi_half} mapping={int(s.mapping)}"
+         + (f" phys_bits={s.paw}" if s.paw > 18 else "") + "\n",
          f"rom rom base={o(s.rom_base)} kb={s.rom_kb} file={s.rom_file}"
          + (f" source={s.emu_rom} include={inc}" if s.emu_rom else "") + "\n"]
     if s.emu_fw:

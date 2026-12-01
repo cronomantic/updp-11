@@ -60,6 +60,7 @@ cache_kb   = 8                  # SRAM cache: 1 to 32 KB
 sram_top   = 0o160000           # end of the RAM with SRAM (the rest, I/O and ROM)
 sqi_half   = 1
 mapping    = false              # mapping registers: 18-bit physical addresses
+phys_bits  = 18                 # with mapping: 18 (256 KB) or 22 (4 MB, needs sram_type = "psram")
 
 [rom]
 base    = 0o174000
@@ -104,7 +105,9 @@ know is an error, so that a typo does not go unnoticed.
 **With `mapping = true`** the mapping registers ([soc.md](soc.md) §4.2) go between the arbiter
 and the cache: the decoder and the cache work with 18-bit physical addresses, the I/O page
 sits at `760000`–`777777` and the SRAM gives 248 KB (`sram_top` is then `0o760000`, and
-cannot be changed). The addresses in the description are the 16-bit ones.
+cannot be changed). With `phys_bits = 22`, 22-bit physical addresses: the I/O page at
+`17760000`–`17777777` and 4088 KB of RAM (`MAP_IO` = `177600`, `MAP_NFR` = 511). The
+addresses in the description are the 16-bit ones.
 
 **The `[emulator]` section** says what the Verilog does not need to know: the source of the
 ROM and what the board connects to each SPI chip select and to each GPIO bit. It goes, with
@@ -176,7 +179,7 @@ bits, by type: `GPIO_CHG`, `GPIO_IE`; `TIM_RUN`, `TIM_REP`, `TIM_PS1`…`TIM_PS1
 `VGA_SCREEN`, `VGA_VBL`, `VGA_IE`, `VGA_UCH`, `VGA_USER`, `VGA_COLS`, `VGA_ROWS`, `COLOR_BLACK`…`COLOR_WHITE`; `KBD_CSR`,
 `KBD_BUF`, `PS2_DONE`, `PS2_IE`, `PS2_ERROR`, `PS2_OVERRUN`, `PS2_FRAMING`;
 `SOUND_FRQ`, `SOUND_VOL`. With mapping: `KISAR0`…`KISAR7`, `SR0`, `MAP_EN`
-and `MAP_IO`. With `[flash]`: `FLASH_FW`, `FLASH_SLOTS`, `FLASH_NSLOTS`.
+`MAP_IO` and `MAP_NFR` (the RAM frames). With `[flash]`: `FLASH_FW`, `FLASH_SLOTS`, `FLASH_NSLOTS`.
 
 In C they are macros (`GPIO0_OUT = 5;`); `UPDP11_CLK_HZ` is the clock of the description.
 

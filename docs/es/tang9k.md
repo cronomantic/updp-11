@@ -10,7 +10,8 @@ símbolos de este SoC. Lo que cambia:
 | | Xyloni | Tang Nano 9K |
 |---|---|---|
 | Reloj | 25 MHz | 25,2 MHz (los 640×480 a 60 Hz exactos) |
-| RAM | SRAM serie 23AA02M en un Pmod, caché de 4 KB | la PSRAM de dentro de la GW1NR-9 (W955D8MBYA, primer dado), caché de 8 KB |
+| RAM | SRAM serie 23AA02M en un Pmod (248 KB), caché de 4 KB | la PSRAM de dentro de la GW1NR-9 (W955D8MBYA, primer dado: 4088 KB con mapeo de 22 bits), caché de 8 KB |
+| Memoria del BASIC | disco RAM y `DIM BANK` en 192 KB, `BANK` 0–3 | en 4032 KB, `BANK` 0–63 |
 | Imagen y sonido | VGA (2 bits por componente) y un pin con PWM | **HDMI**: la misma imagen, y el sonido como audio a 48 kHz |
 | Flash | W25Q128 (la de configuración): firmware en 0x200000, 208 huecos de ficheros desde 0x300000 | P25Q32U (4 MB, toda nuestra: la FPGA arranca de su propia flash): firmware en 0, 60 huecos desde 0x040000 |
 | Botón para el monitor | BTN2 | S2, solo con `--s2` (ver §5) |
@@ -34,8 +35,8 @@ python tools/gowin_build.py --s2         # con el botón S2 (§5)
 macros `GOWIN` y `GW_IDE`, los pines, el guion de gw_sh) y ejecuta el IDE de Gowin (`gw_sh`,
 que busca en `GOWIN_HOME` o en `C:\Gowin`): síntesis, emplazamiento y rutado y el bitstream;
 después, los recursos y si se cumplen los tiempos en todos los relojes. En la GW1NR-9 el
-diseño ocupa en torno al 83 % de la lógica y 10 de los 26 bloques de RAM, y el reloj de
-25,2 MHz llega a unos 27,8 MHz.
+diseño ocupa en torno al 85 % de la lógica y 10 de los 26 bloques de RAM, y el reloj de
+25,2 MHz llega a 28–30 MHz (depende del emplazamiento).
 
 Para cargarlo, con [openFPGALoader](https://github.com/trabucayre/openFPGALoader):
 
@@ -80,9 +81,11 @@ las sube a 5 V (las líneas PS/2 son de colector abierto).
 ## 3. La RAM: la PSRAM
 
 La GW1NR-9 lleva dos dados de PSRAM HyperBus de 32 Mbit (W955D8MBYA, x8 DDR) en pines
-propios (`O_psram_*`, `IO_psram_*`: sin restricciones). El SoC usa el primero, 256 KB de
-él (248 de RAM con los registros de mapeo), detrás de la caché; el segundo se queda sin
-seleccionar.
+propios (`O_psram_*`, `IO_psram_*`: sin restricciones). El SoC usa el primer dado entero,
+detrás de la caché, con **registros de mapeo de 22 bits** (`phys_bits = 22`, [soc.md](soc.md)
+§4.2): 4088 KB de RAM, la página de E/S en `17760000`. El firmware toma sus tamaños de los
+símbolos del SoC (`MAP_IO`, `MAP_NFR`), así que el disco RAM y `DIM BANK` tienen 4032 KB y
+`BANK` va de 0 a 63. El segundo dado se queda sin seleccionar: se reserva para el vídeo.
 
 - **Controlador** ([rtl/periph/updp11_psram.v](../../rtl/periph/updp11_psram.v)): la misma
   interfaz que el de la SRAM serie (`updp11_sqi`), ráfagas de una línea de caché de 16

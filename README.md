@@ -80,6 +80,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | HyperBus PSRAM controller and its DDR pins, against a W955D8MBYA model that checks the bus timing: start-up, the measured latency, line writes and reads ([docs/tang9k.md](docs/tang9k.md) §3) |
 | `sqi_*`, `cache_*` | SQI controller of the SRAM and write-back cache (8 KB; 1, 2 and 32 KB in `cache_1k`, `cache_2k`, `cache_32k`; 18-bit addresses in `cache_18`), against the 23AA02M model |
 | `mapping` | Mapping registers (KISAR0-7, SR0) with the SRAM: all 248 KB, in a generated SoC |
+| `mapping22` | The same with 22-bit mapping and the PSRAM model: all 4088 KB |
 | `sdspi_*` | SD card SPI controller (SDHC and SDSC) against a card model |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound` | GPIO, timer, SPI, I²C, PS/2 keyboard and sound from the peripheral library (docs/soc.md §8) |
 | `vga` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time |

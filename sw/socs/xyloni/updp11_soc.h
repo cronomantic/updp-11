@@ -139,6 +139,7 @@
 /* Mapping bits and values */
 #define MAP_EN         01                     /* SR0: mapping enabled */
 #define MAP_IO         07600                  /* KISAR of the I/O page (760000) */
+#define MAP_NFR        037                    /* RAM frames: 0 to 30 (248 KB) */
 
 /* Flash on CS1 of the SPI (address bits 23-16: 64 KB units) */
 #define FLASH_FW       040                    /* the firmware (0x200000) */

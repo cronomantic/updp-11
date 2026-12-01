@@ -114,19 +114,20 @@ PS2_OVERRUN    = 40000          ; the previous byte was lost
 PS2_FRAMING    = 20000          ; bad frame (start, parity or stop)
 
 ; mapping registers at 172340 (F4E0) and 177572 (FF7A)
-KISAR0         = 172340         ; page 0 (000000): 8 KB frame in bits 11-7
-KISAR1         = 172342         ; page 1 (020000): 8 KB frame in bits 11-7
-KISAR2         = 172344         ; page 2 (040000): 8 KB frame in bits 11-7
-KISAR3         = 172346         ; page 3 (060000): 8 KB frame in bits 11-7
-KISAR4         = 172350         ; page 4 (100000): 8 KB frame in bits 11-7
-KISAR5         = 172352         ; page 5 (120000): 8 KB frame in bits 11-7
-KISAR6         = 172354         ; page 6 (140000): 8 KB frame in bits 11-7
-KISAR7         = 172356         ; page 7 (160000): 8 KB frame in bits 11-7
+KISAR0         = 172340         ; page 0 (000000): 8 KB frame in bits 15-7
+KISAR1         = 172342         ; page 1 (020000): 8 KB frame in bits 15-7
+KISAR2         = 172344         ; page 2 (040000): 8 KB frame in bits 15-7
+KISAR3         = 172346         ; page 3 (060000): 8 KB frame in bits 15-7
+KISAR4         = 172350         ; page 4 (100000): 8 KB frame in bits 15-7
+KISAR5         = 172352         ; page 5 (120000): 8 KB frame in bits 15-7
+KISAR6         = 172354         ; page 6 (140000): 8 KB frame in bits 15-7
+KISAR7         = 172356         ; page 7 (160000): 8 KB frame in bits 15-7
 SR0            = 177572         ; bit 0: enable mapping
 
 ; Mapping bits and values
 MAP_EN         = 1              ; SR0: mapping enabled
-MAP_IO         = 7600           ; KISAR of the I/O page (760000)
+MAP_IO         = 177600         ; KISAR of the I/O page (17760000)
+MAP_NFR        = 777            ; RAM frames: 0 to 510 (4088 KB)
 
 ; Flash on CS1 of the SPI (address bits 23-16: 64 KB units)
 FLASH_FW       = 0              ; the firmware (0x000000)

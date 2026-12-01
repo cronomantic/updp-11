@@ -25,7 +25,7 @@ static uint32_t translate(machine_t *m, uint16_t a)
     uint32_t off = a & 017777;
     if (m->map_en)
         return ((uint32_t)m->frame[page] << 13) | off;
-    return page == 7 ? 0760000u | off : a;
+    return page == 7 ? m->io_base | off : a;
 }
 
 device_t *machine_dev_at(machine_t *m, uint32_t pa);
@@ -166,14 +166,16 @@ static uint16_t par_rd(machine_t *m, device_t *d, uint32_t off)
     return (uint16_t)(m->frame[off >> 1] << 7);
 }
 
+/* The frame: bits 11-7 of the KISAR with 18-bit addresses, 15-7 with 22 */
 static void par_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
 {
     (void)d;
-    uint8_t *f = &m->frame[off >> 1];
+    uint16_t *f = &m->frame[off >> 1];
+    unsigned mask = (1u << (m->paw - 13)) - 1;
     if (sel & 1)
-        *f = (uint8_t)((*f & 036) | ((v >> 7) & 1));
+        *f = (uint16_t)((*f & mask & ~1u) | ((v >> 7) & 1));
     if (sel & 2)
-        *f = (uint8_t)((*f & 1) | ((v >> 7) & 036));
+        *f = (uint16_t)((*f & 1) | ((v >> 7) & mask & ~1u));
 }
 
 static uint16_t sr0_rd(machine_t *m, device_t *d, uint32_t off)
@@ -271,8 +273,12 @@ int machine_init(machine_t *m, const char *emu_path, const char *rom_path,
 
     m->clock_hz = cfg_num(soc, "clock_hz", 25000000);
     m->mapping = (int)cfg_num(mem, "mapping", 0);
-    m->paw = m->mapping ? 18 : 16;
-    m->io_base = m->mapping ? 0760000u : IO16;
+    m->paw = m->mapping ? (int)cfg_num(mem, "phys_bits", 18) : 16;
+    if (m->paw != 16 && m->paw != 18 && m->paw != 22) {
+        snprintf(err, errlen, "%s: phys_bits = 18 or 22", emu_path);
+        return -1;
+    }
+    m->io_base = m->mapping ? ((1u << m->paw) - 1) & ~017777u : IO16;
     if (cfg_num(mem, "sram", 0))
         m->ram_top = (uint32_t)cfg_num(mem, "sram_top", (long)IO16);
     else

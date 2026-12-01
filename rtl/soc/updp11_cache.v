@@ -3,7 +3,7 @@
 // See docs/soc.md section 6. Wishbone B4 pipelined slave towards the masters
 // (CPU and debugger, behind their arbiter) and master towards the decoder:
 //
-//  - Physical addresses (PAW bits: 16, or 18 with the mapping registers)
+//  - Physical addresses (PAW bits: 16, or 18 or 22 with the mapping registers)
 //    below TOP: cached memory, backed by the serial SRAM (updp11_sqi).
 //    KB kilobytes (1 to 32, power of 2; 8 on the Xyloni), direct mapped,
 //    16-byte lines (KB x 64 lines), write-back. A hit answers on the next
@@ -23,9 +23,10 @@
 // real RAM.
 
 module updp11_cache #(
-    parameter            PAW = 16,          // physical address width: 16 or 18 (with mapping)
+    parameter            PAW = 16,          // physical address width: 16, or 18 or 22 (with mapping)
     parameter [PAW-1:0]  TOP = 'o160000,    // first uncached address
-    parameter            KB  = 8            // size: 1, 2, 4, 8, 16 or 32 KB
+    parameter            KB  = 8,           // size: 1, 2, 4, 8, 16 or 32 KB
+    parameter            QAW = (PAW > 18) ? PAW : 18   // q_addr bits (not to be set)
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -35,7 +36,7 @@ module updp11_cache #(
     input  wire        s_stb_i,
     input  wire        s_we_i,
     input  wire [PAW-1:1] s_adr_i,
-    input  wire        s_io_i,          // with PAW = 18: the address is I/O (uncached)
+    input  wire        s_io_i,          // with mapping (PAW > 16): the address is I/O (uncached)
     input  wire [1:0]  s_sel_i,
     input  wire [15:0] s_dat_i,
     output reg  [15:0] s_dat_o,
@@ -60,7 +61,7 @@ module updp11_cache #(
     input  wire        q_busy,
     output reg         q_start,
     output reg         q_we,
-    output reg  [17:0] q_addr,
+    output reg  [QAW-1:0] q_addr,       // byte address (18 bits, or PAW if more)
     output wire [15:0] q_wdata,
     input  wire        q_wnext,
     input  wire [15:0] q_rdata,
@@ -74,8 +75,8 @@ module updp11_cache #(
     localparam integer DW = AW - 1;             // word in the data memory
     localparam integer XW = TW + 2;             // stored tag: {valid, dirty, tag}
 
-    initial if (PAW != 16 && PAW != 18) begin
-        $display("updp11_cache: PAW = %0d is not valid (16 or 18)", PAW);
+    initial if (PAW != 16 && PAW != 18 && PAW != 22) begin
+        $display("updp11_cache: PAW = %0d is not valid (16, 18 or 22)", PAW);
         $finish;
     end
     initial if (KB < 1 || KB > 32 || (1 << $clog2(KB)) != KB) begin
@@ -147,9 +148,9 @@ module updp11_cache #(
 
     wire        s_req    = s_cyc_i & s_stb_i;
     wire        accept   = s_req & ~stall_r;
-    // With mapping (PAW = 18) the mapper says whether it is I/O (TOP is then
+    // With mapping (PAW > 16) the mapper says whether it is I/O (TOP is then
     // 760000): no need to compare the physical address, which comes from a mux
-    wire        s_cached = (PAW == 18) ? !s_io_i : ({s_adr_i, 1'b0} < TOP);
+    wire        s_cached = (PAW > 16) ? !s_io_i : ({s_adr_i, 1'b0} < TOP);
 
     wire [IW-1:0] b_idx  = b_adr[AW-1:4];
     wire [2:0]    b_word = b_adr[3:1];
@@ -264,7 +265,7 @@ module updp11_cache #(
             // Write back the victim: d_q holds word 0
             ST_WB0: begin
                 q_start <= 1'b1; q_we <= 1'b1;
-                q_addr  <= {vtag, b_idx, 4'b0000};          // zero-extended to 18 bits
+                q_addr  <= {vtag, b_idx, 4'b0000};          // zero-extended to QAW bits
                 wi      <= 3'd0;
                 st      <= ST_WB;
             end

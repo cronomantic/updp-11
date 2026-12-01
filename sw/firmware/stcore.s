@@ -17,7 +17,8 @@
 ; from FL_BASE, as the SoC description has them ([flash]: FLASH_SLOTS and
 ; FLASH_NSLOTS in updp11_soc.mac; on the Xyloni, 208 from 0x300000). SD
 ; (CS0): the whole card is ours, SD_SLOTS slots from block 0, 128 blocks each.
-; RAM: the extra memory (frames 7-30), files packed in 512-byte blocks as on
+; RAM: the extra memory (frames 7 up to MAP_NFR - 1: 7-30 on the Xyloni, 7-510
+; with the 22-bit mapping of the Tang Nano 9K), files packed in 512-byte blocks as on
 ; the SD; its "slot" is the block of the header.
 ;
 ; Who includes it defines the errors it jumps to: e_device (no card, or it
@@ -35,7 +36,7 @@ SD_CS    = 400                  ; CS0: the card
 XM_PAGE = 120000                ; page 5: the window
 XM_ID5 = 1200                   ; page 5 on its own frame
 RD_BASE = 160000                ; physical address of block 0 (frame 7)
-RD_BLKS = 384.                  ; frames 7-30
+RD_BLKS = <MAP_NFR - 7> * 16.   ; frames 7 to MAP_NFR - 1 (384 on the Xyloni, 8064 with 22 bits)
 
 ; ------------------------------------------------------------------ SPI
 ; Transfer the low byte of R0; R0 = the byte received
@@ -758,11 +759,11 @@ xm_map: mov #KISAR0, r0
 1$:     mov r1, (r0)+
         add #200, r1
         sob r2, 1$
-        mov #7600, (r0)
+        mov #MAP_IO, (r0)
         mov #MAP_EN, @#SR0
         rts pc
 
-; Physical address R0 (bits 17-16) : R1 -> R1 = its address in the window,
+; Physical address R0 (bits 21-16) : R1 -> R1 = its address in the window,
 ; with its frame mapped into page 5 (until xm_off)
 xm_win: mov r1, -(sp)
         ashc #-6, r0            ; R1 = address / 64

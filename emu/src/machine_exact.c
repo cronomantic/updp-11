@@ -59,7 +59,7 @@ int machine_exact(machine_t *m, const char *cctrace, char *err, int errlen)
     }
     x->sram = (int)cfg_num(mem, "sram", 0);
     if (x->sram) {
-        uint32_t top = m->mapping ? 0760000u : m->ram_top;
+        uint32_t top = m->mapping ? m->io_base : m->ram_top;
         cc_cache_init(&x->cache, m->paw, top, (int)cfg_num(mem, "cache_kb", 8));
         cc_sqi_init(&x->sqi, (int)cfg_num(mem, "sqi_half", 1),
                     (int)cfg_num(mem, "sqi_init", m->clock_hz / 5000));
@@ -211,7 +211,7 @@ void machine_run_exact(machine_t *m, uint64_t until, volatile int *stop)
         int io = m->mapping ? (m->map_en ? (x->fio >> page) & 1 : page == 7) : pa >= m->io_base;
         uint8_t fio_n = 0;
         for (int p = 0; p < 8; p++)
-            if (m->frame[p] == 037)
+            if (((uint32_t)m->frame[p] << 13) == m->io_base)
                 fio_n |= (uint8_t)(1 << p);
 
         if (x->sram) {

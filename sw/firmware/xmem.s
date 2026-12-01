@@ -1,14 +1,16 @@
-; xmem.s - The 248 KB of RAM through the mapping registers: BANK and the RAM: disk
+; xmem.s - The RAM through the mapping registers: BANK and the RAM: disk
 ;
 ; The BASIC sees pages 0-6 (the first 56 KB) and page 7 is the I/O page. The
-; other 192 KB (frames 7-30) are reached by mapping a frame into page 5
+; rest (frames 7 to MAP_NFR - 1: 192 KB on the Xyloni, 4032 KB with the 22-bit
+; mapping of the Tang Nano 9K) is reached by mapping a frame into page 5
 ; (120000-137777) for a moment: the firmware, its buffers and everything the
 ; interrupts touch are below it, and an error puts the page back (basic.s).
 ;
-; BANK n (0-3): PEEK, POKE, DEEK and DOKE go to physical address n x 64 KB +
-; address (bank 3 ends with the I/O page); BANK alone, back to the normal view.
+; BANK n (0-XM_BANK: 3 on the Xyloni, 63 with 22 bits): PEEK, POKE, DEEK and
+; DOKE go to physical address n x 64 KB + address (the last bank ends with the
+; I/O page); BANK alone, back to the normal view.
 ;
-; RAM: disk (stcore.s, with the window xm_win): 384 blocks of 512 bytes from
+; RAM: disk (stcore.s, with the window xm_win): RD_BLKS blocks of 512 bytes from
 ; physical 160000 (frame 7), with the files packed one after the other from
 ; block 0, each as on the SD card (a header block and the file blocks). The
 ; first block without a magic ends the chain. KILL moves the files behind
@@ -17,6 +19,9 @@
 
 ; Mapping on, every page on its own frame (page 7 on the I/O page); the RAM:
 ; chain checked
+XM_BANK = MAP_IO / 2000         ; the last BANK (the one with the I/O page)
+XA_HI   = <MAP_NFR + 15.> / 16. ; DIM BANK: elements / 65536 must stay below
+
 xm_init:
         jsr pc, xm_map
         mov #-1, bank
@@ -33,7 +38,7 @@ s_bank: mov #-1, bank
         cmp r0, #T_ELSE
         beq 9$
         jsr pc, expr_int
-        cmp r0, #3
+        cmp r0, #XM_BANK
         bhi 8$
         mov r0, bank
 9$:     jmp end_stmt
@@ -198,7 +203,7 @@ xa_make:
         ble 8$                  ; DIM of a negative number
         mov r2, dims(r3)
         jsr pc, xa_mul
-        cmp r0, #2              ; more elements than 192 KB hold
+        cmp r0, #XA_HI          ; more elements than the extra memory holds
         bhis 9$
         add #2, r3
         sob r4, 1$
@@ -313,7 +318,7 @@ xa_wback:
 9$:     rts pc
 
 ; ------------------------------------------------------------------- data
-bank:   .word -1                ; BANK: -1 the normal view, 0-3 64 KB banks
+bank:   .word -1                ; BANK: -1 the normal view, 0-XM_BANK 64 KB banks
 xdim:   .word 0                 ; 1: DIM BANK
 xpend:  .word 0                 ; 1: xwcell has to be written back
 xw_hi:  .word 0                 ; its physical address

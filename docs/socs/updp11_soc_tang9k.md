@@ -14,7 +14,7 @@ Tang Nano 9K SoC: classic profile with mapping registers, PSRAM, GPIO, timer, SP
 | Addresses | | |
 |---|---|---|
 | `000000`–`017777` | `0000`–`1FFF` | RAM, 8 KB of block RAM (HAS_SRAM = 0) |
-| `000000`–`157777` | `0000`–`DFFF` | RAM in the PSRAM, with cache (HAS_SRAM = 1): 248 KB physical, 56 KB at a time through the mapping registers |
+| `000000`–`157777` | `0000`–`DFFF` | RAM in the PSRAM, with cache (HAS_SRAM = 1): 4088 KB physical, 56 KB at a time through the mapping registers |
 | `174000`–`175777` | `F800`–`FBFF` | ROM (monitor), 1 KB |
 | `172340`–`172357` | `F4E0`–`F4EF` | mapping registers KISAR0-7 |
 | `177572`–`177573` | `FF7A`–`FF7B` | SR0: enable mapping |
@@ -203,14 +203,14 @@ At equal priority, the one earlier in the table wins.
 
 | Symbol | Value | |
 |---|---|---|
-| `KISAR0` | `172340 (F4E0)` | page 0 (000000): 8 KB frame in bits 11-7 |
-| `KISAR1` | `172342 (F4E2)` | page 1 (020000): 8 KB frame in bits 11-7 |
-| `KISAR2` | `172344 (F4E4)` | page 2 (040000): 8 KB frame in bits 11-7 |
-| `KISAR3` | `172346 (F4E6)` | page 3 (060000): 8 KB frame in bits 11-7 |
-| `KISAR4` | `172350 (F4E8)` | page 4 (100000): 8 KB frame in bits 11-7 |
-| `KISAR5` | `172352 (F4EA)` | page 5 (120000): 8 KB frame in bits 11-7 |
-| `KISAR6` | `172354 (F4EC)` | page 6 (140000): 8 KB frame in bits 11-7 |
-| `KISAR7` | `172356 (F4EE)` | page 7 (160000): 8 KB frame in bits 11-7 |
+| `KISAR0` | `172340 (F4E0)` | page 0 (000000): 8 KB frame in bits 15-7 |
+| `KISAR1` | `172342 (F4E2)` | page 1 (020000): 8 KB frame in bits 15-7 |
+| `KISAR2` | `172344 (F4E4)` | page 2 (040000): 8 KB frame in bits 15-7 |
+| `KISAR3` | `172346 (F4E6)` | page 3 (060000): 8 KB frame in bits 15-7 |
+| `KISAR4` | `172350 (F4E8)` | page 4 (100000): 8 KB frame in bits 15-7 |
+| `KISAR5` | `172352 (F4EA)` | page 5 (120000): 8 KB frame in bits 15-7 |
+| `KISAR6` | `172354 (F4EC)` | page 6 (140000): 8 KB frame in bits 15-7 |
+| `KISAR7` | `172356 (F4EE)` | page 7 (160000): 8 KB frame in bits 15-7 |
 | `SR0` | `177572 (FF7A)` | bit 0: enable mapping |
 
 **Mapping bits and values**
@@ -218,7 +218,8 @@ At equal priority, the one earlier in the table wins.
 | Symbol | Value | |
 |---|---|---|
 | `MAP_EN` | `000001 (0001)` | SR0: mapping enabled |
-| `MAP_IO` | `007600 (0F80)` | KISAR of the I/O page (760000) |
+| `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (17760000) |
+| `MAP_NFR` | `000777 (01FF)` | RAM frames: 0 to 510 (4088 KB) |
 
 **Flash on CS1 of the SPI (address bits 23-16: 64 KB units)**
 

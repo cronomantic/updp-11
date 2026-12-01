@@ -79,7 +79,7 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | `SOUND f, v [, d]` | nota de f Hz (48 o más; 0 calla) a volumen v (0–15); con d, dura d sesentavos de segundo |
 | `BEEP` | pitido |
 | `POKE a, b`, `DOKE a, w` | escribe un byte o una palabra (DOKE, en dirección par) |
-| `BANK n`, `BANK` | PEEK, POKE, DEEK y DOKE van a la memoria física n × 64 KB + dirección (n 0–3, §6); BANK solo vuelve a la vista normal |
+| `BANK n`, `BANK` | PEEK, POKE, DEEK y DOKE van a la memoria física n × 64 KB + dirección (n 0–3; 0–63 en la Tang Nano 9K, §6); BANK solo vuelve a la vista normal |
 | `SYS a` | llama en código máquina a la dirección a (vuelve con `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | distribución del teclado |
 | `SAVE "nombre"`, `LOAD "nombre"`, `DIR`, `KILL "nombre"` | programas en la flash, en la microSD o en el disco RAM (§7) |
@@ -153,6 +153,8 @@ primeros (sus 8 KB últimos, el marco 7, no son la pantalla sino el principio de
 el banco 3 acaba con la página de E/S; `BANK` solo vuelve a la vista normal. BANK dura hasta
 que se cambia (también tras un error). El firmware llega a esa memoria poniendo un marco en la
 página 5 (`120000`–`137777`) un momento, con los registros de mapeo ([soc.md](soc.md) §4.2).
+En la Tang Nano 9K ([tang9k.md](tang9k.md)) la memoria extra son 4032 KB (físicas
+`160000`–`17757777`) y los bancos van de 0 a 63; lo demás es igual.
 
 **Matrices grandes.** `DIM BANK A(300,300)` pone los elementos de la matriz en la memoria
 extra, hasta los 192 KB enteros menos lo que ocupe el disco RAM: los 90.601 enteros del

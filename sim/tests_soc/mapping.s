@@ -1,14 +1,18 @@
-; mapping.s - Test of the mapping registers (updp11_map) with the serial SRAM
+; mapping.s - Test of the mapping registers (updp11_map)
 ;
-; Goes in the ROM of the test SoC sim/socs/mapping.toml (test "mapping") and
-; uses its generated map (updp11_soc.mac). Writes "ok" or "bad N" (N = test)
+; Goes in the ROM of the test SoCs sim/socs/mapping.toml (test "mapping": 18
+; bits, the serial SRAM) and sim/socs/mapping22.toml (test "mapping22": 22
+; bits, the PSRAM) and uses their generated map (updp11_soc.mac: MAP_IO, the
+; I/O frame, and MAP_NFR, the RAM frames). Writes "ok" or "bad N" (N = test)
 ; on the console and HALTs.
 ;
-;   1  KISAR: written and read back; bits 6-0 read as 0
+;   1  KISAR: written and read back; bits 6-0 read as 0, and every frame bit
+;      is kept (all ones: the I/O frame)
 ;   2  SR0: bit 0 is written and read back
 ;   3  identity mapping (page 7 to the I/O page): RAM stays the same
-;   4  page 1 walks frames 7-36 (from 56 to 248 KB): each one keeps
-;      its own data; frame 1 is not touched
+;   4  page 1 walks frames 7 to MAP_NFR - 1 (from 56 KB to the I/O page: 248
+;      KB with 18 bits, 4088 KB with 22): each one keeps its own data; frame
+;      1 is not touched
 ;   5  two pages on the same frame see the same data
 ;   6  without mapping, page 1 goes back to frame 1
 ;   7  RESET turns mapping off
@@ -42,6 +46,10 @@ k1:     mov r1, (r0)+
         cmp @#KISAR6, #1200
         beq .+6
         jmp fail
+        mov #177777, @#KISAR6           ; every frame bit: the I/O frame
+        cmp @#KISAR6, #MAP_IO
+        beq .+6
+        jmp fail
         mov #1400, @#KISAR6             ; identity again
         cmp @#KISAR1, #200
         beq .+6
@@ -71,7 +79,7 @@ k1:     mov r1, (r0)+
         beq .+6
         jmp fail
 
-; ---- 4 frames 7-36 through page 1
+; ---- 4 frames 7 to MAP_NFR - 1 through page 1
         inc r5
         mov #7, r1                      ; frame
 m1:     mov r1, r2
@@ -83,7 +91,7 @@ m1:     mov r1, r2
         mov r3, @#20000                 ; start and end of the frame
         mov r3, @#37776
         inc r1
-        cmp r1, #37
+        cmp r1, #MAP_NFR
         blo m1
         mov #7, r1
 m2:     mov r1, r2
@@ -99,7 +107,7 @@ m2:     mov r1, r2
         beq .+6
         jmp fail
         inc r1
-        cmp r1, #37
+        cmp r1, #MAP_NFR
         blo m2
         mov #200, @#KISAR1              ; identity
         cmp @#20000, #MARK

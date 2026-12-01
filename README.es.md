@@ -77,6 +77,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `psram`, `psram_slow`, `psram_lat4`, `psram_doff3` | Controlador de la PSRAM HyperBus y sus pines DDR, contra un modelo de la W955D8MBYA que comprueba los tiempos del bus: el arranque, la latencia medida, escrituras y lecturas de líneas ([docs/es/tang9k.md](docs/es/tang9k.md) §3) |
 | `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`; direcciones de 18 bits en `cache_18`), contra el modelo de la 23AA02M |
 | `mapping` | Registros de mapeo (KISAR0-7, SR0) con la SRAM: los 248 KB, en un SoC generado |
+| `mapping22` | Lo mismo con mapeo de 22 bits y el modelo de la PSRAM: los 4088 KB |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound` | GPIO, temporizador, SPI, I²C, teclado PS/2 y sonido de la biblioteca de periféricos (docs/es/soc.md §8) |
 | `vga` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez |

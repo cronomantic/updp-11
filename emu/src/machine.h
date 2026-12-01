@@ -62,7 +62,7 @@ struct machine {
     long clock_hz;
 
     /* Memory */
-    int paw;                    /* physical address bits: 16 or 18 */
+    int paw;                    /* physical address bits: 16, or 18 or 22 (mapping) */
     uint32_t io_base;           /* I/O page: 160000 or 760000 */
     uint8_t *ram;
     uint32_t ram_top;           /* RAM: [0, ram_top) */
@@ -71,7 +71,7 @@ struct machine {
 
     /* Mapping registers (updp11_map) */
     int mapping, map_en;
-    uint8_t frame[8];
+    uint16_t frame[8];          /* 8 KB frame of each page (5 or 9 bits) */
 
     int board_reset;            /* 1 during machine_reset (the board's reset), 0 in a
                                    RESET instruction (the bus INIT only) */

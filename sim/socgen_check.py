@@ -77,16 +77,25 @@ MAP_SOC = os.path.join(ROOT, "sim", "socs", "mapping.toml")
 MAP_PROG = os.path.join(ROOT, "sim", "tests_soc", "mapping.s")
 
 
-def map_sources():
+# The same with 22 bits and the PSRAM (test "mapping22"): sim/socs/mapping22.toml
+MAP22_SOC = os.path.join(ROOT, "sim", "socs", "mapping22.toml")
+
+
+def map_sources(bits=18):
+    if bits == 22:
+        return socgen.Soc(MAP22_SOC).rtl_files() + ["rtl/periph/updp11_psram_phy.v",
+                                                    "sim/tb/hyperram_w955.v",
+                                                    "sim/tb/tb_soc_mapping.v"]
     return socgen.Soc(MAP_SOC).rtl_files() + ["sim/tb/sram_23aa02m.v", "sim/tb/tb_soc_mapping.v"]
 
 
-def map_gen(d):
+def map_gen(d, bits=18):
     os.makedirs(d, exist_ok=True)
-    if socgen.main([MAP_SOC]) != 0:
-        print("FAIL: sim/socs/mapping.toml is not generated")
+    soc = MAP22_SOC if bits == 22 else MAP_SOC
+    if socgen.main([soc]) != 0:
+        print(f"FAIL: {os.path.relpath(soc, ROOT)} is not generated")
         return None
-    inc = os.path.dirname(socgen.Soc(MAP_SOC).outputs()["asm11"])
+    inc = os.path.dirname(socgen.Soc(soc).outputs()["asm11"])
     used, _ = mkrom.build(MAP_PROG, 0o174000, 512, os.path.join(d, "mapping"), [inc])
     print(f"mapping.s: {used} of 512 words in the ROM")
     return []

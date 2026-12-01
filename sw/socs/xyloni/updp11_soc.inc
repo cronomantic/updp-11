@@ -127,6 +127,7 @@ SR0 = 0177572                   / bit 0: enable mapping
 / Mapping bits and values
 MAP_EN = 01                     / SR0: mapping enabled
 MAP_IO = 07600                  / KISAR of the I/O page (760000)
+MAP_NFR = 037                   / RAM frames: 0 to 30 (248 KB)
 
 / Flash on CS1 of the SPI (address bits 23-16: 64 KB units)
 FLASH_FW = 040                  / the firmware (0x200000)

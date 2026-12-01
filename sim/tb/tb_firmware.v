@@ -62,7 +62,7 @@ module tb_firmware;
         .rwds_oe(p_rwds_oe), .dq_i(p_dq_i), .rwds_i(p_rwds_i),
         .psram_ck(ck), .psram_ck_n(ck_n), .psram_cs_n(pcs_n), .psram_dq(dq), .psram_rwds(rwds)
     );
-    hyperram_w955 #(.AW(17)) psram (
+    hyperram_w955 #(.AW(21)) psram (                 // the whole die: 4 MB
         .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(p_reset_n), .dq(dq), .rwds(rwds)
     );
 `else

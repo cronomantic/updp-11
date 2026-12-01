@@ -219,6 +219,7 @@ At equal priority, the one earlier in the table wins.
 |---|---|---|
 | `MAP_EN` | `000001 (0001)` | SR0: mapping enabled |
 | `MAP_IO` | `007600 (0F80)` | KISAR of the I/O page (760000) |
+| `MAP_NFR` | `000037 (001F)` | RAM frames: 0 to 30 (248 KB) |
 
 **Flash on CS1 of the SPI (address bits 23-16: 64 KB units)**
 

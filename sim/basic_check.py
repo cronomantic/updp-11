@@ -24,7 +24,7 @@ _FW = None
 def firmware():
     global _FW
     if _FW is None:
-        a = Assembler([fc.INC])
+        a = Assembler([fc.inc("xyloni")])
         words, sym = a.run(open(fc.FW, encoding="utf-8").read(), fc.FW)
         _FW = (words, sym, a.entry)
     return _FW

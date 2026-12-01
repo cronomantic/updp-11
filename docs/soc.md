@@ -109,13 +109,14 @@ matter for the profile (video usually needs the highest).
 ### 4.2 Mapping registers (`updp11_map`)
 
 [rtl/soc/updp11_map.v](../rtl/soc/updp11_map.v). They translate the core's 16-bit addresses
-into 18-bit physical addresses (256 KB: the whole serial SRAM, §6). They sit between the
-arbiter and the cache (or the decoder); the generator adds them with `mapping = true`
-([socgen.md](socgen.md)).
+into 18-bit physical addresses (256 KB: the whole serial SRAM, §6), or 22-bit ones (4 MB:
+the PSRAM die of the Tang Nano 9K, [tang9k.md](tang9k.md)) as on the 22-bit PDP-11s. They
+sit between the arbiter and the cache (or the decoder); the generator adds them with
+`mapping = true`, and `phys_bits = 22` for 22 bits ([socgen.md](socgen.md)).
 
 ```
  masters --> arbiter --> mapping registers --> cache --> decoder --> slaves
-              16 bits                         18 bits
+              16 bits                       18 or 22 bits
 ```
 
 They are compatible with the page registers of the **KT11 kernel mode**, without modes or
@@ -123,14 +124,18 @@ protection and with aligned 8 KB pages:
 
 | Address | Register | |
 |---|---|---|
-| `172340`–`172356` (`F4E0`–`F4EE`) | KISAR0–7 | page n (`n × 020000`) goes to the 8 KB frame in bits 11–7 (physical address = register × 64, as in the KT11; bits 6–0 are ignored and read as 0) |
+| `172340`–`172356` (`F4E0`–`F4EE`) | KISAR0–7 | page n (`n × 020000`) goes to the 8 KB frame in bits 11–7, or 15–7 with 22 bits (physical address = register × 64, as in the KT11; bits 6–0 are ignored and read as 0) |
 | `177572` (`FF7A`) | SR0 | bit 0: enable mapping; the others, 0 |
 
 - **Not enabled** (after reset): pages 0–6 map to themselves and page 7 to the I/O page,
-  `760000`–`777777` physical, as in a PDP-11 with the MMU off. 56 KB of RAM are visible.
-- **Enabled**: each page goes to its frame: 0–30 are the 248 KB of RAM and 31 (`7600`,
-  `MAP_IO`) the I/O page. Page 7 has to stay at `7600` to see the I/O and the ROM; two
-  pages may go to the same frame.
+  the last 8 KB of the physical space (`760000`–`777777`, or `17760000`–`17777777` with 22
+  bits), as in a PDP-11 with the MMU off. 56 KB of RAM are visible.
+- **Enabled**: each page goes to its frame: with 18 bits, 0–30 are the 248 KB of RAM and 31
+  (`7600`, `MAP_IO`) the I/O page; with 22, 0–510 are 4088 KB of RAM and 511 (`177600`)
+  the I/O page. Page 7 has to stay at `MAP_IO` to see the I/O and the ROM; two pages may go
+  to the same frame. `MAP_NFR` is the number of RAM frames (31 or 511).
+- With 22 bits there is no MMR3 to turn them on, as on a real PDP-11: the SoC always works
+  with 22.
 - The RESET instruction clears the enable; the KISARs are kept. After a system reset, all
   are 0: **before enabling, all eight must be loaded**.
 - The debugger goes through the same registers: with mapping enabled it sees the same as
@@ -143,7 +148,9 @@ protection and with aligned 8 KB pages:
 Test `mapping`: the program [sim/tests_soc/mapping.s](../sim/tests_soc/mapping.s), on a SoC
 with the SRAM and mapping ([sim/socs/mapping.toml](../sim/socs/mapping.toml)), tests the
 registers, walks the frames from 56 to 248 KB, two pages in the same frame and the return
-without mapping, and that RESET turns it off. On the board,
+without mapping, and that RESET turns it off. Test `mapping22`: the same program with 22 bits
+and the PSRAM model ([sim/socs/mapping22.toml](../sim/socs/mapping22.toml)), walking the
+frames up to 4088 KB. On the board,
 [sw/c/examples/mapping.c](../sw/c/examples/mapping.c) writes and checks the 192 KB of frames
 7–30 through page 5.
 

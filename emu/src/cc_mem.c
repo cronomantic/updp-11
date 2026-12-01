@@ -59,7 +59,7 @@ void cc_cache_clock(cc_cache_t *k, const cc_cache_in_t *in)
     unsigned t_tag = k->t_q & ((1u << tw) - 1);
     int s_req = in->s_cyc && in->s_stb;
     int accept = s_req && !k->stall_r;
-    int s_cached = k->paw == 18 ? !in->s_io : in->s_adr < k->top;
+    int s_cached = k->paw > 16 ? !in->s_io : in->s_adr < k->top;
     unsigned b_idx = (k->b_adr >> 4) & ((1u << iw) - 1);
     unsigned b_word = (k->b_adr >> 1) & 7;
     unsigned b_tag = (k->b_adr >> aw) & ((1u << tw) - 1);
