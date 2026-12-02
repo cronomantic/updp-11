@@ -624,6 +624,56 @@ def set_serve(d):
     return True
 
 
+def set_tcp(d):
+    """--tcp: the emulated Xyloni runs SERVE with its console on a TCP port, and
+    tools/sdcard.py serial:socket://... puts a program and gets it back, then QUIT."""
+    import socket
+    import time
+    import emu
+    import sdcard
+    exe = emulator(d)
+    sd = os.path.join(d, "tcp")
+    os.makedirs(sd, exist_ok=True)
+    img, src, dst = (os.path.join(sd, f) for f in ("card.img", "prog.bas", "back.bas"))
+    for f in (img, dst):
+        if os.path.exists(f):
+            os.remove(f)
+    text = '10 PRINT "BY TCP"\n20 PRINT 6*7\n'
+    with open(src, "w", encoding="utf-8", newline="") as f:
+        f.write(text)
+    if sdcard.main(["create", img, "8"]):
+        print("ERROR tcp: create")
+        return False
+    s = socket.socket()                     # a free port
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    path = emu.machine_path("xyloni")
+    args = emu.prepare(path, os.path.join(d, "xyloni_tcp"), sd=False)
+    p = subprocess.Popen([exe] + args + ["--headless", "--seconds", "60", "--sd", img,
+                                         "--tcp", str(port), "--ps2", emu.keys_to_ps2("SERVE\n"),
+                                         path],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    url = f"serial:socket://localhost:{port}"
+    try:
+        time.sleep(4)                       # (the boot, and SERVE typed)
+        ok = (sdcard.main([url, "put", src, "PROG"]) == 0 and
+              sdcard.main([url, "get", "PROG", dst]) == 0 and
+              sdcard.main([url, "quit"]) == 0)
+    finally:
+        p.kill()
+        err = p.communicate()[1]
+    if not ok:
+        print("ERROR tcp: sdcard.py through --tcp failed\n" + err)
+        return False
+    got = open(dst, encoding="utf-8").read()
+    if got != text:
+        print(f"ERROR tcp: got back {got!r}, expected {text!r}")
+        return False
+    print(f"ok  tcp: tools/sdcard.py put, get and quit through --tcp (port {port}) and SERVE")
+    return True
+
+
 def sdcard_safety(sd):
     """tools/sdcard.py writes only on a card of ours: one with a program, or with every
     header empty. A foreign card (data in a header, no program) needs --force; a card
@@ -729,7 +779,7 @@ def check(d):
         print("SKIP emu: no host C compiler")
         return None
     ok = all([set_config(d), set_dis(d), set_debugger(d), set_monitor(d), set_mapping(d),
-              set_sdcard(d), set_serve(d), set_boot(d), set_perif(d), set_basic(d),
+              set_sdcard(d), set_serve(d), set_tcp(d), set_boot(d), set_perif(d), set_basic(d),
               set_directed(exe, d),
               set_diag(exe, d), set_core(exe, d), set_fuzz(exe, d, True), set_fuzz(exe, d, False)])
     print("PASS" if ok else "FAIL")

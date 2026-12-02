@@ -259,6 +259,10 @@ python tools/sdcard.py serial:COM5 get GAME game.bas
 python tools/sdcard.py serial:COM5 quit
 ```
 
+The emulator can do the same ([emu.md](emu.md)): `python tools/emu.py tang9k --tcp 5555`
+puts its console on TCP port 5555, and after `SERVE` on the emulated machine,
+`python tools/sdcard.py serial:socket://localhost:5555 dir` works on its card.
+
 It goes block by block (512 bytes, about 45 ms each): a 64 KB slot takes about 6 s, and
 `dir` reads the 128 headers, another 6 s. The protocol, for another program: the PC sends a
 packet (the command, the block number, 16 bits, low byte first, 512 bytes of data for a

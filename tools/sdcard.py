@@ -16,7 +16,8 @@ TARGET is a card image (as the emulator's emu/build/xyloni/sd.img), the card
 itself (Windows: \\\\.\\PhysicalDriveN from an administrator console; Linux:
 /dev/sdX), the card in the board while its BASIC runs SERVE (serial:PORT, as
 serial:COM5 or serial:/dev/ttyUSB1: the console's UART, block by block; needs
-pyserial), or with --flash an image of the configuration flash (the
+pyserial; serial:socket://localhost:N for the emulator started with --tcp N),
+or with --flash an image of the configuration flash (the
 emulator's emu/build/xyloni/flash.img).
 
 The format is the firmware's (sw/firmware/stcore.s, docs/basic.md §7): 64 KB

@@ -24,6 +24,10 @@
  *                   the PC talking to the machine, as tools/sdcard.py to SERVE)
  *   --serial-out FILE what the machine sends on the console, also to the file
  *                   (as it is)
+ *   --tcp PORT      the console also on TCP port PORT of this machine
+ *                   (127.0.0.1), as through a serial cable: a program that
+ *                   connects (tools/sdcard.py serial:socket://localhost:PORT, to
+ *                   SERVE) types as it is and gets what the machine sends
  *   --seconds S     end after S seconds of emulated time
  *   --fast          do not hold back to real time
  *   --swr N         switch register (octal)
@@ -56,6 +60,7 @@
 #include "board.h"
 #include "debug.h"
 #include "machine.h"
+#include "netcon.h"
 #include "periph.h"
 #include "term.h"
 #ifdef HAVE_SDL
@@ -105,6 +110,7 @@ static void con_out(void *ctx, uint8_t ch)
     putchar(ch);
     if (serial_out)
         fputc(ch, serial_out);
+    netcon_put(ch);
 }
 
 static void halted(void *ctx)
@@ -218,7 +224,7 @@ static void usage(void)
 {
     fprintf(stderr, "usage: updp11emu [--rom FILE] [--font FILE] [--flash FILE] [--sd FILE] "
                     "[--sdsc] [--input FILE] [--type TEXT] [--serial-in FILE] "
-                    "[--serial-out FILE] [--seconds S] [--fast] [--swr N] "
+                    "[--serial-out FILE] [--tcp PORT] [--seconds S] [--fast] [--swr N] "
                     "[--set W.K=V] [--bench perif] [--headless] [--scale N] [--stats] "
                     "machine.emu\n");
     exit(2);
@@ -228,7 +234,7 @@ int main(int argc, char **argv)
 {
     const char *emu = NULL, *rom = NULL, *font = NULL;
     double seconds = 0;
-    int fast = 0, stats = 0, headless = 0, scale = 2, bench = 0, screen = 0;
+    int fast = 0, stats = 0, headless = 0, scale = 2, bench = 0, screen = 0, tcp_port = 0;
     int debug = 0, prof = 0, exact = 0;
     const char *cctrace = NULL, *calibrate = NULL;
     const char *syms[16];
@@ -255,6 +261,12 @@ int main(int argc, char **argv)
         } else if (!strcmp(a, "--serial-in") && i + 1 < argc) {
             if (read_file(argv[++i], 1))
                 return 1;
+        } else if (!strcmp(a, "--tcp") && i + 1 < argc) {
+            tcp_port = atoi(argv[++i]);
+            if (tcp_port <= 0 || tcp_port > 65535) {
+                fprintf(stderr, "--tcp: a port number (1-65535)\n");
+                return 1;
+            }
         } else if (!strcmp(a, "--serial-out") && i + 1 < argc) {
             if (!(serial_out = fopen(argv[++i], "wb"))) {
                 fprintf(stderr, "%s: cannot write\n", argv[i]);
@@ -332,10 +344,13 @@ int main(int argc, char **argv)
     if (machine_init(m, emu, rom, sets, err, sizeof err) || board_attach(m, &bo, err, sizeof err) ||
         (bench && bench_setup(m, err, sizeof err)) ||
         ((exact || cctrace) && machine_exact(m, cctrace, err, sizeof err)) ||
-        (calibrate && machine_calibrate(m, calibrate, err, sizeof err))) {
+        (calibrate && machine_calibrate(m, calibrate, err, sizeof err)) ||
+        (tcp_port && netcon_open(tcp_port, err, sizeof err))) {
         fprintf(stderr, "%s\n", err);
         return 1;
     }
+    if (tcp_port)
+        fprintf(stderr, "[console also on 127.0.0.1:%d]\n", tcp_port);
     int tty = term_is_tty();
     int use_dbg = tty || debug;             /* HALT and the rest go to the debugger */
     m->host.ctx = m;
@@ -418,7 +433,18 @@ int main(int argc, char **argv)
             enter = "";                     /* the reason comes from m->brk */
         }
 
-        /* Console input: the text to type first, then the keyboard */
+        /* Console input: the text to type first, then the keyboard (and what a
+           program connected to --tcp sends, as it is) */
+        netcon_flush();
+        if (tcp_port) {
+            char nb[1024];
+            size_t n = netcon_poll(nb, sizeof nb);
+            if (n) {
+                if (inpos == inlen)         /* (all typed: start the buffer again) */
+                    inpos = inlen = 0;
+                add_raw(nb, n);
+            }
+        }
         if (pending < 0 && inpos < inlen)
             pending = (uint8_t)inbuf[inpos++];
         if (pending < 0 && tty) {
@@ -476,6 +502,8 @@ int main(int argc, char **argv)
     fflush(stdout);
     if (serial_out)
         fclose(serial_out);
+    if (tcp_port)
+        netcon_close();
     board_save(m);
     if (wav) {
         wav_header(wav_samples);

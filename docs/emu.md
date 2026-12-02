@@ -89,6 +89,7 @@ and prepares:
 | `--seconds S` | end after S seconds of emulated time |
 | `--input FILE`, `--type TEXT` | type on the console (DL11); `\n` is Enter |
 | `--serial-in FILE`, `--serial-out FILE` | the file on the console as it is (binary: a program talking to the machine, as `sdcard.py` to SERVE), and what the machine sends on it, to a file |
+| `--tcp PORT` | the console also on TCP port PORT of this machine (127.0.0.1 only), as through a serial cable: a program that connects types as it is and gets what the machine sends; one at a time. With `sdcard.py serial:socket://localhost:PORT`, the files of the emulated card through SERVE ([basic.md](basic.md) §7) |
 | `--keys TEXT` | type on the PS/2 keyboard (Spanish layout, the firmware's); waits 0.9 s for the boot |
 | `--flash FILE`, `--sd FILE`, `--sdsc`, `--nosd` | other images; an SDSC card; no card |
 | `--swr N` | switch register |

@@ -15,7 +15,7 @@ pdp11_classic); xyloni by default. The launcher:
      (firmware ... source=); and the SD card (emu/build/<machine>/sd.img,
      32 MB, created the first time) if the board has a slot;
   3. runs it; the other options go to the emulator (see emu/src/main.c):
-     --input FILE, --type TEXT, --seconds S, --fast, --swr N, --stats,
+     --input FILE, --type TEXT, --tcp PORT, --seconds S, --fast, --swr N, --stats,
      --flash FILE, --sd FILE (instead of the ones above); --nosd: empty slot;
      --debug, --sym FILE, --prof [N] (the debugger: docs/emu.md; the symbols
      of the ROM and the firmware are passed already);
@@ -43,7 +43,9 @@ EMU = os.path.join(ROOT, "emu")
 BUILD = os.path.join(EMU, "build")
 SOURCES = ["cpu.c", "config.c", "machine.c", "devices.c", "periph.c", "serial.c", "storage.c",
            "board.c", "dis.c", "debug.c", "term.c", "main.c", "machine_exact.c",
-           "cc_fetch.c", "cc_decode.c", "cc_core.c", "cc_mem.c", "ctime.c", "ct_table.c"]
+           "cc_fetch.c", "cc_decode.c", "cc_core.c", "cc_mem.c", "ctime.c", "ct_table.c",
+           "netcon.c"]
+LIBS = ["-lws2_32"] if os.name == "nt" else []     # (netcon.c: the sockets of --tcp)
 SDL_SOURCES = ["frontend.c"]
 MSYS_GCC = r"C:\msys64\ucrt64\bin\gcc.exe"
 EXE = os.path.join(BUILD, "updp11emu" + (".exe" if os.name == "nt" else ""))
@@ -100,14 +102,14 @@ def build(quiet=False, exe=EXE, sdl=True):
     base = [cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-o", exe]
     r = None
     if sdl:
-        r = subprocess.run(base + ["-DHAVE_SDL"] + srcs + sdl_srcs + ["-lSDL3"],
+        r = subprocess.run(base + ["-DHAVE_SDL"] + srcs + sdl_srcs + ["-lSDL3"] + LIBS,
                            capture_output=True, text=True, env=env)
         if r.returncode == 0 and os.name == "nt":
             copy_dlls(os.path.dirname(cc), "SDL3.dll", os.path.dirname(exe))
         elif not quiet:
             print("[without SDL3: no window]\n" + r.stderr[-800:], file=sys.stderr)
     if r is None or r.returncode != 0:
-        r = subprocess.run(base + srcs, capture_output=True, text=True, env=env)
+        r = subprocess.run(base + srcs + LIBS, capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise SystemExit("the emulator does not build:\n" + r.stdout + r.stderr)
     if not quiet:

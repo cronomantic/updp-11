@@ -89,6 +89,7 @@ C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) 
 | `--seconds S` | terminar tras S segundos de tiempo emulado |
 | `--input FICHERO`, `--type TEXTO` | teclear en la consola (DL11); `\n` es Intro |
 | `--serial-in FICHERO`, `--serial-out FICHERO` | el fichero a la consola tal cual (binario: un programa que habla con la máquina, como `sdcard.py` con SERVE), y lo que la máquina envía por ella, a un fichero |
+| `--tcp PUERTO` | la consola también en el puerto TCP PUERTO de este ordenador (solo 127.0.0.1), como por un cable serie: un programa que se conecta teclea tal cual y recibe lo que envía la máquina; uno cada vez. Con `sdcard.py serial:socket://localhost:PUERTO`, los ficheros de la tarjeta emulada mediante SERVE ([basic.md](basic.md) §7) |
 | `--keys TEXTO` | teclear en el teclado PS/2 (distribución española, la del firmware); espera 0,9 s al arranque |
 | `--flash FICHERO`, `--sd FICHERO`, `--sdsc`, `--nosd` | otras imágenes; una tarjeta SDSC; sin tarjeta |
 | `--swr N` | registro de interruptores |

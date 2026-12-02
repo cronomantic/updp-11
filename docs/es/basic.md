@@ -263,6 +263,10 @@ python tools/sdcard.py serial:COM5 get JUEGO juego.bas
 python tools/sdcard.py serial:COM5 quit
 ```
 
+El emulador hace lo mismo ([emu.md](emu.md)): `python tools/emu.py tang9k --tcp 5555` pone
+su consola en el puerto TCP 5555, y tras `SERVE` en la máquina emulada,
+`python tools/sdcard.py serial:socket://localhost:5555 dir` trabaja con su tarjeta.
+
 Va bloque a bloque (512 bytes, unos 45 ms cada uno): un hueco de 64 KB tarda unos 6 s, y
 `dir` lee las 128 cabeceras, otros 6 s. El protocolo, para otro programa: el PC envía un
 paquete (la orden, el número de bloque, 16 bits, primero el byte bajo, 512 bytes de datos en
