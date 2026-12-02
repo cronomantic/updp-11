@@ -11,7 +11,7 @@ a video memory apart, a picture that is a window into it, a drawing engine fed w
 `gpu` ([socgen.md](socgen.md)).
 
 Done: the picture (§1–§4), the blitter (§5) and the DMA between the CPU's RAM and the VRAM
-(§6). To come: the GPU in the emulator, BASIC commands. The RTL
+(§6), and the GPU in the emulator (§7). To come: BASIC commands. The RTL
 is [updp11_gpu.v](../rtl/periph/updp11_gpu.v) and [updp11_blit.v](../rtl/periph/updp11_blit.v).
 
 ## 1. The VRAM
@@ -179,3 +179,18 @@ cached where DMAOUT will write; DMAIN to the VRAM, DMAOUT back, and the CPU must
 pattern; odd addresses and widths with the bytes around untouched; a DMA into the GPU's 2 MB
 does not hang. With the mapping ignoring the physical bit, the DMA outside the cache, the
 byte selects swapped or the odd start ignored, it fails.
+
+## 7. In the emulator
+
+The emulator ([emu.md](emu.md)) has the GPU ([emu/src/periph.c](../emu/src/periph.c)): its
+registers, the palette, the VRAM, DISPX and DISPY taken at the frame start, and every
+command, after the reference. Its window, the Qt GUI and `--shot` show the bitmap with the
+text over it, as the hardware mixes them. What it leaves out: the blitter's time (a command
+runs at once when its last word arrives; the FIFO only holds what waits behind a WAITVBL, and
+a CMD write with 1024 words waiting holds the CPU until the frame start, as the hardware
+holds the bus), and in exact mode the DMA works on the RAM behind the cache model.
+
+Test `emu_gpu` ([sim/emu_gpu_check.py](../sim/emu_gpu_check.py)): a random RAM and two random
+command streams (with DMA) go into the emulator's Tang Nano 20K machine with `--load`, a
+ROM ([sim/tests_soc/gpu_feed.s](../sim/tests_soc/gpu_feed.s)) writes them to CMD, and the
+VRAM (`--vram`) and the RAM (`--dump`) are compared with the reference's.

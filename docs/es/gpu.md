@@ -11,7 +11,7 @@ aparte, una imagen que es una ventana sobre ella, un motor de dibujo al que se l
 dispositivo `gpu` ([socgen.md](socgen.md)).
 
 Hecho: la imagen (§1–§4), el blitter (§5) y el DMA entre la RAM de la CPU y la VRAM (§6).
-Por venir: la GPU en el emulador, órdenes del BASIC. El RTL es
+y la GPU en el emulador (§7). Por venir: órdenes del BASIC. El RTL es
 [updp11_gpu.v](../../rtl/periph/updp11_gpu.v) y [updp11_blit.v](../../rtl/periph/updp11_blit.v).
 
 ## 1. La VRAM
@@ -185,3 +185,19 @@ y datos viejos en la caché donde escribirá DMAOUT; DMAIN a la VRAM, DMAOUT de 
 tiene que leer el dibujo; direcciones y anchos impares con los bytes de alrededor intactos; un
 DMA a los 2 MB de la GPU no se cuelga. Con el mapeo ignorando el bit físico, el DMA fuera de la
 caché, los selectores de byte cruzados o el principio impar ignorado, falla.
+
+## 7. En el emulador
+
+El emulador ([emu.md](emu.md)) tiene la GPU ([emu/src/periph.c](../../emu/src/periph.c)): sus
+registros, la paleta, la VRAM, DISPX y DISPY tomados al principio del cuadro, y todas las
+órdenes, según la referencia. Su ventana, la GUI de Qt y `--shot` muestran el mapa de bits con
+el texto encima, como los mezcla el hardware. Lo que deja fuera: el tiempo del blitter (una
+orden se ejecuta en cuanto llega su última palabra; la cola solo guarda lo que espera detrás
+de un WAITVBL, y una escritura en CMD con 1024 palabras esperando retiene a la CPU hasta el
+principio del cuadro, como el hardware retiene el bus), y en modo exacto el DMA trabaja con la
+RAM que hay detrás del modelo de la caché.
+
+Prueba `emu_gpu` ([sim/emu_gpu_check.py](../../sim/emu_gpu_check.py)): una RAM al azar y dos
+series de órdenes al azar (con DMA) entran en la máquina Tang Nano 20K del emulador con
+`--load`, una ROM ([sim/tests_soc/gpu_feed.s](../../sim/tests_soc/gpu_feed.s)) las escribe en
+CMD, y la VRAM (`--vram`) y la RAM (`--dump`) se comparan con las de la referencia.

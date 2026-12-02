@@ -315,21 +315,43 @@ static uint32_t pal_rgb(int c)
     return 0xFF000000u | (uint32_t)(r * 85) << 16 | (uint32_t)(g * 85) << 8 | (uint32_t)(b * 85);
 }
 
+/* A GPU's colour (5-5-5) as ARGB: each component's top bits repeated */
+static uint32_t c15_rgb(uint16_t p)
+{
+    unsigned r = (p >> 10) & 31, g = (p >> 5) & 31, b = p & 31;
+    return 0xFF000000u | ((r << 3) | (r >> 2)) << 16 | ((g << 3) | (g >> 2)) << 8 | ((b << 3) | (b >> 2));
+}
+
+/* The screen; with a GPU, its bitmap under the text (as updp11_gpu mixes them) */
 void vga_render(device_t *d, uint32_t *px)
 {
     vga_t *s = d->st;
+    gpu_t *gp = s->gpu;
+    int bmp = gp && (gp->dctl & 1), txt = !gp || (gp->dctl & 2), trn = gp && (gp->dctl & 4);
+    int tcol = gp ? (gp->dctl >> 4) & 15 : -1;
     for (int row = 0; row < 30; row++)
         for (int col = 0; col < 40; col++) {
             uint16_t w = s->screen[row * 40 + col];
             int ch = w & 0xFF;
-            uint32_t ink = pal_rgb((w >> 8) & 15), bg = pal_rgb((w >> 12) & 15);
+            int inki = (w >> 8) & 15, bgi = (w >> 12) & 15;
+            uint32_t ink = pal_rgb(inki), bg = pal_rgb(bgi);
             int user = s->uch && (ch >> 6) == 3;
-            for (int y = 0; y < 8; y++) {
-                uint8_t bits = user ? s->uram[(ch & 077) * 8 + y] : s->font[ch * 8 + y];
-                uint32_t *p = px + (row * 16 + y * 2) * 640 + col * 16;
-                for (int x = 0; x < 8; x++) {
-                    uint32_t c = (bits & (0200 >> x)) ? ink : bg;
-                    p[2 * x] = p[2 * x + 1] = p[640 + 2 * x] = p[640 + 2 * x + 1] = c;
+            for (int y = 0; y < 16; y++) {
+                uint8_t bits = user ? s->uram[(ch & 077) * 8 + y / 2] : s->font[ch * 8 + y / 2];
+                uint32_t *p = px + (row * 16 + y) * 640 + col * 16;
+                for (int x = 0; x < 16; x++) {
+                    int dot = (bits & (0200 >> (x / 2))) != 0;
+                    uint32_t c;
+                    if (txt && !(trn && !dot && bgi == tcol))
+                        c = dot ? ink : bg;
+                    else if (bmp) {
+                        int sx = col * 16 + x, sy = row * 16 + y;
+                        uint32_t a = ((uint32_t)((gp->dispy_a + sy / 2) & 1023) * 2048 +
+                                      gp->dispx_a + (uint32_t)(sx / 2)) & 0x1FFFFF;
+                        c = c15_rgb(gp->pal[gp->v[a]]);
+                    } else
+                        c = 0xFF000000u;
+                    p[x] = c;
                 }
             }
         }
@@ -520,8 +542,14 @@ static void snd_init(machine_t *m, device_t *d)
 }
 
 /* ------------------------------------------------------------------- GPU */
-/* The registers as updp11_gpu: CSR (FIFO empty), CMD and FENCE read 0 for now;
-   DCTL 6 after a reset; PALIDX goes on after each PALDAT access */
+/* updp11_gpu and its blitter (updp11_blit), after their RTL and the reference
+ * (sim/gpu_ref.py): the registers, the palette, the VRAM (2048 x 1024 bytes),
+ * DISPX and DISPY taken at the frame start (line 524), and the commands. The
+ * commands run at once when the last word of one arrives (the blitter's time
+ * is not modelled): the FIFO only holds what waits behind a WAITVBL, until the
+ * frame start; a CMD write with 1024 words waiting holds the CPU until then,
+ * as the hardware holds the bus. The DMA reads and writes the RAM as it is
+ * (in exact mode, the RAM behind the cache model). */
 static uint16_t c555(int r, int g, int b)
 {
     return (uint16_t)(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
@@ -541,12 +569,195 @@ static void gpu_palette(gpu_t *s)
         s->pal[i] = c555(8 + (i - 232) * 10, 8 + (i - 232) * 10, 8 + (i - 232) * 10);
 }
 
+static const int GPU_NPAR[13] = {0, 4, 5, 6, 5, 3, 10, 4, 6, 6, 2, 0, 1};
+#define GPU_MASK (GPU_FIFO - 1)
+
+static int s16(uint16_t v) { return (int16_t)v; }
+
+static unsigned gpu_used(const gpu_t *s) { return (s->ft - s->fh) & GPU_MASK; }
+
+static uint16_t gpu_w(const gpu_t *s, unsigned i) { return s->fifo[(s->fh + i) & GPU_MASK]; }
+
+static void gpu_put(gpu_t *s, int x, int y, int c, const int *clip)
+{
+    if (x >= clip[0] && x <= clip[2] && y >= clip[1] && y <= clip[3])
+        s->v[y * 2048 + x] = (uint8_t)c;
+}
+
+static void gpu_blit(gpu_t *s, int sx, int sy, int dx, int dy, int w, int h, int t, int fh,
+                     int fv, const int *clip)
+{
+    uint8_t row[2048];
+    for (int i = 0; i < h; i++) {
+        int si = fv ? h - 1 - i : i;
+        uint32_t lin = (uint32_t)(((sy + si) & 1023) * 2048 + sx);
+        for (int j = 0; j < w; j++)
+            row[j] = s->v[(lin + (uint32_t)j) & 0x1FFFFF];
+        for (int j = 0; j < w; j++) {
+            int c = row[fh ? w - 1 - j : j];
+            if (t && c == 0)
+                continue;
+            gpu_put(s, dx + j, dy + i, c, clip);
+        }
+    }
+}
+
+static uint8_t gpu_ram_rd(machine_t *m, uint32_t a)
+{
+    return a < m->ram_top ? m->ram[a] : 0;
+}
+
+static void gpu_req(machine_t *m, device_t *d, int ev, int ie_old);
+
+/* Runs the commands in the FIFO while they are whole (and no WAITVBL holds them) */
+static void gpu_run(machine_t *m, device_t *d)
+{
+    gpu_t *s = d->st;
+    while (!s->waiting) {
+        unsigned used = gpu_used(s);
+        if (!used)
+            break;
+        uint16_t hdr = gpu_w(s, 0);
+        int op = hdr & 0377, opt = hdr >> 8;
+        int n = op < 13 ? GPU_NPAR[op] : 0;
+        if (used < (unsigned)(1 + n))
+            break;
+        uint16_t p[10];
+        for (int i = 0; i < n; i++)
+            p[i] = gpu_w(s, 1 + i);
+        unsigned len = 1 + (unsigned)n;
+        if (op == 7) {
+            unsigned w = p[2] > 2048 ? 2048 : p[2], h = p[3] > 1024 ? 1024 : p[3];
+            len += h * ((w + 1) / 2);
+            if (used < len)
+                break;
+        }
+        int *clip = s->clip;
+        switch (op) {
+        case 1:
+            clip[0] = p[0] & 03777; clip[1] = p[1] & 01777;
+            clip[2] = p[2] & 03777; clip[3] = p[3] & 01777;
+            break;
+        case 2: {
+            int x = s16(p[0]), y = s16(p[1]);
+            int w = p[2] > 2048 ? 2048 : p[2], h = p[3] > 1024 ? 1024 : p[3];
+            for (int yy = y; yy < y + h; yy++)
+                for (int xx = x; xx < x + w; xx++)
+                    gpu_put(s, xx, yy, p[4], clip);
+            break;
+        }
+        case 3:
+            gpu_blit(s, p[0] & 03777, p[1] & 01777, s16(p[2]), s16(p[3]),
+                     p[4] > 2048 ? 2048 : p[4], p[5] > 1024 ? 1024 : p[5],
+                     opt & 1, opt & 2, opt & 4, clip);
+            break;
+        case 4: {
+            int x0 = s16(p[0]), y0 = s16(p[1]), x1 = s16(p[2]), y1 = s16(p[3]);
+            int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+            int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+            int err = dx + dy;
+            for (;;) {
+                gpu_put(s, x0, y0, p[4], clip);
+                if (x0 == x1 && y0 == y1)
+                    break;
+                int e2 = 2 * err;
+                if (e2 >= dy) { err += dy; x0 += sx; }
+                if (e2 <= dx) { err += dx; y0 += sy; }
+            }
+            break;
+        }
+        case 5:
+            gpu_put(s, s16(p[0]), s16(p[1]), p[2], clip);
+            break;
+        case 6: {
+            int ts = (opt & 1) ? 16 : 8;
+            int mx = p[0] & 03777, my = p[1] & 01777, shx = p[2] & 03777, shy = p[3] & 01777;
+            int dx = s16(p[4]), dy = s16(p[5]), w = p[6], h = p[7], ox = p[8], oy = p[9];
+            if (w == 0 || h == 0)
+                break;
+            int ec[4] = {clip[0] > dx ? clip[0] : dx, clip[1] > dy ? clip[1] : dy,
+                         clip[2] < dx + w - 1 ? clip[2] : dx + w - 1,
+                         clip[3] < dy + h - 1 ? clip[3] : dy + h - 1};
+            for (int r = oy / ts; r <= (oy + h - 1) / ts; r++)
+                for (int c = ox / ts; c <= (ox + w - 1) / ts; c++) {
+                    uint32_t a = (uint32_t)(((my + r) & 1023) * 2048 + mx + 2 * c) & 0x1FFFFF;
+                    int e = s->v[a] | s->v[(a + 1) & 0x1FFFFF] << 8;
+                    int tn = e & 1023;
+                    gpu_blit(s, (shx + (tn % 32) * ts) & 03777, (shy + (tn / 32) * ts) & 01777,
+                             dx + c * ts - ox, dy + r * ts - oy, ts, ts,
+                             e & 010000, e & 02000, e & 04000, ec);
+                }
+            break;
+        }
+        case 7: {
+            int x = s16(p[0]), y = s16(p[1]);
+            int w = p[2] > 2048 ? 2048 : p[2], h = p[3] > 1024 ? 1024 : p[3];
+            int per = (w + 1) / 2;
+            for (int yy = 0; yy < h; yy++)
+                for (int j = 0; j < w; j++) {
+                    uint16_t wd = gpu_w(s, 5 + (unsigned)(yy * per + j / 2));
+                    gpu_put(s, x + j, y + yy, (wd >> (8 * (j & 1))) & 0377, clip);
+                }
+            break;
+        }
+        case 8: {
+            uint32_t a = (uint32_t)(p[1] & 0177) << 16 | p[0];
+            int x = s16(p[2]), y = s16(p[3]);
+            int w = p[4] > 2048 ? 2048 : p[4], h = p[5] > 1024 ? 1024 : p[5];
+            for (int yy = 0; yy < h; yy++)
+                for (int j = 0; j < w; j++)
+                    gpu_put(s, x + j, y + yy,
+                            gpu_ram_rd(m, (a + (uint32_t)(yy * w + j)) & 0x7FFFFF), clip);
+            break;
+        }
+        case 9: {
+            uint32_t a = (uint32_t)(p[1] & 0177) << 16 | p[0];
+            int x = p[2] & 03777, y = p[3] & 01777;
+            int w = p[4] > 2048 ? 2048 : p[4], h = p[5] > 1024 ? 1024 : p[5];
+            for (int yy = 0; yy < h; yy++) {
+                uint32_t lin = (uint32_t)(((y + yy) & 1023) * 2048 + x);
+                for (int j = 0; j < w; j++) {
+                    uint32_t ra = (a + (uint32_t)(yy * w + j)) & 0x7FFFFF;
+                    if (ra < m->ram_top)
+                        m->ram[ra] = s->v[(lin + (uint32_t)j) & 0x1FFFFF];
+                }
+            }
+            break;
+        }
+        case 10:
+            s->dispx = p[0] & 03777;
+            s->dispy = p[1] & 01777;
+            break;
+        case 11:
+            s->waiting = 1;
+            break;
+        case 12:
+            s->fence_l = p[0];
+            s->fdone = 1;
+            gpu_req(m, d, 1, s->ie);
+            break;
+        default:
+            break;
+        }
+        s->fh = (s->fh + len) & GPU_MASK;
+    }
+}
+
+/* The request: as updp11_vga's VBL (FENCE reached with IE, or IE set with FDONE) */
+static void gpu_req(machine_t *m, device_t *d, int ev, int ie_old)
+{
+    gpu_t *s = d->st;
+    req_update(m, d, ev, ie_old, s->ie, s->fdone);
+}
+
 static uint16_t gpu_rd(machine_t *m, device_t *d, uint32_t off)
 {
     (void)m;
     gpu_t *s = d->st;
+    unsigned used = gpu_used(s);
     switch (off) {
-    case 0: return 040000;
+    case 0: return (uint16_t)((used ? 0100000 : 040000) | s->fdone << 7 | s->ie << 6);
+    case 2: return (uint16_t)(used >= 1024 ? 0 : 1024 - used);
     case 4: return s->dctl;
     case 6: return s->dispx;
     case 8: return s->dispy;
@@ -556,15 +767,32 @@ static uint16_t gpu_rd(machine_t *m, device_t *d, uint32_t off)
         s->palidx = (s->palidx + 1) & 0377;
         return v;
     }
-    default: return 0;
+    default: return s->fence_l;
     }
 }
 
 static void gpu_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
 {
-    (void)m;
     gpu_t *s = d->st;
     switch (off) {
+    case 0:
+        if (sel & 1) {
+            int ie_old = s->ie;
+            s->ie = (v >> 6) & 1;
+            if (!(v & 0200))
+                s->fdone = 0;
+            gpu_req(m, d, 0, ie_old);
+        }
+        break;
+    case 2:
+        if (gpu_used(s) >= 1024 && s->frame_at > m->cycles && m->ct)
+            m->ct_mem += (unsigned)((s->frame_at - m->cycles) * 256u);   /* the bus waits */
+        if (gpu_used(s) < GPU_MASK) {
+            s->fifo[s->ft] = v;
+            s->ft = (s->ft + 1) & GPU_MASK;
+        }
+        gpu_run(m, d);
+        break;
     case 4: if (sel & 1) s->dctl = v & 0377; break;
     case 6: lanes(&s->dispx, sel, v); s->dispx &= 03777; break;
     case 8: lanes(&s->dispy, sel, v); s->dispy &= 01777; break;
@@ -577,12 +805,50 @@ static void gpu_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
     }
 }
 
+/* The frame start: line 524 of the VGA's timing (its retrace starts at 480) */
+static uint64_t gpu_first(gpu_t *s)
+{
+    vga_t *g = s->vga->st;
+    return g->vbl_at - VGA_VBL * g->frame_q / VGA_FRAME + 524u * 800u * g->frame_q / VGA_FRAME;
+}
+
 static void gpu_init(machine_t *m, device_t *d)
 {
-    (void)m;
     gpu_t *s = d->st;
     s->dctl = 6;
     s->dispx = s->dispy = s->palidx = 0;
+    s->clip[0] = s->clip[1] = 0;
+    s->clip[2] = 2047;
+    s->clip[3] = 1023;
+    s->fh = s->ft = 0;
+    s->waiting = 0;
+    s->fdone = s->ie = 0;
+    s->fence_l = 0;
+    machine_irq(m, d->irq, 0);
+    if (s->vga && (m->board_reset || !s->frame_at)) {
+        s->frame_at = gpu_first(s);
+        s->frame_acc = 0;
+        s->dispx_a = s->dispy_a = 0;
+    }
+    if (s->vga)
+        machine_schedule(m, d, s->frame_at);
+}
+
+static void gpu_event(machine_t *m, device_t *d)
+{
+    gpu_t *s = d->st;
+    vga_t *g = s->vga->st;
+    s->dispx_a = s->dispx;
+    s->dispy_a = s->dispy;
+    s->waiting = 0;
+    gpu_run(m, d);
+    s->frame_at += g->frame_q;
+    s->frame_acc += g->frame_r;
+    if (s->frame_acc >= g->pixel_hz) {
+        s->frame_acc -= g->pixel_hz;
+        s->frame_at++;
+    }
+    machine_schedule(m, d, s->frame_at);
 }
 
 /* ------------------------------------------------------------------ setup */
@@ -658,11 +924,20 @@ int periph_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int
         d->init = snd_init;
     } else if (!strcmp(d->type, "gpu")) {
         gpu_t *s = calloc(1, sizeof *s);
+        s->v = calloc(1, 2u << 20);
+        s->fifo = calloc(GPU_FIFO, sizeof *s->fifo);
         gpu_palette(s);
+        for (int i = 0; i < m->ndev; i++)          /* its text and timing: the vga */
+            if (!strcmp(m->dev[i].type, "vga") && &m->dev[i] != d) {
+                s->vga = &m->dev[i];
+                ((vga_t *)s->vga->st)->gpu = s;
+                break;
+            }
         d->st = s;
         d->rd = gpu_rd;
         d->wr = gpu_wr;
         d->init = gpu_init;
+        d->event = gpu_event;
         return machine_add_window(m, d, base, 16, err, errlen);
     } else {                            /* unknown: reads 0 */
         d->rd = zero_rd;

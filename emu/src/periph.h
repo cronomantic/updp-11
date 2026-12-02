@@ -31,6 +31,7 @@ typedef struct {
     /* A frame in system cycles: 800 x 525 pixels x clock_hz / pixel_hz (the
        pixel clock may be its own: pixel_hz), as a quotient and a remainder */
     uint64_t frame_q, frame_r, frame_acc, pixel_hz;
+    struct gpu_s *gpu;              /* a GPU mixes its bitmap under the text */
 } vga_t;
 
 #define PS2_QUEUE 256
@@ -58,11 +59,19 @@ typedef struct {
     uint64_t pt, ptoggle, high;     /* up to pt; next toggle; cycles high with VOL > 0 */
 } sound_t;
 
-/* The 2D GPU (updp11_gpu): for now its registers and its palette; the picture
-   and the blitter come later */
-typedef struct {
-    uint16_t dctl, dispx, dispy, palidx;
+/* The 2D GPU (updp11_gpu and its blitter, periph.c) */
+#define GPU_FIFO 65536              /* (the hardware's: 1024; see gpu_wr) */
+typedef struct gpu_s {
+    uint16_t dctl, dispx, dispy, dispx_a, dispy_a, palidx;
     uint16_t pal[256];
+    uint8_t *v;                     /* the VRAM: 2048 x 1024 */
+    int clip[4];                    /* x0, y0, x1, y1 */
+    uint16_t fence_l;
+    int fdone, ie, waiting;         /* waiting: a WAITVBL holds the FIFO */
+    uint16_t *fifo;
+    unsigned fh, ft;
+    uint64_t frame_at, frame_acc;   /* the next frame start (line 524) */
+    device_t *vga;                  /* its text and its timing */
 } gpu_t;
 
 typedef struct {

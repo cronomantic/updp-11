@@ -270,6 +270,11 @@ def post_gpu_dma():
     return socgen_check.gpu_check(BUILD)
 
 
+def post_emu_gpu():
+    import emu_gpu_check
+    return emu_gpu_check.check(BUILD)
+
+
 def prep_vga():
     import vga_check
     return vga_check.gen(BUILD)
@@ -432,6 +437,8 @@ TESTS = {
                  lambda: post_blit(3, True)),
     # The GPU's DMA in the whole SoC: coherent with the cache (sim/tests_soc/gpu_dma.s)
     "gpu_dma": ("tb_soc_gpu", "gpu_dma", prep_gpu_dma, [], post_gpu_dma),
+    # Python only: the emulator's GPU against the reference (random command streams)
+    "emu_gpu": (None, [], None, [], post_emu_gpu),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
     "vga_2clk": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga,
                  ["-Ptb_updp11_vga.OWN=1"], post_vga),

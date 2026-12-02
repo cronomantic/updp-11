@@ -42,6 +42,10 @@
  *   --screen        at the end, the VGA screen as text on stdout (30 lines of
  *                   40; codes outside 20-7E as '.')
  *   --shot FILE     at the end, the VGA picture (640 x 480) as a BMP file
+ *   --load FILE@ADDR  put a file in the RAM at a physical address (octal with a
+ *                   leading 0, hex with 0x), after the reset
+ *   --dump FILE@ADDR:LEN  at the end, LEN bytes of the RAM from ADDR to a file
+ *   --vram FILE     at the end, the GPU's VRAM (2 MB) to a file
  *   --wav FILE      record the sound (48 kHz, 16 bits, mono WAV); then the
  *                   window does not play it
  *   --exact         exact mode: the cycle model of the core, the cache and the
@@ -230,6 +234,45 @@ static void usage(void)
     exit(2);
 }
 
+/* --load FILE@ADDR (out = 0): the file into the RAM; --dump FILE@ADDR:LEN (out = 1):
+   the RAM into the file. Returns non-zero on an error. */
+static int ram_file(machine_t *m, const char *spec, int out)
+{
+    char path[1024];
+    const char *at = strrchr(spec, '@');
+    if (!at || (size_t)(at - spec) >= sizeof path) {
+        fprintf(stderr, "%s: FILE@ADDR%s\n", spec, out ? ":LEN" : "");
+        return 1;
+    }
+    memcpy(path, spec, (size_t)(at - spec));
+    path[at - spec] = 0;
+    char *end;
+    unsigned long addr = strtoul(at + 1, &end, 0), len = 0;
+    if (out) {
+        if (*end != ':') {
+            fprintf(stderr, "%s: FILE@ADDR:LEN\n", spec);
+            return 1;
+        }
+        len = strtoul(end + 1, &end, 0);
+    }
+    FILE *f = fopen(path, out ? "wb" : "rb");
+    if (!f) {
+        fprintf(stderr, "%s: cannot %s\n", path, out ? "write" : "read");
+        return 1;
+    }
+    if (out) {
+        for (unsigned long k = 0; k < len; k++)
+            fputc(addr + k < m->ram_top ? m->ram[addr + k] : 0, f);
+    } else {
+        int c;
+        for (unsigned long a = addr; (c = fgetc(f)) != EOF; a++)
+            if (a < m->ram_top)
+                m->ram[a] = (uint8_t)c;
+    }
+    fclose(f);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *emu = NULL, *rom = NULL, *font = NULL;
@@ -239,7 +282,9 @@ int main(int argc, char **argv)
     const char *cctrace = NULL, *calibrate = NULL;
     const char *syms[16];
     int nsyms = 0;
-    const char *shot = NULL, *wav_path = NULL;
+    const char *shot = NULL, *wav_path = NULL, *vram_path = NULL;
+    const char *loads[8], *dumps[8];
+    int nloads = 0, ndumps = 0;
     long swr = -1;
     board_opts_t bo = { NULL, NULL, 0 };
     const char *sets[64];
@@ -292,6 +337,12 @@ int main(int argc, char **argv)
             screen = 1;
         else if (!strcmp(a, "--shot") && i + 1 < argc)
             shot = argv[++i];
+        else if (!strcmp(a, "--load") && i + 1 < argc && nloads < 8)
+            loads[nloads++] = argv[++i];
+        else if (!strcmp(a, "--dump") && i + 1 < argc && ndumps < 8)
+            dumps[ndumps++] = argv[++i];
+        else if (!strcmp(a, "--vram") && i + 1 < argc)
+            vram_path = argv[++i];
         else if (!strcmp(a, "--wav") && i + 1 < argc)
             wav_path = argv[++i];
         else if (!strcmp(a, "--debug"))
@@ -372,6 +423,9 @@ int main(int argc, char **argv)
             return 1;
         }
     }
+    for (int k = 0; k < nloads; k++)
+        if (ram_file(m, loads[k], 0))
+            return 1;
 #ifdef HAVE_SDL
     if (!headless && fe_wanted(m)) {
         if (fe_init(m, scale > 0 ? scale : 2))
@@ -515,6 +569,17 @@ int main(int argc, char **argv)
             vga_render(&m->dev[i], px);
             if (write_bmp(shot, px))
                 fprintf(stderr, "%s: cannot write\n", shot);
+            break;
+        }
+    for (int k = 0; k < ndumps; k++)
+        ram_file(m, dumps[k], 1);
+    for (int i = 0; vram_path && i < m->ndev; i++)
+        if (!strcmp(m->dev[i].type, "gpu")) {
+            FILE *f = fopen(vram_path, "wb");
+            if (!f || fwrite(((gpu_t *)m->dev[i].st)->v, 1, 2u << 20, f) != 2u << 20)
+                fprintf(stderr, "%s: cannot write\n", vram_path);
+            if (f)
+                fclose(f);
             break;
         }
     for (int i = 0; screen && i < m->ndev; i++)

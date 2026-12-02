@@ -155,7 +155,7 @@ class GPURef:
 
 
 # ---------------------------------------------------------------- random streams
-def stream(seed, n, dma=False):
+def stream(seed, n, dma=False, dma_lo=0):
     """n random commands (as words) over the area x 0-639, y 0-479 of the VRAM, with
     sources and maps in the same area, coordinates past the edges and clips."""
     rnd = random.Random(seed)
@@ -203,10 +203,10 @@ def stream(seed, n, dma=False):
             w += [12, rnd.getrandbits(16)]
         elif k == "D":                  # DMAIN from the first 1 MB of the RAM
             x, y = xy()
-            a = rnd.randint(0, (1 << 20) - 4000)
+            a = rnd.randint(dma_lo, (1 << 20) - 4000)
             w += [8, a & 0xFFFF, a >> 16, x, y, rnd.randint(1, 70), rnd.randint(1, 40)]
         elif k == "O":                  # DMAOUT to it
-            a = rnd.randint(0, (1 << 20) - 4000)
+            a = rnd.randint(dma_lo, (1 << 20) - 4000)
             w += [9, a & 0xFFFF, a >> 16, rnd.randint(0, 600), rnd.randint(0, 460),
                   rnd.randint(1, 70), rnd.randint(1, 40)]
     return w
