@@ -21,7 +21,11 @@ Commands: a header word (bits 7-0 the code, 15-8 options) and its parameters:
         (ox, oy): where the rectangle (dx, dy, w, h) starts in the map, in pixels
   07 WRITE x, y, w, h, then h * ceil(w / 2) words: the pixels, two a word,
         low byte first, each row starting on a word
-  08 DMAIN, 09 DMAOUT: six parameters (to come; nothing done yet)
+  08 DMAIN a0, a1, x, y, w, h: w x h bytes from the CPU's RAM at physical
+        address (a1 & 127) << 16 | a0, one row after the other, to the VRAM at
+        (x, y) (destination, clipped)
+  09 DMAOUT a0, a1, x, y, w, h: the VRAM's rectangle (x, y unsigned, as a
+        BLIT's source) to the RAM, the same way (not clipped)
   0A SHOW x, y                         (the screen from the next retrace)
   0B WAITVBL
   0C FENCE label
@@ -40,8 +44,10 @@ def s16(v):
 
 
 class GPURef:
-    def __init__(self, vram=None):
+    def __init__(self, vram=None, ram=None):
         self.v = bytearray(vram) if vram is not None else bytearray(2 << 20)
+        self.ram = bytearray(ram) if ram is not None else bytearray(8 << 20)   # the CPU's
+        self.ram_mask = len(self.ram) - 1
         self.clip = (0, 0, 2047, 1023)
         self.disp = (0, 0)
         self.fence = 0
@@ -115,6 +121,17 @@ class GPURef:
                     for j in range(w):
                         wd = data[yy * per + j // 2]
                         self.put(x + j, y + yy, (wd >> (8 * (j & 1))) & 0xFF, self.clip)
+            elif op == 8:
+                a, x, y, w, h = ((p[1] & 127) << 16) | p[0], s16(p[2]), s16(p[3]), p[4], p[5]
+                for yy in range(h):
+                    for j in range(w):
+                        self.put(x + j, y + yy, self.ram[(a + yy * w + j) & self.ram_mask], self.clip)
+            elif op == 9:
+                a, x, y, w, h = ((p[1] & 127) << 16) | p[0], p[2] & 2047, p[3] & 1023, p[4], p[5]
+                for yy in range(h):
+                    src = self.row(((y + yy) & 1023) * 2048 + x, w)
+                    for j in range(w):
+                        self.ram[(a + yy * w + j) & self.ram_mask] = src[j]
             elif op == 10:
                 self.disp = (p[0] & 2047, p[1] & 1023)
             elif op == 12:
@@ -138,7 +155,7 @@ class GPURef:
 
 
 # ---------------------------------------------------------------- random streams
-def stream(seed, n):
+def stream(seed, n, dma=False):
     """n random commands (as words) over the area x 0-639, y 0-479 of the VRAM, with
     sources and maps in the same area, coordinates past the edges and clips."""
     rnd = random.Random(seed)
@@ -148,7 +165,7 @@ def stream(seed, n):
         return rnd.randint(lo, hix) & 0xFFFF, rnd.randint(lo, hiy) & 0xFFFF
 
     for _ in range(n):
-        k = rnd.choice("CFFBBBBLLPTTWNSE")
+        k = rnd.choice("CFFBBBBLLPTTWNSEDO" if dma else "CFFBBBBLLPTTWNSE")
         if k == "C":
             x0, y0 = rnd.randint(0, 600), rnd.randint(0, 440)
             if rnd.random() < 0.3:
@@ -184,4 +201,12 @@ def stream(seed, n):
             w += [10, rnd.randint(0, 2047), rnd.randint(0, 1023)]
         elif k == "E":
             w += [12, rnd.getrandbits(16)]
+        elif k == "D":                  # DMAIN from the first 1 MB of the RAM
+            x, y = xy()
+            a = rnd.randint(0, (1 << 20) - 4000)
+            w += [8, a & 0xFFFF, a >> 16, x, y, rnd.randint(1, 70), rnd.randint(1, 40)]
+        elif k == "O":                  # DMAOUT to it
+            a = rnd.randint(0, (1 << 20) - 4000)
+            w += [9, a & 0xFFFF, a >> 16, rnd.randint(0, 600), rnd.randint(0, 460),
+                  rnd.randint(1, 70), rnd.randint(1, 40)]
     return w

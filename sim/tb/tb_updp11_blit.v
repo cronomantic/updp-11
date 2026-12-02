@@ -6,8 +6,10 @@
 // sim/blit_check.py) go to CMD as the CPU would write them (a few cycles
 // apart; when the FIFO is full the write waits). Once the GPU is idle the
 // whole VRAM goes to blit_out.hex and the registers to blit_regs.txt, for
-// blit_check.py to compare with the reference. Then WAITVBL and FENCE: the
-// FENCE must come after the next frame start, with its interrupt.
+// blit_check.py to compare with the reference, and the CPU's RAM to
+// blit_ramout.hex: a model of 1 MB (blit_ram.hex) on the DMA's Wishbone
+// port, with random waits and latencies. Then WAITVBL and FENCE: the FENCE
+// must come after the next frame start, with its interrupt.
 `timescale 1ns/1ps
 
 module tb_updp11_blit;
@@ -76,6 +78,42 @@ module tb_updp11_blit;
         .vga_r(), .vga_g(), .vga_b(), .vga_hs(v_hs), .vga_vs(v_vs),
         .pix_x(px), .pix_y(py), .t_idx(t_idx), .t_ink(t_ink), .t_vis(t_vis)
     );
+    // ---- The CPU's RAM: 1 MB, one request at a time, random stalls and latency
+    wire        d_cyc, d_stb, d_we;
+    wire [22:1] d_adr;
+    wire [1:0]  d_sel;
+    wire [15:0] d_wd;
+    reg  [15:0] d_rd = 0;
+    reg         d_ack = 0, d_pend = 0;
+    reg  [15:0] cram [0:524287];
+    reg  [2:0]  d_lat;
+    reg  [19:1] d_a;
+    reg         d_w;
+    reg  [1:0]  d_s;
+    reg  [15:0] d_d;
+    reg         d_rs = 0;
+    always @(posedge clk) d_rs <= ($random % 5) == 0;
+    wire        d_stall = d_pend | d_rs;
+    always @(posedge clk) begin
+        d_ack <= 1'b0;
+        if (d_cyc && d_stb && !d_stall) begin
+            d_pend <= 1'b1; d_a <= d_adr[19:1]; d_w <= d_we; d_s <= d_sel; d_d <= d_wd;
+            d_lat <= $random % 4;
+        end else if (d_pend) begin
+            if (d_lat != 0)
+                d_lat <= d_lat - 3'd1;
+            else begin
+                d_pend <= 1'b0;
+                d_ack  <= 1'b1;
+                if (d_w) begin
+                    if (d_s[0]) cram[d_a][7:0]  <= d_d[7:0];
+                    if (d_s[1]) cram[d_a][15:8] <= d_d[15:8];
+                end else
+                    d_rd <= cram[d_a];
+            end
+        end
+    end
+
     reg         cyc = 0, stb = 0, we = 0, irq_ack = 0;
     reg  [3:1]  adr = 0;
     reg  [1:0]  sel = 0;
@@ -91,6 +129,8 @@ module tb_updp11_blit;
         .b_req(b_req), .b_we(b_we), .b_addr(b_addr), .b_len(b_len), .b_busy(b_busy),
         .b_wdata(b_wdata), .b_wmask(b_wmask), .b_wnext(b_wnext), .b_rdata(b_rdata),
         .b_rvalid(b_rvalid),
+        .dma_cyc(d_cyc), .dma_stb(d_stb), .dma_we(d_we), .dma_adr(d_adr), .dma_sel(d_sel),
+        .dma_dat_o(d_wd), .dma_dat_i(d_rd), .dma_ack(d_ack), .dma_err(1'b0), .dma_stall(d_stall),
         .pclk(pclk), .pix_x(px), .pix_y(py), .t_idx(t_idx), .t_ink(t_ink), .t_vis(t_vis),
         .hs_i(v_hs), .vs_i(v_vs), .r(), .g(), .b(), .hs(), .vs()
     );
@@ -123,6 +163,7 @@ module tb_updp11_blit;
     real        t0, t1;
     initial begin
         $readmemh("blit_vram.hex", vin);
+        $readmemh("blit_ram.hex", cram);
         for (i = 0; i < 524288; i = i + 1)
             mem.mem[mw(VBASE + i)] = vin[i];
         for (i = 0; i < NMAX; i = i + 1) cmds[i] = 16'hxxxx;
@@ -146,6 +187,10 @@ module tb_updp11_blit;
         fd = $fopen("blit_out.hex", "w");
         for (i = 0; i < 524288; i = i + 1)
             $fwrite(fd, "%08x\n", mem.mem[mw(VBASE + i)]);
+        $fclose(fd);
+        fd = $fopen("blit_ramout.hex", "w");
+        for (i = 0; i < 524288; i = i + 1)
+            $fwrite(fd, "%04x\n", cram[i]);
         $fclose(fd);
         fd = $fopen("blit_regs.txt", "w");
         bus(0, 3'd7, 0, o); $fwrite(fd, "fence %0d\n", o);

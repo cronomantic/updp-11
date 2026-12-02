@@ -10,8 +10,8 @@ a video memory apart, a picture that is a window into it, a drawing engine fed w
 [rtl/periph/updp11_gpu.v](../rtl/periph/updp11_gpu.v); in a SoC description, the device
 `gpu` ([socgen.md](socgen.md)).
 
-Done: the picture (§1–§4) and the blitter (§5). To come: the DMA between the CPU's RAM and
-the VRAM (the commands DMAIN and DMAOUT), the GPU in the emulator, BASIC commands. The RTL
+Done: the picture (§1–§4), the blitter (§5) and the DMA between the CPU's RAM and the VRAM
+(§6). To come: the GPU in the emulator, BASIC commands. The RTL
 is [updp11_gpu.v](../rtl/periph/updp11_gpu.v) and [updp11_blit.v](../rtl/periph/updp11_blit.v).
 
 ## 1. The VRAM
@@ -111,8 +111,8 @@ up to 2048, heights up to 1024.
 | 05 | PSET | 4 | x, y, colour |
 | 06 | TILEMAP | 11 | the map (x, y), the tile sheet (x, y), the destination (x, y, width, height), the fine scroll (x, y). Option: bit 8, tiles of 16 × 16 (else 8 × 8) |
 | 07 | WRITE | 5 + data | x, y, width, height, then the pixels: two a word (low byte first), each row starting on a word |
-| 08 | DMAIN | 7 | a physical address of the CPU's RAM (2 words), x, y, width, height (to come: now its parameters are taken and nothing done) |
-| 09 | DMAOUT | 7 | the other way (to come, as DMAIN) |
+| 08 | DMAIN | 7 | a physical address of the CPU's RAM (2 words: bits 15–0, then 22–16), x, y, width, height: width × height bytes of the RAM, one row after the other, to the VRAM at (x, y), as WRITE (§6) |
+| 09 | DMAOUT | 7 | the same, the other way: the VRAM's rectangle (x, y as a BLIT's source) to the RAM; not clipped |
 | 0A | SHOW | 3 | x, y: as a write of DISPX and DISPY (the screen shown from the next retrace) |
 | 0B | WAITVBL | 1 | waits for the next frame start (when DISPX and DISPY are taken) |
 | 0C | FENCE | 2 | label: copied to FENCE when reached, FDONE set, an interrupt with IE |
@@ -144,4 +144,38 @@ to CMD as the CPU would (the FIFO fills up and the writes wait); then the whole 
 compared with the reference's, and FENCE, DISPX and DISPY; and WAITVBL holds a FENCE until the
 next frame start, which requests the interrupt. Faults put in on purpose (a flip, the
 transparency, the clip, a step of the line, a tile's flip, the vertical flip, WRITE's odd
-words) each make it fail.
+words) each make it fail. Test `blit_dma`: the same with DMAIN and DMAOUT in the stream, on a
+model of 1 MB of the CPU's RAM with random waits and latencies, which is compared too.
+
+## 6. The DMA
+
+DMAIN and DMAOUT move rectangles between the VRAM and the CPU's RAM: the graphics loaded from
+the SD card into the RAM go to the VRAM in one command, and a screen can come back for a
+screenshot. In the RAM a rectangle is width × height bytes one row after the other, from a
+physical address (any byte: odd addresses and widths are fine).
+
+The GPU is a master of the CPU's bus (Wishbone, 16-bit words), and its requests go **through
+the cache**: what it reads is what the CPU wrote even if it is still only in the cache
+(write-back), and what it writes the CPU sees, even where its cache held the old data. How the
+SoC does it (socgen, with a `gpu`):
+
+- A second arbiter takes the debugger and the DMA; its output goes into the priority side of
+  the arbiter the CPU was already on, so the CPU's path gains no stage.
+- The bus address has a bit 23 more: a physical address, the DMA's. The mapping registers
+  ([soc.md](soc.md) §4.2) let it through untranslated; a frame past the RAM (the GPU's 2 MB,
+  the I/O page) is "not RAM", and the access ends with a bus error for the DMA, never in the
+  VRAM through the cache.
+- The DMA asks for one word at a time, with a free cycle between two, so that the CPU gets
+  the bus in between.
+
+Rows: DMAIN reads a row's words into the blitter's row buffer, then writes it as WRITE does
+(clipped, every option of the row engine); DMAOUT reads the VRAM row, then writes the RAM's
+words with their byte selects at the ends.
+
+Test `gpu_dma` ([sim/tests_soc/gpu_dma.s](../sim/tests_soc/gpu_dma.s), on
+[sim/socs/gpu_dma.toml](../sim/socs/gpu_dma.toml)): the CPU, with pages mapped elsewhere (the
+DMA's physical addresses are not the CPU's), leaves a pattern dirty in its cache and old data
+cached where DMAOUT will write; DMAIN to the VRAM, DMAOUT back, and the CPU must read the
+pattern; odd addresses and widths with the bytes around untouched; a DMA into the GPU's 2 MB
+does not hang. With the mapping ignoring the physical bit, the DMA outside the cache, the
+byte selects swapped or the odd start ignored, it fails.

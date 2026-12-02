@@ -1,0 +1,39 @@
+# gpu_dma.toml - Test SoC with the GPU and its DMA (test "gpu_dma"): as the Tang Nano 20K's,
+# the SDRAM split 6 + 2 MB, 23-bit mapping, the debugger (its arbiter with the DMA's)
+
+[soc]
+module      = "updp11_soc_gpu_dma"
+description = "Test SoC with the SDRAM, 23-bit mapping and the 2D GPU"
+clock_hz    = 50400000
+
+[memory]
+sram      = true
+sram_type = "sdram"
+cache_kb  = 32
+mapping   = true
+phys_bits = 23
+sram_top  = 0x600000
+
+[rom]
+file    = "gpu_dma"
+
+[console]
+debugger = true
+
+[[device]]
+type     = "vga"
+pixel_hz = 25200000
+
+[[device]]
+type = "gpu"
+
+[emulator]
+rom = "sim/tests_soc/gpu_dma.s"
+
+[output]
+verilog = "sim/build/socgen/gpu_dma/updp11_soc_gpu_dma.v"
+c       = "sim/build/socgen/gpu_dma/updp11_soc.h"
+gnu     = "sim/build/socgen/gpu_dma/updp11_soc.inc"
+asm11   = "sim/build/socgen/gpu_dma/updp11_soc.mac"
+doc     = "sim/build/socgen/gpu_dma/updp11_soc_gpu_dma.md"
+emu     = "sim/build/socgen/gpu_dma/gpu_dma.emu"

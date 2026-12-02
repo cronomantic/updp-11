@@ -111,6 +111,39 @@ def map_gen(d, bits=18):
     return []
 
 
+# The GPU's DMA in the whole SoC (test "gpu_dma"): sim/socs/gpu_dma.toml
+GPU_SOC = os.path.join(ROOT, "sim", "socs", "gpu_dma.toml")
+GPU_PROG = os.path.join(ROOT, "sim", "tests_soc", "gpu_dma.s")
+
+
+def gpu_sources():
+    return socgen.Soc(GPU_SOC).rtl_files() + ["sim/tb/sdram_gw2ar.v", "sim/tb/tb_soc_gpu.v"]
+
+
+def gpu_gen(d):
+    os.makedirs(d, exist_ok=True)
+    if socgen.main([GPU_SOC]) != 0:
+        print("FAIL: sim/socs/gpu_dma.toml is not generated")
+        return None
+    import font
+    data, _ = font.read()
+    font.write_hex(os.path.join(d, "font.hex"), data)
+    inc = os.path.dirname(socgen.Soc(GPU_SOC).outputs()["asm11"])
+    used, _ = mkrom.build(GPU_PROG, 0o174000, 512, os.path.join(d, "gpu_dma"), [inc])
+    print(f"gpu_dma.s: {used} of 512 words in the ROM")
+    return []
+
+
+def gpu_check(d):
+    path = os.path.join(d, "soc_output.txt")
+    out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""
+    if out.strip() == "ok":
+        print("PASS: the GPU's DMA in the SoC (coherent with the cache)")
+        return True
+    print(f"FAIL: the GPU's DMA in the SoC: {out.strip()!r}")
+    return False
+
+
 def map_check(d):
     path = os.path.join(d, "soc_output.txt")
     out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""

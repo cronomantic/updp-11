@@ -143,6 +143,9 @@ protection and with aligned 8 KB pages:
   CPU finds nothing, and an access there ends with a bus error (trap to 4), as missing memory
   on a PDP-11. The Tang Nano 20K leaves its top 2 MB so, for the GPU ([tang20k.md](tang20k.md)):
   `MAP_NFR` = 768, 6144 KB of RAM.
+- **Physical requests.** A request may come with its physical address already (`phys`,
+  `ppa`: the GPU's DMA, [gpu.md](gpu.md) §6): it goes through untranslated, and past the RAM
+  it is not RAM either (a bus error).
 - With 22 bits there is no MMR3 to turn them on, as on a real PDP-11: the SoC always works
   with 22.
 - **MAPX** (23 bits) sits at the address of KDSAR0, the first data-space register of a KT11

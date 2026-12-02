@@ -10,8 +10,8 @@ aparte, una imagen que es una ventana sobre ella, un motor de dibujo al que se l
 [rtl/periph/updp11_gpu.v](../../rtl/periph/updp11_gpu.v); en la descripción de un SoC, el
 dispositivo `gpu` ([socgen.md](socgen.md)).
 
-Hecho: la imagen (§1–§4) y el blitter (§5). Por venir: el DMA entre la RAM de la CPU y la
-VRAM (las órdenes DMAIN y DMAOUT), la GPU en el emulador, órdenes del BASIC. El RTL es
+Hecho: la imagen (§1–§4), el blitter (§5) y el DMA entre la RAM de la CPU y la VRAM (§6).
+Por venir: la GPU en el emulador, órdenes del BASIC. El RTL es
 [updp11_gpu.v](../../rtl/periph/updp11_gpu.v) y [updp11_blit.v](../../rtl/periph/updp11_blit.v).
 
 ## 1. La VRAM
@@ -114,8 +114,8 @@ las x e y de origen son de 11 y 10 bits, y una fila de origen sigue linealmente 
 | 05 | PSET | 4 | x, y, color |
 | 06 | TILEMAP | 11 | el mapa (x, y), la hoja de tiles (x, y), el destino (x, y, ancho, alto), el desplazamiento fino (x, y). Opción: bit 8, tiles de 16 × 16 (si no, 8 × 8) |
 | 07 | WRITE | 5 + datos | x, y, ancho, alto, y luego los píxeles: dos por palabra (el byte bajo primero), cada fila empezando en una palabra |
-| 08 | DMAIN | 7 | una dirección física de la RAM de la CPU (2 palabras), x, y, ancho, alto (por venir: ahora se toman sus parámetros y no se hace nada) |
-| 09 | DMAOUT | 7 | al revés (por venir, como DMAIN) |
+| 08 | DMAIN | 7 | una dirección física de la RAM de la CPU (2 palabras: bits 15–0, luego 22–16), x, y, ancho, alto: ancho × alto bytes de la RAM, una fila tras otra, a la VRAM en (x, y), como WRITE (§6) |
+| 09 | DMAOUT | 7 | lo mismo, al revés: el rectángulo de la VRAM (x, y como el origen de un BLIT) a la RAM; sin recorte |
 | 0A | SHOW | 3 | x, y: como una escritura de DISPX y DISPY (la pantalla visible desde el siguiente retrazo) |
 | 0B | WAITVBL | 1 | espera al siguiente principio de cuadro (cuando se toman DISPX y DISPY) |
 | 0C | FENCE | 2 | etiqueta: al llegar se copia a FENCE, se pone FDONE, interrupción con IE |
@@ -149,4 +149,39 @@ CPU (la cola se llena y las escrituras esperan); después la VRAM entera se comp
 la referencia, y FENCE, DISPX y DISPY; y WAITVBL retiene un FENCE hasta el siguiente principio
 de cuadro, que pide la interrupción. Fallos metidos a propósito (un volteo, la transparencia,
 el recorte, un paso de la línea, el volteo de un tile, el volteo vertical, las palabras impares
-de WRITE) la hacen fallar, cada uno.
+de WRITE) la hacen fallar, cada uno. Prueba `blit_dma`: lo mismo con DMAIN y DMAOUT en la
+serie, sobre un modelo de 1 MB de la RAM de la CPU con esperas y latencias al azar, que también
+se compara.
+
+## 6. El DMA
+
+DMAIN y DMAOUT mueven rectángulos entre la VRAM y la RAM de la CPU: los gráficos cargados de la
+tarjeta SD en la RAM pasan a la VRAM con una orden, y una pantalla puede volver para una
+captura. En la RAM un rectángulo son ancho × alto bytes, una fila tras otra, desde una
+dirección física (cualquier byte: direcciones y anchos impares valen).
+
+La GPU es un maestro del bus de la CPU (Wishbone, palabras de 16 bits), y sus peticiones pasan
+**por la caché**: lo que lee es lo que escribió la CPU aunque siga solo en la caché
+(write-back), y lo que escribe lo ve la CPU, aunque su caché tuviera los datos viejos. Cómo lo
+hace el SoC (socgen, con una `gpu`):
+
+- Un segundo árbitro toma el depurador y el DMA; su salida entra por el lado prioritario del
+  árbitro en el que ya estaba la CPU, así que el camino de la CPU no gana ninguna etapa.
+- La dirección del bus lleva un bit 23 más: una dirección física, la del DMA. Los registros de
+  mapeo ([soc.md](soc.md) §4.2) la dejan pasar sin traducir; un marco más allá de la RAM (los 2
+  MB de la GPU, la página de E/S) es «no RAM», y el acceso acaba en error de bus para el DMA,
+  nunca en la VRAM a través de la caché.
+- El DMA pide una palabra cada vez, con un ciclo libre entre dos, para que entre medias entre
+  la CPU.
+
+Filas: DMAIN lee las palabras de una fila al búfer de fila del blitter y luego la escribe como
+WRITE (con recorte y todo el motor de filas); DMAOUT lee la fila de la VRAM y escribe las
+palabras de la RAM con sus selectores de byte en los extremos.
+
+Prueba `gpu_dma` ([sim/tests_soc/gpu_dma.s](../../sim/tests_soc/gpu_dma.s), en
+[sim/socs/gpu_dma.toml](../../sim/socs/gpu_dma.toml)): la CPU, con páginas mapeadas a otros
+marcos (las direcciones físicas del DMA no son las de la CPU), deja un dibujo sucio en su caché
+y datos viejos en la caché donde escribirá DMAOUT; DMAIN a la VRAM, DMAOUT de vuelta, y la CPU
+tiene que leer el dibujo; direcciones y anchos impares con los bytes de alrededor intactos; un
+DMA a los 2 MB de la GPU no se cuelga. Con el mapeo ignorando el bit físico, el DMA fuera de la
+caché, los selectores de byte cruzados o el principio impar ignorado, falla.

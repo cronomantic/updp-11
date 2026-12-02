@@ -16,6 +16,13 @@
 //     byte is outside the span or transparent (colour 0 with T), into a small
 //     queue the controller takes from (b_wnext) one a cycle.
 //   - LINE (Bresenham) and PSET: one-word writes with one byte unmasked.
+//   - DMAIN and DMAOUT: by rows too, between the VRAM and the CPU's RAM (w x h
+//     bytes one after the other from a physical address), through a Wishbone
+//     master of 16-bit words (dma_*), one word at a time with a free cycle
+//     between two, so that the CPU gets the bus too. DMAIN: the row's words
+//     from the RAM into the row buffer, then as WRITE. DMAOUT: the VRAM row
+//     into the row buffer, then word by word to the RAM (byte selects at the
+//     ends); not clipped.
 //   - CLIP, SHOW, WAITVBL, FENCE: registers and events.
 // Destination x and y are signed 16-bit numbers, clipped to CLIP (or, in a
 // TILEMAP, to CLIP and the destination rectangle).
@@ -51,7 +58,19 @@ module updp11_blit #(
     output wire [3:0]  b_wmask,
     input  wire        b_wnext,
     input  wire [31:0] b_rdata,
-    input  wire        b_rvalid
+    input  wire        b_rvalid,
+
+    // The DMA: a Wishbone B4 pipelined master, physical addresses of the CPU's RAM
+    output reg         dma_cyc,
+    output reg         dma_stb,
+    output reg         dma_we,
+    output reg  [22:1] dma_adr,
+    output reg  [1:0]  dma_sel,
+    output reg  [15:0] dma_dat_o,
+    input  wire [15:0] dma_dat_i,
+    input  wire        dma_ack,
+    input  wire        dma_err,
+    input  wire        dma_stall
 );
 
     // ------------------------------------------------------------------ FIFO
@@ -73,7 +92,7 @@ module updp11_blit #(
     // ------------------------------------------------------------- Commands
     localparam C_NOP = 8'h00, C_CLIP = 8'h01, C_FILL = 8'h02, C_BLIT = 8'h03, C_LINE = 8'h04,
                C_PSET = 8'h05, C_TMAP = 8'h06, C_WRITE = 8'h07, C_SHOW = 8'h0A,
-               C_WVBL = 8'h0B, C_FENCE = 8'h0C;
+               C_WVBL = 8'h0B, C_FENCE = 8'h0C, C_DMAIN = 8'h08, C_DMAOUT = 8'h09;
     function [3:0] npar(input [7:0] op);
         case (op)
         8'h01: npar = 4;  8'h02: npar = 5;  8'h03: npar = 6;  8'h04: npar = 5;
@@ -86,7 +105,9 @@ module updp11_blit #(
     localparam S_IDLE = 5'd0, S_HDR = 5'd1, S_PAR = 5'd2, S_EXEC = 5'd3, S_WVBL = 5'd4,
                S_ROW = 5'd5, S_RD = 5'd6, S_RDW = 5'd7, S_FIF = 5'd8, S_GEN = 5'd9,
                S_WR = 5'd10, S_WRW = 5'd11, S_NEXT = 5'd12, S_PIX = 5'd13, S_PIXW = 5'd14,
-               S_LINE = 5'd15, S_TM = 5'd16, S_TMR = 5'd17, S_TMW = 5'd18, S_TMN = 5'd19;
+               S_LINE = 5'd15, S_TM = 5'd16, S_TMR = 5'd17, S_TMW = 5'd18, S_TMN = 5'd19,
+               S_DRD = 5'd20, S_DRDW = 5'd21, S_DGAP = 5'd22, S_DO1 = 5'd23, S_DO2 = 5'd24,
+               S_DO3 = 5'd25, S_DOG = 5'd26;
     reg  [4:0]  st;
     reg  [7:0]  op, opt;
     reg  [3:0]  k, n;
@@ -99,8 +120,13 @@ module updp11_blit #(
     assign busy = (st != S_IDLE) || !empty;
 
     // ---- The row engine's job
-    localparam M_FILL = 2'd0, M_VRAM = 2'd1, M_FIFO = 2'd2;
+    localparam M_FILL = 2'd0, M_VRAM = 2'd1, M_FIFO = 2'd2, M_DMA = 2'd3;
     reg  [1:0]  mode;
+    reg         dout;                       // DMAOUT: the rows go to the RAM
+    reg  [22:0] da;                         // DMA: the row's first byte in the RAM
+    reg  [21:0] dwa;                        // DMA: the word
+    reg  [11:0] dk;                         // DMAOUT: the word's first byte in the row buffer
+    reg  signed [13:0] db;                  // DMAOUT: the word's first byte in the row
     reg  [7:0]  colour;
     reg         tr, fh, fv;
     reg  [10:0] sx;                         // source (VRAM)
@@ -122,9 +148,10 @@ module updp11_blit #(
     reg  [1:0]  base;                       // the source's first byte in the buffer
     reg  [10:0] a, b;                       // the row's span (clipped, 0-2047)
     reg  [9:0]  q, q1;                      // the words to write: q to q1 (in the line)
-    reg  [9:0]  nw, cnt;                    // words read / taken
-    reg  [9:0]  wq;                         // the row buffer's word being filled
+    reg  [10:0] nw, cnt;                    // words read / taken (up to 1025: a DMA row)
+    reg  [10:0] wq;                         // the row buffer's word being filled
     wire [11:0] srcw = ({10'd0, sx[1:0]} + w + 12'd3) >> 2;    // words of a source row (1-513)
+    wire [11:0] dwords = ({11'd0, da[0]} + w + 12'd1) >> 1;    // DMA: RAM words of a row (1-1025)
 
     // ---- The row buffer: four byte lanes
     reg  [7:0]  ln0 [0:1023], ln1 [0:1023], ln2 [0:1023], ln3 [0:1023];
@@ -165,14 +192,17 @@ module updp11_blit #(
             lidx = fl ? (b0 - {10'd0, jj}) : (b0 + {10'd0, jj});
         end
     endfunction
-    wire [11:0] la0 = lidx(bi0, fh, 2'd0), la1 = lidx(bi0, fh, 2'd1),
-                la2 = lidx(bi0, fh, 2'd2), la3 = lidx(bi0, fh, 2'd3);
+    wire        do_rd = (st == S_DO1);      // DMAOUT reads a word's two bytes
+    wire [11:0] bix = do_rd ? dk : bi0;
+    wire        flx = do_rd ? 1'b0 : fh;
+    wire [11:0] la0 = lidx(bix, flx, 2'd0), la1 = lidx(bix, flx, 2'd1),
+                la2 = lidx(bix, flx, 2'd2), la3 = lidx(bix, flx, 2'd3);
     reg  [7:0]  lq0, lq1, lq2, lq3;
     reg  [1:0]  g_b0;                       // stage 1: bi0's lane, and what goes with it
     reg  [3:0]  g_ins;
     wire        g_go = gon && (gq_q <= q1) && ({1'b0, gn} + {2'b00, g1} < 3'd4);
     always @(posedge clk)
-        if (g_go) begin
+        if (g_go || do_rd) begin
             lq0 <= ln0[la0[11:2]]; lq1 <= ln1[la1[11:2]];
             lq2 <= ln2[la2[11:2]]; lq3 <= ln3[la3[11:2]];
         end
@@ -267,7 +297,8 @@ module updp11_blit #(
             take <= 1'b0; got <= 1'b0;
             cx0 <= 11'd0; cy0 <= 10'd0; cx1 <= 11'd2047; cy1 <= 10'd1023;
             gon <= 1'b0; gh <= 2'd0; gt <= 2'd0; gn <= 3'd0;
-            in_tm <= 1'b0;
+            in_tm <= 1'b0; dout <= 1'b0;
+            dma_cyc <= 1'b0; dma_stb <= 1'b0;
         end else case (st)
         S_IDLE: if (!empty && !take) begin
             take <= 1'b1;
@@ -320,7 +351,7 @@ module updp11_blit #(
                 st <= S_PIX;
             end
             C_FILL: begin
-                mode <= M_FILL; tr <= 1'b0; fh <= 1'b0; fv <= 1'b0;
+                mode <= M_FILL; tr <= 1'b0; fh <= 1'b0; fv <= 1'b0; dout <= 1'b0;
                 dx <= $signed({{2{p[0][15]}}, p[0]}); dy <= $signed({{2{p[1][15]}}, p[1]});
                 w  <= (p[2] > 16'd2048) ? 12'd2048 : p[2][11:0];
                 h  <= (p[3] > 16'd1024) ? 11'd1024 : p[3][10:0];
@@ -329,7 +360,7 @@ module updp11_blit #(
                 st <= S_ROW;
             end
             C_BLIT: begin
-                mode <= M_VRAM; tr <= opt[0]; fh <= opt[1]; fv <= opt[2];
+                mode <= M_VRAM; tr <= opt[0]; fh <= opt[1]; fv <= opt[2]; dout <= 1'b0;
                 sx <= p[0][10:0]; sy <= p[1][9:0];
                 dx <= $signed({{2{p[2][15]}}, p[2]}); dy <= $signed({{2{p[3][15]}}, p[3]});
                 w  <= (p[4] > 16'd2048) ? 12'd2048 : p[4][11:0];
@@ -338,7 +369,7 @@ module updp11_blit #(
                 st <= S_ROW;
             end
             C_WRITE: begin
-                mode <= M_FIFO; tr <= 1'b0; fh <= 1'b0; fv <= 1'b0;
+                mode <= M_FIFO; tr <= 1'b0; fh <= 1'b0; fv <= 1'b0; dout <= 1'b0;
                 dx <= $signed({{2{p[0][15]}}, p[0]}); dy <= $signed({{2{p[1][15]}}, p[1]});
                 w  <= (p[2] > 16'd2048) ? 12'd2048 : p[2][11:0];
                 h  <= (p[3] > 16'd1024) ? 11'd1024 : p[3][10:0];
@@ -368,10 +399,28 @@ module updp11_blit #(
                         $signed({8'd0, cy1})) ?
                        $signed({{2{p[5][15]}}, p[5]}) + $signed({2'b00, p[7]}) - 18'sd1 :
                        $signed({8'd0, cy1});
-                in_tm <= 1'b1;
+                in_tm <= 1'b1; dout <= 1'b0;
                 st <= (p[6] == 16'd0 || p[7] == 16'd0) ? S_IDLE : S_TM;
             end
-            default: ;                      // NOP, DMAIN, DMAOUT (to come), unknown
+            C_DMAIN: begin                  // the RAM to the VRAM, as WRITE
+                mode <= M_DMA; tr <= 1'b0; fh <= 1'b0; fv <= 1'b0; dout <= 1'b0;
+                da <= {p[1][6:0], p[0]};
+                dx <= $signed({{2{p[2][15]}}, p[2]}); dy <= $signed({{2{p[3][15]}}, p[3]});
+                w  <= (p[4] > 16'd2048) ? 12'd2048 : p[4][11:0];
+                h  <= (p[5] > 16'd1024) ? 11'd1024 : p[5][10:0];
+                i <= 11'd0; in_tm <= 1'b0;
+                st <= S_ROW;
+            end
+            C_DMAOUT: begin                 // the VRAM to the RAM: source rows as BLIT's
+                mode <= M_VRAM; tr <= 1'b0; fh <= 1'b0; fv <= 1'b0; dout <= 1'b1;
+                da <= {p[1][6:0], p[0]};
+                sx <= p[2][10:0]; sy <= p[3][9:0];
+                w  <= (p[4] > 16'd2048) ? 12'd2048 : p[4][11:0];
+                h  <= (p[5] > 16'd1024) ? 11'd1024 : p[5][10:0];
+                i <= 11'd0; in_tm <= 1'b0;
+                st <= S_ROW;
+            end
+            default: ;                      // NOP, unknown
             endcase
         end
 
@@ -388,9 +437,9 @@ module updp11_blit #(
                 q    <= ra[11:2];
                 q1   <= rb[11:2];
                 base <= (mode == M_VRAM) ? sx[1:0] : 2'd0;
-                cnt  <= 10'd0;
-                wq   <= 10'd0;
-                if (mode == M_VRAM && rvalid_row) begin
+                cnt  <= 11'd0;
+                wq   <= 11'd0;
+                if (mode == M_VRAM && (rvalid_row || (dout && w != 12'd0))) begin
                     b_req  <= 1'b1;
                     b_we   <= 1'b0;
                     b_addr <= VBASE + {2'b00, slin[20:2]};
@@ -399,10 +448,16 @@ module updp11_blit #(
                 end else if (mode == M_FIFO) begin
                     nw <= (w[10:0] + 11'd1) >> 1;
                     st <= S_FIF;
+                end else if (mode == M_DMA && rvalid_row) begin
+                    base <= {1'b0, da[0]};
+                    dwa  <= da[22:1];
+                    nw   <= dwords[10:0];
+                    st   <= S_DRD;
                 end else if (mode == M_FILL && rvalid_row)
                     st <= S_GEN;
                 else begin
                     i  <= i + 11'd1;
+                    da <= da + {11'd0, w};
                 end
             end
         end
@@ -410,13 +465,64 @@ module updp11_blit #(
         S_RDW: begin
             if (b_rvalid) begin
                 lwe <= 4'b1111;
-                lwa <= wq;
+                lwa <= wq[9:0];
                 lwd <= b_rdata;
-                wq  <= wq + 10'd1;
+                wq  <= wq + 11'd1;
             end
-            if (!b_busy && !b_rvalid)
-                st <= S_GEN;
+            if (!b_busy && !b_rvalid) begin
+                st <= dout ? S_DO1 : S_GEN;
+                // DMAOUT: the first word of the RAM and its first byte in the buffer
+                dwa <= da[22:1];
+                dk  <= {10'd0, sx[1:0]} - {11'd0, da[0]};
+                db  <= -$signed({13'd0, da[0]});
+                nw  <= dwords[10:0];
+            end
         end
+        // ---- DMAIN: the row's words from the RAM, one at a time
+        S_DRD: begin
+            dma_cyc <= 1'b1; dma_stb <= 1'b1; dma_we <= 1'b0; dma_sel <= 2'b11;
+            dma_adr <= dwa;
+            st      <= S_DRDW;
+        end
+        S_DRDW: begin
+            if (dma_stb && !dma_stall)
+                dma_stb <= 1'b0;
+            if (dma_ack || dma_err) begin
+                dma_cyc <= 1'b0;
+                lwe <= wq[0] ? 4'b1100 : 4'b0011;
+                lwa <= wq[10:1];
+                lwd <= {dma_dat_i, dma_dat_i};
+                wq  <= wq + 11'd1;
+                cnt <= cnt + 11'd1;
+                dwa <= dwa + 22'd1;
+                st  <= (cnt + 11'd1 == nw) ? S_GEN : S_DGAP;
+            end
+        end
+        S_DGAP: st <= S_DRD;                // (a free cycle: the CPU's)
+        // ---- DMAOUT: the row buffer to the RAM, word by word
+        S_DO1: st <= S_DO2;                 // (the two bytes are read: do_rd)
+        S_DO2: begin
+            dma_cyc <= 1'b1; dma_stb <= 1'b1; dma_we <= 1'b1;
+            dma_adr <= dwa;
+            dma_sel <= {(db + 14'sd1 >= 0) && (db + 14'sd1 < $signed({2'b00, w})),
+                        (db >= 0) && (db < $signed({2'b00, w}))};
+            dma_dat_o <= {lane_byte(dk[1:0] + 2'd1, lq0, lq1, lq2, lq3),
+                          lane_byte(dk[1:0], lq0, lq1, lq2, lq3)};
+            st <= S_DO3;
+        end
+        S_DO3: begin
+            if (dma_stb && !dma_stall)
+                dma_stb <= 1'b0;
+            if (dma_ack || dma_err) begin
+                dma_cyc <= 1'b0;
+                dwa <= dwa + 22'd1;
+                dk  <= dk + 12'd2;
+                db  <= db + 14'sd2;
+                cnt <= cnt + 11'd1;
+                st  <= (cnt + 11'd1 == nw) ? S_NEXT : S_DOG;
+            end
+        end
+        S_DOG: st <= S_DO1;
         S_FIF: begin                        // WRITE: the row's words from the FIFO
             if (cnt == nw && !take && !got)
                 st <= rvalid_row ? S_GEN : S_NEXT;
@@ -424,10 +530,10 @@ module updp11_blit #(
                 take <= 1'b1;
             if (got) begin
                 lwe <= wq[0] ? 4'b1100 : 4'b0011;
-                lwa <= wq[9:1];
+                lwa <= wq[10:1];
                 lwd <= {fq, fq};
-                wq  <= wq + 10'd1;
-                cnt <= cnt + 10'd1;
+                wq  <= wq + 11'd1;
+                cnt <= cnt + 11'd1;
             end
         end
         // ---- The destination: generate into the queue, then the write run
@@ -448,6 +554,7 @@ module updp11_blit #(
         end
         S_NEXT: begin
             i  <= i + 11'd1;
+            da <= da + {11'd0, w};
             st <= S_ROW;
         end
 

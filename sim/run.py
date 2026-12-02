@@ -250,14 +250,24 @@ def post_gpu():
     return gpu_check.check(BUILD)
 
 
-def prep_blit(seed):
+def prep_blit(seed, dma=False):
     import blit_check
-    return blit_check.gen(BUILD, seed)
+    return blit_check.gen(BUILD, seed, dma)
 
 
-def post_blit(seed):
+def post_blit(seed, dma=False):
     import blit_check
-    return blit_check.check(BUILD, seed)
+    return blit_check.check(BUILD, seed, dma)
+
+
+def prep_gpu_dma():
+    import socgen_check
+    return socgen_check.gpu_gen(BUILD)
+
+
+def post_gpu_dma():
+    import socgen_check
+    return socgen_check.gpu_check(BUILD)
 
 
 def prep_vga():
@@ -417,6 +427,11 @@ TESTS = {
     # The GPU's blitter: random command streams against the reference (sim/gpu_ref.py)
     "blit": ("tb_updp11_blit", BLIT, lambda: prep_blit(1), [], lambda: post_blit(1)),
     "blit2": ("tb_updp11_blit", BLIT, lambda: prep_blit(2), [], lambda: post_blit(2)),
+    # ... with DMAIN and DMAOUT too, on a model of the CPU's RAM with random waits
+    "blit_dma": ("tb_updp11_blit", BLIT, lambda: prep_blit(3, True), [],
+                 lambda: post_blit(3, True)),
+    # The GPU's DMA in the whole SoC: coherent with the cache (sim/tests_soc/gpu_dma.s)
+    "gpu_dma": ("tb_soc_gpu", "gpu_dma", prep_gpu_dma, [], post_gpu_dma),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
     "vga_2clk": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga,
                  ["-Ptb_updp11_vga.OWN=1"], post_vga),
@@ -550,6 +565,9 @@ def run(name):
     elif srcs == "firmware":
         import firmware_check
         srcs = firmware_check.sources()
+    elif srcs == "gpu_dma":
+        import socgen_check
+        srcs = socgen_check.gpu_sources()
     elif srcs == "firmware_tang20k":
         import firmware_check
         srcs = firmware_check.sources("tang20k")

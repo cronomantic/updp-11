@@ -79,6 +79,20 @@ module updp11_gpu #(
     input  wire [31:0] b_rdata,
     input  wire        b_rvalid,
 
+    // The DMA (DMAIN, DMAOUT): a Wishbone master into the CPU's memory, physical
+    // addresses (the SoC puts it before the cache: what it reads and writes is
+    // always up to date)
+    output wire        dma_cyc,
+    output wire        dma_stb,
+    output wire        dma_we,
+    output wire [22:1] dma_adr,
+    output wire [1:0]  dma_sel,
+    output wire [15:0] dma_dat_o,
+    input  wire [15:0] dma_dat_i,
+    input  wire        dma_ack,
+    input  wire        dma_err,
+    input  wire        dma_stall,
+
     // The text layer from updp11_vga (pclk)
     input  wire        pclk,
     input  wire [9:0]  pix_x,
@@ -165,7 +179,10 @@ module updp11_gpu #(
         .show(bl_show), .show_x(bl_sx), .show_y(bl_sy), .fence(bl_fence), .fence_l(bl_fl),
         .b_req(b_req), .b_we(b_we), .b_addr(b_addr), .b_len(b_len), .b_busy(b_busy),
         .b_wdata(b_wdata), .b_wmask(b_wmask), .b_wnext(b_wnext), .b_rdata(b_rdata),
-        .b_rvalid(b_rvalid)
+        .b_rvalid(b_rvalid),
+        .dma_cyc(dma_cyc), .dma_stb(dma_stb), .dma_we(dma_we), .dma_adr(dma_adr),
+        .dma_sel(dma_sel), .dma_dat_o(dma_dat_o), .dma_dat_i(dma_dat_i), .dma_ack(dma_ack),
+        .dma_err(dma_err), .dma_stall(dma_stall)
     );
 
     // CSR's flag and the request (as updp11_vga's VBL)

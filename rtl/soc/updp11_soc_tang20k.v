@@ -130,7 +130,7 @@ module updp11_soc_tang20k #(
     // ------------------------------------------------------------------ CPU
     wire        cyc, stb, we, ack, err, stall;          // CPU
     wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // to the cache or the decoder
-    wire [15:1] b_adr;
+    wire [23:1] b_adr;                  // bit 23: physical (the GPU's DMA)
     wire [1:0]  b_sel;
     wire [15:0] b_wdat, b_rdat;
     wire        c_cyc, c_stb, c_we, c_ack, c_err, c_stall;  // to the decoder
@@ -162,18 +162,42 @@ module updp11_soc_tang20k #(
         .dbg_reg_i(d_reg), .dbg_rdat_o(d_rdat), .dbg_we_i(d_we), .dbg_wdat_i(d_wdat)
     );
 
-    // ------------------------------------- Arbiter: debugging (m0) and CPU (m1)
+    // ------------------------- The GPU's DMA: a master with physical addresses
+    wire        gd_cyc, gd_stb, gd_we, gd_ack, gd_err, gd_stall;
+    wire [22:1] gd_adr;
+    wire [1:0]  gd_sel;
+    wire [15:0] gd_wdat, gd_rdat;
+
+    // ------------------- Arbiter: debugging (m0) and the GPU's DMA (m1), 24 bits
     wire        dm_cyc, dm_stb, dm_we, dm_ack, dm_err, dm_stall;
     wire [15:1] dm_adr;
     wire [1:0]  dm_sel;
     wire [15:0] dm_wdat, dm_rdat;
+    wire        xa_cyc, xa_stb, xa_we, xa_ack, xa_err, xa_stall;
+    wire [23:1] xa_adr;
+    wire [1:0]  xa_sel;
+    wire [15:0] xa_wdat, xa_rdat;
 
-    updp11_wb_arb2 #(.AW(16), .MAX_OUT(2)) arb (
+    updp11_wb_arb2 #(.AW(24), .MAX_OUT(2)) arbd (
         .clk(clk), .rst(rst),
-        .m0_cyc_i(dm_cyc), .m0_stb_i(dm_stb), .m0_we_i(dm_we), .m0_adr_i(dm_adr),
+        .m0_cyc_i(dm_cyc), .m0_stb_i(dm_stb), .m0_we_i(dm_we), .m0_adr_i({8'd0, dm_adr}),
         .m0_sel_i(dm_sel), .m0_dat_i(dm_wdat), .m0_dat_o(dm_rdat),
         .m0_ack_o(dm_ack), .m0_err_o(dm_err), .m0_stall_o(dm_stall),
-        .m1_cyc_i(cyc), .m1_stb_i(stb), .m1_we_i(we), .m1_adr_i(adr),
+        .m1_cyc_i(gd_cyc), .m1_stb_i(gd_stb), .m1_we_i(gd_we), .m1_adr_i({1'b1, gd_adr}),
+        .m1_sel_i(gd_sel), .m1_dat_i(gd_wdat), .m1_dat_o(gd_rdat),
+        .m1_ack_o(gd_ack), .m1_err_o(gd_err), .m1_stall_o(gd_stall),
+        .s_cyc_o(xa_cyc), .s_stb_o(xa_stb), .s_we_o(xa_we), .s_adr_o(xa_adr),
+        .s_sel_o(xa_sel), .s_dat_o(xa_wdat), .s_dat_i(xa_rdat),
+        .s_ack_i(xa_ack), .s_err_i(xa_err), .s_stall_i(xa_stall)
+    );
+
+    // ------------------------------------- Arbiter: debugging and the DMA (m0), CPU (m1)
+    updp11_wb_arb2 #(.AW(24), .MAX_OUT(2)) arb (
+        .clk(clk), .rst(rst),
+        .m0_cyc_i(xa_cyc), .m0_stb_i(xa_stb), .m0_we_i(xa_we), .m0_adr_i(xa_adr),
+        .m0_sel_i(xa_sel), .m0_dat_i(xa_wdat), .m0_dat_o(xa_rdat),
+        .m0_ack_o(xa_ack), .m0_err_o(xa_err), .m0_stall_o(xa_stall),
+        .m1_cyc_i(cyc), .m1_stb_i(stb), .m1_we_i(we), .m1_adr_i({8'd0, adr}),
         .m1_sel_i(sel), .m1_dat_i(wdat), .m1_dat_o(rdat),
         .m1_ack_o(ack), .m1_err_o(err), .m1_stall_o(stall),
         .s_cyc_o(b_cyc), .s_stb_o(b_stb), .s_we_o(b_we), .s_adr_o(b_adr),
@@ -420,6 +444,9 @@ module updp11_soc_tang20k #(
         .b_req(gb_req), .b_we(gb_we), .b_addr(gb_addr), .b_len(gb_len), .b_busy(gb_busy),
         .b_wdata(gb_wdata), .b_wmask(gb_wmask), .b_wnext(gb_wnext), .b_rdata(gb_rdata),
         .b_rvalid(gb_rvalid),
+        .dma_cyc(gd_cyc), .dma_stb(gd_stb), .dma_we(gd_we), .dma_adr(gd_adr), .dma_sel(gd_sel),
+        .dma_dat_o(gd_wdat), .dma_dat_i(gd_rdat), .dma_ack(gd_ack), .dma_err(gd_err),
+        .dma_stall(gd_stall),
         .pclk(vga_pclk), .pix_x(vga_pix_x), .pix_y(vga_pix_y), .t_idx(vga_t_idx),
         .t_ink(vga_t_ink), .t_vis(vga_t_vis), .hs_i(vga_hs), .vs_i(vga_vs),
         .r(gpu_r), .g(gpu_g), .b(gpu_b), .hs(gpu_hs), .vs(gpu_vs)
@@ -428,7 +455,7 @@ module updp11_soc_tang20k #(
     // --------------------------------------------------- Mapping registers
     updp11_map #(.PAW(23), .NFR(768)) map (
         .clk(clk), .rst(rst), .init(init),
-        .va(b_adr), .pa(p_adr), .io(p_io),
+        .va(b_adr[15:1]), .phys(b_adr[23]), .ppa(b_adr[22:1]), .pa(p_adr), .io(p_io),
         .cyc_i(s_cyc), .par_stb(s_stb[13]), .sr0_stb(s_stb[14]), .we_i(s_we),
         .adr_i(s_adr[3:1]), .sel_i(s_sel), .dat_i(s_wdat),
         .par_dat_o(s_rdat[13*16 +: 16]), .par_ack(s_ack[13]),

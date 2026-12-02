@@ -23,6 +23,8 @@
 //    a gap with nothing (an access there goes to the decoder, which ends it
 //    with a bus error, as missing memory on a PDP-11): on the Tang Nano 20K the
 //    top 2 MB of the SDRAM, the GPU's. By default NFR is the I/O frame: all RAM.
+//  - A request may come with its physical address already (phys, ppa: the GPU's
+//    DMA): it goes through as it is; past the RAM it is not RAM either.
 //
 // INIT (the RESET instruction) clears the enable; the KISARs are kept.
 // After a system reset, all are 0.
@@ -36,6 +38,8 @@ module updp11_map #(
     input  wire        init,            // reset or RESET instruction
 
     input  wire [15:1] va,              // 16-bit address (from the arbiter)
+    input  wire        phys,            // ... or a physical one (the GPU's DMA): ppa
+    input  wire [PAW-1:1] ppa,
     output wire [PAW-1:1] pa,           // physical address
     output wire        io,              // pa is not RAM: the I/O page (the last frame) or a
                                         // frame from NFR up
@@ -78,13 +82,13 @@ module updp11_map #(
     end else begin : g_nox
         assign fsel = frame[page];
     end endgenerate
-    assign pa[12:1]  = va[12:1];
-    assign pa[PAW-1:13] = en ? fsel : (page == 3'd7 ? {FW{1'b1}} : {{(FW - 3){1'b0}}, page});
+    wire [PAW-1:13] vfr = en ? fsel : (page == 3'd7 ? {FW{1'b1}} : {{(FW - 3){1'b0}}, page});
+    assign pa = phys ? ppa : {vfr, va[12:1]};
     // For the cache, which uses this to decide whether an access goes to
     // memory: it comes from registers, without the frame mux or the compare
     // (critical path). fio lags a written KISAR by one cycle; the cache does
     // not accept another access until that write's ack, one cycle later.
-    assign io = en ? fio[page] : (page == 3'd7);
+    assign io = phys ? (ppa[PAW-1:13] >= NFR) : en ? fio[page] : (page == 3'd7);
 
     always @(posedge clk) begin
         par_ack  <= cyc_i & par_stb;

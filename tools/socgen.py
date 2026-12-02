@@ -424,6 +424,9 @@ class GPU(NewDevice):
         .b_req(gb_req), .b_we(gb_we), .b_addr(gb_addr), .b_len(gb_len), .b_busy(gb_busy),
         .b_wdata(gb_wdata), .b_wmask(gb_wmask), .b_wnext(gb_wnext), .b_rdata(gb_rdata),
         .b_rvalid(gb_rvalid),
+        .dma_cyc(gd_cyc), .dma_stb(gd_stb), .dma_we(gd_we), .dma_adr(gd_adr), .dma_sel(gd_sel),
+        .dma_dat_o(gd_wdat), .dma_dat_i(gd_rdat), .dma_ack(gd_ack), .dma_err(gd_err),
+        .dma_stall(gd_stall),
         .pclk({v}_pclk), .pix_x({v}_pix_x), .pix_y({v}_pix_y), .t_idx({v}_t_idx),
         .t_ink({v}_t_ink), .t_vis({v}_t_vis), .hs_i({v}_hs), .vs_i({v}_vs),
         .r({n}_r), .g({n}_g), .b({n}_b), .hs({n}_hs), .vs({n}_vs)
@@ -1061,7 +1064,7 @@ def gen_verilog(s):
     a("""    // ------------------------------------------------------------------ CPU
     wire        cyc, stb, we, ack, err, stall;          // CPU
     wire        b_cyc, b_stb, b_we, b_ack, b_err, b_stall;  // to the cache or the decoder
-    wire [15:1] b_adr;
+    wire [@BAW@:1] b_adr;@BADR@
     wire [1:0]  b_sel;
     wire [15:0] b_wdat, b_rdat;
     wire        c_cyc, c_stb, c_we, c_ack, c_err, c_stall;  // to the decoder
@@ -1095,7 +1098,70 @@ def gen_verilog(s):
     );
 
 """)
-    if s.dbg:
+    if s.gpu:
+        # The GPU's DMA, with physical addresses: bit 23 of the arbiters' address
+        # says so (the mapping registers let it through); before the CPU on the bus
+        a("""    // ------------------------- The GPU's DMA: a master with physical addresses
+    wire        gd_cyc, gd_stb, gd_we, gd_ack, gd_err, gd_stall;
+    wire [22:1] gd_adr;
+    wire [1:0]  gd_sel;
+    wire [15:0] gd_wdat, gd_rdat;
+
+""")
+        if s.dbg:
+            a("""    // ------------------- Arbiter: debugging (m0) and the GPU's DMA (m1), 24 bits
+    wire        dm_cyc, dm_stb, dm_we, dm_ack, dm_err, dm_stall;
+    wire [15:1] dm_adr;
+    wire [1:0]  dm_sel;
+    wire [15:0] dm_wdat, dm_rdat;
+    wire        xa_cyc, xa_stb, xa_we, xa_ack, xa_err, xa_stall;
+    wire [23:1] xa_adr;
+    wire [1:0]  xa_sel;
+    wire [15:0] xa_wdat, xa_rdat;
+
+    updp11_wb_arb2 #(.AW(24), .MAX_OUT(2)) arbd (
+        .clk(clk), .rst(rst),
+        .m0_cyc_i(dm_cyc), .m0_stb_i(dm_stb), .m0_we_i(dm_we), .m0_adr_i({8'd0, dm_adr}),
+        .m0_sel_i(dm_sel), .m0_dat_i(dm_wdat), .m0_dat_o(dm_rdat),
+        .m0_ack_o(dm_ack), .m0_err_o(dm_err), .m0_stall_o(dm_stall),
+        .m1_cyc_i(gd_cyc), .m1_stb_i(gd_stb), .m1_we_i(gd_we), .m1_adr_i({1'b1, gd_adr}),
+        .m1_sel_i(gd_sel), .m1_dat_i(gd_wdat), .m1_dat_o(gd_rdat),
+        .m1_ack_o(gd_ack), .m1_err_o(gd_err), .m1_stall_o(gd_stall),
+        .s_cyc_o(xa_cyc), .s_stb_o(xa_stb), .s_we_o(xa_we), .s_adr_o(xa_adr),
+        .s_sel_o(xa_sel), .s_dat_o(xa_wdat), .s_dat_i(xa_rdat),
+        .s_ack_i(xa_ack), .s_err_i(xa_err), .s_stall_i(xa_stall)
+    );
+
+""")
+            m0 = "xa"
+            title = "debugging and the DMA (m0), CPU (m1)"
+        else:
+            m0 = "gd"
+            title = "the GPU's DMA (m0) and CPU (m1)"
+        m0adr = "xa_adr" if s.dbg else "{1'b1, gd_adr}"
+        a(f"""    // ------------------------------------- Arbiter: {title}
+    updp11_wb_arb2 #(.AW(24), .MAX_OUT(2)) arb (
+        .clk(clk), .rst(rst),
+        .m0_cyc_i({m0}_cyc), .m0_stb_i({m0}_stb), .m0_we_i({m0}_we), .m0_adr_i({m0adr}),
+        .m0_sel_i({m0}_sel), .m0_dat_i({m0}_wdat), .m0_dat_o({m0}_rdat),
+        .m0_ack_o({m0}_ack), .m0_err_o({m0}_err), .m0_stall_o({m0}_stall),
+        .m1_cyc_i(cyc), .m1_stb_i(stb), .m1_we_i(we), .m1_adr_i({{8'd0, adr}}),
+        .m1_sel_i(sel), .m1_dat_i(wdat), .m1_dat_o(rdat),
+        .m1_ack_o(ack), .m1_err_o(err), .m1_stall_o(stall),
+        .s_cyc_o(b_cyc), .s_stb_o(b_stb), .s_we_o(b_we), .s_adr_o(b_adr),
+        .s_sel_o(b_sel), .s_dat_o(b_wdat), .s_dat_i(b_rdat),
+        .s_ack_i(b_ack), .s_err_i(b_err), .s_stall_i(b_stall)
+    );
+
+""")
+        if not s.dbg:
+            a("""    assign d_halt = 1'b0, d_run = 1'b0, d_step = 1'b0, d_we = 1'b0, d_bpen = 2'b00;
+    assign d_bp0 = 16'd0, d_bp1 = 16'd0, d_wdat = 16'd0, d_reg = 4'd0;
+    assign swr_sw = 16'd0;
+    assign dbg_active = 1'b0;
+
+""")
+    elif s.dbg:
         a("""    // ------------------------------------- Arbiter: debugging (m0) and CPU (m1)
     wire        dm_cyc, dm_stb, dm_we, dm_ack, dm_err, dm_stall;
     wire [15:1] dm_adr;
@@ -1329,6 +1395,9 @@ def gen_verilog(s):
 
     # Mapping registers: the last two slaves (three with MAPX)
     if s.mapping:
+        maps = (".va(b_adr[15:1]), .phys(b_adr[23]), .ppa(b_adr[22:1]), .pa(p_adr), .io(p_io),"
+                if s.gpu else
+                f".va(b_adr), .phys(1'b0), .ppa({P - 1}'d0), .pa(p_adr), .io(p_io),")
         k = ns - (3 if s.mapx else 2)
         x = k + 2
         mx = (f".mapx_stb(s_stb[{x}]), .mapx_dat_o(s_rdat[{x}*16 +: 16]), .mapx_ack(s_ack[{x}])"
@@ -1336,7 +1405,7 @@ def gen_verilog(s):
         a(f"""    // --------------------------------------------------- Mapping registers
     updp11_map #(.PAW({P}), .NFR({s.sram_top >> 13})) map (
         .clk(clk), .rst(rst), .init(init),
-        .va(b_adr), .pa(p_adr), .io(p_io),
+        {"" if not s.gpu else ""}{maps}
         .cyc_i(s_cyc), .par_stb(s_stb[{k}]), .sr0_stb(s_stb[{k + 1}]), .we_i(s_we),
         .adr_i(s_adr[3:1]), .sel_i(s_sel), .dat_i(s_wdat),
         .par_dat_o(s_rdat[{k}*16 +: 16]), .par_ack(s_ack[{k}]),
@@ -1362,7 +1431,9 @@ def gen_verilog(s):
     a("        .req({" + ", ".join(i[0] for i in reversed(irqs)) + "}), .ack(irq_acks),\n")
     a("        .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack)\n")
     a("    );\n\nendmodule\n")
-    return "".join(L).replace("@PAW1@", str(P - 1)).replace("@PAW@", str(P)).replace(
+    return "".join(L).replace("@BAW@", "23" if s.gpu else "15").replace(
+        "@BADR@", "                  // bit 23: physical (the GPU's DMA)" if s.gpu else "").replace(
+        "@PAW1@", str(P - 1)).replace("@PAW@", str(P)).replace(
         "@DIES@", str(s.dies)).replace(
         "@QAW1@", str(max(P, 18) - 1)).replace("@QAW@", str(max(P, 18)))
 
