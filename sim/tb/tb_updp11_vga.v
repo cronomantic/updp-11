@@ -4,11 +4,18 @@
 // (vga_screen.txt) for sim/vga_check.py, which rebuilds the image from the
 // syncs and compares it pixel by pixel. At the end, a bus INIT (rst) resets the
 // registers and not the timing; the board's reset (rst_t) restarts the timing.
+// With OWN = 1 (test "vga_2clk"), a pixel clock of its own: the system clock at
+// 50.4 MHz and the pixel clock at 25.2 MHz, out of phase (the Tang Nano 20K).
 `timescale 1ns/1ps
 
 module tb_updp11_vga;
-    reg clk = 0, rst = 1, rst_t = 1;
-    always #20 clk = ~clk;              // 25 MHz: system and pixel clock
+    parameter OWN = 0;
+    reg clk = 0, rst = 1, rst_t = 1, pclk_r = 0;
+    always #(OWN ? 9.921 : 20) clk = ~clk;          // 25 MHz: system and pixel clock;
+    initial #3.7 forever #19.841 pclk_r = ~pclk_r;  // with OWN, 50.4 and 25.2 MHz
+    wire pclk = OWN ? pclk_r : clk;
+    integer pcnt = 0;                               // pixel clock cycles
+    always @(posedge pclk) pcnt <= pcnt + 1;
 
     reg         cyc = 0, sstb = 0, rstb = 0, we = 0;
     reg  [11:1] adr = 0;
@@ -20,8 +27,8 @@ module tb_updp11_vga;
     wire [1:0]  r, g, b;
     wire        hs, vs;
 
-    updp11_vga #(.FONT("font.hex")) dut (
-        .clk(clk), .rst(rst), .rst_t(rst_t),
+    updp11_vga #(.FONT("font.hex"), .OWN_PCLK(OWN)) dut (
+        .clk(clk), .rst(rst), .pclk(pclk), .rst_t(rst_t),
         .cyc_i(cyc), .scr_stb(sstb), .we_i(we), .adr_i(adr), .sel_i(sel), .dat_i(dat),
         .scr_dat_o(sq), .scr_ack(sack), .reg_stb(rstb), .reg_dat_o(rq), .reg_ack(rack),
         .irq(irq), .irq_ack(irq_ack),
@@ -52,15 +59,16 @@ module tb_updp11_vga;
     reg dump = 0;
     integer fd;
     integer ndump = 0;
-    always @(posedge clk)
+    always @(posedge pclk)
         if (dump) begin
             $fwrite(fd, "%02x\n", {hs, vs, r, g, b});
             ndump = ndump + 1;
         end
 
     initial begin
-        repeat (4) @(posedge clk);
-        @(negedge clk) begin rst = 0; rst_t = 0; end
+        repeat (4) @(posedge pclk);
+        @(negedge clk) rst = 0;
+        @(negedge pclk) rst_t = 0;
 
         // Screen: words with a pattern, then single bytes
         for (i = 0; i < 2048; i = i + 1) begin
@@ -129,7 +137,7 @@ module tb_updp11_vga;
         fd = $fopen("vga_samples.txt", "w");
         // Meanwhile, the CPU reads the screen nonstop (it shares the read port)
         wait (dut.hc == 0 && dut.vc == 0);
-        @(negedge clk) dump = 1;
+        @(negedge pclk) dump = 1;
         while (ndump < 2 * 800 * 525 + 800) begin      // plus one more line (the pipeline)
             i = {$random} % 1200;
             bus(1, 0, i, 2'b11, 0, q);
@@ -138,21 +146,21 @@ module tb_updp11_vga;
                 if (errors < 5) $display("ERROR: screen read with the VGA running");
             end
         end
-        @(negedge clk) dump = 0;
+        @(negedge pclk) dump = 0;
         $fclose(fd);
 
         // A bus INIT (the RESET instruction): the registers, not the timing
-        @(negedge clk) p0 = dut.vc * 800 + dut.hc;
-        rst = 1;
+        @(negedge pclk) begin p0 = dut.vc * 800 + dut.hc; n = pcnt; end
+        @(negedge clk) rst = 1;
         repeat (3) @(negedge clk);
         rst = 0;
-        @(negedge clk) p1 = dut.vc * 800 + dut.hc;
-        check(p1 == (p0 + 4) % (800 * 525), "bus INIT keeps the timing");
+        @(negedge pclk) p1 = dut.vc * 800 + dut.hc;
+        check(p1 == (p0 + pcnt - n) % (800 * 525), "bus INIT keeps the timing");
         bus(0, 0, 11'd0, 2'b11, 0, q); check(q[0] == 1'b0, "bus INIT clears UCH");
         // The board's reset: the timing starts again
-        @(negedge clk) rst_t = 1;
-        @(negedge clk) rst_t = 0;
-        @(negedge clk); check(dut.vc == 0 && dut.hc == 1, "board reset restarts timing");
+        @(negedge pclk) rst_t = 1;
+        @(negedge pclk) rst_t = 0;
+        @(negedge pclk); check(dut.vc == 0 && dut.hc == 1, "board reset restarts timing");
 
         if (errors == 0) $display("PASS: VGA bus and registers");
         else             $display("FAIL: %0d errors", errors);

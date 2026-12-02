@@ -650,8 +650,11 @@ referencia, fuera del SoC: ocupa unos 740 LUTs, frente a los 69 del SPI.
 
 [rtl/periph/updp11_vga.v](../../rtl/periph/updp11_vga.v). **40×30 caracteres** en 640×480 a 60 Hz
 (píxeles cuadrados), con caracteres de 8×8 puntos dibujados al doble (16×16 píxeles) y color
-de 2 bits por componente. El reloj del sistema es el de píxel: tiene que ir a 25 MHz (25,175
-nominal; los monitores aceptan 25,0).
+de 2 bits por componente. La temporización y la imagen van con el reloj de píxel, que tiene
+que ir a 25 MHz (25,175 nominal; los monitores aceptan 25,0): el propio reloj del sistema, o
+uno aparte (`OWN_PCLK`; en un SoC generado, `pixel_hz`: la Tang Nano 20K,
+[tang20k.md](tang20k.md) §6), con el lado de la CPU de las RAM en el reloj del sistema y el
+otro en el de píxel, VBL llevado por un conmutador y UCH por dos biestables.
 
 | Ventana | Registro | |
 |---|---|---|
@@ -717,11 +720,14 @@ volumen, sin interrupciones (las duraciones, con el reloj de línea o el tempori
 
 | Desplazamiento | Registro | |
 |---|---|---|
-| `+0` | FRQ | nota: f = reloj / (16 × (FRQ + 1)); a 25 MHz, de 24 Hz (65535) a varios kHz; el La de 440 Hz es 3550 |
+| `+0` | FRQ | nota: f = paso / (16 × (FRQ + 1)), con pasos de unos 25 MHz en todas las placas (abajo); de 24 Hz (65535) a varios kHz; el La de 440 Hz es 3550 |
 | `+2` | VOL | bits 3–0: volumen, de 0 (silencio) a 15 |
 
+- **Pasos**: un paso son `PRE` ciclos de reloj (1 a 25 MHz, 2 a 50,4 MHz; un SoC generado lo
+  calcula a partir de `CLK_HZ`, el reloj / 25 MHz redondeado), para que FRQ signifique lo
+  mismo sea cual sea el reloj y el mismo firmware toque las mismas notas.
 - **Salida de un bit, por PWM**: mientras la onda está a 1, el pin se enciende VOL de cada 16
-  ciclos (a reloj / 16: 1,56 MHz a 25 MHz); mientras está a 0, apagado. Una resistencia y un
+  pasos (al paso / 16: unos 1,56 MHz); mientras está a 0, apagado. Una resistencia y un
   condensador (por ejemplo 1 kΩ y 10 nF a GND) quitan el PWM y dejan la onda con su volumen,
   para un amplificador o un altavoz pequeño (con un transistor).
 - Cambiar FRQ no corta la onda: vale desde el semiperiodo siguiente.

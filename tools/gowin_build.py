@@ -94,7 +94,7 @@ def summary(bdir, proj):
     p = os.path.join(pnr, proj + ".tr")
     if os.path.isfile(p):
         t = open(p, encoding="utf-8", errors="replace").read()
-        for name in ("clk", "clkp"):
+        for name in ("clk", "clkp", "pclk"):
             m = re.search(rf"^\s*\d+\s+{name}\s+([\d.]+)\(MHz\)\s+([\d.]+)\(MHz\)", t, re.M)
             if m:
                 timing.append((name, float(m.group(1)), float(m.group(2))))
@@ -104,6 +104,16 @@ def summary(bdir, proj):
                 viol[kind] = int(m.group(1))
     return res, timing, viol
 
+
+
+def rmtree_rw(path):
+    """shutil.rmtree, also through read-only files (gw_sh leaves impl/pnr's so; if they
+    stay, the next gw_sh stops at once without a word)."""
+    def again(func, p, _exc):
+        os.chmod(p, 0o666)
+        func(p)
+    if os.path.isdir(path):
+        shutil.rmtree(path, **({"onexc": again} if sys.version_info >= (3, 12) else {"onerror": again}))
 
 
 STALL = 300                             # seconds without a new line in the log: hung
@@ -198,7 +208,7 @@ def main():
     log = os.path.join(build, "build.log")
     print("Building with the Gowin IDE (this may take a few minutes)...")
     for attempt in range(1, TRIES + 1):
-        shutil.rmtree(os.path.join(bdir, "impl"), ignore_errors=True)
+        rmtree_rw(os.path.join(bdir, "impl"))
         rc = run_watched([os.path.join(home, "bin", "gw_sh.exe"), fwd(script)], bdir, log)
         if rc is not None:
             break

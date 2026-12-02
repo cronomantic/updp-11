@@ -35,7 +35,7 @@ module tb_updp11_hdmi;
     reg  [3:0]  vol = 4'd9;
 
     updp11_vga #(.FONT(FONT)) vga (
-        .clk(clk), .rst(rst), .rst_t(rst),
+        .clk(clk), .rst(rst), .pclk(clk), .rst_t(rst),
         .cyc_i(cyc), .scr_stb(sstb), .we_i(we), .adr_i(adr), .sel_i(2'b11), .dat_i(dat),
         .scr_dat_o(sq), .scr_ack(sack), .reg_stb(rstb), .reg_dat_o(rq), .reg_ack(rack),
         .irq(irq), .irq_ack(1'b0),

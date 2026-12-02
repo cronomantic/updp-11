@@ -91,8 +91,8 @@ module updp11_sdram #(
                S_LMR = 4'd5, S_IDLE = 4'd6, S_FILL = 4'd7, S_ACT = 4'd8, S_RW = 4'd9,
                S_RD = 4'd10, S_WR = 4'd11, S_GAP = 4'd12, S_REF = 4'd13;
     reg  [3:0]  st;
-    reg  [12:0] cnt;                        // waits
-    reg  [10:0] rc;                         // refresh countdown (up to 2047: 100 MHz)
+    reg  [15:0] cnt;                        // waits (the power-up one: 65535 cycles, 320 MHz)
+    reg  [10:0] rc;                         // refresh countdown (up to 2047: 130 MHz)
     reg         ref_due;
     reg         we_s;
     reg  [4:0]  c;                          // words: fill, write, read in, read out
@@ -114,8 +114,8 @@ module updp11_sdram #(
         cmd(C_NOP);
         sd_dq_oe <= 1'b0;
         sd_dqm   <= 4'b0000;
-        if (cnt != 13'd0)
-            cnt <= cnt - 13'd1;
+        if (cnt != 16'd0)
+            cnt <= cnt - 16'd1;
 
         // refresh timer
         if (rc != 11'd0)
@@ -163,36 +163,36 @@ module updp11_sdram #(
             rd_on   <= 1'b0;
             ro      <= 4'd0;
             rc      <= REF_CYC[10:0];
-            cnt     <= INIT_CYC[12:0];
+            cnt     <= INIT_CYC[15:0];
         end else case (st)
         S_RST: begin                        // CKE high, NOP, the power-up wait
             sd_cke <= 1'b1;
             st     <= S_WAIT;
         end
-        S_WAIT: if (cnt == 13'd0) begin
+        S_WAIT: if (cnt == 16'd0) begin
             cmd(C_PRE);
             sd_addr <= 11'h400;             // A10: all banks
-            cnt     <= 13'd1;
+            cnt     <= 16'd1;
             st      <= S_PALL;
         end
-        S_PALL: if (cnt == 13'd0) begin
+        S_PALL: if (cnt == 16'd0) begin
             cmd(C_REF);
             cnt <= T_RFC;
             st  <= S_REF1;
         end
-        S_REF1: if (cnt == 13'd0) begin
+        S_REF1: if (cnt == 16'd0) begin
             cmd(C_REF);
             cnt <= T_RFC;
             st  <= S_REF2;
         end
-        S_REF2: if (cnt == 13'd0) begin
+        S_REF2: if (cnt == 16'd0) begin
             cmd(C_LMR);
             sd_addr <= MODE;
             sd_ba   <= 2'd0;
-            cnt     <= 13'd2;
+            cnt     <= 16'd2;
             st      <= S_LMR;
         end
-        S_LMR: if (cnt == 13'd0) begin
+        S_LMR: if (cnt == 16'd0) begin
             rdy <= 1'b1;
             rc  <= REF_CYC[10:0];
             st  <= S_IDLE;
@@ -218,7 +218,7 @@ module updp11_sdram #(
             cnt     <= T_RFC;
             st      <= S_REF;
         end
-        S_REF: if (cnt == 13'd0)
+        S_REF: if (cnt == 16'd0)
             st <= S_IDLE;
         S_FILL: begin                       // the other words, two cycles after each wnext
             c <= c + 5'd1;
@@ -257,13 +257,13 @@ module updp11_sdram #(
             sd_dq_oe <= 1'b1;
             c        <= c + 5'd1;
             if (c == 5'd3) begin
-                cnt <= 13'd2;               // tWR + tRP before the bank opens again
+                cnt <= 16'd2;               // tWR + tRP before the bank opens again
                 st  <= S_GAP;
             end
         end
         S_RD: if (!rd_on)                   // (the words go out meanwhile)
             st <= S_IDLE;
-        S_GAP: if (cnt == 13'd0)
+        S_GAP: if (cnt == 16'd0)
             st <= S_IDLE;
         default: st <= S_RST;
         endcase

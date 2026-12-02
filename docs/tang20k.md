@@ -4,13 +4,16 @@
 
 The micro of the Xyloni and the Tang Nano 9K ([tang9k.md](tang9k.md)) on a **Sipeed Tang
 Nano 20K** (Gowin GW2AR-LV18QN88C8/I7): the same peripherals at the same addresses, the same
-ROM and the same firmware, assembled with this SoC's symbols. This is phase 1 of the plan for
-this board: the micro as it is, to see what the bigger FPGA gives (the clock it reaches, the
-logic left) before deciding the graphics and the sound. What changes from the Tang Nano 9K:
+ROM and the same firmware, assembled with this SoC's symbols, **with the CPU at 50.4 MHz**,
+twice as fast, and the picture on a pixel clock of its own (§6). These are the first two
+phases of the plan for this board (the micro as it is, then the CPU's clock apart from the
+pixel one), to see what the bigger FPGA gives before deciding the graphics and the sound.
+What changes from the Tang Nano 9K:
 
 | | Tang Nano 9K | Tang Nano 20K |
 |---|---|---|
 | FPGA | GW1NR-9: 8,640 LUTs, 26 block RAMs | GW2AR-18: 20,736 LUTs, 46 block RAMs, 48 multipliers |
+| CPU clock | 25.2 MHz, the pixel clock too | **50.4 MHz**; the picture on its own 25.2 MHz (§6) |
 | RAM | the two PSRAM dies (HyperBus, 8 bits, 63 MHz, start-up calibration) | the **SDRAM** inside the GW2AR-18 (64 Mbit, **32 bits**), on the system clock, no calibration |
 | BASIC memory | 8184 KB with 23-bit mapping, 32 KB cache | the same |
 | Sound | HDMI | HDMI and the board's amplifier and speaker (MAX98357A, I2S) |
@@ -30,10 +33,11 @@ python tools/gowin_build.py tang20k      # boards/tang20k/impl/pnr/updp11_tang20
 
 As for the Tang Nano 9K ([tang9k.md](tang9k.md) §1; Gowin 1.9.12.04 or later). The buttons
 are on the configuration pins MODE0/MODE1 and the amplifier on the SSPI ones: the script
-makes them regular IO. On the GW2AR-18 the design takes **34% of the logic** (about 7,000
-LUTs: some 13,700 are free) and 23 of the 46 block RAMs; the 25.2 MHz system clock reaches
-**53 to 63 MHz**, as the placement falls (on the GW1NR-9, 32–35). The bitstream takes about 0.9 MB of the flash, below
-the firmware's 0x200000.
+makes them regular IO. On the GW2AR-18 the design takes **34% of the logic** (about 6,900
+LUTs: some 13,800 are free) and 23 of the 46 block RAMs; the 50.4 MHz system clock reaches
+**61 to 66 MHz**, as the placement falls (on the GW1NR-9, 32–35), and the 25.2 MHz pixel
+clock, 150 to 165. The bitstream takes
+about 0.9 MB of the flash, below the firmware's 0x200000.
 
 To load it, with [openFPGALoader](https://github.com/trabucayre/openFPGALoader) or Gowin's
 programmer:
@@ -83,10 +87,11 @@ The controller ([rtl/periph/updp11_sdram.v](../rtl/periph/updp11_sdram.v)) has t
 interface towards the cache as the other two and **runs on the system clock**: the SDRAM's
 clock is that clock inverted (an ODDR in the board), so it takes the commands, the addresses
 and the write data half a cycle after they leave, and its read data are taken at the next
-rising edge. At 25 MHz that leaves wide margins and needs no calibration. A cache line is 4
+rising edge. At 50.4 MHz half a cycle is 9.9 ns: the SDRAM has its data out 5.4 ns after its
+edge (CAS latency 2), which leaves some 4.5 ns, with no calibration. A cache line is 4
 words of 32 bits: ACTIVE, then READ or WRITE with auto precharge and a burst of 4 (CAS
-latency 2). A line read takes about 15 cycles and a write about 20 (the PSRAM of the Tang
-Nano 9K: 23 and 22; the serial SRAM, about 84). At start-up it waits 200 µs, precharges, does
+latency 2). A line read takes about 15 cycles and a write about 20, 0.3 and 0.4 µs (the PSRAM
+of the Tang Nano 9K: 23 and 22 cycles of 25.2 MHz, 0.9 µs; the serial SRAM, about 84). At start-up it waits 200 µs, precharges, does
 two refreshes and loads the mode register; then one AUTO REFRESH every 15 µs.
 
 A request is kept from the moment it comes until it can begin: the cache asks two cycles after
@@ -106,7 +111,8 @@ The sound goes, as on the Tang Nano 9K, in the HDMI audio ([tang9k.md](tang9k.md
 also to the board's MAX98357A amplifier (the speaker connector), by I2S:
 [rtl/periph/updp11_i2s_out.v](../rtl/periph/updp11_i2s_out.v). The same sample as on HDMI
 (+ or − the volume × 2048, 16 bits, the same on both channels); BCLK = 25.2 MHz / 16 = 1.575
-MHz, 32 bits a frame: 49.2 kHz, inside the 30.4–50.4 kHz the MAX98357A takes for 48 kHz. Every
+MHz (on the pixel clock, §6), 32 bits a frame: 49.2 kHz, inside the 30.4–50.4 kHz the
+MAX98357A takes for 48 kHz. Every
 edge comes from an exact division: the amplifier tolerates little slow jitter (0.5 ns), so a
 fractional divider for exactly 48 kHz would not do.
 
@@ -116,9 +122,41 @@ fractional divider for exactly 48 kHz would not do.
 |---|---|
 | `sdram`, `sdram_50`, `sdram_ref` | the controller against the SDRAM model, at 25.2 and 50.4 MHz, and with a refresh every 23 cycles (requests meeting refreshes): line writes and reads over the 8 MB against a mirror, a quiet stretch, the cycles of a line (§3) |
 | `i2s` | the I2S output against a modelled receiver: the frame, its rate, the samples (§4) |
+| `vga_2clk`, `sound_pre` | the screen on a pixel clock of its own (25.2 MHz, out of phase with the 50.4 MHz of the CPU), compared pixel by pixel; the sound in steps of two cycles (§6) |
 | `mapping_sdram` | the 23-bit mapping on the SDRAM: every frame up to 8184 KB ([soc.md](soc.md) §4.2) |
-| `firmware_tang20k` | the firmware booted from the flash at 0x200000 on the whole SoC, with the SDRAM model: the BASIC typed on a modelled keyboard, the screen compared |
+| `firmware_tang20k` | the firmware booted from the flash at 0x200000 on the whole SoC, with the SDRAM model, at 50.4 MHz with the picture at 25.2: the BASIC typed on a modelled keyboard, the screen compared |
 
 The emulator has the machine too ([emu.md](emu.md)): `python tools/emu.py tang20k`.
 
 The board itself has not been tried yet.
+
+## 6. The clocks: the CPU at 50.4 MHz
+
+The rPLL makes 252 MHz from the 27 MHz oscillator (VCO 1008 MHz) and, divided by 2, 126 MHz;
+two CLKDIV divide each by 5:
+
+| Clock | | What runs on it |
+|---|---|---|
+| `clk` | 252 / 5 = **50.4 MHz** | the CPU, the bus, the cache, the SDRAM (its clock, `clk` inverted), every peripheral |
+| `pclk` | 126 / 5 = **25.2 MHz** | the VGA timing and picture, HDMI, I2S |
+| `clk_x5` | 126 MHz | the HDMI serializers (5 × `pclk`, in phase) |
+
+`clk` and `pclk` are separate domains (`set_clock_groups -asynchronous` in the `.sdc`), and
+what goes from one to the other crosses through synchronizers:
+
+- The screen (the VGA's RAMs: characters, colours, user characters) has the CPU's side on
+  `clk` and the picture's on `pclk`: the block RAMs take two clocks.
+- VBL, which starts on `pclk`, reaches the CSR on `clk` as a toggle through two flip-flops; UCH
+  goes the other way through two flip-flops (`updp11_vga` with `OWN_PCLK`; in the SoC's
+  description, `pixel_hz` in the `vga` device: [socgen.md](socgen.md)).
+- The sound's wave and volume go to HDMI and I2S through two flip-flops (a volume caught
+  halfway changes is one wrong sample at most).
+- The VGA timing and HDMI start together from the same reset on `pclk` (the board's, brought
+  over by two flip-flops).
+
+The peripherals that count time take it from `CLK_HZ` (the UART, the line clock, the
+keyboard's timeouts, the SDRAM's start-up and refresh), and the sound counts in steps of
+about 25 MHz whatever the clock (`PRE`, [soc.md](soc.md) §8.8): the same firmware plays the
+same notes. What changes for software: the timer's prescaler counts cycles of 50.4 MHz, the
+SPI's DIV gives twice the SCK (the 77 of the start-up gives 390 kHz, still under the 400 kHz
+of an SD card's identification), and loops that wait by counting take half the time.

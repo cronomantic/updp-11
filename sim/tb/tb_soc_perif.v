@@ -99,7 +99,9 @@ module tb_soc_perif;
         repeat (5) @(posedge clk);
         rst = 0;
         wait (halted || cyc >= MAX_CYC);
-        repeat (20 * DIV) @(posedge clk);
+        // The last characters, and some sound periods (its steps are of 4 cycles here:
+        // updp11_sound PRE, steps of about 25 MHz)
+        repeat (20 * DIV + 4000) @(posedge clk);
         $fclose(fo);
         $display("SOC: %0d cycles, halted=%0d, R0=%0d, %0d tim0_out changes", cyc, halted,
                  soc.cpu.core.rf.regs[0], n_tout);

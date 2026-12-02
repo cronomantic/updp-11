@@ -1,7 +1,11 @@
 // updp11_vga.v - 40x30 character VGA text display, Wishbone slave
 //
-// See docs/soc.md section 8. 640x480 at 60 Hz, with square pixels. The system
-// clock is the pixel clock: it must run at 25 MHz (25.175 nominal). 8x8-dot
+// See docs/soc.md section 8. 640x480 at 60 Hz, with square pixels. The timing
+// and the picture run on pclk, the pixel clock: it must run at 25 MHz (25.175
+// nominal). It may be the system clock (clk) itself, or, with OWN_PCLK, one
+// of its own: the RAMs have a side on each clock, VBL crosses to clk by a
+// toggle and UCH to pclk by two flip-flops (it is static while it matters).
+// 8x8-dot
 // characters drawn at double size (16x16 pixels), from the FONT font (2 KB:
 // tools/font.py), and 2-bit colour per component.
 //
@@ -15,8 +19,9 @@
 // The CPU reads and writes at any time; a MOVB to the even address changes
 // the character and to the odd address, the colour.
 //
-// The RAM is true dual-port (EFX_DPRAM_5K): the CPU reads and writes on one
-// side and the VGA reads on the other, with no waiting.
+// The RAM is true dual-port (EFX_DPRAM_5K, Gowin's DPB): the CPU reads and
+// writes on one side (clk) and the VGA reads on the other (pclk), with no
+// waiting.
 //
 // Registers (8-byte window):
 //   +0 CSR  bit 7 VBL: vertical retrace has started (60 times a second);
@@ -31,13 +36,15 @@
 //           and UADR advances. At power-up, all 64 are 0
 
 module updp11_vga #(
-    parameter FONT = "font.hex"
+    parameter FONT = "font.hex",
+    parameter OWN_PCLK = 0              // 1: pclk is not clk (the crossings above)
 ) (
-    input  wire        clk,             // system and pixel clock: 25 MHz
+    input  wire        clk,             // system clock: the bus and the registers
     input  wire        rst,             // the registers (the bus INIT too)
-    input  wire        rst_t,           // the timing: the board's reset only, so that a
-                                        // RESET instruction does not cut the picture (and
-                                        // an HDMI output stays in step: updp11_hdmi_out)
+    input  wire        pclk,            // pixel clock: 25 MHz (it may be clk)
+    input  wire        rst_t,           // the timing, on pclk: the board's reset only, so
+                                        // that a RESET instruction does not cut the picture
+                                        // (and an HDMI output stays in step: updp11_hdmi_out)
 
     // Screen: 4 KB
     input  wire        cyc_i,
@@ -68,7 +75,7 @@ module updp11_vga #(
     // 640x480 at 60 Hz: 800-pixel line (640 + 16 + 96 + 48), 525-line frame
     // (480 + 10 + 2 + 33); both syncs active low
     reg  [9:0] hc, vc;
-    always @(posedge clk) begin
+    always @(posedge pclk) begin
         if (rst_t) begin
             hc <= 10'd0; vc <= 10'd0;
         end else if (hc == 10'd799) begin
@@ -79,8 +86,8 @@ module updp11_vga #(
     end
 
     // ---------------------------------------------------------------- RAM
-    // Two 2,048-entry byte lanes: side A, the CPU (read and write);
-    // side B, the VGA (read). On a write, side A does not read (what a write
+    // Two 2,048-entry byte lanes: side A, the CPU (read and write, clk);
+    // side B, the VGA (read, pclk). On a write, side A does not read (what a write
     // gives back is not used): the "normal" mode of the dual-port block RAMs,
     // the only ones the Gowin GW1N-9 has besides write-through
     reg  [7:0] ram_ch [0:2047];
@@ -101,8 +108,8 @@ module updp11_vga #(
     reg  [7:0] font [0:2047];
     initial $readmemh(FONT, font);
 
-    // User characters: 64 x 8 rows. Side A, the CPU (through UADR and UDAT);
-    // side B, the VGA
+    // User characters: 64 x 8 rows. Side A, the CPU (through UADR and UDAT,
+    // clk); side B, the VGA (pclk)
     reg  [7:0] uram [0:511];
     reg        uch;                     // CSR bit 0
     reg  [8:0] uadr;
@@ -120,7 +127,7 @@ module updp11_vga #(
     wire [5:0]  col  = hc[9:4];
     wire [10:0] addr = {row, 5'd0} + {2'b00, row, 3'd0} + {5'd0, col};
     reg  [7:0]  qb_ch, qb_co;
-    always @(posedge clk) begin
+    always @(posedge pclk) begin
         qb_ch <= ram_ch[addr];
         qb_co <= ram_co[addr];
     end
@@ -129,12 +136,15 @@ module updp11_vga #(
     reg        use_u;                   // the character comes from the user RAM
     reg  [2:0] x_1, x_2, y_1;
     reg  [1:0] vis, hs_d, vs_d;         // 2-cycle delays (plus the output register)
-    always @(posedge clk) begin
+    reg  [1:0] uch_p;                   // UCH, brought to pclk
+    wire       uch_v = OWN_PCLK ? uch_p[1] : uch;
+    always @(posedge pclk) begin
+        uch_p <= {uch_p[0], uch};
         y_1  <= vc[3:1];
         x_1  <= hc[3:1];
         f_q  <= font[{qb_ch, y_1}];
         u_q  <= uram[{qb_ch[5:0], y_1}];
-        use_u <= uch && qb_ch[7:6] == 2'b11;
+        use_u <= uch_v && qb_ch[7:6] == 2'b11;
         co_2 <= qb_co;
         x_2  <= x_1;
         vis  <= {vis[0], hc < 10'd640 && vc < 10'd480};
@@ -159,11 +169,21 @@ module updp11_vga #(
     wire [7:0] f_r = use_u ? u_q : f_q;
     wire       dot = f_r[3'd7 - x_2];
     wire [5:0] rgb = pal(dot ? co_2[3:0] : co_2[7:4]);
-    always @(posedge clk) begin
+    always @(posedge pclk) begin
         {vga_r, vga_g, vga_b} <= vis[1] ? rgb : 6'd0;
         vga_hs <= hs_d[1];
         vga_vs <= vs_d[1];
     end
+
+    // Vertical retrace starts at hc = 0, vc = 480. With a pclk of its own: a
+    // toggle on pclk, its change seen on clk two flip-flops later (a frame
+    // between two)
+    reg        vt = 1'b0;
+    always @(posedge pclk)
+        if (hc == 10'd0 && vc == 10'd480) vt <= ~vt;
+    reg  [2:0] vt_s = 3'b000;
+    always @(posedge clk) vt_s <= {vt_s[1:0], vt};
+    wire       vstart = OWN_PCLK ? (vt_s[2] ^ vt_s[1]) : (hc == 10'd0 && vc == 10'd480);
 
     // ----------------------------------------------------------- Registers
     reg        vbl;                     // vertical retrace starts
@@ -177,7 +197,7 @@ module updp11_vga #(
     always @(posedge clk) begin
         scr_ack <= acc;
         reg_ack <= racc;
-        vbl     <= !rst && hc == 10'd0 && vc == 10'd480;
+        vbl     <= !rst && vstart;
         case (adr_i[2:1])
         2'd0:    reg_dat_o <= {8'd0, flag, ie, 5'd0, uch};
         2'd1:    reg_dat_o <= frames;

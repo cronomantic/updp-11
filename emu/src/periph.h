@@ -28,6 +28,9 @@ typedef struct {
     uint16_t frames, uadr;
     uint64_t vbl_at;                /* cycle of the next retrace */
     unsigned shown;                 /* frames, for the host (not reset) */
+    /* A frame in system cycles: 800 x 525 pixels x clock_hz / pixel_hz (the
+       pixel clock may be its own: pixel_hz), as a quotient and a remainder */
+    uint64_t frame_q, frame_r, frame_acc, pixel_hz;
 } vga_t;
 
 #define PS2_QUEUE 256
@@ -43,6 +46,7 @@ typedef struct {
 typedef struct {
     uint16_t frq, vol;
     int wave;
+    unsigned pre;                   /* clock cycles per step (updp11_sound PRE) */
     uint64_t toggle;                /* cycle of the next toggle */
     int rate;                       /* samples per second */
     uint64_t origin, sample_t, nsamples;

@@ -125,7 +125,7 @@ At equal priority, the one earlier in the table wins.
 
 | Symbol | Value | |
 |---|---|---|
-| `SOUND_FRQ` | `176050 (FC28)` | note: f = clock / (16 x (FRQ + 1)) |
+| `SOUND_FRQ` | `176050 (FC28)` | note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE) |
 | `SOUND_VOL` | `176052 (FC2A)` | volume: 0 (silence) to 15 |
 
 **PSRAM calibration (read only) 'ps' at 176060 (FC30)**

@@ -268,8 +268,10 @@ static void vga_init(machine_t *m, device_t *d)
     s->frames = 0;
     s->uadr = 0;
     machine_irq(m, d->irq, 0);
-    if (m->board_reset || !s->vbl_at)
-        s->vbl_at = m->cycles + VGA_VBL;
+    if (m->board_reset || !s->vbl_at) {
+        s->vbl_at = m->cycles + VGA_VBL * s->frame_q / VGA_FRAME;
+        s->frame_acc = 0;
+    }
     machine_schedule(m, d, s->vbl_at);
 }
 
@@ -280,7 +282,12 @@ static void vga_event(machine_t *m, device_t *d)
     s->frames++;
     s->shown++;
     req_update(m, d, 1, s->ie, s->ie, 1);
-    s->vbl_at += VGA_FRAME;
+    s->vbl_at += s->frame_q;
+    s->frame_acc += s->frame_r;
+    if (s->frame_acc >= s->pixel_hz) {
+        s->frame_acc -= s->pixel_hz;
+        s->vbl_at++;
+    }
     machine_schedule(m, d, s->vbl_at);
 }
 
@@ -392,14 +399,14 @@ int ps2_send(machine_t *m, device_t *d, uint8_t byte)
 }
 
 /* ----------------------------------------------------------------- sound */
-/* The wave toggles every 8 (FRQ + 1) cycles, with FRQ read at each toggle;
- * while it is 1 the output is on VOL out of 16 cycles. The samples are made
+/* The wave toggles every 8 (FRQ + 1) steps of PRE cycles, with FRQ read at
+ * each toggle; while it is 1 the output is on VOL out of 16 steps. The samples are made
  * up to the current cycle before any register changes, so the sound is exact
  * to the sample; each sample is the mean level over its interval. */
 static void snd_advance(sound_t *s, uint64_t t)
 {
     while (s->toggle <= t) {
-        uint64_t h = 8u * ((uint64_t)s->frq + 1);
+        uint64_t h = 8u * s->pre * ((uint64_t)s->frq + 1);
         if (t - s->toggle > 4 * h) {    /* many periods: keep the parity */
             uint64_t n = (t - s->toggle) / h;
             s->wave ^= (int)(n & 1);
@@ -459,7 +466,7 @@ int sound_read(device_t *d, float *out, int max)
     return n;
 }
 
-/* The pin: while the wave is 1 and VOL > 0, a PWM pulse every 16 cycles */
+/* The pin: while the wave is 1 and VOL > 0, a PWM pulse every 16 steps */
 static void pin_advance(sound_t *s, uint64_t t)
 {
     while (s->pt < t) {
@@ -469,7 +476,7 @@ static void pin_advance(sound_t *s, uint64_t t)
         s->pt = end;
         if (s->pt == s->ptoggle) {
             s->pw ^= 1;
-            s->ptoggle += 8u * ((uint64_t)s->frq + 1);
+            s->ptoggle += 8u * s->pre * ((uint64_t)s->frq + 1);
         }
     }
 }
@@ -478,7 +485,7 @@ uint64_t sound_pin_pulses(device_t *d, uint64_t t)
 {
     sound_t *s = d->st;
     pin_advance(s, t);
-    return s->high / 16;
+    return s->high / (16u * s->pre);
 }
 
 static uint16_t snd_rd(machine_t *m, device_t *d, uint32_t off)
@@ -508,7 +515,7 @@ static void snd_init(machine_t *m, device_t *d)
         pin_advance(s, m->cycles);
     s->frq = s->vol = 0;
     s->wave = s->pw = 0;
-    s->toggle = s->ptoggle = m->cycles + 8;
+    s->toggle = s->ptoggle = m->cycles + 8u * s->pre;
     s->pt = m->cycles;
 }
 
@@ -545,6 +552,9 @@ int periph_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int
         d->event = tim_event;
     } else if (!strcmp(d->type, "vga")) {
         vga_t *s = calloc(1, sizeof *s);
+        s->pixel_hz = (uint64_t)cfg_num(it, "pixel_hz", m->clock_hz);
+        s->frame_q = (uint64_t)VGA_FRAME * (uint64_t)m->clock_hz / s->pixel_hz;
+        s->frame_r = (uint64_t)VGA_FRAME * (uint64_t)m->clock_hz % s->pixel_hz;
         d->st = s;
         d->rd = vga_rd;
         d->wr = vga_wr;
@@ -573,6 +583,9 @@ int periph_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int
     } else if (!strcmp(d->type, "sound")) {
         sound_t *s = calloc(1, sizeof *s);
         s->rate = 48000;
+        s->pre = (unsigned)cfg_num(it, "pre", 1);
+        if (s->pre < 1)
+            s->pre = 1;
         d->st = s;
         d->rd = snd_rd;
         d->wr = snd_wr;

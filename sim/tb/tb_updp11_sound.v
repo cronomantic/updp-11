@@ -1,12 +1,14 @@
 // tb_updp11_sound.v - Sound: from the pin it measures the wave period (from
 // one long off stretch to the next) and the fraction of cycles on, which must
 // be 1/2 x VOL/16; with several FRQ and VOL values, and reads back the
-// registers.
+// registers. With PRE = 2 (test "sound_pre"), a clock twice as fast and steps
+// of two cycles: the same periods and fractions, in steps (40 ns).
 `timescale 1ns/1ps
 
 module tb_updp11_sound;
+    parameter PRE = 1;
     reg clk = 0, rst = 1;
-    always #20 clk = ~clk;
+    always #(20.0 / PRE) clk = ~clk;
 
     reg         cyc = 0, stb = 0, we = 0;
     reg  [2:1]  adr = 0;
@@ -15,7 +17,7 @@ module tb_updp11_sound;
     wire [15:0] q;
     wire        ack, err, stall, snd;
 
-    updp11_sound dut (
+    updp11_sound #(.PRE(PRE)) dut (
         .clk(clk), .rst(rst),
         .cyc_i(cyc), .stb_i(stb), .we_i(we), .adr_i(adr), .sel_i(sel), .dat_i(dat),
         .dat_o(q), .ack_o(ack), .err_o(err), .stall_o(stall), .snd(snd)
@@ -54,7 +56,7 @@ module tb_updp11_sound;
             begin : sync_wait
                 forever begin
                     @(posedge clk);
-                    if (snd && run > 20) disable sync_wait;
+                    if (snd && run > 20 * PRE) disable sync_wait;
                     run = snd ? 0 : run + 1;
                 end
             end
@@ -62,15 +64,15 @@ module tb_updp11_sound;
             while (starts < np) begin
                 @(posedge clk);
                 if (snd) begin
-                    if (run > 20) starts = starts + 1;
+                    if (run > 20 * PRE) starts = starts + 1;
                     run = 0;
                     if (starts < np) hi = hi + 1;
                 end else
                     run = run + 1;
             end
             t = $time;                      // the edge that starts period np+1
-            per  = (t - t0) / 40 / np;
-            high_cyc = hi;
+            per  = (t - t0) / 40 / np;      // steps
+            high_cyc = hi / PRE;
         end
     endtask
 

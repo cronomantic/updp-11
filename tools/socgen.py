@@ -328,13 +328,19 @@ class VGA(NewDevice):
         return "vga" if idx == 0 else f"vga{idx}"
 
     def params(self):
-        return {"screen": 0o160000, "font": "font.hex"}
+        return {"screen": 0o160000, "font": "font.hex", "pixel_hz": None}
 
     def __init__(self, d, idx):
         super().__init__(d, idx)
         self.screen = d.get("screen", 0o160000)
         if self.screen & 0o7777 or not 0o160000 <= self.screen < 0o170000:
             raise SocError(f"{self.name}: the screen goes at 160000 (4 KB aligned, I/O page)")
+        # pixel_hz: the picture on a clock of its own (the SoC's inputs <name>_pclk and
+        # <name>_prst); without it, on the system clock
+        self.pixel_hz = d.get("pixel_hz")
+        if self.pixel_hz is not None and (not isinstance(self.pixel_hz, int)
+                                          or not 20000000 <= self.pixel_hz <= 30000000):
+            raise SocError(f"{self.name}: pixel_hz = {self.pixel_hz} (Hz, about 25 MHz)")
 
     def extra(self):
         return [("_SCREEN", self.screen, 4096, "screen (40 x 30 words: character and color)")]
@@ -345,14 +351,21 @@ class VGA(NewDevice):
 
     def ports(self):
         n = self.name
-        return [f"output wire [1:0] {n}_r", f"output wire [1:0] {n}_g",
-                f"output wire [1:0] {n}_b", f"output wire {n}_hs", f"output wire {n}_vs"]
+        p = [f"output wire [1:0] {n}_r", f"output wire [1:0] {n}_g",
+             f"output wire [1:0] {n}_b", f"output wire {n}_hs", f"output wire {n}_vs"]
+        if self.pixel_hz:
+            p += [f"input  wire {n}_pclk", f"input  wire {n}_prst"]
+        return p
 
     def instance(self, k):
         n = self.name
         font = self.d.get("font", "font.hex")
-        return f"""    updp11_vga #(.FONT("{font}")) {n} (
-        .clk(clk), .rst(init), .rst_t(rst),
+        if self.pixel_hz:
+            own, pc = ", .OWN_PCLK(1)", f".pclk({n}_pclk), .rst_t({n}_prst)"
+        else:
+            own, pc = "", ".pclk(clk), .rst_t(rst)"
+        return f"""    updp11_vga #(.FONT("{font}"){own}) {n} (
+        .clk(clk), .rst(init), {pc},
         .cyc_i(s_cyc), .scr_stb(s_stb[{k + 1}]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .scr_dat_o(s_rdat[{k + 1}*16 +: 16]), .scr_ack(s_ack[{k + 1}]),
         .reg_stb(s_stb[{k}]), .reg_dat_o(s_rdat[{k}*16 +: 16]), .reg_ack(s_ack[{k}]),
@@ -391,7 +404,7 @@ class PS2(NewDevice):
 class Sound(Device):
     """One square-wave voice with volume; no interrupts."""
     kind = "sound"
-    regs = (("FRQ", 0, "note: f = clock / (16 x (FRQ + 1))"),
+    regs = (("FRQ", 0, "note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE)"),
             ("VOL", 2, "volume: 0 (silence) to 15"))
     rtl = ("rtl/periph/updp11_sound.v",)
     descr = "sound"
@@ -418,7 +431,8 @@ class Sound(Device):
     def instance(self, k):
         n = self.name
         lv = f",\n        .wave({n}_wave), .vol({n}_vol)" if self.level() else ""
-        return f"""    updp11_sound {n} (
+        return f"""    // Steps of about 25 MHz whatever the clock: FRQ means the same on every board
+    updp11_sound #(.PRE((CLK_HZ + 12500000) / 25000000)) {n} (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
@@ -460,6 +474,11 @@ class PSCal(Device):
     assign s_rdat[{k}*16 +: 16] = {n}_dat, s_ack[{k}] = {n}_ack, s_err[{k}] = 1'b0,
            s_stall[{k}] = 1'b0;
 """
+
+
+def sound_pre(hz):
+    """The sound's prescaler (updp11_sound PRE): steps of about 25 MHz."""
+    return (hz + 12500000) // 25000000
 
 
 TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound)}
@@ -1405,6 +1424,10 @@ def gen_emu(s):
             extra = f" cs={d.ncs()}"
         elif isinstance(d, VGA):
             extra = f" screen={o(d.screen)} font={d.d.get('font', 'font.hex')}"
+            if d.pixel_hz:
+                extra += f" pixel_hz={d.pixel_hz}"
+        elif isinstance(d, Sound):
+            extra = f" pre={sound_pre(s.clk_hz)}"
         elif isinstance(d, PSCal):
             extra = f" dies={d.dies}"
         if d.name in s.emu_attach:

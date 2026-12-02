@@ -11,7 +11,8 @@
 #   tim0_out    LED 4
 #   spi0        CS0: microSD socket (CS 81, MOSI 82, SCLK 83, MISO 84)
 #               CS1: the 64 Mbit SPI flash (CS 60, CLK 59, DI 61, DO 62)
-#   vga         HDMI (updp11_hdmi_out: 40x30 characters, 640x480 at 60 Hz)
+#   vga         HDMI (updp11_hdmi_out: 40x30 characters, 640x480 at 60 Hz), on the
+#               pixel clock (vga_pclk, 25.2 MHz) and its reset (vga_prst)
 #   kbd         PS/2 keyboard on pins 25 (clock) and 26 (data)
 # The same peripherals at the same addresses as the Xyloni and the Tang Nano 9K:
 # the same ROM and the same firmware, assembled with this SoC's symbols.
@@ -19,7 +20,7 @@
 [soc]
 module      = "updp11_soc_tang20k"
 description = "Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, SPI, VGA (over HDMI), keyboard and sound"
-clock_hz    = 25200000          # rPLL 126 MHz / 5 (also the HDMI pixel clock)
+clock_hz    = 50400000          # rPLL 252 MHz / 5; the picture has its own (vga pixel_hz)
 
 [cpu]
 eis      = true
@@ -67,6 +68,7 @@ cs   = 2                        # 0 microSD, 1 flash
 
 [[device]]
 type = "vga"                    # registers at 176030, vector 314; screen at 160000
+pixel_hz = 25200000             # on its own clock (126 MHz / 5, the HDMI's): ports vga_pclk, vga_prst
 
 [[device]]
 type = "ps2"                    # keyboard: 176040, vector 320

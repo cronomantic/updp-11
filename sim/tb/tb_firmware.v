@@ -12,12 +12,14 @@
 // in the PSRAM (updp11_psram_phy and the W955D8MBYA model, with its real
 // start-up wait), the firmware at 0 in the flash, 25.2 MHz. With TANG20K, the
 // Tang Nano 20K SoC (socs/tang20k.toml): the RAM in the model of the GW2AR-18's
-// SDRAM (its real start-up wait too), the firmware at 0x200000 in an 8 MB flash.
+// SDRAM (its real start-up wait too), the firmware at 0x200000 in an 8 MB flash,
+// the system clock at 50.4 MHz and the picture on a pixel clock of its own (25.2
+// MHz, out of phase), as on the board.
 `timescale 1ns/1ps
 
 module tb_firmware;
 `ifdef TANG20K
-    parameter CLK_HZ  = 25200000;
+    parameter CLK_HZ  = 50400000;
     localparam FW = 24'h200000;
     localparam FL_SIZE = 8 * 1024 * 1024;
 `elsif TANG9K
@@ -53,6 +55,12 @@ module tb_firmware;
     wire [31:0] sd_o, sd_dq;
     assign sd_dq = sd_oe ? sd_o : 32'hzzzzzzzz;
 
+    // The pixel clock (25.2 MHz) and its reset, as the board makes them
+    reg       pclk = 1'b0;
+    initial #2.3 forever #19.841 pclk = ~pclk;
+    reg [1:0] prst_s = 2'b11;
+    always @(posedge pclk) prst_s <= {prst_s[0], rst};
+
     updp11_soc_tang20k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
                          .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
@@ -65,6 +73,7 @@ module tb_firmware;
         .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
         .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
         .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
+        .vga_pclk(pclk), .vga_prst(prst_s[1]),
         .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(), .sound_wave(), .sound_vol()
     );
 

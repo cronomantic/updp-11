@@ -85,8 +85,8 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `mapping22` | The same with 22-bit mapping and the PSRAM model: all 4088 KB |
 | `mapping23` | The same with 23-bit mapping (MAPX) and the two PSRAM dies: all 8184 KB |
 | `sdspi_*` | SD card SPI controller (SDHC and SDSC) against a card model |
-| `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound` | GPIO, timer, SPI, I²C, PS/2 keyboard and sound from the peripheral library (docs/soc.md §8) |
-| `vga` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time |
+| `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound`, `sound_pre` | GPIO, timer, SPI, I²C, PS/2 keyboard and sound from the peripheral library (docs/soc.md §8); `sound_pre`, the sound at twice the clock, in steps of two cycles |
+| `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
 | `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM models (both dies), the firmware at 0 in the flash |

@@ -52,7 +52,7 @@ KBD_BUF = 0176042               / 7-0 keyboard byte; 15 ERROR, 14 OVERRUN, 13 FR
 VEC_KBD = 0320                  / vector, BR4
 
 / sound 'sound' at 176050 (FC28)
-SOUND_FRQ = 0176050             / note: f = clock / (16 x (FRQ + 1))
+SOUND_FRQ = 0176050             / note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE)
 SOUND_VOL = 0176052             / volume: 0 (silence) to 15
 
 / Bits and values: GPIO

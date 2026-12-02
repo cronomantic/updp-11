@@ -64,7 +64,7 @@
 #define VEC_KBD        0320                   /* vector, BR4 */
 
 /* sound 'sound' at 176050 (FC28) */
-#define SOUND_FRQ      UPDP11_REG(0176050)    /* note: f = clock / (16 x (FRQ + 1)) */
+#define SOUND_FRQ      UPDP11_REG(0176050)    /* note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE) */
 #define SOUND_VOL      UPDP11_REG(0176052)    /* volume: 0 (silence) to 15 */
 
 /* Bits and values: GPIO */

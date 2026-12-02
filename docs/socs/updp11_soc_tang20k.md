@@ -4,7 +4,7 @@ Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, S
 
 | | |
 |---|---|
-| Clock | 25200000 Hz (parameter `CLK_HZ`) |
+| Clock | 50400000 Hz (parameter `CLK_HZ`) |
 | CPU | updp11_core_unified, with EIS, starts at `174000 (F800)` |
 | Memory | SDRAM with a 32 KB cache by default (`HAS_SRAM = 1`) |
 | Console | DL11 at 115200 baud, with the debugger |
@@ -124,7 +124,7 @@ At equal priority, the one earlier in the table wins.
 
 | Symbol | Value | |
 |---|---|---|
-| `SOUND_FRQ` | `176050 (FC28)` | note: f = clock / (16 x (FRQ + 1)) |
+| `SOUND_FRQ` | `176050 (FC28)` | note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE) |
 | `SOUND_VOL` | `176052 (FC2A)` | volume: 0 (silence) to 15 |
 
 **Bits and values: GPIO**
@@ -249,6 +249,8 @@ At equal priority, the one earlier in the table wins.
 | vga | `output wire [1:0] vga_b` |
 | vga | `output wire vga_hs` |
 | vga | `output wire vga_vs` |
+| vga | `input  wire vga_pclk` |
+| vga | `input  wire vga_prst` |
 | kbd | `input  wire kbd_clk` |
 | kbd | `input  wire kbd_dat` |
 | sound | `output wire sound_out` |

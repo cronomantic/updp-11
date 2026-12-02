@@ -659,8 +659,11 @@ reference, outside the SoC: it takes about 740 LUTs, against the SPI's 69.
 
 [rtl/periph/updp11_vga.v](../rtl/periph/updp11_vga.v). **40×30 characters** in 640×480 at
 60 Hz (square pixels), with 8×8-dot characters drawn doubled (16×16 pixels) and 2-bit color
-per component. The system clock is the pixel clock: it has to run at 25 MHz (25.175
-nominal; monitors accept 25.0).
+per component. The timing and the picture run on the pixel clock, which has to run at
+25 MHz (25.175 nominal; monitors accept 25.0): the system clock itself, or one of its own
+(`OWN_PCLK`; in a generated SoC, `pixel_hz`: the Tang Nano 20K, [tang20k.md](tang20k.md) §6),
+the CPU's side of the RAMs on the system clock and the other on the pixel one, VBL brought
+over by a toggle and UCH by two flip-flops.
 
 | Window | Register | |
 |---|---|---|
@@ -725,11 +728,14 @@ volume, without interrupts (durations, with the line clock or the timer).
 
 | Offset | Register | |
 |---|---|---|
-| `+0` | FRQ | note: f = clock / (16 × (FRQ + 1)); at 25 MHz, from 24 Hz (65535) to several kHz; the 440 Hz A is 3550 |
+| `+0` | FRQ | note: f = step / (16 × (FRQ + 1)), with steps of about 25 MHz on every board (below); from 24 Hz (65535) to several kHz; the 440 Hz A is 3550 |
 | `+2` | VOL | bits 3–0: volume, from 0 (silence) to 15 |
 
+- **Steps**: a step is `PRE` clock cycles (1 at 25 MHz, 2 at 50.4 MHz; a generated SoC
+  works it out from `CLK_HZ`, the clock / 25 MHz rounded), so that FRQ means the same
+  whatever the clock and the same firmware plays the same notes.
 - **One-bit output, by PWM**: while the wave is at 1, the pin is on VOL out of every 16
-  cycles (at clock / 16: 1.56 MHz at 25 MHz); while it is at 0, off. A resistor and a
+  steps (at the step / 16: about 1.56 MHz); while it is at 0, off. A resistor and a
   capacitor (for example 1 kΩ and 10 nF to GND) remove the PWM and leave the wave with its
   volume, for an amplifier or a small speaker (with a transistor).
 - Changing FRQ does not cut the wave: it takes effect from the next half period.

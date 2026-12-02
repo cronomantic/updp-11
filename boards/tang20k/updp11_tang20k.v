@@ -3,14 +3,19 @@
 // Board SoC (socs/tang20k.toml, generated into rtl/soc/updp11_soc_tang20k.v): the
 // micro of the Tang Nano 9K (the same peripherals at the same addresses as the
 // Xyloni) with the RAM in the SDRAM of the GW2AR-18, the picture and the sound
-// over HDMI and the sound also to the board's amplifier, at 25.2 MHz. Pins in
-// updp11_tang20k.cst.
+// over HDMI and the sound also to the board's amplifier, the CPU at 50.4 MHz.
+// Pins in updp11_tang20k.cst.
 //
-// Clocks: the 27 MHz oscillator (pin 4) -> rPLL, 126 MHz (27 x 14 / 3; VCO
-// 1008 MHz) -> CLKDIV / 5 = 25.2 MHz, the system and pixel clock; the 126 MHz
-// is the HDMI serializers' (OSER10, 10 bits in 5 cycles). The SDRAM runs on
-// the system clock: its CLK is clk inverted (an ODDR), so it takes what leaves
-// on a rising edge half a cycle later (updp11_sdram).
+// Clocks: the 27 MHz oscillator (pin 4) -> rPLL, 252 MHz (27 x 28 / 3; VCO
+// 1008 MHz), and that / 2 = 126 MHz (CLKOUTD):
+//   clk    252 / 5 (CLKDIV) = 50.4 MHz: the system clock (CPU, bus, SDRAM)
+//   pclk   126 / 5 (CLKDIV) = 25.2 MHz: the pixel clock (the VGA timing and
+//          picture, HDMI, I2S), a domain of its own (updp11_vga crosses to it)
+//   clk_x5 126 MHz: the HDMI serializers' (OSER10, 10 bits in 5 cycles)
+// The SDRAM runs on the system clock: its CLK is clk inverted (an ODDR), so it
+// takes what leaves on a rising edge half a cycle later (updp11_sdram). The
+// sound's wave and volume cross to pclk through two flip-flops (a volume caught
+// halfway is one wrong sample at most).
 //
 //   S1 (pin 88, high when pressed)   reset
 //   S2 (pin 87, high when pressed)   gpio0[4]: 1 = pressed (held at reset: the monitor)
@@ -82,24 +87,28 @@ module updp11_tang20k (
     input  wire        kbd_dat
 );
 
-    localparam CLK_HZ = 25200000;
+    localparam CLK_HZ = 50400000;
+    localparam PIX_HZ = 25200000;
 
     // ---- Clocks
-    wire clk_x5, pll_lock, clk;
+    wire clk_x2, clk_x5, pll_lock, clk, pclk;
     rPLL #(
         .FCLKIN("27"), .DEVICE("GW2AR-18C"),
-        .IDIV_SEL(2), .FBDIV_SEL(13), .ODIV_SEL(8),     // 27 x 14 / 3 = 126 MHz, VCO 1008 MHz
+        .IDIV_SEL(2), .FBDIV_SEL(27), .ODIV_SEL(4),     // 27 x 28 / 3 = 252 MHz, VCO 1008 MHz
         .DYN_IDIV_SEL("false"), .DYN_FBDIV_SEL("false"), .DYN_ODIV_SEL("false"),
         .DYN_SDIV_SEL(2), .PSDA_SEL("0000"), .DUTYDA_SEL("1000"), .DYN_DA_EN("false"),
         .CLKFB_SEL("internal"), .CLKOUT_BYPASS("false"), .CLKOUTP_BYPASS("false"),
         .CLKOUTD_BYPASS("false"), .CLKOUTD_SRC("CLKOUT"), .CLKOUTD3_SRC("CLKOUT")
-    ) pll (
-        .CLKIN(clk27), .CLKOUT(clk_x5), .LOCK(pll_lock), .CLKOUTP(), .CLKOUTD(), .CLKOUTD3(),
+    ) pll (                                             // CLKOUTD: 252 / 2 = 126 MHz
+        .CLKIN(clk27), .CLKOUT(clk_x2), .LOCK(pll_lock), .CLKOUTP(), .CLKOUTD(clk_x5), .CLKOUTD3(),
         .RESET(1'b0), .RESET_P(1'b0), .CLKFB(1'b0), .FBDSEL(6'd0), .IDSEL(6'd0),
         .ODSEL(6'd0), .PSDA(4'd0), .DUTYDA(4'd0), .FDLY(4'd0)
     );
-    CLKDIV #(.DIV_MODE("5"), .GSREN("false")) div5 (
-        .HCLKIN(clk_x5), .RESETN(pll_lock), .CALIB(1'b0), .CLKOUT(clk)
+    CLKDIV #(.DIV_MODE("5"), .GSREN("false")) div5 (           // 50.4 MHz
+        .HCLKIN(clk_x2), .RESETN(pll_lock), .CALIB(1'b0), .CLKOUT(clk)
+    );
+    CLKDIV #(.DIV_MODE("5"), .GSREN("false")) div5p (          // 25.2 MHz
+        .HCLKIN(clk_x5), .RESETN(pll_lock), .CALIB(1'b0), .CLKOUT(pclk)
     );
 
     // ---- Reset: until the PLL locks, while S1 is pressed, and then for 1024 cycles
@@ -117,6 +126,12 @@ module updp11_tang20k (
         end else
             rst  <= 1'b0;
     end
+
+    // The pixel clock's reset: rst, brought to pclk (the VGA timing and HDMI
+    // start together from it)
+    reg [1:0] prst_s = 2'b11;
+    always @(posedge pclk) prst_s <= {prst_s[0], rst};
+    wire prst = prst_s[1];
 
     reg [1:0] s2_s = 2'b00;
     always @(posedge clk) s2_s <= {s2_s[0], s2};
@@ -158,6 +173,7 @@ module updp11_tang20k (
         .tim0_out(tim_out),
         .spi0_sck(spi_sck), .spi0_mosi(spi_mosi), .spi0_miso(spi_miso), .spi0_cs_n(spi_cs_n),
         .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs(vga_hs), .vga_vs(vga_vs),
+        .vga_pclk(pclk), .vga_prst(prst),
         .kbd_clk(kbd_clk), .kbd_dat(kbd_dat),
         .sound_out(snd), .sound_wave(snd_wave), .sound_vol(snd_vol)
     );
@@ -171,32 +187,41 @@ module updp11_tang20k (
     assign O_sdram_clk = ~clk;
 `endif
 
-    updp11_hdmi_out #(.CLK_HZ(CLK_HZ)) hdmi (
-        .clk(clk), .clk_x5(clk_x5), .rst(rst),
-        .r(vga_r), .g(vga_g), .b(vga_b), .wave(snd_wave), .vol(snd_vol),
+    // The sound, brought to pclk
+    reg [4:0] snd_s1, snd_s2;
+    always @(posedge pclk) begin
+        snd_s1 <= {snd_wave, snd_vol};
+        snd_s2 <= snd_s1;
+    end
+    wire       p_wave = snd_s2[4];
+    wire [3:0] p_vol  = snd_s2[3:0];
+
+    updp11_hdmi_out #(.CLK_HZ(PIX_HZ)) hdmi (
+        .clk(pclk), .clk_x5(clk_x5), .rst(prst),
+        .r(vga_r), .g(vga_g), .b(vga_b), .wave(p_wave), .vol(p_vol),
         .tmds_p(tmds_d_p), .tmds_n(tmds_d_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n)
     );
 
     // The amplifier: always on (its SD_MODE high: the left word, the same as the right)
-    updp11_i2s_out #(.BDIV(8)) i2s (
-        .clk(clk), .rst(rst), .wave(snd_wave), .vol(snd_vol),
+    updp11_i2s_out #(.BDIV(8)) i2s (                   // on pclk: BCLK 1.575 MHz, 49.2 kHz
+        .clk(pclk), .rst(prst), .wave(p_wave), .vol(p_vol),
         .bclk(i2s_bclk), .lrclk(i2s_lrck), .din(i2s_din)
     );
     assign pa_en = 1'b1;
 
     // ---- LEDs
     // Heartbeat: ~1.5 Hz
-    reg [23:0] beat = 24'd0;
-    always @(posedge clk) beat <= beat + 24'd1;
+    reg [24:0] beat = 25'd0;
+    always @(posedge clk) beat <= beat + 25'd1;
 
     // Serial activity: stretched ~42 ms each time a line goes low
-    reg [19:0] act = 20'd0;
+    reg [20:0] act = 21'd0;
     always @(posedge clk)
-        if (!uart_rx || !uart_tx) act <= 20'hFFFFF;
-        else if (act != 0)        act <= act - 20'd1;
+        if (!uart_rx || !uart_tx) act <= 21'h1FFFFF;
+        else if (act != 0)        act <= act - 21'd1;
 
     // Status: LED0 heartbeat (4 times faster in debug mode)
-    assign status = {act != 0, waiting, halted, dbg_active ? beat[21] : beat[23]};
+    assign status = {act != 0, waiting, halted, dbg_active ? beat[22] : beat[24]};
     // Each LED comes from the GPIO if software has made it an output
     assign led = (g_oe[3:0] & g_o[3:0]) | (~g_oe[3:0] & status);
     assign led_n = ~{snd, tim_out, led};

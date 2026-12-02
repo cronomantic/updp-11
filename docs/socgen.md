@@ -167,9 +167,9 @@ from the description too.
 | `timer` | timer (§8.2) | block | floating, BR6 | — | `n_out` |
 | `spi` | SPI (§8.3) | block | floating, BR4 | `cs` (1–4, 1) | `n_sck`, `n_mosi`, `n_miso`, `n_cs_n` |
 | `i2c` | I²C (§8.4) | block | floating, BR4 | — | `n_scl_i`, `n_scl_oe`, `n_sda_i`, `n_sda_oe` |
-| `vga` | 40×30 text screen (§8.6); the system clock must run at 25 MHz (25.2 for HDMI); its timing restarts only with the board's reset (`rst`), not with the bus INIT | registers in the block; screen at `screen` (`160000`, 4 KB) | floating, BR4 | `screen`, `font` (`"font.hex"`) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs` |
+| `vga` | 40×30 text screen (§8.6), on a 25 MHz pixel clock (25.2 for HDMI): the system clock, or with `pixel_hz` one of its own (`n_pclk`, with its reset `n_prst` on that clock); its timing restarts only with the board's reset (`rst`, or `n_prst`), not with the bus INIT | registers in the block; screen at `screen` (`160000`, 4 KB) | floating, BR4 | `screen`, `font` (`"font.hex"`), `pixel_hz` (none: the system clock) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs`; with `pixel_hz`, the inputs `n_pclk`, `n_prst` |
 | `ps2` | PS/2 keyboard (§8.7) | block | floating, BR4 | — | `n_clk`, `n_dat` |
-| `sound` | one square-wave voice with volume (§8.8) | block | — | `level` (`false`): the wave and the volume as ports too, for a digital audio output | `n_out`; with `level`, `n_wave`, `n_vol` (4 bits) |
+| `sound` | one square-wave voice with volume (§8.8), in steps of about 25 MHz whatever the clock (`PRE` from `CLK_HZ`) | block | — | `level` (`false`): the wave and the volume as ports too, for a digital audio output | `n_out`; with `level`, `n_wave`, `n_vol` (4 bits) |
 
 - **Addresses**: the DEC ones go at their own address; ours, in the block from `io_block`,
   8 bytes each and in the order of the description. `base` can be set.

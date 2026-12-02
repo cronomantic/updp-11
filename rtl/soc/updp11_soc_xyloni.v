@@ -332,7 +332,7 @@ module updp11_soc_xyloni #(
     );
 
     updp11_vga #(.FONT("font.hex")) vga (
-        .clk(clk), .rst(init), .rst_t(rst),
+        .clk(clk), .rst(init), .pclk(clk), .rst_t(rst),
         .cyc_i(s_cyc), .scr_stb(s_stb[9]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .scr_dat_o(s_rdat[9*16 +: 16]), .scr_ack(s_ack[9]),
         .reg_stb(s_stb[8]), .reg_dat_o(s_rdat[8*16 +: 16]), .reg_ack(s_ack[8]),
@@ -351,7 +351,8 @@ module updp11_soc_xyloni #(
         .ps2_clk(kbd_clk), .ps2_dat(kbd_dat)
     );
 
-    updp11_sound sound (
+    // Steps of about 25 MHz whatever the clock: FRQ means the same on every board
+    updp11_sound #(.PRE((CLK_HZ + 12500000) / 25000000)) sound (
         .clk(clk), .rst(init),
         .cyc_i(s_cyc), .stb_i(s_stb[11]), .we_i(s_we), .adr_i(s_adr[2:1]), .sel_i(s_sel),
         .dat_i(s_wdat), .dat_o(s_rdat[11*16 +: 16]), .ack_o(s_ack[11]), .err_o(s_err[11]),
