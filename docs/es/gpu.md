@@ -11,7 +11,7 @@ aparte, una imagen que es una ventana sobre ella, un motor de dibujo al que se l
 dispositivo `gpu` ([socgen.md](socgen.md)).
 
 Hecho: la imagen (§1–§4), el blitter (§5) y el DMA entre la RAM de la CPU y la VRAM (§6).
-y la GPU en el emulador (§7). Por venir: órdenes del BASIC. El RTL es
+la GPU en el emulador (§7) y los gráficos del BASIC ([basic.md](basic.md) §8). El RTL es
 [updp11_gpu.v](../../rtl/periph/updp11_gpu.v) y [updp11_blit.v](../../rtl/periph/updp11_blit.v).
 
 ## 1. La VRAM

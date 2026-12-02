@@ -299,7 +299,51 @@ libres. Si Windows mantiene montado un
 volumen de la tarjeta (un FAT de fábrica), bórralo antes con `diskpart` (`select disk N`,
 `clean`). En Linux la tarjeta es `/dev/sdX`.
 
-## 8. Pruebas
+## 8. Gráficos (la Tang Nano 20K)
+
+Con la GPU 2D de la Tang Nano 20K ([gpu.md](gpu.md)), un mapa de bits de 320 × 240 a 256
+colores debajo del texto. En las otras placas estas órdenes dan `?NOT AVAILABLE` (PLOT, UNPLOT
+y POINT, sobre la pantalla de texto, están en todas). Dibuja la GPU: cada orden son unas pocas
+palabras a su cola de órdenes, así que incluso desde el intérprete una línea o un rectángulo
+relleno cuestan casi lo mismo que un punto.
+
+**Páginas.** La VRAM tiene cuatro pantallas de 320 × 240, las páginas 0–3. Se dibuja en la
+página de dibujo y la pantalla muestra la página visible (`PAGE`): dibujar en una mientras se
+ve la otra y cambiarlas en `VSYNC` da animación sin parpadeo. Las coordenadas de dibujo (PSET,
+LINE, BOX, CIRCLE, GCLS, CLIP, el destino de BLIT, PIXEL) son las de la página de dibujo, x
+0–319 e y 0–239 (fuera, recortado: una figura puede salirse); el origen de BLIT, GLOAD y SHOW
+van en las coordenadas de la propia VRAM, 2048 × 1024 (las páginas son su franja x 0–319, y
+0–959; el resto guarda gráficos: hojas de sprites, tiles, fuentes). Colores: 0–255, por la
+paleta.
+
+| Orden | |
+|---|---|
+| `SCREEN m [, t]` | 0: solo el texto; 1: el mapa de bits con el texto encima, el fondo t del texto (por defecto el de COLOR) transparente; 2: solo el mapa de bits |
+| `PAGE d [, v]` | página de dibujo d (0–3) y página visible v, desde el siguiente cuadro |
+| `PALETTE n, r, g, b` | el color n con rojo, verde y azul 0–255 (la GPU guarda 5 bits de cada uno). Al empezar, 0–15 son los colores del texto, 16–231 un cubo de 6 × 6 × 6 y 232–255 grises |
+| `GCOLOR c` | el color de las órdenes de abajo cuando no dan ninguno (15 al empezar) |
+| `GCLS [c]` | llena la página de dibujo (dentro de CLIP) con c (0) |
+| `PSET x, y [, c]` | un punto |
+| `LINE x1, y1, x2, y2 [, c]` | una línea |
+| `BOX x, y, w, h [, c]` | un rectángulo relleno de w × h |
+| `CIRCLE x, y, r [, c]` | una circunferencia de radio r |
+| `BLIT sx, sy, dx, dy, w, h [, f]` | copia el rectángulo de w × h en (sx, sy) de la VRAM a (dx, dy) de la página de dibujo; f suma: 1 color 0 transparente, 2 volteo horizontal, 4 volteo vertical. Sprites: una hoja de ellos en la VRAM, un BLIT cada uno |
+| `CLIP [x0, y0, x1, y1]` | dibujar solo dentro de ese rectángulo de la página; sola, la página entera |
+| `SHOW x, y` | la pantalla muestra la VRAM desde (x, y), desde el siguiente cuadro: scroll sobre una imagen mayor que la pantalla |
+| `VSYNC` | espera al siguiente cuadro, con todo lo dibujado antes hecho (Esc sale) |
+| `GLOAD "nombre", x, y, w` | los bytes de un fichero (`sdcard.py ... put --data`: un byte por píxel) a la VRAM en (x, y), en filas de w píxeles |
+| `PIXEL(x, y)` | (función) el color de un punto de la página de dibujo |
+
+```
+10 SCREEN 1:P=0:PAGE 0,1:X=0
+20 GCLS 0:CIRCLE X,120,30,12:BOX X-10,110,20,20,14
+30 PAGE 1-P,P:P=1-P:VSYNC
+40 X=(X+2) MOD 320:GOTO 20
+```
+
+(Dibuja en la página oculta y la muestra al empezar el cuadro, alternando dos páginas.)
+
+## 9. Pruebas
 
 Prueba `basic` ([sim/basic_check.py](../../sim/basic_check.py)): el firmware en un modelo de la
 Xyloni en Python ([sim/xyloni_model.py](../../sim/xyloni_model.py): pantalla, teclado PS/2 con

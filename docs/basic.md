@@ -293,7 +293,51 @@ had before, and the firmware and the tool take them as free. If Windows keeps a 
 mounted (a FAT from the factory), clear it first with `diskpart` (`select disk N`, `clean`).
 On Linux the card is `/dev/sdX`.
 
-## 8. Tests
+## 8. Graphics (the Tang Nano 20K)
+
+With the 2D GPU of the Tang Nano 20K ([gpu.md](gpu.md)), a bitmap of 320 × 240 at 256 colours
+under the text. On the other boards these statements give `?NOT AVAILABLE` (PLOT, UNPLOT and
+POINT, on the text screen, are everywhere). The GPU draws: each statement is a few words to
+its command queue, so even from the interpreter a line or a filled box costs about the same
+as a point.
+
+**Pages.** The VRAM holds four screens of 320 × 240, pages 0–3. Drawing goes to the drawing
+page and the screen shows the visible page (`PAGE`): drawing on one while the other is shown,
+then swapping them at `VSYNC`, makes animation without flicker. Drawing coordinates (PSET,
+LINE, BOX, CIRCLE, GCLS, CLIP, BLIT's destination, PIXEL) are those of the drawing page, x
+0–319 and y 0–239 (outside it, clipped: a figure may stick out); BLIT's source, GLOAD and
+SHOW are in the VRAM's own coordinates, 2048 × 1024 (the pages are its strip x 0–319, y
+0–959; the rest holds graphics: sprite sheets, tiles, fonts). Colours: 0–255, through the
+palette.
+
+| Statement | |
+|---|---|
+| `SCREEN m [, t]` | 0: the text only; 1: the bitmap with the text over it, the text's background t (by default COLOR's) transparent; 2: the bitmap only |
+| `PAGE d [, v]` | drawing page d (0–3) and visible page v, from the next frame |
+| `PALETTE n, r, g, b` | colour n with red, green and blue 0–255 (the GPU keeps 5 bits of each). At start, 0–15 are the text's colours, 16–231 a 6 × 6 × 6 cube and 232–255 greys |
+| `GCOLOR c` | the colour of the statements below when they give none (15 at start) |
+| `GCLS [c]` | fills the drawing page (inside CLIP) with c (0) |
+| `PSET x, y [, c]` | a point |
+| `LINE x1, y1, x2, y2 [, c]` | a line |
+| `BOX x, y, w, h [, c]` | a filled rectangle w × h |
+| `CIRCLE x, y, r [, c]` | a circle of radius r |
+| `BLIT sx, sy, dx, dy, w, h [, f]` | copies the w × h rectangle at (sx, sy) of the VRAM to (dx, dy) of the drawing page; f adds: 1 colour 0 transparent, 2 horizontal flip, 4 vertical flip. Sprites: a sheet of them in the VRAM, a BLIT each |
+| `CLIP [x0, y0, x1, y1]` | drawing only inside that rectangle of the page; alone, the whole page |
+| `SHOW x, y` | the screen shows the VRAM from (x, y), from the next frame: scrolling over a picture bigger than the screen |
+| `VSYNC` | waits for the next frame, with everything drawn before it done (Esc gets out) |
+| `GLOAD "name", x, y, w` | the bytes of a file (`sdcard.py ... put --data`: one byte a pixel) to the VRAM at (x, y), rows of w pixels |
+| `PIXEL(x, y)` | (function) the colour of a point of the drawing page |
+
+```
+10 SCREEN 1:P=0:PAGE 0,1:X=0
+20 GCLS 0:CIRCLE X,120,30,12:BOX X-10,110,20,20,14
+30 PAGE 1-P,P:P=1-P:VSYNC
+40 X=(X+2) MOD 320:GOTO 20
+```
+
+(Draws on the hidden page and shows it at the frame start, flipping two pages.)
+
+## 9. Tests
 
 Test `basic` ([sim/basic_check.py](../sim/basic_check.py)): the firmware on a Python model
 of the Xyloni ([sim/xyloni_model.py](../sim/xyloni_model.py): screen, PS/2 keyboard with

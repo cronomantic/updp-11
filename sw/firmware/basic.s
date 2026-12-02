@@ -56,35 +56,50 @@ T_UNPLOT=245
 T_PLAY=246
 T_BANK=247
 T_SERVE=250
-T_ELSE=251
-T_THEN=252
-T_TO=253
-T_STEP=254
-T_TAB=255
-T_SPC=256
-T_AND=257
-T_OR=260
-T_NOT=261
-T_XOR=262
-T_MOD=263
-T_ABS=264
-T_SGN=265
-T_RND=266
-T_PEEK=267
-T_DEEK=270
-T_LEN=271
-T_LEFT=272
-T_MID=273
-T_RIGHT=274
-T_CHR=275
-T_ASC=276
-T_STR=277
-T_VAL=300
-T_HEX=301
-T_OCT=302
-T_FRE=303
-T_TIME=304
-T_POINT=305
+T_SCREEN=251
+T_PAGE=252
+T_PALETTE=253
+T_GCOLOR=254
+T_GCLS=255
+T_PSET=256
+T_LINE=257
+T_BOX=260
+T_CIRCLE=261
+T_BLIT=262
+T_CLIP=263
+T_SHOW=264
+T_VSYNC=265
+T_GLOAD=266
+T_ELSE=267
+T_THEN=270
+T_TO=271
+T_STEP=272
+T_TAB=273
+T_SPC=274
+T_AND=275
+T_OR=276
+T_NOT=277
+T_XOR=300
+T_MOD=301
+T_ABS=302
+T_SGN=303
+T_RND=304
+T_PEEK=305
+T_DEEK=306
+T_LEN=307
+T_LEFT=310
+T_MID=311
+T_RIGHT=312
+T_CHR=313
+T_ASC=314
+T_STR=315
+T_VAL=316
+T_HEX=317
+T_OCT=320
+T_FRE=321
+T_TIME=322
+T_POINT=323
+T_PIXEL=324
 
 kwtab:  .asciz /END/
         .asciz /FOR/
@@ -127,6 +142,20 @@ kwtab:  .asciz /END/
         .asciz /PLAY/
         .asciz /BANK/
         .asciz /SERVE/
+        .asciz /SCREEN/
+        .asciz /PAGE/
+        .asciz /PALETTE/
+        .asciz /GCOLOR/
+        .asciz /GCLS/
+        .asciz /PSET/
+        .asciz /LINE/
+        .asciz /BOX/
+        .asciz /CIRCLE/
+        .asciz /BLIT/
+        .asciz /CLIP/
+        .asciz /SHOW/
+        .asciz /VSYNC/
+        .asciz /GLOAD/
         .asciz /ELSE/
         .asciz /THEN/
         .asciz /TO/
@@ -156,6 +185,7 @@ kwtab:  .asciz /END/
         .asciz /FRE/
         .asciz /TIME/
         .asciz /POINT/
+        .asciz /PIXEL/
         .byte 0
         .even
 
@@ -164,6 +194,8 @@ stmtab: .word s_end, s_for, s_next, s_data, s_input, s_dim, s_read, s_let
         .word s_on, s_print, s_list, s_new, s_cont, s_cls, s_locate, s_color
         .word s_char, s_sound, s_beep, s_poke, s_doke, s_sys, s_save, s_load
         .word s_dir, s_kill, s_get, s_keyb, s_plot, s_unplot, s_play, s_bank, s_serve
+        .word s_screen, s_page, s_palette, s_gcolor, s_gcls, s_pset, s_line, s_box
+        .word s_circle, s_blit, s_clip, s_show, s_vsync, s_gload
         .word s_else
 
 ; ------------------------------------------------------------- startup
@@ -185,6 +217,7 @@ basic:  mov #STACK, sp
         jsr pc, pnum_u
         mov #m_free, r0
         jsr pc, puts
+        jsr pc, g_init          ; the GPU's drawing state (gfx.s)
         jmp autoboot            ; BOOT program (storage.s), then READY.
 
 ; ------------------------------------------------------------- "READY."

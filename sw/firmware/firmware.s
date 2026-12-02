@@ -179,6 +179,7 @@ edline_from:
         .include "stcore.s"
         .include "storage.s"
         .include "xmem.s"
+        .include "gfx.s"
 
 linbuf: .blkb 82.
 tokbuf: .blkb 84.

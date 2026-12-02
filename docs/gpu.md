@@ -11,7 +11,8 @@ a video memory apart, a picture that is a window into it, a drawing engine fed w
 `gpu` ([socgen.md](socgen.md)).
 
 Done: the picture (§1–§4), the blitter (§5) and the DMA between the CPU's RAM and the VRAM
-(§6), and the GPU in the emulator (§7). To come: BASIC commands. The RTL
+(§6), the GPU in the emulator (§7) and the BASIC's graphics
+([basic.md](basic.md) §8). The RTL
 is [updp11_gpu.v](../rtl/periph/updp11_gpu.v) and [updp11_blit.v](../rtl/periph/updp11_blit.v).
 
 ## 1. The VRAM

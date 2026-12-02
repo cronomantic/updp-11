@@ -102,6 +102,23 @@ EXPECTED = ["uPDP-11 BASIC",
 # (row, column, color)
 COLORS = [(0, 0, 0x1E), (4, 0, 0x1F)]
 
+# With a GPU (the Tang Nano 20K): drawing, and PIXEL reading it back (the
+# blitter, then a DMAOUT through the cache)
+GFX = ["BOX 9,9,20,20,77:PRINT PIXEL(15,15)", "CIRCLE 99,99,30,9:PRINT PIXEL(99,69)"]
+GFX_EXPECTED = [GFX[0], " 77", READY, GFX[1], " 9", READY]     # (the screen is full then)
+
+
+def script(board):
+    s = SCRIPT
+    if board == "tang20k":
+        for line in GFX:
+            s = s + text(line) + key(ENTER)
+    return s
+
+
+def expected(board):
+    return EXPECTED + (GFX_EXPECTED if board == "tang20k" else [])
+
 
 def gen(d, board="xyloni"):
     os.makedirs(d, exist_ok=True)
@@ -112,10 +129,10 @@ def gen(d, board="xyloni"):
     with open(os.path.join(d, "fw.hex"), "w", newline="\n") as f:
         f.write("".join(f"{b:02x}\n" for b in img))
     with open(os.path.join(d, "keys.hex"), "w", newline="\n") as f:
-        f.write("".join(f"{b:02x}\n" for b in SCRIPT))
+        f.write("".join(f"{b:02x}\n" for b in script(board)))
     data, _ = font.read()
     font.write_hex(os.path.join(d, "font.hex"), data)
-    print(f"firmware: {len(img) - 10} bytes; {len(SCRIPT)} keyboard bytes")
+    print(f"firmware: {len(img) - 10} bytes; {len(script(board))} keyboard bytes")
     return []
 
 
@@ -142,7 +159,7 @@ def check(d, board="xyloni"):
         return False
     ch, co = read_screen(d)
     ok = True
-    for i, want in enumerate(EXPECTED):
+    for i, want in enumerate(expected(board)):
         got = row_text(ch[i])
         if want is None:
             if not got.endswith(" BYTES FREE"):
@@ -152,7 +169,7 @@ def check(d, board="xyloni"):
         if got != want:
             print(f"FAIL: row {i}: {got!r}, expected {want!r}")
             ok = False
-    for i in range(len(EXPECTED) + 1, 30):
+    for i in range(len(expected(board)) + 1, 30):
         if row_text(ch[i]):
             print(f"FAIL: row {i} is not blank: {row_text(ch[i])!r}")
             ok = False
