@@ -106,6 +106,8 @@ module tb_updp11_gpu;
         .dat_o(q), .ack_o(ack), .err_o(), .stall_o(), .irq(), .irq_ack(1'b0),
         .v_req(v_req), .v_addr(v_addr), .v_len(v_len), .v_busy(v_busy), .v_rdata(v_rdata),
         .v_rvalid(v_rvalid),
+        .b_req(), .b_we(), .b_addr(), .b_len(), .b_busy(1'b0), .b_wdata(), .b_wmask(),
+        .b_wnext(1'b0), .b_rdata(32'd0), .b_rvalid(1'b0),
         .pclk(pclk), .pix_x(px), .pix_y(py), .t_idx(t_idx), .t_ink(t_ink), .t_vis(t_vis),
         .hs_i(v_hs), .vs_i(v_vs), .r(r), .g(g), .b(b), .hs(hs), .vs(vs)
     );

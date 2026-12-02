@@ -88,6 +88,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `sdspi_*` | SD card SPI controller (SDHC and SDSC) against a card model |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound`, `sound_pre` | GPIO, timer, SPI, I²C, PS/2 keyboard and sound from the peripheral library (docs/soc.md §8); `sound_pre`, the sound at twice the clock, in steps of two cycles |
 | `gpu` | The GPU's picture: the bitmap from the VRAM (SDRAM model) through the palette, with the text over it (transparency), three frames compared pixel by pixel ([docs/gpu.md](docs/gpu.md)) |
+| `blit`, `blit2` | The GPU's blitter: a random VRAM and 300 random commands (fills, blits with transparency and flips, lines, tilemaps, writes, clips...) written to its FIFO; the whole VRAM compared with the reference (sim/gpu_ref.py) ([docs/gpu.md](docs/gpu.md) §5) |
 | `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |

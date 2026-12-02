@@ -4,14 +4,15 @@
 
 Los gráficos del micro en la Tang Nano 20K ([tang20k.md](tang20k.md)): una imagen de 320 × 240
 a 256 colores sacada de una memoria propia, con el texto de 40 × 30 del VGA ([soc.md](soc.md)
-§8.6) encima, y (por venir) un blitter que dibuja en ella por órdenes, para que la CPU dirija
+§8.6) encima, y un blitter que dibuja en ella por órdenes, para que la CPU dirija
 y no pinte píxel a píxel. El modelo es el de la PlayStation y el Amiga: una memoria de vídeo
 aparte, una imagen que es una ventana sobre ella, un motor de dibujo al que se le dan órdenes.
 [rtl/periph/updp11_gpu.v](../../rtl/periph/updp11_gpu.v); en la descripción de un SoC, el
 dispositivo `gpu` ([socgen.md](socgen.md)).
 
-Hecho: la imagen (esta página, §1–§4). Por venir: el blitter y sus órdenes (§5), el DMA entre
-la RAM de la CPU y la VRAM, la GPU en el emulador, órdenes del BASIC.
+Hecho: la imagen (§1–§4) y el blitter (§5). Por venir: el DMA entre la RAM de la CPU y la
+VRAM (las órdenes DMAIN y DMAOUT), la GPU en el emulador, órdenes del BASIC. El RTL es
+[updp11_gpu.v](../../rtl/periph/updp11_gpu.v) y [updp11_blit.v](../../rtl/periph/updp11_blit.v).
 
 ## 1. La VRAM
 
@@ -52,14 +53,14 @@ sincronías del VGA.
 
 | Desplazamiento | Registro | |
 |---|---|---|
-| `+0` | CSR | bit 15 BUSY: el blitter trabaja; bit 14 EMPTY: la cola de órdenes está vacía; bit 7 FDONE: se llegó a una orden FENCE (escribir 0 lo borra); bit 6 IE: interrupción con FDONE (llegará con el blitter) |
-| `+2` | CMD | la cola de órdenes del blitter (por venir; las escrituras se ignoran, se lee 0) |
+| `+0` | CSR | bit 15 BUSY: el blitter trabaja o tiene órdenes esperando; bit 14 EMPTY: la cola de órdenes está vacía; bit 7 FDONE: se llegó a una orden FENCE (escribir 0 lo borra); bit 6 IE: interrupción con FDONE (también si FDONE ya está puesto al poner IE) |
+| `+2` | CMD | escritura: una palabra a la cola de órdenes del blitter (1024 palabras; si está llena, la escritura espera a que haya sitio: el bus se queda esperando, no se pierde nada); lectura: las palabras libres |
 | `+4` | DCTL | bit 0 BMP, bit 1 TXT, bit 2 TRN, bits 7–4 TCOL; tras un reset `6` |
 | `+6` | DISPX | x de la pantalla en la VRAM (0–2047), desde el siguiente retrazo |
 | `+10` | DISPY | y (0–1023), desde el siguiente retrazo |
 | `+12` | PALIDX | entrada de la paleta (0–255); avanza una tras cada acceso a PALDAT |
 | `+14` | PALDAT | la entrada, 5-5-5 |
-| `+16` | FENCE | la etiqueta de la última orden FENCE (por venir; se lee 0) |
+| `+16` | FENCE | la etiqueta de la última orden FENCE |
 
 Los símbolos (`GPU_CSR`, `GPU_DCTL`, `GPU_BMP`, `GPU_TCOL`...) están en las cabeceras del SoC.
 Cargar la paleta entera:
@@ -95,27 +96,57 @@ con fondos transparentes, opacos y otros; tres cuadros reconstruidos desde las s
 comparados píxel a píxel: los dos primeros con (`DISPX`, `DISPY`) = (3, 5), escritos otra vez a
 mitad del segundo (que no debe cambiar), el tercero con (8, 2) y `TCOL` 8.
 
-## 5. Por venir: el blitter
+## 5. El blitter
 
-Acordado, aún sin hacer: órdenes escritas en la cola (`CMD`), una palabra de cabecera (bits 7–0
-el código, 15–8 las opciones) y sus parámetros, todo recortado al rectángulo de CLIP:
+Órdenes escritas en la cola (`CMD`): una palabra de cabecera (bits 7–0 el código, 15–8 las
+opciones) y sus parámetros. Las x e y de destino son números de 16 bits con signo (un sprite
+puede salirse por cualquier lado) y todo lo que se dibuja se recorta al rectángulo de CLIP;
+las x e y de origen son de 11 y 10 bits, y una fila de origen sigue linealmente en la VRAM
+(pasada la x 2047, en la línea siguiente). Anchos hasta 2048, altos hasta 1024.
 
 | Código | Orden | Palabras | Parámetros |
 |---|---|---|---|
 | 00 | NOP | 1 | |
-| 01 | CLIP | 5 | x0, y0, x1, y1 |
+| 01 | CLIP | 5 | x0, y0, x1, y1: el rectángulo donde se dibuja (inclusive; tras un reset, la VRAM entera) |
 | 02 | FILL | 6 | x, y, ancho, alto, color |
-| 03 | BLIT | 7 | x, y de origen; x, y de destino; ancho, alto. Opciones: color 0 transparente, volteo horizontal y vertical |
-| 04 | LINE | 6 | x0, y0, x1, y1, color |
+| 03 | BLIT | 7 | x, y de origen; x, y de destino; ancho, alto. Opciones: bit 8 T, color 0 transparente; 9 volteo horizontal; 10 volteo vertical |
+| 04 | LINE | 6 | x0, y0, x1, y1, color (Bresenham, los dos extremos) |
 | 05 | PSET | 4 | x, y, color |
-| 06 | TILEMAP | 11 | el mapa (x, y en la VRAM; entradas de 16 bits: tile 9–0, volteos 10–11, transparente 12), la hoja de tiles (x, y), el destino (x, y, ancho, alto), el desplazamiento fino (x, y). Opción: tiles de 8 × 8 o de 16 × 16 |
-| 07 | WRITE | 5 + datos | x, y, ancho, alto, y luego los píxeles, dos por palabra: de la CPU a la VRAM |
-| 08 | DMAIN | 7 | una dirección física de la RAM de la CPU (2 palabras), x, y, ancho, alto |
-| 09 | DMAOUT | 7 | al revés |
-| 0A | SHOW | 3 | x, y: la pantalla visible desde el siguiente retrazo |
-| 0B | WAITVBL | 1 | espera al siguiente retrazo |
-| 0C | FENCE | 2 | etiqueta: al llegar se copia a FENCE, con interrupción si IE |
+| 06 | TILEMAP | 11 | el mapa (x, y), la hoja de tiles (x, y), el destino (x, y, ancho, alto), el desplazamiento fino (x, y). Opción: bit 8, tiles de 16 × 16 (si no, 8 × 8) |
+| 07 | WRITE | 5 + datos | x, y, ancho, alto, y luego los píxeles: dos por palabra (el byte bajo primero), cada fila empezando en una palabra |
+| 08 | DMAIN | 7 | una dirección física de la RAM de la CPU (2 palabras), x, y, ancho, alto (por venir: ahora se toman sus parámetros y no se hace nada) |
+| 09 | DMAOUT | 7 | al revés (por venir, como DMAIN) |
+| 0A | SHOW | 3 | x, y: como una escritura de DISPX y DISPY (la pantalla visible desde el siguiente retrazo) |
+| 0B | WAITVBL | 1 | espera al siguiente principio de cuadro (cuando se toman DISPX y DISPY) |
+| 0C | FENCE | 2 | etiqueta: al llegar se copia a FENCE, se pone FDONE, interrupción con IE |
+| otro | | 1 | como NOP |
 
-La transparencia no cuesta lecturas: las máscaras de byte de la SDRAM dejan como estaban los
-píxeles transparentes. Medido antes contra el modelo de la SDRAM (con un planificador ideal):
-una pantalla entera de tiles cuesta el 2–7 % de un cuadro y un sprite de 16 × 16 unos 3 µs.
+**TILEMAP**: el mapa es un rectángulo de entradas de 16 bits (el byte bajo primero) desde (x,
+y) de la VRAM, una fila del mapa por línea de la VRAM; una entrada: bits 9–0 el tile, 10
+volteo horizontal, 11 volteo vertical, 12 color 0 transparente. El tile n está en (sx + (n mod
+32) × tamaño, sy + (n / 32) × tamaño) de la hoja: filas de 32 tiles. El rectángulo de destino
+muestra el mapa desde el píxel (ox, oy); lo que queda fuera de él (o de CLIP) no se dibuja. Es
+un BLIT de cada tile a la vista.
+
+**Cómo funciona.** En FILL, BLIT, WRITE y cada tile de un TILEMAP, fila a fila: la fila de
+origen (una tanda leída de la VRAM, o las palabras de la cola en WRITE) va a un búfer de fila
+de cuatro carriles de bytes (cuatro bloques de RAM); después un generador hace las palabras
+del destino sobre el tramo recortado, alineadas a palabra en la VRAM, cada byte tomado del
+búfer (desplazado, volteado) o el color de relleno, con su máscara de byte puesta donde el
+byte cae fuera del tramo o es transparente, en una cola de cuatro palabras que el controlador
+de la SDRAM vacía a una palabra por ciclo. La transparencia no cuesta lecturas: las máscaras
+de byte de la SDRAM dejan esos píxeles como estaban. LINE y PSET escriben un byte por palabra.
+Cada fila se lee entera antes de escribirla (un BLIT dentro de una misma zona: filas de arriba
+abajo).
+
+**Referencia y prueba.** [sim/gpu_ref.py](../../sim/gpu_ref.py) es la referencia, palabra por
+palabra: las mismas órdenes sobre una VRAM de 2 MB en Python. Pruebas `blit` y `blit2`
+([sim/tb/tb_updp11_blit.v](../../sim/tb/tb_updp11_blit.v),
+[sim/blit_check.py](../../sim/blit_check.py)): una VRAM al azar, 300 órdenes al azar (rellenos,
+blits con todas las opciones y coordenadas fuera de los bordes, líneas, píxeles, tilemaps de 8
+y 16, escrituras, recortes, SHOW, FENCE, códigos desconocidos) escritas en CMD como lo haría la
+CPU (la cola se llena y las escrituras esperan); después la VRAM entera se compara con la de
+la referencia, y FENCE, DISPX y DISPY; y WAITVBL retiene un FENCE hasta el siguiente principio
+de cuadro, que pide la interrupción. Fallos metidos a propósito (un volteo, la transparencia,
+el recorte, un paso de la línea, el volteo de un tile, el volteo vertical, las palabras impares
+de WRITE) la hacen fallar, cada uno.

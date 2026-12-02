@@ -250,6 +250,16 @@ def post_gpu():
     return gpu_check.check(BUILD)
 
 
+def prep_blit(seed):
+    import blit_check
+    return blit_check.gen(BUILD, seed)
+
+
+def post_blit(seed):
+    import blit_check
+    return blit_check.check(BUILD, seed)
+
+
 def prep_vga():
     import vga_check
     return vga_check.gen(BUILD)
@@ -326,6 +336,8 @@ DEC = ["rtl/soc/updp11_wb_dec.v", "sim/tb/tb_updp11_wb_dec.v"]
 DEC_TOP = "tb_updp11_wb_dec"
 SQI = ["rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v", "sim/tb/tb_updp11_sqi.v"]
 SDRAM = ["rtl/periph/updp11_sdram.v", "sim/tb/sdram_gw2ar.v", "sim/tb/tb_updp11_sdram.v"]
+BLIT = ["rtl/periph/updp11_sdram.v", "rtl/periph/updp11_vga.v", "rtl/periph/updp11_blit.v",
+        "rtl/periph/updp11_gpu.v", "sim/tb/sdram_gw2ar.v", "sim/tb/tb_updp11_blit.v"]
 PSRAM = ["rtl/periph/updp11_psram.v", "rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v",
          "sim/tb/tb_updp11_psram.v"]
 CACHE = ["rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v",
@@ -399,8 +411,12 @@ TESTS = {
             post_vga),
     # The GPU's picture: the bitmap from the VRAM (SDRAM model) with the text over it
     "gpu": ("tb_updp11_gpu", ["rtl/periph/updp11_sdram.v", "rtl/periph/updp11_vga.v",
-                              "rtl/periph/updp11_gpu.v", "sim/tb/sdram_gw2ar.v",
+                              "rtl/periph/updp11_gpu.v", "rtl/periph/updp11_blit.v",
+                              "sim/tb/sdram_gw2ar.v",
                               "sim/tb/tb_updp11_gpu.v"], prep_gpu, [], post_gpu),
+    # The GPU's blitter: random command streams against the reference (sim/gpu_ref.py)
+    "blit": ("tb_updp11_blit", BLIT, lambda: prep_blit(1), [], lambda: post_blit(1)),
+    "blit2": ("tb_updp11_blit", BLIT, lambda: prep_blit(2), [], lambda: post_blit(2)),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
     "vga_2clk": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga,
                  ["-Ptb_updp11_vga.OWN=1"], post_vga),

@@ -189,6 +189,11 @@ module updp11_soc_tang20k #(
     wire [20:0] gv_addr;
     wire [9:0]  gv_len;
     wire [31:0] gv_rdata;
+    wire        gb_req, gb_we, gb_busy, gb_wnext, gb_rvalid;
+    wire [20:0] gb_addr;
+    wire [9:0]  gb_len;
+    wire [31:0] gb_wdata, gb_rdata;
+    wire [3:0]  gb_wmask;
     wire [9:0]  vga_pix_x, vga_pix_y;
     wire [3:0]  vga_t_idx;
     wire        vga_t_ink, vga_t_vis;
@@ -225,8 +230,9 @@ module updp11_soc_tang20k #(
             .rdata(q_rdata), .rvalid(q_rvalid),
             .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy),
             .v_rdata(gv_rdata), .v_rvalid(gv_rvalid),
-            .b_req(1'b0), .b_we(1'b0), .b_addr(21'd0), .b_len(10'd0), .b_busy(), .b_wdata(32'd0),
-            .b_wmask(4'd0), .b_wnext(), .b_rdata(), .b_rvalid(),
+            .b_req(gb_req), .b_we(gb_we), .b_addr(gb_addr), .b_len(gb_len), .b_busy(gb_busy),
+            .b_wdata(gb_wdata), .b_wmask(gb_wmask), .b_wnext(gb_wnext), .b_rdata(gb_rdata),
+            .b_rvalid(gb_rvalid),
             .sd_cke(sdram_cke), .sd_cs_n(sdram_cs_n), .sd_ras_n(sdram_ras_n),
             .sd_cas_n(sdram_cas_n), .sd_we_n(sdram_we_n), .sd_dqm(sdram_dqm),
             .sd_addr(sdram_addr), .sd_ba(sdram_ba), .sd_dq_o(sdram_dq_o), .sd_dq_oe(sdram_dq_oe),
@@ -239,7 +245,8 @@ module updp11_soc_tang20k #(
         assign sdram_cke = 1'b0, sdram_cs_n = 1'b1, sdram_ras_n = 1'b1, sdram_cas_n = 1'b1,
                sdram_we_n = 1'b1, sdram_dqm = 4'hF, sdram_addr = 11'd0, sdram_ba = 2'd0,
                sdram_dq_o = 32'd0, sdram_dq_oe = 1'b0;
-        assign gv_busy = 1'b0, gv_rdata = 32'd0, gv_rvalid = 1'b0;
+        assign gv_busy = 1'b0, gv_rdata = 32'd0, gv_rvalid = 1'b0,
+               gb_busy = 1'b0, gb_wnext = 1'b0, gb_rdata = 32'd0, gb_rvalid = 1'b0;
     end endgenerate
 
     // ------------------------------------------------------------- Decoder
@@ -256,7 +263,7 @@ module updp11_soc_tang20k #(
         .N(NS), .PAW(23),
         .BASES({MAPX_BASE, SR0_BASE, KISAR_BASE, GPU_BASE, SOUND_BASE, KBD_BASE, VGA_SCREEN_BASE, VGA_BASE, SPI0_BASE, TIM0_BASE, GPIO0_BASE, SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
         .MASKS({MAPX_MASK, SR0_MASK, KISAR_MASK, GPU_MASK, SOUND_MASK, KBD_MASK, VGA_SCREEN_MASK, VGA_MASK, SPI0_MASK, TIM0_MASK, GPIO0_MASK, SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
-        .VAR_LAT(16'b0000000000000000)         // all fixed latency: ack on the next cycle, no stall
+        .VAR_LAT(16'b0001000000000000)         // fixed latency but the GPU's: its CMD writes may wait
     ) dec (
         .clk(clk), .rst(rst),
         .m_cyc_i(c_cyc), .m_stb_i(c_stb), .m_we_i(c_we), .m_adr_i(c_adr), .m_sel_i(c_sel),
@@ -410,6 +417,9 @@ module updp11_soc_tang20k #(
         .irq(gpu_irq), .irq_ack(irq_acks[8]),
         .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy), .v_rdata(gv_rdata),
         .v_rvalid(gv_rvalid),
+        .b_req(gb_req), .b_we(gb_we), .b_addr(gb_addr), .b_len(gb_len), .b_busy(gb_busy),
+        .b_wdata(gb_wdata), .b_wmask(gb_wmask), .b_wnext(gb_wnext), .b_rdata(gb_rdata),
+        .b_rvalid(gb_rvalid),
         .pclk(vga_pclk), .pix_x(vga_pix_x), .pix_y(vga_pix_y), .t_idx(vga_t_idx),
         .t_ink(vga_t_ink), .t_vis(vga_t_vis), .hs_i(vga_hs), .vs_i(vga_vs),
         .r(gpu_r), .g(gpu_g), .b(gpu_b), .hs(gpu_hs), .vs(gpu_vs)

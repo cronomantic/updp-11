@@ -1,5 +1,5 @@
 // updp11_gpu.v - 2D GPU: the bitmap picture from the VRAM, with the text layer
-// of updp11_vga over it (the blitter comes later)
+// of updp11_vga over it, and the blitter that draws into the VRAM (updp11_blit)
 //
 // See docs/gpu.md. The VRAM is the top of the SDRAM (from word address VBASE),
 // a two-dimensional space of 2048 x 1024 bytes, one byte a pixel: pixel (x, y)
@@ -12,10 +12,13 @@
 // TRN is set.
 //
 // Registers (16 bytes):
-//   +0  CSR    bit 15 BUSY (the blitter works), bit 14 the command FIFO is
-//              empty, bit 7 FDONE: a FENCE command was reached (cleared by
-//              writing 0), bit 6 IE: interrupt with FDONE
-//   +2  CMD    (the blitter's command FIFO: to come; writes are ignored, reads 0)
+//   +0  CSR    bit 15 BUSY (the blitter works, or has commands waiting), bit 14
+//              EMPTY (the command FIFO is empty), bit 7 FDONE: a FENCE command was
+//              reached (cleared by writing 0), bit 6 IE: interrupt with FDONE
+//              (also if FDONE is already set when IE is)
+//   +2  CMD    write: a word to the blitter's command FIFO (1024 words; when it
+//              is full, the write waits for room: the bus is held, nothing is
+//              lost); read: the words free
 //   +4  DCTL   bit 0 BMP: the bitmap shows; bit 1 TXT: the text shows; bit 2 TRN:
 //              text cells whose background is TCOL are transparent (the bitmap
 //              shows through); bits 7-4 TCOL. After a reset, TXT and TRN (6)
@@ -24,7 +27,7 @@
 //   +12 PALIDX palette entry (0-255); goes on by one after each PALDAT access
 //   +14 PALDAT the entry: bit 15 unused, red 14-10, green 9-5, blue 4-0 (each
 //              becomes 8 bits repeating its top bits: 31 is 255)
-//   +16 FENCE  (the label of the last FENCE command: to come; reads 0)
+//   +16 FENCE  the label of the last FENCE command
 // The palette starts as the 16 colours of the text, a 6 x 6 x 6 cube (16-231)
 // and 24 greys (232-255).
 //
@@ -64,6 +67,18 @@ module updp11_gpu #(
     input  wire [31:0] v_rdata,
     input  wire        v_rvalid,
 
+    // The SDRAM controller's blitter port (clk)
+    output wire        b_req,
+    output wire        b_we,
+    output wire [20:0] b_addr,
+    output wire [9:0]  b_len,
+    input  wire        b_busy,
+    output wire [31:0] b_wdata,
+    output wire [3:0]  b_wmask,
+    input  wire        b_wnext,
+    input  wire [31:0] b_rdata,
+    input  wire        b_rvalid,
+
     // The text layer from updp11_vga (pclk)
     input  wire        pclk,
     input  wire [9:0]  pix_x,
@@ -91,6 +106,7 @@ module updp11_gpu #(
     reg  [9:0]  dispy, dispy_a;
     reg  [7:0]  palidx;
     reg         fence_f, ie;
+    reg  [15:0] fence_l;
 
     // The palette: side A the CPU (clk), side B the picture (pclk)
     reg  [15:0] pal [0:255];
@@ -130,10 +146,46 @@ module updp11_gpu #(
     // The vertical retrace, from the frame-start request below (vt_go with fl_first)
     wire        frame_go;
 
+    // ---- The blitter, and CMD: a write waits while the FIFO is full (the request
+    // is kept; the decoder treats this slave as one of variable latency)
+    wire [10:0] bl_free;
+    wire        bl_empty, bl_busy, bl_show, bl_fence;
+    wire [10:0] bl_sx;
+    wire [9:0]  bl_sy;
+    wire [15:0] bl_fl;
+    reg         cmd_p;                      // a CMD write waiting for room
+    reg  [15:0] cmd_d;
+    wire        cmd_w = wr & (adr_i == 3'd1);
+    wire        room  = (bl_free != 11'd0);
+    wire        push  = cmd_p ? room : (cmd_w & room);
+    updp11_blit #(.VBASE(VBASE)) blit (
+        .clk(clk), .rst(rst),
+        .push(push), .push_d(cmd_p ? cmd_d : dat_i), .free(bl_free), .empty(bl_empty),
+        .busy(bl_busy), .frame_go(frame_go),
+        .show(bl_show), .show_x(bl_sx), .show_y(bl_sy), .fence(bl_fence), .fence_l(bl_fl),
+        .b_req(b_req), .b_we(b_we), .b_addr(b_addr), .b_len(b_len), .b_busy(b_busy),
+        .b_wdata(b_wdata), .b_wmask(b_wmask), .b_wnext(b_wnext), .b_rdata(b_rdata),
+        .b_rvalid(b_rvalid)
+    );
+
+    // CSR's flag and the request (as updp11_vga's VBL)
+    wire wcsr    = wr & (adr_i == 3'd0) & sel_i[0];
+    wire ie_n    = wcsr ? dat_i[6] : ie;
+    wire fdone_n = bl_fence | (wcsr ? (fence_f & dat_i[7]) : fence_f);
+
     always @(posedge clk) begin
-        ack_o <= acc;
+        ack_o <= (acc & !(cmd_w & !room)) | (cmd_p & room);
+        if (rst)
+            cmd_p <= 1'b0;
+        else if (cmd_w & !room) begin
+            cmd_p <= 1'b1;
+            cmd_d <= dat_i;
+        end else if (cmd_p & room)
+            cmd_p <= 1'b0;
         case (adr_i)
-        3'd0:    dat_o <= {1'b0, 1'b1, 6'd0, fence_f, ie, 6'd0};
+        3'd0:    dat_o <= {bl_busy, bl_empty, 6'd0, fence_f, ie, 6'd0};
+        3'd1:    dat_o <= {5'd0, bl_free};
+        3'd7:    dat_o <= fence_l;
         3'd2:    dat_o <= {8'd0, dctl};
         3'd3:    dat_o <= {5'd0, dispx};
         3'd4:    dat_o <= {6'd0, dispy};
@@ -144,13 +196,15 @@ module updp11_gpu #(
         if (rst) begin
             dctl <= 8'h06; dispx <= 11'd0; dispy <= 10'd0; palidx <= 8'd0;
             dispx_a <= 11'd0; dispy_a <= 10'd0;
-            fence_f <= 1'b0; ie <= 1'b0; irq <= 1'b0;
+            fence_f <= 1'b0; ie <= 1'b0; irq <= 1'b0; fence_l <= 16'd0;
         end else begin
+            ie      <= ie_n;
+            fence_f <= fdone_n;
+            if (bl_fence)
+                fence_l <= bl_fl;
+            if ((bl_fence && ie_n) || (ie_n && !ie && fence_f)) irq <= 1'b1;
+            else if (irq_ack || !ie_n || !fdone_n)               irq <= 1'b0;
             if (wr) case (adr_i)
-            3'd0: if (sel_i[0]) begin
-                    ie <= dat_i[6];
-                    if (!dat_i[7]) fence_f <= 1'b0;
-                end
             3'd2: if (sel_i[0]) dctl <= dat_i[7:0];
             3'd3: begin
                     if (sel_i[0]) dispx[7:0]  <= dat_i[7:0];
@@ -165,11 +219,14 @@ module updp11_gpu #(
             endcase
             if (pal_acc)
                 palidx <= palidx + 8'd1;
+            if (bl_show) begin              // SHOW: as a write of DISPX and DISPY
+                dispx <= bl_sx;
+                dispy <= bl_sy;
+            end
             if (frame_go) begin
                 dispx_a <= dispx;
                 dispy_a <= dispy;
             end
-            irq <= 1'b0;
         end
     end
 

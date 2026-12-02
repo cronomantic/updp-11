@@ -400,7 +400,7 @@ class GPU(NewDevice):
             ("GPU_TXT", 0o2, "DCTL: the text shows"),
             ("GPU_TRN", 0o4, "DCTL: the text's background TCOL is transparent"),
             ("GPU_TCOL", 0o20, "DCTL: TCOL (bits 7-4) is the colour x this"))
-    rtl = ("rtl/periph/updp11_gpu.v",)
+    rtl = ("rtl/periph/updp11_gpu.v", "rtl/periph/updp11_blit.v")
     descr = "2D GPU"
 
     def default_name(self, idx):
@@ -421,6 +421,9 @@ class GPU(NewDevice):
         .irq({self.irqs[0][0]}), .irq_ack({self.irqs[0][1]}),
         .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy), .v_rdata(gv_rdata),
         .v_rvalid(gv_rvalid),
+        .b_req(gb_req), .b_we(gb_we), .b_addr(gb_addr), .b_len(gb_len), .b_busy(gb_busy),
+        .b_wdata(gb_wdata), .b_wmask(gb_wmask), .b_wnext(gb_wnext), .b_rdata(gb_rdata),
+        .b_rvalid(gb_rvalid),
         .pclk({v}_pclk), .pix_x({v}_pix_x), .pix_y({v}_pix_y), .t_idx({v}_t_idx),
         .t_ink({v}_t_ink), .t_vis({v}_t_vis), .hs_i({v}_hs), .vs_i({v}_vs),
         .r({n}_r), .g({n}_g), .b({n}_b), .hs({n}_hs), .vs({n}_vs)
@@ -890,8 +893,6 @@ SDRAM_CTRL = """        updp11_sdram #(.AW(@QAW@), .INIT_CYC(SDRAM_INIT), .REF_C
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
             .rdata(q_rdata), .rvalid(q_rvalid),
 @VPORT@
-            .b_req(1'b0), .b_we(1'b0), .b_addr(21'd0), .b_len(10'd0), .b_busy(), .b_wdata(32'd0),
-            .b_wmask(4'd0), .b_wnext(), .b_rdata(), .b_rvalid(),
             .sd_cke(sdram_cke), .sd_cs_n(sdram_cs_n), .sd_ras_n(sdram_ras_n),
             .sd_cas_n(sdram_cas_n), .sd_we_n(sdram_we_n), .sd_dqm(sdram_dqm),
             .sd_addr(sdram_addr), .sd_ba(sdram_ba), .sd_dq_o(sdram_dq_o), .sd_dq_oe(sdram_dq_oe),
@@ -1142,15 +1143,26 @@ def gen_verilog(s):
     wire [20:0] gv_addr;
     wire [9:0]  gv_len;
     wire [31:0] gv_rdata;
+    wire        gb_req, gb_we, gb_busy, gb_wnext, gb_rvalid;
+    wire [20:0] gb_addr;
+    wire [9:0]  gb_len;
+    wire [31:0] gb_wdata, gb_rdata;
+    wire [3:0]  gb_wmask;
     wire [9:0]  {v}_pix_x, {v}_pix_y;
     wire [3:0]  {v}_t_idx;
     wire        {v}_t_ink, {v}_t_vis;
 
 """)
     vport = ("""            .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy),
-            .v_rdata(gv_rdata), .v_rvalid(gv_rvalid),""" if s.gpu else
-             """            .v_req(1'b0), .v_addr(21'd0), .v_len(10'd0), .v_busy(), .v_rdata(), .v_rvalid(),""")
-    idle_gpu = ("\n        assign gv_busy = 1'b0, gv_rdata = 32'd0, gv_rvalid = 1'b0;"
+            .v_rdata(gv_rdata), .v_rvalid(gv_rvalid),
+            .b_req(gb_req), .b_we(gb_we), .b_addr(gb_addr), .b_len(gb_len), .b_busy(gb_busy),
+            .b_wdata(gb_wdata), .b_wmask(gb_wmask), .b_wnext(gb_wnext), .b_rdata(gb_rdata),
+            .b_rvalid(gb_rvalid),""" if s.gpu else
+             """            .v_req(1'b0), .v_addr(21'd0), .v_len(10'd0), .v_busy(), .v_rdata(), .v_rvalid(),
+            .b_req(1'b0), .b_we(1'b0), .b_addr(21'd0), .b_len(10'd0), .b_busy(), .b_wdata(32'd0),
+            .b_wmask(4'd0), .b_wnext(), .b_rdata(), .b_rvalid(),""")
+    idle_gpu = ("\n        assign gv_busy = 1'b0, gv_rdata = 32'd0, gv_rvalid = 1'b0,"
+                "\n               gb_busy = 1'b0, gb_wnext = 1'b0, gb_rdata = 32'd0, gb_rvalid = 1'b0;"
                 if s.gpu else "")
 
     # Cache and SRAM
@@ -1210,8 +1222,15 @@ def gen_verilog(s):
 """)
     a("        .BASES({" + ", ".join(f"{n}_BASE" for n in reversed(names)) + "}),\n")
     a("        .MASKS({" + ", ".join(f"{n}_MASK" for n in reversed(names)) + "}),\n")
-    a(f"        .VAR_LAT({ns}'b{'0' * ns})" +
-      "         // all fixed latency: ack on the next cycle, no stall\n")
+    # Variable latency: the GPU's registers (a CMD write waits while its FIFO is full)
+    var = [i for i, (_, d) in enumerate(slaves) if isinstance(d, GPU)]
+    bits = "".join("1" if i in var else "0" for i in reversed(range(ns)))
+    if var:
+        a(f"        .VAR_LAT({ns}'b{bits})" +
+          "         // fixed latency but the GPU's: its CMD writes may wait\n")
+    else:
+        a(f"        .VAR_LAT({ns}'b{bits})" +
+          "         // all fixed latency: ack on the next cycle, no stall\n")
     a("""    ) dec (
         .clk(clk), .rst(rst),
         .m_cyc_i(c_cyc), .m_stb_i(c_stb), .m_we_i(c_we), .m_adr_i(c_adr), .m_sel_i(c_sel),
