@@ -7,8 +7,9 @@ Nano 20K** (Gowin GW2AR-LV18QN88C8/I7): the same peripherals at the same address
 ROM and the same firmware, assembled with this SoC's symbols, **with the CPU at 50.4 MHz**,
 twice as fast, and the picture on a pixel clock of its own (§6). These are the first two
 phases of the plan for this board (the micro as it is, then the CPU's clock apart from the
-pixel one), to see what the bigger FPGA gives before deciding the graphics and the sound.
-What changes from the Tang Nano 9K:
+pixel one); the third, the graphics, is under way: a 2D GPU with a picture of 320 × 240 at
+256 colours from its own 2 MB of the SDRAM, with the text over it ([gpu.md](gpu.md)). What
+changes from the Tang Nano 9K:
 
 | | Tang Nano 9K | Tang Nano 20K |
 |---|---|---|
@@ -67,7 +68,7 @@ files, as on the other boards. Without firmware the ROM enters the monitor on th
 | LEDs 0–3 | 15–18 | status, or GPIO outputs (as on the Xyloni): heartbeat, CPU stopped, WAIT, serial activity |
 | LED 4 | 19 | timer output (`tim0_out`) |
 | LED 5 | 20 | sound (its PWM) |
-| HDMI | clock 33/34, data 0 35/36, 1 37/38, 2 39/40 | (shared with the LCD connector) |
+| HDMI | clock 33/34, data 0 35/36, 1 37/38, 2 39/40 | (shared with the LCD connector): the GPU's picture, 8 bits a component ([gpu.md](gpu.md)) |
 | Amplifier | BCLK 56, LRCLK 55, DIN 54, enable 51 | MAX98357A, I2S |
 | microSD | SCLK 83, MOSI (CMD) 82, CS (D3) 81, MISO (D0) 84 | `spi0` CS0 (pull-ups on the board) |
 | Flash | CLK 59, CS 60, DI 61, DO 62 | `spi0` CS1 (the MSPI pins, as regular IO) |

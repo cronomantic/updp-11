@@ -26,7 +26,7 @@ emulator (§2–§4) is the same core, for the tests and the scripts.
 |---|---|---|
 | CPU | [cpu.c](../emu/src/cpu.c) | functional, a translation of [model/pdp11_isa.py](../model/pdp11_isa.py) (with EIS) |
 | Machine | [machine.c](../emu/src/machine.c) | bus, mapping registers (18 bits), ROM, RAM, interrupt controller, cycle scheduler |
-| Devices | [devices.c](../emu/src/devices.c), [periph.c](../emu/src/periph.c), [serial.c](../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, timer, VGA, PS/2, sound, SPI, I²C, each after its RTL |
+| Devices | [devices.c](../emu/src/devices.c), [periph.c](../emu/src/periph.c), [serial.c](../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, timer, VGA, PS/2, sound, SPI, I²C, each after its RTL; of the GPU, its registers and palette for now (not its picture) |
 | Media | [storage.c](../emu/src/storage.c) | configuration flash (W25Q128JV) and SD card in SPI mode, on image files |
 | Board | [board.c](../emu/src/board.c) | what the board connects (the `[emulator]` section), and the peripherals test bench |
 | Window | [frontend.c](../emu/src/frontend.c) | SDL3: screen, keyboard, sound, LEDs |

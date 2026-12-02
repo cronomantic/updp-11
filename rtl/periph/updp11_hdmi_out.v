@@ -3,8 +3,9 @@
 //
 // Our own, small HDMI transmitter (HDMI 1.4 section 5): it does what this
 // machine needs and nothing else.
-//   - Picture: each 2-bit component of the VGA becomes 8 (0, 85, 170, 255) and
-//     goes through the TMDS 8b/10b code (with its running disparity).
+//   - Picture: 8 bits per component (a 2-bit VGA component becomes 0, 85, 170,
+//     255 by repeating it: the board does it, {4{c}}) through the TMDS 8b/10b
+//     code (with its running disparity).
 //   - Control periods with the syncs (both active low, the vertical one moving
 //     with the horizontal one's leading edge, as CEA-861 has it), the video
 //     preamble and guard band before each line of picture.
@@ -37,9 +38,9 @@ module updp11_hdmi_out #(
     input  wire       clk_x5,               // 5 x pixel clock, in phase (the serializers)
     input  wire       rst,                  // the board's reset (the same as the VGA timing's)
 
-    input  wire [1:0] r,
-    input  wire [1:0] g,
-    input  wire [1:0] b,
+    input  wire [7:0] r,
+    input  wire [7:0] g,
+    input  wire [7:0] b,
     input  wire       wave,
     input  wire [3:0] vol,
 
@@ -253,7 +254,7 @@ module updp11_hdmi_out #(
     reg  [5:0] ctl;                         // {CTL3, CTL2, CTL1, CTL0, vsync, hsync}
     reg  [11:0] isd;                        // TERC4 nibbles: ch2, ch1, ch0
     always @(posedge clk) begin
-        rgb  <= {{4{r}}, {4{g}}, {4{b}}};
+        rgb  <= {r, g, b};
         mode <= vid ? M_VID : vgd ? M_VGD : isl ? M_ISL : igd ? M_IGD : M_CTL;
         ctl  <= {1'b0, ipre, 1'b0, vpre | ipre, vs, hs};
         isd  <= {b3[1], b2[1], b1[1], b0[1], b3[0], b2[0], b1[0], b0[0],

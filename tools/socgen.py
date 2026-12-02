@@ -364,6 +364,8 @@ class VGA(NewDevice):
             own, pc = ", .OWN_PCLK(1)", f".pclk({n}_pclk), .rst_t({n}_prst)"
         else:
             own, pc = "", ".pclk(clk), .rst_t(rst)"
+        lay = (f",\n        .pix_x({n}_pix_x), .pix_y({n}_pix_y), .t_idx({n}_t_idx), "
+               f".t_ink({n}_t_ink), .t_vis({n}_t_vis)") if getattr(self, "layer", False) else ""
         return f"""    updp11_vga #(.FONT("{font}"){own}) {n} (
         .clk(clk), .rst(init), {pc},
         .cyc_i(s_cyc), .scr_stb(s_stb[{k + 1}]), .we_i(s_we), .adr_i(s_adr[11:1]), .sel_i(s_sel),
@@ -371,9 +373,58 @@ class VGA(NewDevice):
         .reg_stb(s_stb[{k}]), .reg_dat_o(s_rdat[{k}*16 +: 16]), .reg_ack(s_ack[{k}]),
         .irq({self.irqs[0][0]}), .irq_ack({self.irqs[0][1]}),
         .vga_r({n}_r), .vga_g({n}_g), .vga_b({n}_b),
-        .vga_hs({n}_hs), .vga_vs({n}_vs)
+        .vga_hs({n}_hs), .vga_vs({n}_vs){lay}
     );
     assign s_err[{k}] = 1'b0, s_err[{k + 1}] = 1'b0, s_stall[{k}] = 1'b0, s_stall[{k + 1}] = 1'b0;
+"""
+
+
+class GPU(NewDevice):
+    """The 2D GPU (updp11_gpu): the bitmap from the VRAM, the top of the SDRAM, with
+    the text of a vga (with pixel_hz) over it. Needs sram_type = "sdram"."""
+    kind = "gpu"
+    window = 16
+    regs = (("CSR", 0, "15 BUSY, 14 EMPTY, 7 FDONE (writing 0 clears it), 6 IE"),
+            ("CMD", 2, "the blitter's command FIFO (write); free words (read)"),
+            ("DCTL", 4, "0 BMP, 1 TXT, 2 TRN, 7-4 TCOL"),
+            ("DISPX", 6, "x of the screen in the VRAM (0-2047), from the next retrace"),
+            ("DISPY", 8, "y of the screen in the VRAM (0-1023), from the next retrace"),
+            ("PALIDX", 10, "palette entry (0-255); goes on after each PALDAT access"),
+            ("PALDAT", 12, "the entry: red 14-10, green 9-5, blue 4-0"),
+            ("FENCE", 14, "the label of the last FENCE command"))
+    bits = (("GPU_BUSY", 0o100000, "CSR: the blitter works"),
+            ("GPU_EMPTY", 0o40000, "CSR: the command FIFO is empty"),
+            ("GPU_FDONE", 0o200, "CSR: a FENCE command was reached (writing 0 clears it)"),
+            ("GPU_IE", 0o100, "CSR: interrupt on FENCE"),
+            ("GPU_BMP", 0o1, "DCTL: the bitmap shows"),
+            ("GPU_TXT", 0o2, "DCTL: the text shows"),
+            ("GPU_TRN", 0o4, "DCTL: the text's background TCOL is transparent"),
+            ("GPU_TCOL", 0o20, "DCTL: TCOL (bits 7-4) is the colour x this"))
+    rtl = ("rtl/periph/updp11_gpu.v",)
+    descr = "2D GPU"
+
+    def default_name(self, idx):
+        return "gpu" if idx == 0 else f"gpu{idx}"
+
+    def ports(self):
+        n = self.name
+        return [f"output wire [7:0] {n}_r", f"output wire [7:0] {n}_g",
+                f"output wire [7:0] {n}_b", f"output wire {n}_hs", f"output wire {n}_vs"]
+
+    def instance(self, k):
+        n, v = self.name, self.vga
+        return f"""    updp11_gpu #(.VBASE(21'h{self.vbase:06X})) {n} (
+        .clk(clk), .rst(init),
+        .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .adr_i(s_adr[3:1]), .sel_i(s_sel),
+        .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
+        .stall_o(s_stall[{k}]),
+        .irq({self.irqs[0][0]}), .irq_ack({self.irqs[0][1]}),
+        .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy), .v_rdata(gv_rdata),
+        .v_rvalid(gv_rvalid),
+        .pclk({v}_pclk), .pix_x({v}_pix_x), .pix_y({v}_pix_y), .t_idx({v}_t_idx),
+        .t_ink({v}_t_ink), .t_vis({v}_t_vis), .hs_i({v}_hs), .vs_i({v}_vs),
+        .r({n}_r), .g({n}_g), .b({n}_b), .hs({n}_hs), .vs({n}_vs)
+    );
 """
 
 
@@ -481,7 +532,7 @@ def sound_pre(hz):
     return (hz + 12500000) // 25000000
 
 
-TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound)}
+TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound, GPU)}
 
 # Mapping registers (updp11_map), at the KT11 addresses
 MAP_PAR = 0o172340              # KISAR0-7
@@ -618,6 +669,21 @@ class Soc:
             raise SocError("there can only be one KW11-L")
         if sum(isinstance(d, SWR) for d in self.devs) > 1:
             raise SocError("there can only be one switch register")
+        gp = [d for d in self.devs if isinstance(d, GPU)]
+        self.gpu = gp[0] if gp else None
+        if gp:
+            vg = [d for d in self.devs if isinstance(d, VGA) and d.pixel_hz]
+            if len(gp) > 1:
+                raise SocError("there can only be one GPU")
+            if not self.sram or self.sram_type != "sdram":
+                raise SocError("gpu: needs the SDRAM (sram = true, sram_type = \"sdram\")")
+            if not vg:
+                raise SocError("gpu: needs a vga with pixel_hz (its text and its pixel clock)")
+            if self.sram_top + (2 << 20) > (8 << 20) or self.paw != 23:
+                raise SocError("gpu: its 2 MB of VRAM go from sram_top (6 MB at most, 23 bits)")
+            self.gpu.vga = vg[0].name
+            self.gpu.vbase = self.sram_top >> 2
+            vg[0].layer = True
         self.assign()
         self.emulator()
 
@@ -823,7 +889,7 @@ SDRAM_CTRL = """        updp11_sdram #(.AW(@QAW@), .INIT_CYC(SDRAM_INIT), .REF_C
             .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
             .rdata(q_rdata), .rvalid(q_rvalid),
-            .v_req(1'b0), .v_addr(21'd0), .v_len(10'd0), .v_busy(), .v_rdata(), .v_rvalid(),
+@VPORT@
             .b_req(1'b0), .b_we(1'b0), .b_addr(21'd0), .b_len(10'd0), .b_busy(), .b_wdata(32'd0),
             .b_wmask(4'd0), .b_wnext(), .b_rdata(), .b_rvalid(),
             .sd_cke(sdram_cke), .sd_cs_n(sdram_cs_n), .sd_ras_n(sdram_ras_n),
@@ -1068,6 +1134,25 @@ def gen_verilog(s):
         a("    wire [15:1] p_adr = b_adr;              // physical: without mapping, the same\n"
           "    wire        p_io = 1'b0;                // (only with mapping)\n\n")
 
+    # The GPU's links: to the SDRAM controller's video port and to the vga's text layer
+    if s.gpu:
+        v = s.gpu.vga
+        a(f"""    // The GPU ({s.gpu.name}): the SDRAM controller's video port, the text layer of {v}
+    wire        gv_req, gv_busy, gv_rvalid;
+    wire [20:0] gv_addr;
+    wire [9:0]  gv_len;
+    wire [31:0] gv_rdata;
+    wire [9:0]  {v}_pix_x, {v}_pix_y;
+    wire [3:0]  {v}_t_idx;
+    wire        {v}_t_ink, {v}_t_vis;
+
+""")
+    vport = ("""            .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy),
+            .v_rdata(gv_rdata), .v_rvalid(gv_rvalid),""" if s.gpu else
+             """            .v_req(1'b0), .v_addr(21'd0), .v_len(10'd0), .v_busy(), .v_rdata(), .v_rvalid(),""")
+    idle_gpu = ("\n        assign gv_busy = 1'b0, gv_rdata = 32'd0, gv_rvalid = 1'b0;"
+                if s.gpu else "")
+
     # Cache and SRAM
     a("""    // ------------------------------------------------- @EXT@ cache
     generate if (HAS_SRAM) begin : g_sram
@@ -1105,7 +1190,8 @@ def gen_verilog(s):
 
 """.replace("@EXT@", {"sqi": "Serial SRAM", "psram": "PSRAM", "sdram": "SDRAM"}[s.sram_type]).replace(
         "@CTRL@", {"sqi": SQI_CTRL, "psram": PSRAM_CTRL, "sdram": SDRAM_CTRL}[s.sram_type]).replace(
-        "@IDLE@", {"sqi": SQI_IDLE, "psram": PSRAM_IDLE, "sdram": SDRAM_IDLE}[s.sram_type]))
+        "@IDLE@", {"sqi": SQI_IDLE, "psram": PSRAM_IDLE, "sdram": SDRAM_IDLE}[s.sram_type]
+        + idle_gpu).replace("@VPORT@", vport))
 
     # Decoder
     names = [n for n, _ in slaves]
@@ -1302,6 +1388,10 @@ def symbols(s):
                          f"the first file slot (0x{s.fl_slots:06X})"),
                         ("FLASH_NSLOTS", s.fl_nslots, f"file slots ({s.fl_nslots}), of 64 KB")],
                        "bit"))
+    names = [nm for _, rows, _ in groups for nm, _, _ in rows]
+    dup = sorted({nm for nm in names if names.count(nm) > 1})
+    if dup:
+        raise SocError(f"symbols defined twice: {', '.join(dup)}")
     return groups
 
 

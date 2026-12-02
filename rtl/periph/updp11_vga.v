@@ -68,7 +68,17 @@ module updp11_vga #(
     output reg  [1:0]  vga_g,
     output reg  [1:0]  vga_b,
     output reg         vga_hs,          // active low
-    output reg         vga_vs           // active low
+    output reg         vga_vs,          // active low
+
+    // The text as a layer, for a GPU that puts it over its picture (updp11_gpu),
+    // on pclk: the pixel counters (the position whose colour comes out three
+    // cycles later) and, in step with vga_r/g/b, the pixel's colour number, ink
+    // or background, and whether it is in the visible area
+    output wire [9:0]  pix_x,
+    output wire [9:0]  pix_y,
+    output reg  [3:0]  t_idx,
+    output reg         t_ink,
+    output reg         t_vis
 );
 
     // -------------------------------------------------------------- Timing
@@ -84,6 +94,9 @@ module updp11_vga #(
         end else
             hc <= hc + 10'd1;
     end
+
+    assign pix_x = hc;
+    assign pix_y = vc;
 
     // ---------------------------------------------------------------- RAM
     // Two 2,048-entry byte lanes: side A, the CPU (read and write, clk);
@@ -171,6 +184,9 @@ module updp11_vga #(
     wire [5:0] rgb = pal(dot ? co_2[3:0] : co_2[7:4]);
     always @(posedge pclk) begin
         {vga_r, vga_g, vga_b} <= vis[1] ? rgb : 6'd0;
+        t_idx <= dot ? co_2[3:0] : co_2[7:4];
+        t_ink <= dot;
+        t_vis <= vis[1];
         vga_hs <= hs_d[1];
         vga_vs <= vs_d[1];
     end

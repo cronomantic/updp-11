@@ -240,6 +240,16 @@ def post_mapping():
     return socgen_check.map_check(BUILD)
 
 
+def prep_gpu():
+    import gpu_check
+    return gpu_check.gen(BUILD)
+
+
+def post_gpu():
+    import gpu_check
+    return gpu_check.check(BUILD)
+
+
 def prep_vga():
     import vga_check
     return vga_check.gen(BUILD)
@@ -387,6 +397,10 @@ TESTS = {
                     ["-Ptb_updp11_i2c.STRETCH=2000"]),
     "vga": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga, [],
             post_vga),
+    # The GPU's picture: the bitmap from the VRAM (SDRAM model) with the text over it
+    "gpu": ("tb_updp11_gpu", ["rtl/periph/updp11_sdram.v", "rtl/periph/updp11_vga.v",
+                              "rtl/periph/updp11_gpu.v", "sim/tb/sdram_gw2ar.v",
+                              "sim/tb/tb_updp11_gpu.v"], prep_gpu, [], post_gpu),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
     "vga_2clk": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga,
                  ["-Ptb_updp11_vga.OWN=1"], post_vga),

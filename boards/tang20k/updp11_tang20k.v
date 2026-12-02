@@ -142,8 +142,10 @@ module updp11_tang20k (
     wire [3:0] status, led;
     wire       tim_out, snd, snd_wave;
     wire [3:0] snd_vol;
-    wire [1:0] vga_r, vga_g, vga_b;
+    wire [1:0] vga_r, vga_g, vga_b;         // (the text alone: unused, the GPU mixes it)
     wire       vga_hs, vga_vs;
+    wire [7:0] gpu_r, gpu_g, gpu_b;         // the picture: the GPU's bitmap and the text
+    wire       gpu_hs, gpu_vs;
 
     // SPI: CS0 to the microSD, CS1 to the flash
     wire       spi_sck, spi_mosi;
@@ -174,6 +176,7 @@ module updp11_tang20k (
         .spi0_sck(spi_sck), .spi0_mosi(spi_mosi), .spi0_miso(spi_miso), .spi0_cs_n(spi_cs_n),
         .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b), .vga_hs(vga_hs), .vga_vs(vga_vs),
         .vga_pclk(pclk), .vga_prst(prst),
+        .gpu_r(gpu_r), .gpu_g(gpu_g), .gpu_b(gpu_b), .gpu_hs(gpu_hs), .gpu_vs(gpu_vs),
         .kbd_clk(kbd_clk), .kbd_dat(kbd_dat),
         .sound_out(snd), .sound_wave(snd_wave), .sound_vol(snd_vol)
     );
@@ -198,7 +201,7 @@ module updp11_tang20k (
 
     updp11_hdmi_out #(.CLK_HZ(PIX_HZ)) hdmi (
         .clk(pclk), .clk_x5(clk_x5), .rst(prst),
-        .r(vga_r), .g(vga_g), .b(vga_b), .wave(p_wave), .vol(p_vol),
+        .r(gpu_r), .g(gpu_g), .b(gpu_b), .wave(p_wave), .vol(p_vol),
         .tmds_p(tmds_d_p), .tmds_n(tmds_d_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n)
     );
 

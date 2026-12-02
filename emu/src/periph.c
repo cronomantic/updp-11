@@ -519,6 +519,72 @@ static void snd_init(machine_t *m, device_t *d)
     s->pt = m->cycles;
 }
 
+/* ------------------------------------------------------------------- GPU */
+/* The registers as updp11_gpu: CSR (FIFO empty), CMD and FENCE read 0 for now;
+   DCTL 6 after a reset; PALIDX goes on after each PALDAT access */
+static uint16_t c555(int r, int g, int b)
+{
+    return (uint16_t)(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+}
+
+static void gpu_palette(gpu_t *s)
+{
+    static const uint8_t cga[16][3] = {
+        {0, 0, 0}, {0, 0, 170}, {0, 170, 0}, {0, 170, 170}, {170, 0, 0}, {170, 0, 170},
+        {170, 85, 0}, {170, 170, 170}, {85, 85, 85}, {85, 85, 255}, {85, 255, 85},
+        {85, 255, 255}, {255, 85, 85}, {255, 85, 255}, {255, 255, 85}, {255, 255, 255}};
+    for (int i = 0; i < 16; i++)
+        s->pal[i] = c555(cga[i][0], cga[i][1], cga[i][2]);
+    for (int i = 16; i < 232; i++)
+        s->pal[i] = c555((i - 16) / 36 * 51, (i - 16) / 6 % 6 * 51, (i - 16) % 6 * 51);
+    for (int i = 232; i < 256; i++)
+        s->pal[i] = c555(8 + (i - 232) * 10, 8 + (i - 232) * 10, 8 + (i - 232) * 10);
+}
+
+static uint16_t gpu_rd(machine_t *m, device_t *d, uint32_t off)
+{
+    (void)m;
+    gpu_t *s = d->st;
+    switch (off) {
+    case 0: return 040000;
+    case 4: return s->dctl;
+    case 6: return s->dispx;
+    case 8: return s->dispy;
+    case 10: return s->palidx;
+    case 12: {
+        uint16_t v = s->pal[s->palidx];
+        s->palidx = (s->palidx + 1) & 0377;
+        return v;
+    }
+    default: return 0;
+    }
+}
+
+static void gpu_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
+{
+    (void)m;
+    gpu_t *s = d->st;
+    switch (off) {
+    case 4: if (sel & 1) s->dctl = v & 0377; break;
+    case 6: lanes(&s->dispx, sel, v); s->dispx &= 03777; break;
+    case 8: lanes(&s->dispy, sel, v); s->dispy &= 01777; break;
+    case 10: if (sel & 1) s->palidx = v & 0377; break;
+    case 12:
+        lanes(&s->pal[s->palidx], sel, v);
+        s->palidx = (s->palidx + 1) & 0377;
+        break;
+    default: break;
+    }
+}
+
+static void gpu_init(machine_t *m, device_t *d)
+{
+    (void)m;
+    gpu_t *s = d->st;
+    s->dctl = 6;
+    s->dispx = s->dispy = s->palidx = 0;
+}
+
 /* ------------------------------------------------------------------ setup */
 static uint16_t zero_rd(machine_t *m, device_t *d, uint32_t off)
 {
@@ -590,6 +656,14 @@ int periph_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int
         d->rd = snd_rd;
         d->wr = snd_wr;
         d->init = snd_init;
+    } else if (!strcmp(d->type, "gpu")) {
+        gpu_t *s = calloc(1, sizeof *s);
+        gpu_palette(s);
+        d->st = s;
+        d->rd = gpu_rd;
+        d->wr = gpu_wr;
+        d->init = gpu_init;
+        return machine_add_window(m, d, base, 16, err, errlen);
     } else {                            /* unknown: reads 0 */
         d->rd = zero_rd;
         d->wr = ignore_wr;

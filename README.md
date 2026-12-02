@@ -30,6 +30,7 @@ Documentation:
 - [docs/conv6502.md](docs/conv6502.md) — the 6502 to PDP-11 source converter (ca65, DASM and beebasm sources, for PET and BBC Micro programs).
 - [docs/tang9k.md](docs/tang9k.md) — the Xyloni micro on the Tang Nano 9K: the PSRAM controller, picture and sound over HDMI, building with the Gowin IDE.
 - [docs/tang20k.md](docs/tang20k.md) — the micro on the Tang Nano 20K: the SDRAM controller, the sound to the speaker (I2S), what the bigger FPGA gives.
+- [docs/gpu.md](docs/gpu.md) — the 2D GPU of the Tang Nano 20K: the VRAM, the bitmap with the text over it, the palette, the blitter's commands.
 
 ## Structure
 
@@ -37,7 +38,7 @@ Documentation:
 |---|---|
 | `rtl/core/` | The `updp11` core (no peripherals), with its optional bus arbiter |
 | `rtl/soc/` | Wishbone interconnect (decoder), memories, cache, interrupt controller, debugger and the generated SoCs (classic profile and Xyloni) |
-| `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI), HyperBus PSRAM, SDR SDRAM, HDMI and I2S outputs; peripheral library: GPIO, timer, SPI, I²C |
+| `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI), HyperBus PSRAM, SDR SDRAM, HDMI and I2S outputs, 2D GPU; peripheral library: GPIO, timer, SPI, I²C |
 | `socs/` | SoC descriptions for the generator (`tools/socgen.py`) |
 | `boards/xyloni/` | Efinity project, constraints and board top level |
 | `boards/tang9k/` | Tang Nano 9K: board top level, pins and clocks (built with `tools/gowin_build.py`) |
@@ -86,6 +87,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `mapping23` | The same with 23-bit mapping (MAPX) and the two PSRAM dies: all 8184 KB |
 | `sdspi_*` | SD card SPI controller (SDHC and SDSC) against a card model |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound`, `sound_pre` | GPIO, timer, SPI, I²C, PS/2 keyboard and sound from the peripheral library (docs/soc.md §8); `sound_pre`, the sound at twice the clock, in steps of two cycles |
+| `gpu` | The GPU's picture: the bitmap from the VRAM (SDRAM model) through the palette, with the text over it (transparency), three frames compared pixel by pixel ([docs/gpu.md](docs/gpu.md)) |
 | `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |

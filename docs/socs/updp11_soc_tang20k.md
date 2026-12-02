@@ -29,6 +29,7 @@ Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, S
 | `160000`–`167777` | `E000`–`EFFF` | VGA text screen 'vga': screen (40 x 30 words: character and color) |
 | `176040`–`176047` | `FC20`–`FC27` | PS/2 keyboard 'kbd'  vector 320 (D0), BR4 |
 | `176050`–`176057` | `FC28`–`FC2F` | sound 'sound' |
+| `176060`–`176077` | `FC30`–`FC3F` | 2D GPU 'gpu'  vector 324 (D4), BR4 |
 | `177776`–`177777` | `FFFE`–`FFFF` | PSW (inside the core) |
 
 ## Interrupts
@@ -43,6 +44,7 @@ Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, S
 | spi0_irq | `000310 (00C8)` | BR4 |
 | vga_irq | `000314 (00CC)` | BR4 |
 | kbd_irq | `000320 (00D0)` | BR4 |
+| gpu_irq | `000324 (00D4)` | BR4 |
 
 At equal priority, the one earlier in the table wins.
 
@@ -127,6 +129,20 @@ At equal priority, the one earlier in the table wins.
 | `SOUND_FRQ` | `176050 (FC28)` | note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE) |
 | `SOUND_VOL` | `176052 (FC2A)` | volume: 0 (silence) to 15 |
 
+**2D GPU 'gpu' at 176060 (FC30)**
+
+| Symbol | Value | |
+|---|---|---|
+| `GPU_CSR` | `176060 (FC30)` | 15 BUSY, 14 EMPTY, 7 FDONE (writing 0 clears it), 6 IE |
+| `GPU_CMD` | `176062 (FC32)` | the blitter's command FIFO (write); free words (read) |
+| `GPU_DCTL` | `176064 (FC34)` | 0 BMP, 1 TXT, 2 TRN, 7-4 TCOL |
+| `GPU_DISPX` | `176066 (FC36)` | x of the screen in the VRAM (0-2047), from the next retrace |
+| `GPU_DISPY` | `176070 (FC38)` | y of the screen in the VRAM (0-1023), from the next retrace |
+| `GPU_PALIDX` | `176072 (FC3A)` | palette entry (0-255); goes on after each PALDAT access |
+| `GPU_PALDAT` | `176074 (FC3C)` | the entry: red 14-10, green 9-5, blue 4-0 |
+| `GPU_FENCE` | `176076 (FC3E)` | the label of the last FENCE command |
+| `VEC_GPU` | `000324 (00D4)` | vector, BR4 |
+
 **Bits and values: GPIO**
 
 | Symbol | Value | |
@@ -200,6 +216,19 @@ At equal priority, the one earlier in the table wins.
 | `PS2_OVERRUN` | `040000 (4000)` | the previous byte was lost |
 | `PS2_FRAMING` | `020000 (2000)` | bad frame (start, parity or stop) |
 
+**Bits and values: 2D GPU**
+
+| Symbol | Value | |
+|---|---|---|
+| `GPU_BUSY` | `100000 (8000)` | CSR: the blitter works |
+| `GPU_EMPTY` | `040000 (4000)` | CSR: the command FIFO is empty |
+| `GPU_FDONE` | `000200 (0080)` | CSR: a FENCE command was reached (writing 0 clears it) |
+| `GPU_IE` | `000100 (0040)` | CSR: interrupt on FENCE |
+| `GPU_BMP` | `000001 (0001)` | DCTL: the bitmap shows |
+| `GPU_TXT` | `000002 (0002)` | DCTL: the text shows |
+| `GPU_TRN` | `000004 (0004)` | DCTL: the text's background TCOL is transparent |
+| `GPU_TCOL` | `000020 (0010)` | DCTL: TCOL (bits 7-4) is the colour x this |
+
 **mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)**
 
 | Symbol | Value | |
@@ -256,4 +285,9 @@ At equal priority, the one earlier in the table wins.
 | sound | `output wire sound_out` |
 | sound | `output wire sound_wave` |
 | sound | `output wire [3:0] sound_vol` |
+| gpu | `output wire [7:0] gpu_r` |
+| gpu | `output wire [7:0] gpu_g` |
+| gpu | `output wire [7:0] gpu_b` |
+| gpu | `output wire gpu_hs` |
+| gpu | `output wire gpu_vs` |
 

@@ -28,6 +28,7 @@ Documentación:
 - [docs/es/conv6502.md](docs/es/conv6502.md) — el conversor de fuentes de 6502 a PDP-11 (fuentes de ca65, DASM y beebasm, para programas del PET y del BBC Micro).
 - [docs/es/tang9k.md](docs/es/tang9k.md) — el micro de la Xyloni en la Tang Nano 9K: el controlador de la PSRAM, imagen y sonido por HDMI, compilación con el IDE de Gowin.
 - [docs/es/tang20k.md](docs/es/tang20k.md) — el micro en la Tang Nano 20K: el controlador de la SDRAM, el sonido al altavoz (I2S), lo que da la FPGA mayor.
+- [docs/es/gpu.md](docs/es/gpu.md) — la GPU 2D de la Tang Nano 20K: la VRAM, el mapa de bits con el texto encima, la paleta, las órdenes del blitter.
 
 ## Estructura
 
@@ -35,7 +36,7 @@ Documentación:
 |---|---|
 | `rtl/core/` | El core `updp11` (sin periféricos), con su árbitro de bus opcional |
 | `rtl/soc/` | Interconexión Wishbone (decodificador), memorias, caché, controlador de interrupciones, depurador y los SoCs generados (perfil clásico y Xyloni) |
-| `rtl/periph/` | UART, consola DL11, reloj de línea KW11-L, interruptores, SRAM serie (SQI), PSRAM HyperBus, SDRAM SDR, salidas HDMI e I2S; biblioteca de periféricos: GPIO, temporizador, SPI, I²C |
+| `rtl/periph/` | UART, consola DL11, reloj de línea KW11-L, interruptores, SRAM serie (SQI), PSRAM HyperBus, SDRAM SDR, salidas HDMI e I2S, GPU 2D; biblioteca de periféricos: GPIO, temporizador, SPI, I²C |
 | `socs/` | Descripciones de SoCs para el generador (`tools/socgen.py`) |
 | `boards/xyloni/` | Proyecto Efinity, restricciones y top de la placa |
 | `boards/tang9k/` | Tang Nano 9K: top de la placa, pines y relojes (se compila con `tools/gowin_build.py`) |
@@ -84,6 +85,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `mapping23` | Lo mismo con mapeo de 23 bits (MAPX) y los dos dados de la PSRAM: los 8184 KB |
 | `sdspi_*` | Controlador SPI de tarjeta SD (SDHC y SDSC) contra un modelo de tarjeta |
 | `gpio_8`, `gpio_16`, `timer`, `spi_1`, `spi_4`, `i2c`, `i2c_div0`, `i2c_stretch`, `ps2`, `sound`, `sound_pre` | GPIO, temporizador, SPI, I²C, teclado PS/2 y sonido de la biblioteca de periféricos (docs/es/soc.md §8); `sound_pre`, el sonido al doble de reloj, en pasos de dos ciclos |
+| `gpu` | La imagen de la GPU: el mapa de bits de la VRAM (modelo de la SDRAM) por la paleta, con el texto encima (transparencia), tres cuadros comparados píxel a píxel ([docs/es/gpu.md](docs/es/gpu.md)) |
 | `vga`, `vga_2clk` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez; `vga_2clk`, con un reloj de píxel propio (25,2 MHz) y la CPU a 50,4 |
 | `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |
 | `firmware` | El firmware de la Xyloni ([docs/es/firmware.md](docs/es/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea órdenes de BASIC y se compara la pantalla (letras del español, edición, líneas de dos filas, colores) |

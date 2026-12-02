@@ -55,6 +55,17 @@ VEC_KBD        = 320            ; vector, BR4
 SOUND_FRQ      = 176050         ; note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE)
 SOUND_VOL      = 176052         ; volume: 0 (silence) to 15
 
+; 2D GPU 'gpu' at 176060 (FC30)
+GPU_CSR        = 176060         ; 15 BUSY, 14 EMPTY, 7 FDONE (writing 0 clears it), 6 IE
+GPU_CMD        = 176062         ; the blitter's command FIFO (write); free words (read)
+GPU_DCTL       = 176064         ; 0 BMP, 1 TXT, 2 TRN, 7-4 TCOL
+GPU_DISPX      = 176066         ; x of the screen in the VRAM (0-2047), from the next retrace
+GPU_DISPY      = 176070         ; y of the screen in the VRAM (0-1023), from the next retrace
+GPU_PALIDX     = 176072         ; palette entry (0-255); goes on after each PALDAT access
+GPU_PALDAT     = 176074         ; the entry: red 14-10, green 9-5, blue 4-0
+GPU_FENCE      = 176076         ; the label of the last FENCE command
+VEC_GPU        = 324            ; vector, BR4
+
 ; Bits and values: GPIO
 GPIO_CHG       = 200            ; some input has changed (writing 0 clears it)
 GPIO_IE        = 100            ; interrupt on change
@@ -112,6 +123,16 @@ PS2_IE         = 100            ; interrupt
 PS2_ERROR      = 100000         ; OVERRUN or FRAMING
 PS2_OVERRUN    = 40000          ; the previous byte was lost
 PS2_FRAMING    = 20000          ; bad frame (start, parity or stop)
+
+; Bits and values: 2D GPU
+GPU_BUSY       = 100000         ; CSR: the blitter works
+GPU_EMPTY      = 40000          ; CSR: the command FIFO is empty
+GPU_FDONE      = 200            ; CSR: a FENCE command was reached (writing 0 clears it)
+GPU_IE         = 100            ; CSR: interrupt on FENCE
+GPU_BMP        = 1              ; DCTL: the bitmap shows
+GPU_TXT        = 2              ; DCTL: the text shows
+GPU_TRN        = 4              ; DCTL: the text's background TCOL is transparent
+GPU_TCOL       = 20             ; DCTL: TCOL (bits 7-4) is the colour x this
 
 ; mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)
 KISAR0         = 172340         ; page 0 (000000): 8 KB frame in bits 15-7

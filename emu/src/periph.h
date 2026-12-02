@@ -58,6 +58,13 @@ typedef struct {
     uint64_t pt, ptoggle, high;     /* up to pt; next toggle; cycles high with VOL > 0 */
 } sound_t;
 
+/* The 2D GPU (updp11_gpu): for now its registers and its palette; the picture
+   and the blitter come later */
+typedef struct {
+    uint16_t dctl, dispx, dispy, palidx;
+    uint16_t pal[256];
+} gpu_t;
+
 typedef struct {
     int ncs, cs, cpha, cpol, lsb, ie, done;
     uint8_t div, sr, rx;

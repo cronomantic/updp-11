@@ -173,6 +173,7 @@ from the description too.
 | `vga` | 40×30 text screen (§8.6), on a 25 MHz pixel clock (25.2 for HDMI): the system clock, or with `pixel_hz` one of its own (`n_pclk`, with its reset `n_prst` on that clock); its timing restarts only with the board's reset (`rst`, or `n_prst`), not with the bus INIT | registers in the block; screen at `screen` (`160000`, 4 KB) | floating, BR4 | `screen`, `font` (`"font.hex"`), `pixel_hz` (none: the system clock) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs`; with `pixel_hz`, the inputs `n_pclk`, `n_prst` |
 | `ps2` | PS/2 keyboard (§8.7) | block | floating, BR4 | — | `n_clk`, `n_dat` |
 | `sound` | one square-wave voice with volume (§8.8), in steps of about 25 MHz whatever the clock (`PRE` from `CLK_HZ`) | block | — | `level` (`false`): the wave and the volume as ports too, for a digital audio output | `n_out`; with `level`, `n_wave`, `n_vol` (4 bits) |
+| `gpu` | the 2D GPU ([gpu.md](gpu.md)): the bitmap from the VRAM, the top 2 MB of the SDRAM from `sram_top` (6 MB at most), with the text of a `vga` (with `pixel_hz`) over it; needs `sram_type = "sdram"` and 23 bits | block (16 bytes) | floating, BR4 | — | `n_r`, `n_g`, `n_b` (8 bits), `n_hs`, `n_vs`: the picture, on the vga's pixel clock |
 
 - **Addresses**: the DEC ones go at their own address; ours, in the block from `io_block`,
   8 bytes each and in the order of the description. `base` can be set.

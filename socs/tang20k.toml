@@ -14,6 +14,8 @@
 #   vga         HDMI (updp11_hdmi_out: 40x30 characters, 640x480 at 60 Hz), on the
 #               pixel clock (vga_pclk, 25.2 MHz) and its reset (vga_prst)
 #   kbd         PS/2 keyboard on pins 25 (clock) and 26 (data)
+#   gpu         the picture to HDMI: the bitmap with vga's text over it, 8 bits a
+#               component (gpu_r, gpu_g, gpu_b, gpu_hs, gpu_vs, on the pixel clock)
 # The same peripherals at the same addresses as the Xyloni and the Tang Nano 9K:
 # the same ROM and the same firmware, assembled with this SoC's symbols.
 
@@ -78,6 +80,10 @@ type = "ps2"                    # keyboard: 176040, vector 320
 [[device]]
 type  = "sound"                 # 176050: one voice with volume
 level = true                    # the wave and the volume: HDMI audio and I2S
+
+[[device]]
+type = "gpu"                    # 176060 (16 bytes), vector 324: the 2D GPU, its VRAM the top
+                                # 2 MB of the SDRAM, the text of vga over its picture (HDMI)
 
 [emulator]
 rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)

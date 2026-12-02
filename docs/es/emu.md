@@ -26,7 +26,7 @@ emulador de línea de órdenes (§2–§4) es el mismo núcleo, para las pruebas
 |---|---|---|
 | CPU | [cpu.c](../../emu/src/cpu.c) | funcional, traducción de [model/pdp11_isa.py](../../model/pdp11_isa.py) (con EIS) |
 | Máquina | [machine.c](../../emu/src/machine.c) | bus, registros de mapeo (18 bits), ROM, RAM, controlador de interrupciones, planificador por ciclos |
-| Dispositivos | [devices.c](../../emu/src/devices.c), [periph.c](../../emu/src/periph.c), [serial.c](../../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, temporizador, VGA, PS/2, sonido, SPI, I²C, cada uno según su RTL |
+| Dispositivos | [devices.c](../../emu/src/devices.c), [periph.c](../../emu/src/periph.c), [serial.c](../../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, temporizador, VGA, PS/2, sonido, SPI, I²C, cada uno según su RTL; de la GPU, de momento sus registros y su paleta (no su imagen) |
 | Soportes | [storage.c](../../emu/src/storage.c) | flash de configuración (W25Q128JV) y tarjeta SD en modo SPI, en ficheros de imagen |
 | Placa | [board.c](../../emu/src/board.c) | lo que conecta la placa (sección `[emulator]`) y el banco de pruebas de periféricos |
 | Ventana | [frontend.c](../../emu/src/frontend.c) | SDL3: pantalla, teclado, sonido, LED |

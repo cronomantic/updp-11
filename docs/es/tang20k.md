@@ -7,7 +7,8 @@ El micro de la Xyloni y de la Tang Nano 9K ([tang9k.md](tang9k.md)) en una **Sip
 ROM y el mismo firmware, ensamblados con los símbolos de este SoC, **con la CPU a 50,4 MHz**,
 el doble de rápida, y la imagen con un reloj de píxel propio (§6). Son las dos primeras fases
 del plan para esta placa (el micro tal cual, y después el reloj de la CPU separado del de
-píxel), para ver qué da la FPGA mayor antes de decidir los gráficos y el sonido. Lo que
+píxel); la tercera, los gráficos, está en marcha: una GPU 2D con una imagen de 320 × 240 a 256
+colores sacada de sus propios 2 MB de la SDRAM, con el texto encima ([gpu.md](gpu.md)). Lo que
 cambia respecto a la Tang Nano 9K:
 
 | | Tang Nano 9K | Tang Nano 20K |
@@ -67,7 +68,7 @@ UART.
 | LED 0–3 | 15–18 | estado, o salidas del GPIO (como en la Xyloni): latido, CPU parada, WAIT, actividad serie |
 | LED 4 | 19 | salida del temporizador (`tim0_out`) |
 | LED 5 | 20 | el sonido (su PWM) |
-| HDMI | reloj 33/34, datos 0 35/36, 1 37/38, 2 39/40 | (compartidos con el conector del LCD) |
+| HDMI | reloj 33/34, datos 0 35/36, 1 37/38, 2 39/40 | (compartidos con el conector del LCD): la imagen de la GPU, 8 bits por componente ([gpu.md](gpu.md)) |
 | Amplificador | BCLK 56, LRCLK 55, DIN 54, activación 51 | MAX98357A, I2S |
 | microSD | SCLK 83, MOSI (CMD) 82, CS (D3) 81, MISO (D0) 84 | `spi0` CS0 (pull-ups en la placa) |
 | Flash | CLK 59, CS 60, DI 61, DO 62 | `spi0` CS1 (los pines MSPI, como E/S normales) |

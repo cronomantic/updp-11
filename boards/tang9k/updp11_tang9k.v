@@ -200,7 +200,7 @@ module updp11_tang9k (
 
     updp11_hdmi_out #(.CLK_HZ(CLK_HZ)) hdmi (
         .clk(clk), .clk_x5(clk_x5), .rst(rst),
-        .r(vga_r), .g(vga_g), .b(vga_b), .wave(snd_wave), .vol(snd_vol),
+        .r({4{vga_r}}), .g({4{vga_g}}), .b({4{vga_b}}), .wave(snd_wave), .vol(snd_vol),
         .tmds_p(tmds_d_p), .tmds_n(tmds_d_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n)
     );
 

@@ -46,7 +46,7 @@ module tb_updp11_hdmi;
     wire       tcp, tcn;
     updp11_hdmi_out out (
         .clk(clk), .clk_x5(1'b0), .rst(rst),
-        .r(r), .g(g), .b(b), .wave(wave), .vol(vol),
+        .r({4{r}}), .g({4{g}}), .b({4{b}}), .wave(wave), .vol(vol),
         .tmds_p(tp), .tmds_n(tn), .tmds_clk_p(tcp), .tmds_clk_n(tcn)
     );
 

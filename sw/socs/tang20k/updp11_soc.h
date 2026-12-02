@@ -67,6 +67,17 @@
 #define SOUND_FRQ      UPDP11_REG(0176050)    /* note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE) */
 #define SOUND_VOL      UPDP11_REG(0176052)    /* volume: 0 (silence) to 15 */
 
+/* 2D GPU 'gpu' at 176060 (FC30) */
+#define GPU_CSR        UPDP11_REG(0176060)    /* 15 BUSY, 14 EMPTY, 7 FDONE (writing 0 clears it), 6 IE */
+#define GPU_CMD        UPDP11_REG(0176062)    /* the blitter's command FIFO (write); free words (read) */
+#define GPU_DCTL       UPDP11_REG(0176064)    /* 0 BMP, 1 TXT, 2 TRN, 7-4 TCOL */
+#define GPU_DISPX      UPDP11_REG(0176066)    /* x of the screen in the VRAM (0-2047), from the next retrace */
+#define GPU_DISPY      UPDP11_REG(0176070)    /* y of the screen in the VRAM (0-1023), from the next retrace */
+#define GPU_PALIDX     UPDP11_REG(0176072)    /* palette entry (0-255); goes on after each PALDAT access */
+#define GPU_PALDAT     UPDP11_REG(0176074)    /* the entry: red 14-10, green 9-5, blue 4-0 */
+#define GPU_FENCE      UPDP11_REG(0176076)    /* the label of the last FENCE command */
+#define VEC_GPU        0324                   /* vector, BR4 */
+
 /* Bits and values: GPIO */
 #define GPIO_CHG       0200                   /* some input has changed (writing 0 clears it) */
 #define GPIO_IE        0100                   /* interrupt on change */
@@ -124,6 +135,16 @@
 #define PS2_ERROR      0100000                /* OVERRUN or FRAMING */
 #define PS2_OVERRUN    040000                 /* the previous byte was lost */
 #define PS2_FRAMING    020000                 /* bad frame (start, parity or stop) */
+
+/* Bits and values: 2D GPU */
+#define GPU_BUSY       0100000                /* CSR: the blitter works */
+#define GPU_EMPTY      040000                 /* CSR: the command FIFO is empty */
+#define GPU_FDONE      0200                   /* CSR: a FENCE command was reached (writing 0 clears it) */
+#define GPU_IE         0100                   /* CSR: interrupt on FENCE */
+#define GPU_BMP        01                     /* DCTL: the bitmap shows */
+#define GPU_TXT        02                     /* DCTL: the text shows */
+#define GPU_TRN        04                     /* DCTL: the text's background TCOL is transparent */
+#define GPU_TCOL       020                    /* DCTL: TCOL (bits 7-4) is the colour x this */
 
 /* mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0) */
 #define KISAR0         UPDP11_REG(0172340)    /* page 0 (000000): 8 KB frame in bits 15-7 */

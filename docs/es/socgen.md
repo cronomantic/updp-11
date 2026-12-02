@@ -176,6 +176,7 @@ descripción.
 | `vga` | pantalla de texto 40×30 (§8.6), con un reloj de píxel de 25 MHz (25,2 para HDMI): el del sistema, o con `pixel_hz` uno propio (`n_pclk`, con su reset `n_prst` en ese reloj); su temporización solo vuelve a empezar con el reset de la placa (`rst`, o `n_prst`), no con el INIT del bus | registros en el bloque; pantalla en `screen` (`160000`, 4 KB) | flotante, BR4 | `screen`, `font` (`"font.hex"`), `pixel_hz` (ninguno: el reloj del sistema) | `n_r`, `n_g`, `n_b` (2 bits), `n_hs`, `n_vs`; con `pixel_hz`, las entradas `n_pclk`, `n_prst` |
 | `ps2` | teclado PS/2 (§8.7) | bloque | flotante, BR4 | — | `n_clk`, `n_dat` |
 | `sound` | una voz de onda cuadrada con volumen (§8.8), en pasos de unos 25 MHz sea cual sea el reloj (`PRE` a partir de `CLK_HZ`) | bloque | — | `level` (`false`): la onda y el volumen también como puertos, para una salida de audio digital | `n_out`; con `level`, `n_wave`, `n_vol` (4 bits) |
+| `gpu` | la GPU 2D ([gpu.md](gpu.md)): el mapa de bits de la VRAM, los 2 MB de arriba de la SDRAM desde `sram_top` (6 MB como mucho), con el texto de un `vga` (con `pixel_hz`) encima; necesita `sram_type = "sdram"` y 23 bits | bloque (16 bytes) | flotante, BR4 | — | `n_r`, `n_g`, `n_b` (8 bits), `n_hs`, `n_vs`: la imagen, con el reloj de píxel del vga |
 
 - **Direcciones**: los de DEC van en la suya; los propios, en el bloque desde `io_block`,
   8 bytes cada uno y en el orden de la descripción. Se puede fijar `base`.

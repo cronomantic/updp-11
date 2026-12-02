@@ -19,6 +19,7 @@
 //   160000-167777 (E000-EFFF)  VGA text screen 'vga': screen (40 x 30 words: character and color)
 //   176040-176047 (FC20-FC27)  PS/2 keyboard 'kbd'  vector 320 (D0), BR4
 //   176050-176057 (FC28-FC2F)  sound 'sound'
+//   176060-176077 (FC30-FC3F)  2D GPU 'gpu'  vector 324 (D4), BR4
 //   177776        (FFFE)       PSW (inside the core)
 //
 // CPU: updp11_core_unified (single bus). Debugging (updp11_dbg): shares the console UART
@@ -93,7 +94,14 @@ module updp11_soc_tang20k #(
     // sound 'sound'
     output wire sound_out,
     output wire sound_wave,
-    output wire [3:0] sound_vol
+    output wire [3:0] sound_vol,
+
+    // 2D GPU 'gpu'
+    output wire [7:0] gpu_r,
+    output wire [7:0] gpu_g,
+    output wire [7:0] gpu_b,
+    output wire gpu_hs,
+    output wire gpu_vs
 );
 
     // 23-bit physical addresses (mapping registers): the I/O page is
@@ -111,6 +119,7 @@ module updp11_soc_tang20k #(
     localparam [22:0] VGA_SCREEN_BASE = 23'o37760000, VGA_SCREEN_MASK = 23'o37770000;   // 4096 bytes
     localparam [22:0] KBD_BASE = 23'o37776040, KBD_MASK = 23'o37777770;   // 8 bytes
     localparam [22:0] SOUND_BASE = 23'o37776050, SOUND_MASK = 23'o37777770;   // 8 bytes
+    localparam [22:0] GPU_BASE = 23'o37776060, GPU_MASK = 23'o37777760;   // 16 bytes
     localparam [22:0] KISAR_BASE = 23'o37772340, KISAR_MASK = 23'o37777760;   // mapping registers, 16 bytes
     localparam [22:0] SR0_BASE = 23'o37777572, SR0_MASK = 23'o37777776;   // mapping enable, 2 bytes
     localparam [22:0] MAPX_BASE = 23'o37772360, MAPX_MASK = 23'o37777776;   // physical bit 22 of each page, 2 bytes
@@ -175,6 +184,15 @@ module updp11_soc_tang20k #(
     wire [22:1] p_adr;                      // physical, from the mapping registers (updp11_map)
     wire        p_io;                       // ... and whether it is in the I/O page
 
+    // The GPU (gpu): the SDRAM controller's video port, the text layer of vga
+    wire        gv_req, gv_busy, gv_rvalid;
+    wire [20:0] gv_addr;
+    wire [9:0]  gv_len;
+    wire [31:0] gv_rdata;
+    wire [9:0]  vga_pix_x, vga_pix_y;
+    wire [3:0]  vga_t_idx;
+    wire        vga_t_ink, vga_t_vis;
+
     // ------------------------------------------------- SDRAM cache
     generate if (HAS_SRAM) begin : g_sram
         wire        q_ready, q_busy, q_start, q_we, q_wnext, q_rvalid;
@@ -205,7 +223,8 @@ module updp11_soc_tang20k #(
             .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
             .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
             .rdata(q_rdata), .rvalid(q_rvalid),
-            .v_req(1'b0), .v_addr(21'd0), .v_len(10'd0), .v_busy(), .v_rdata(), .v_rvalid(),
+            .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy),
+            .v_rdata(gv_rdata), .v_rvalid(gv_rvalid),
             .b_req(1'b0), .b_we(1'b0), .b_addr(21'd0), .b_len(10'd0), .b_busy(), .b_wdata(32'd0),
             .b_wmask(4'd0), .b_wnext(), .b_rdata(), .b_rvalid(),
             .sd_cke(sdram_cke), .sd_cs_n(sdram_cs_n), .sd_ras_n(sdram_ras_n),
@@ -220,11 +239,12 @@ module updp11_soc_tang20k #(
         assign sdram_cke = 1'b0, sdram_cs_n = 1'b1, sdram_ras_n = 1'b1, sdram_cas_n = 1'b1,
                sdram_we_n = 1'b1, sdram_dqm = 4'hF, sdram_addr = 11'd0, sdram_ba = 2'd0,
                sdram_dq_o = 32'd0, sdram_dq_oe = 1'b0;
+        assign gv_busy = 1'b0, gv_rdata = 32'd0, gv_rvalid = 1'b0;
     end endgenerate
 
     // ------------------------------------------------------------- Decoder
-    // Slaves: 0 RAM, 1 ROM, 2 CON, 3 LCLK, 4 SWR, 5 GPIO0, 6 TIM0, 7 SPI0, 8 VGA, 9 VGA_SCREEN, 10 KBD, 11 SOUND, 12 KISAR, 13 SR0, 14 MAPX
-    localparam NS = 15;
+    // Slaves: 0 RAM, 1 ROM, 2 CON, 3 LCLK, 4 SWR, 5 GPIO0, 6 TIM0, 7 SPI0, 8 VGA, 9 VGA_SCREEN, 10 KBD, 11 SOUND, 12 GPU, 13 KISAR, 14 SR0, 15 MAPX
+    localparam NS = 16;
     wire          s_cyc, s_we;
     wire [NS-1:0] s_stb, s_ack, s_err, s_stall;
     wire [22:1]   s_adr;
@@ -234,9 +254,9 @@ module updp11_soc_tang20k #(
 
     updp11_wb_dec #(
         .N(NS), .PAW(23),
-        .BASES({MAPX_BASE, SR0_BASE, KISAR_BASE, SOUND_BASE, KBD_BASE, VGA_SCREEN_BASE, VGA_BASE, SPI0_BASE, TIM0_BASE, GPIO0_BASE, SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
-        .MASKS({MAPX_MASK, SR0_MASK, KISAR_MASK, SOUND_MASK, KBD_MASK, VGA_SCREEN_MASK, VGA_MASK, SPI0_MASK, TIM0_MASK, GPIO0_MASK, SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
-        .VAR_LAT(15'b000000000000000)         // all fixed latency: ack on the next cycle, no stall
+        .BASES({MAPX_BASE, SR0_BASE, KISAR_BASE, GPU_BASE, SOUND_BASE, KBD_BASE, VGA_SCREEN_BASE, VGA_BASE, SPI0_BASE, TIM0_BASE, GPIO0_BASE, SWR_BASE, LCLK_BASE, CON_BASE, ROM_BASE, RAM_BASE}),
+        .MASKS({MAPX_MASK, SR0_MASK, KISAR_MASK, GPU_MASK, SOUND_MASK, KBD_MASK, VGA_SCREEN_MASK, VGA_MASK, SPI0_MASK, TIM0_MASK, GPIO0_MASK, SWR_MASK, LCLK_MASK, CON_MASK, ROM_MASK, RAM_MASK}),
+        .VAR_LAT(16'b0000000000000000)         // all fixed latency: ack on the next cycle, no stall
     ) dec (
         .clk(clk), .rst(rst),
         .m_cyc_i(c_cyc), .m_stb_i(c_stb), .m_we_i(c_we), .m_adr_i(c_adr), .m_sel_i(c_sel),
@@ -268,8 +288,8 @@ module updp11_soc_tang20k #(
     );
 
     // ---------------------------------------------------------- Peripherals
-    wire con_rx_irq, con_tx_irq, lclk_irq, gpio0_irq, tim0_irq, spi0_irq, vga_irq, kbd_irq;
-    wire [7:0] irq_acks;
+    wire con_rx_irq, con_tx_irq, lclk_irq, gpio0_irq, tim0_irq, spi0_irq, vga_irq, kbd_irq, gpu_irq;
+    wire [8:0] irq_acks;
 
     // Console UART, shared with debugging
     localparam DIV = (CLK_HZ + BAUD / 2) / BAUD;
@@ -358,7 +378,8 @@ module updp11_soc_tang20k #(
         .reg_stb(s_stb[8]), .reg_dat_o(s_rdat[8*16 +: 16]), .reg_ack(s_ack[8]),
         .irq(vga_irq), .irq_ack(irq_acks[6]),
         .vga_r(vga_r), .vga_g(vga_g), .vga_b(vga_b),
-        .vga_hs(vga_hs), .vga_vs(vga_vs)
+        .vga_hs(vga_hs), .vga_vs(vga_vs),
+        .pix_x(vga_pix_x), .pix_y(vga_pix_y), .t_idx(vga_t_idx), .t_ink(vga_t_ink), .t_vis(vga_t_vis)
     );
     assign s_err[8] = 1'b0, s_err[9] = 1'b0, s_stall[8] = 1'b0, s_stall[9] = 1'b0;
 
@@ -381,27 +402,40 @@ module updp11_soc_tang20k #(
         .wave(sound_wave), .vol(sound_vol)
     );
 
+    updp11_gpu #(.VBASE(21'h180000)) gpu (
+        .clk(clk), .rst(init),
+        .cyc_i(s_cyc), .stb_i(s_stb[12]), .we_i(s_we), .adr_i(s_adr[3:1]), .sel_i(s_sel),
+        .dat_i(s_wdat), .dat_o(s_rdat[12*16 +: 16]), .ack_o(s_ack[12]), .err_o(s_err[12]),
+        .stall_o(s_stall[12]),
+        .irq(gpu_irq), .irq_ack(irq_acks[8]),
+        .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy), .v_rdata(gv_rdata),
+        .v_rvalid(gv_rvalid),
+        .pclk(vga_pclk), .pix_x(vga_pix_x), .pix_y(vga_pix_y), .t_idx(vga_t_idx),
+        .t_ink(vga_t_ink), .t_vis(vga_t_vis), .hs_i(vga_hs), .vs_i(vga_vs),
+        .r(gpu_r), .g(gpu_g), .b(gpu_b), .hs(gpu_hs), .vs(gpu_vs)
+    );
+
     // --------------------------------------------------- Mapping registers
     updp11_map #(.PAW(23), .NFR(768)) map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
-        .cyc_i(s_cyc), .par_stb(s_stb[12]), .sr0_stb(s_stb[13]), .we_i(s_we),
+        .cyc_i(s_cyc), .par_stb(s_stb[13]), .sr0_stb(s_stb[14]), .we_i(s_we),
         .adr_i(s_adr[3:1]), .sel_i(s_sel), .dat_i(s_wdat),
-        .par_dat_o(s_rdat[12*16 +: 16]), .par_ack(s_ack[12]),
-        .sr0_dat_o(s_rdat[13*16 +: 16]), .sr0_ack(s_ack[13]),
-        .mapx_stb(s_stb[14]), .mapx_dat_o(s_rdat[14*16 +: 16]), .mapx_ack(s_ack[14])
+        .par_dat_o(s_rdat[13*16 +: 16]), .par_ack(s_ack[13]),
+        .sr0_dat_o(s_rdat[14*16 +: 16]), .sr0_ack(s_ack[14]),
+        .mapx_stb(s_stb[15]), .mapx_dat_o(s_rdat[15*16 +: 16]), .mapx_ack(s_ack[15])
     );
-    assign s_err[12] = 1'b0, s_err[13] = 1'b0, s_stall[12] = 1'b0, s_stall[13] = 1'b0;
-    assign s_err[14] = 1'b0, s_stall[14] = 1'b0;
+    assign s_err[13] = 1'b0, s_err[14] = 1'b0, s_stall[13] = 1'b0, s_stall[14] = 1'b0;
+    assign s_err[15] = 1'b0, s_stall[15] = 1'b0;
 
     // ---------------------------------------------------------- Interrupts
-    // Sources: 0 con_rx_irq (060, BR4); 1 con_tx_irq (064, BR4); 2 lclk_irq (100, BR6); 3 gpio0_irq (300, BR4); 4 tim0_irq (304, BR6); 5 spi0_irq (310, BR4); 6 vga_irq (314, BR4); 7 kbd_irq (320, BR4)
+    // Sources: 0 con_rx_irq (060, BR4); 1 con_tx_irq (064, BR4); 2 lclk_irq (100, BR6); 3 gpio0_irq (300, BR4); 4 tim0_irq (304, BR6); 5 spi0_irq (310, BR4); 6 vga_irq (314, BR4); 7 kbd_irq (320, BR4); 8 gpu_irq (324, BR4)
     updp11_intc #(
-        .N(8),
-        .PRIS({3'd4, 3'd4, 3'd4, 3'd6, 3'd4, 3'd6, 3'd4, 3'd4}),
-        .VECS({9'o320, 9'o314, 9'o310, 9'o304, 9'o300, 9'o100, 9'o064, 9'o060})
+        .N(9),
+        .PRIS({3'd4, 3'd4, 3'd4, 3'd4, 3'd6, 3'd4, 3'd6, 3'd4, 3'd4}),
+        .VECS({9'o324, 9'o320, 9'o314, 9'o310, 9'o304, 9'o300, 9'o100, 9'o064, 9'o060})
     ) intc (
-        .req({kbd_irq, vga_irq, spi0_irq, tim0_irq, gpio0_irq, lclk_irq, con_tx_irq, con_rx_irq}), .ack(irq_acks),
+        .req({gpu_irq, kbd_irq, vga_irq, spi0_irq, tim0_irq, gpio0_irq, lclk_irq, con_tx_irq, con_rx_irq}), .ack(irq_acks),
         .irq_req(irq_req), .irq_pri(irq_pri), .irq_vec(irq_vec), .irq_ack(irq_ack)
     );
 
