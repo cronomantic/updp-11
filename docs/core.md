@@ -26,7 +26,8 @@ addresses it handles are the ones the architecture itself imposes:
 - the trap and interrupt vectors (`000`–`776`, `00`–`1FE`);
 - the address of the mapped PSW, which is a parameter and can be disabled.
 
-The same core serves for a "classic PDP-11" SoC or for a video game console.
+The same core serves for a "classic PDP-11" SoC or for a home microcomputer (as on the
+Xyloni and the Tang Nano 9K).
 
 ---
 

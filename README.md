@@ -3,8 +3,8 @@
 *[Español](README.es.md)*
 
 A CPU compatible with Digital's **PDP-11**, written in Verilog, with a micro-operation
-pipeline, meant as a **general-purpose core** for SoCs: from a "classic" PDP-11 to a video
-game console (in another project), with its own tools.
+pipeline, meant as a **general-purpose core** for SoCs: from a "classic" PDP-11 to a
+home microcomputer, with its own tools.
 
 Initial platform: the **Efinix Xyloni** board (Trion T8F81C2 FPGA). The same micro also
 runs on the **Sipeed Tang Nano 9K** (Gowin GW1NR-9), with its PSRAM and HDMI

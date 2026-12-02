@@ -9,16 +9,17 @@ Steps, in boards/<board>/:
   2. Write build/: the macros (defines.v: GOWIN, for the I/O primitives), the
      pins (the .cst; with --s2, button S2 too) and the gw_sh script.
   3. Run gw_sh: synthesis, place and route, bitstream (impl/pnr/<project>.fs),
-     from an empty impl/. The synthesis sometimes hangs in its inference step
-     with this design: if the log stops growing for 5 minutes, it is stopped
-     and run again (3 attempts).
+     from an empty impl/. Before 1.9.12.04 (1.9.12.01, 1.9.11.03) the synthesis
+     now and then hangs in its inference step with this design: if the log
+     stops growing for 5 minutes, it is stopped and run again (3 attempts).
   4. Summarise resources and timing.
 
 --s2: button S2 (pin 4) as gpio0[4], the button the ROM looks at to stay in the
 monitor. The pin is JTAGSEL_N: as a regular IO (use_jtag_as_gpio), JTAG only
 works if S2 is held at power-up (docs/tang9k.md).
 
-Looks for the Gowin IDE in GOWIN_HOME or in the most recent version in C:\\Gowin.
+Looks for the Gowin IDE in GOWIN_HOME or in the most recent version in C:\\Gowin
+(1.9.12.04 or later: see step 3).
 Load the bitstream with openFPGALoader -b tangnano9k [-f] boards/tang9k/impl/pnr/updp11_tang9k.fs.
 """
 
@@ -49,8 +50,11 @@ def gowin_home():
     h = os.environ.get("GOWIN_HOME")
     if h:
         return h
+    def version(p):                     # Gowin_V1.9.12.04_x64 -> (1, 9, 12, 4)
+        m = re.search(r"Gowin_V(\d+(?:\.\d+)*)", p)
+        return tuple(int(x) for x in m.group(1).split(".")) if m else ()
     c = sorted(glob.glob(r"C:\Gowin\Gowin_V*\IDE\bin\gw_sh.exe") +
-               glob.glob(r"C:\Gowin\Gowin_V*\*\IDE\bin\gw_sh.exe"))
+               glob.glob(r"C:\Gowin\Gowin_V*\*\IDE\bin\gw_sh.exe"), key=version)
     if not c:
         sys.exit("gowin_build: the Gowin IDE is not in C:\\Gowin (or set GOWIN_HOME to its IDE folder)")
     return os.path.dirname(os.path.dirname(c[-1]))
@@ -177,9 +181,9 @@ def main():
     with open(script, "w", newline="\n") as f:
         f.write("\n".join(tcl) + "\n")
 
-    # 3. gw_sh. Its synthesis sometimes hangs in the inference step with this
-    # design (the same sources build in about 3 minutes other times): if the log
-    # stops growing for STALL seconds, stop it and start again, from an empty impl/
+    # 3. gw_sh. Before 1.9.12.04 its synthesis now and then hangs in the inference
+    # step with this design (the same sources build other times): if the log stops
+    # growing for STALL seconds, stop it and start again, from an empty impl/
     log = os.path.join(build, "build.log")
     print("Building with the Gowin IDE (this may take a few minutes)...")
     for attempt in range(1, TRIES + 1):

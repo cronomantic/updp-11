@@ -31,10 +31,13 @@ python tools/gowin_build.py --s2         # with button S2 (§5)
 `tools/gowin_build.py` assembles the ROM and the font, writes `boards/tang9k/build/`
 (the macro `GOWIN`, the pins, the gw_sh script) and runs the Gowin IDE
 (`gw_sh`, looked for in `GOWIN_HOME` or in `C:\Gowin`): synthesis, place and route and the
-bitstream, then the resources and whether timing is met on every clock. Gowin's synthesis
-sometimes hangs in its inference step with this design (the same sources build in about 3
-minutes other times): if the log stops growing for 5 minutes, the script stops it and
-starts again from an empty `impl/`, up to 3 times. On the
+bitstream, then the resources and whether timing is met on every clock; it takes the most
+recent version in `C:\Gowin`. **Use Gowin 1.9.12.04 or later**: with this design the
+synthesis of 1.9.12.01 and 1.9.11.03 now and then hangs in its inference step (3 runs out of
+6, and 1 of 3, the same sources building other times), and 1.9.12.04 has not in 9 (each
+synthesis, 42 s). Just in case, if the log stops growing for 5 minutes the script stops it
+and starts again from an empty `impl/`, up to 3 times. (The warning that `updp11_intc` is
+"swept" is harmless: its logic, a priority encoder, is kept, spread into the core's.) On the
 GW1NR-9 the design takes about 87% of the logic and 23 of the 26 block RAMs (most of them, the
 32 KB cache); the 25.2 MHz clock reaches about 32 MHz and the PSRAM's 63 MHz about 67 (with
 one die it reached 77; it depends on the placement: the script uses

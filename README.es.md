@@ -4,7 +4,7 @@
 
 CPU compatible con el **PDP-11** de Digital, escrita en Verilog, con pipeline de
 micro-operaciones, pensada como **core de propósito general** para SoCs: desde un PDP-11
-"clásico" hasta una consola de videojuegos (en otro proyecto), con herramientas propias.
+"clásico" hasta un microordenador doméstico, con herramientas propias.
 
 Plataforma inicial: placa **Efinix Xyloni** (FPGA Trion T8F81C2). El mismo micro funciona
 también en la **Sipeed Tang Nano 9K** (Gowin GW1NR-9), con su PSRAM y HDMI

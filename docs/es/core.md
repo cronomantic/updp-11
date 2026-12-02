@@ -26,7 +26,8 @@ que maneja son las que impone la propia arquitectura:
 - los vectores de trap e interrupción (`000`–`776`, `00`–`1FE`);
 - la dirección del PSW mapeado, que es un parámetro y se puede desactivar.
 
-El mismo core sirve para un SoC "PDP-11 clásico" o para una consola de videojuegos.
+El mismo core sirve para un SoC "PDP-11 clásico" o para un microordenador doméstico (como
+en la Xyloni y la Tang Nano 9K).
 
 ---
 

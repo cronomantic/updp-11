@@ -183,9 +183,6 @@ ROM at `174000` and also carries the switches at `177570`.
 | `177560`–`177567` (`FF70`–`FF77`) | DL11 style console (vectors `060`/`064`, `30`/`34`) |
 | `177776` (`FFFE`) | PSW (`PSW_ADDR`, inside the core) |
 
-*"Console" profile*: low RAM with vectors, cartridge window (with mapping registers),
-video, sound and controller registers wherever convenient; the mapped PSW can be disabled.
-
 ---
 
 ## 5. "Classic PDP-11" profile (implemented)
@@ -820,4 +817,3 @@ the next sector).
 ### 8.10 Planned
 
 - Bridge to Wishbone classic for third-party IP.
-- The console (tile/sprite video, sound, controllers) will go in its own project.

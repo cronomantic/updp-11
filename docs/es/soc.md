@@ -178,9 +178,6 @@ Solo como ilustración de lo que fijaría cada perfil. Los perfiles reales salen
 | `177560`–`177567` (`FF70`–`FF77`) | Consola tipo DL11 (vectores `060`/`064`, `30`/`34`) |
 | `177776` (`FFFE`) | PSW (`PSW_ADDR`, dentro del core) |
 
-*Perfil "consola"*: RAM baja con vectores, ventana de cartucho (con registros de mapeo),
-registros de vídeo, sonido y mandos donde convenga; el PSW mapeado puede desactivarse.
-
 ---
 
 ## 5. Perfil "PDP-11 clásico" (implementado)
@@ -810,4 +807,3 @@ por páginas y verifica sin tocar el sector siguiente).
 ### 8.10 Previstos
 
 - Puente a Wishbone classic para IP de terceros.
-- La consola (vídeo de tiles/sprites, sonido, mandos) irá en su propio proyecto.
