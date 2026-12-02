@@ -549,14 +549,16 @@ class Soc:
         # The I/O page: the last 8 KB of the physical space
         self.io_base = ((1 << self.paw) - 1) & ~0o17777
         # End of RAM with SRAM, in physical addresses: with mapping, the whole SRAM
-        # except the I/O page (248 KB with 18 bits; 4088 KB with 22)
+        # except the I/O page (248 KB with 18 bits; 4088 KB with 22) or, with
+        # sram_top, less: from there to the I/O page the CPU finds nothing (a bus
+        # error), as the top 2 MB of the Tang Nano 20K's SDRAM, the GPU's
         self.sram_top = m.get("sram_top", self.io_base if self.mapping else 0o160000)
         self.sqi_half = m.get("sqi_half", 1)
         log2(self.ram_kb)
         if self.sram_top > self.io_base:
             raise SocError("sram_top goes past the I/O page")
-        if self.mapping and self.sram_top != self.io_base:
-            raise SocError(f"with mapping, the SRAM always reaches the I/O page ({self.io_base:o})")
+        if self.mapping and (self.sram_top & 0o17777 or self.sram_top < 0o160000):
+            raise SocError("with mapping, sram_top is a multiple of 8 KB, 56 KB at least")
         if self.paw >= 22 and self.sram_type == "sqi":
             raise SocError(f"{self.paw}-bit mapping needs a larger RAM than the 23AA02M "
                            "(sram_type = \"psram\" or \"sdram\")")
@@ -1227,7 +1229,7 @@ def gen_verilog(s):
         mx = (f".mapx_stb(s_stb[{x}]), .mapx_dat_o(s_rdat[{x}*16 +: 16]), .mapx_ack(s_ack[{x}])"
               if s.mapx else ".mapx_stb(1'b0), .mapx_dat_o(), .mapx_ack()")
         a(f"""    // --------------------------------------------------- Mapping registers
-    updp11_map #(.PAW({P})) map (
+    updp11_map #(.PAW({P}), .NFR({s.sram_top >> 13})) map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
         .cyc_i(s_cyc), .par_stb(s_stb[{k}]), .sr0_stb(s_stb[{k + 1}]), .we_i(s_we),

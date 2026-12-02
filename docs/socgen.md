@@ -108,8 +108,11 @@ sits at `760000`–`777777` and the SRAM gives 248 KB (`sram_top` is then `0o760
 cannot be changed). With `phys_bits = 22`, 22-bit physical addresses: the I/O page at
 `17760000`–`17777777` and 4088 KB of RAM (`MAP_IO` = `177600`, `MAP_NFR` = 511). With
 `phys_bits = 23`, the register MAPX too (`172360`) and two PSRAM dies: the I/O page at
-`37760000`–`37777777` and 8184 KB of RAM (`MAP_NFR` = 1023, `MAP_XIO` = `200`). The
-addresses in the description are the 16-bit ones.
+`37760000`–`37777777` and 8184 KB of RAM (`MAP_NFR` = 1023, `MAP_XIO` = `200`). With
+mapping, `sram_top` may end the RAM earlier (a multiple of 8 KB, 56 KB at least): from there
+to the I/O page the CPU gets a bus error ([soc.md](soc.md) §4.2); the Tang Nano 20K has
+`sram_top = 0x600000`, 6 MB, leaving the top 2 MB of its SDRAM to the GPU. The addresses in
+the description are the 16-bit ones.
 
 **The `[emulator]` section** says what the Verilog does not need to know: the source of the
 ROM and what the board connects to each SPI chip select and to each GPIO bit. It goes, with

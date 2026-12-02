@@ -91,7 +91,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `sdram`, `sdram_50`, `sdram_ref` | Controlador de la SDRAM SDR (la de la GW2AR-18) con el reloj del sistema, contra un modelo que comprueba las órdenes y los tiempos: escrituras y lecturas de líneas por los 8 MB, a 25,2 y 50,4 MHz, y con peticiones que coinciden con refrescos ([docs/es/tang20k.md](docs/es/tang20k.md) §3) |
 | `sdram_mp` | El controlador de la SDRAM con sus tres clientes a la vez (la caché, el vídeo, el blitter con máscaras de byte), cada palabra leída comprobada contra un espejo |
 | `i2s` | La salida I2S al amplificador MAX98357A, contra un receptor modelado ([docs/es/tang20k.md](docs/es/tang20k.md) §4) |
-| `mapping_sdram` | El mapeo de 23 bits sobre el modelo de la SDRAM: los 8184 KB |
+| `mapping_sdram` | El mapeo de 23 bits sobre el modelo de la SDRAM, repartida como en la Tang Nano 20K: sus 6144 KB, y error de bus más allá |
 | `firmware_tang20k` | El firmware en el SoC de la Tang Nano 20K: la RAM en el modelo de la SDRAM, el firmware en 0x200000 en la flash |
 | `hdmi` | La salida HDMI: nuestro propio transmisor; el flujo TMDS decodificado como un receptor: cada píxel de tres cuadros, los paquetes y su ECC, las muestras de audio ([docs/es/tang9k.md](docs/es/tang9k.md) §4) |
 | `basic` | El BASIC ([docs/es/basic.md](docs/es/basic.md)) en un modelo de la Xyloni en Python: 17 pruebas que teclean y comparan la pantalla (también los ficheros en la flash y en la SD) |

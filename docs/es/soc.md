@@ -137,6 +137,11 @@ protección y con páginas de 8 KB alineadas:
   debajo de 4 MB). La página 7 tiene que seguir en la página de E/S para ver la E/S y la
   ROM; dos páginas pueden ir al mismo marco. `MAP_NFR` es el número de marcos de RAM (31,
   511 o 1023).
+- **La RAM puede acabar antes de la página de E/S** (`sram_top` en la descripción, el
+  parámetro `NFR` de `updp11_map`): los marcos desde `MAP_NFR` hasta el de E/S son entonces un
+  hueco donde la CPU no encuentra nada, y un acceso ahí acaba en error de bus (trap a 4), como
+  la memoria que falta en un PDP-11. La Tang Nano 20K deja así sus 2 MB de arriba, para la GPU
+  ([tang20k.md](tang20k.md)): `MAP_NFR` = 768, 6144 KB de RAM.
 - Con 22 bits no hay MMR3 para activarlos, como en un PDP-11 real: el SoC trabaja siempre
   con 22.
 - **MAPX** (23 bits) está en la dirección de KDSAR0, el primer registro del espacio de datos
@@ -148,7 +153,8 @@ protección y con páginas de 8 KB alineadas:
   reset del sistema, todos a 0: **antes de habilitar hay que cargar los ocho**.
 - El depurador pasa por los mismos registros: con el mapeo habilitado ve lo mismo que la CPU.
 - Para no alargar el camino crítico, el mapeador da a la caché, ya calculado por página, si
-  un acceso va a la página de E/S; la caché no compara la dirección física.
+  un acceso va a la página de E/S o al hueco (sin caché, al decodificador); la caché no
+  compara la dirección física.
 - No es la MMU KT11: sin modo usuario, longitudes de página, protección ni trap 250. Si un
   día hace falta, se amplía sin cambiar lo que ya ve el software.
 
@@ -160,7 +166,9 @@ RESET lo apaga. Prueba `mapping22`: el mismo programa con 22 bits y el modelo de
 KB; la prueba `mapping23`, con 23 bits y dos modelos, uno por dado
 ([sim/socs/mapping23.toml](../../sim/socs/mapping23.toml)): también MAPX, y los marcos hasta
 8184 KB (un marco por encima de 4 MB que fuera al primer dado pisaría el de 4 MB más abajo).
-En la placa, [sw/c/examples/mapping.c](../../sw/c/examples/mapping.c) escribe y
+La prueba `mapping_sdram`, con 23 bits y la SDRAM repartida como en la Tang Nano 20K
+([sim/socs/mapping_sdram.toml](../../sim/socs/mapping_sdram.toml)): los marcos hasta 6144 KB, y
+el primer y el último marco del hueco dan error de bus, al leer y al escribir. En la placa, [sw/c/examples/mapping.c](../../sw/c/examples/mapping.c) escribe y
 comprueba los 192 KB de los marcos 7–30 por la página 5.
 
 ### 4.3 Ejemplos de perfil

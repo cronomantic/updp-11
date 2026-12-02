@@ -2,13 +2,14 @@
 ;
 ; The BASIC sees pages 0-6 (the first 56 KB) and page 7 is the I/O page. The
 ; rest (frames 7 to MAP_NFR - 1: 192 KB on the Xyloni, 8128 KB with the 23-bit
-; mapping of the Tang Nano 9K) is reached by mapping a frame into page 5
+; mapping of the Tang Nano 9K, 6088 KB on the 20K) is reached by mapping a frame into page 5
 ; (120000-137777) for a moment: the firmware, its buffers and everything the
 ; interrupts touch are below it, and an error puts the page back (basic.s).
 ;
-; BANK n (0-XM_BANK: 3 on the Xyloni, 127 with 23 bits): PEEK, POKE, DEEK and
-; DOKE go to physical address n x 64 KB + address (the last bank ends with the
-; I/O page); BANK alone, back to the normal view.
+; BANK n (0-XM_BANK: 3 on the Xyloni, 127 on the Tang Nano 9K, 95 on the 20K):
+; PEEK, POKE, DEEK and DOKE go to physical address n x 64 KB + address (the last
+; bank ends with the I/O page, or with the RAM where it stops short of it);
+; BANK alone, back to the normal view.
 ;
 ; RAM: disk (stcore.s, with the window xm_win): RD_BLKS blocks of 512 bytes from
 ; physical 160000 (frame 7), with the files packed one after the other from
@@ -19,7 +20,7 @@
 
 ; Mapping on, every page on its own frame (page 7 on the I/O page); the RAM:
 ; chain checked
-XM_BANK = <MAP_NFR + 1> / 8. - 1 ; the last BANK (the one with the I/O page)
+XM_BANK = <MAP_NFR + 1> / 8. - 1 ; the last BANK (the one with the I/O page, or the RAM's end)
 XA_HI   = <MAP_NFR + 15.> / 16. ; DIM BANK: elements / 65536 must stay below
 
 xm_init:

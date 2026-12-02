@@ -396,7 +396,7 @@ module updp11_soc_tang9k #(
            s_stall[12] = 1'b0;
 
     // --------------------------------------------------- Mapping registers
-    updp11_map #(.PAW(23)) map (
+    updp11_map #(.PAW(23), .NFR(1023)) map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
         .cyc_i(s_cyc), .par_stb(s_stb[13]), .sr0_stb(s_stb[14]), .we_i(s_we),

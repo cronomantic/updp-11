@@ -20,6 +20,9 @@
 ;   8  no unexpected traps or interrupts
 ;   9  with the PSRAM: the calibration registers (PS_D0A...) say every die
 ;      calibrated well (and a second die's words read 0 with one die)
+;  10  with 23 bits and the RAM short of the I/O page (sram_top: the Tang Nano
+;      20K, whose top 2 MB are the GPU's): the first and the last frame past
+;      the RAM give a bus error (trap to 4), reading and writing
 
         .include "updp11_soc.mac"
 
@@ -177,6 +180,26 @@ m2:     jsr pc, kis1
         .endc
         .endc
 
+; ---- 10 past the RAM: a bus error
+        inc r5
+        .if df MAPX
+        .if ne MAP_NFR-1777
+        mov #tr4, @#4                   ; the traps are expected now
+        mov #MAP_EN, @#SR0              ; (test 7 turned mapping off)
+        mov #MAP_NFR, r1                ; the first frame past the RAM
+        jsr pc, gap
+        mov #1776, r1                   ; the last one, below the I/O frame
+        jsr pc, gap
+        mov #bad, @#4
+        mov #1, r1                      ; identity
+        jsr pc, kis1
+        cmp @#20000, #MARK              ; (and the RAM is still there)
+        beq .+6
+        jmp fail
+        clr @#SR0
+        .endc
+        .endc
+
         mov #msgok, r1
         jsr pc, puts
         clr r0
@@ -203,6 +226,22 @@ psok:   mov (r0)+, r1
         bne 1$
         rts pc
 1$:     jmp fail
+        .endc
+
+; Page 1 on frame R1, which is not RAM: a read and a write each trap to 4 once
+        .if df MAPX
+gap:    jsr pc, kis1
+        clr r4
+        tst @#20000
+        cmp r4, #1
+        bne 1$
+        mov #MARK, @#37776
+        cmp r4, #2
+        bne 1$
+        rts pc
+1$:     jmp fail
+tr4:    inc r4
+        rti
         .endc
 
 ; Page 1 on frame R1 (KISAR1 = frame x 200; with MAPX, its bit 9 in MAPX bit 1)

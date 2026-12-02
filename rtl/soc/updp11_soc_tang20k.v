@@ -4,7 +4,7 @@
 // See docs/socgen.md and docs/soc.md. Map:
 //
 //   000000-017777 (0000-1FFF)  RAM, 8 KB of block RAM (HAS_SRAM = 0)
-//   000000-157777 (0000-DFFF)  RAM in the SDRAM, with cache (HAS_SRAM = 1): 8184 KB physical, 56 KB at a time through the mapping registers
+//   000000-157777 (0000-DFFF)  RAM in the SDRAM, with cache (HAS_SRAM = 1): 6144 KB physical, 56 KB at a time through the mapping registers
 //   174000-175777 (F800-FBFF)  ROM (monitor), 1 KB
 //   172340-172357 (F4E0-F4EF)  mapping registers KISAR0-7
 //   177572        (FF7A)       SR0: enable mapping
@@ -99,7 +99,7 @@ module updp11_soc_tang20k #(
     // 23-bit physical addresses (mapping registers): the I/O page is
     // at 37760000-37777777
     localparam [22:0] RAM_BASE = 23'o00000000, RAM_MASK = 23'o37760000;   // 8 KB (without SRAM)
-    localparam [22:0] RAM_TOP  = 23'o37760000;   // end of RAM with SRAM
+    localparam [22:0] RAM_TOP  = 23'o30000000;   // end of RAM with SRAM
     localparam [22:0] ROM_BASE = 23'o37774000, ROM_MASK = 23'o37776000;   // 1 KB
     localparam [22:0] CON_BASE = 23'o37777560, CON_MASK = 23'o37777770;   // 8 bytes
     localparam [22:0] LCLK_BASE = 23'o37777546, LCLK_MASK = 23'o37777776;   // 2 bytes
@@ -382,7 +382,7 @@ module updp11_soc_tang20k #(
     );
 
     // --------------------------------------------------- Mapping registers
-    updp11_map #(.PAW(23)) map (
+    updp11_map #(.PAW(23), .NFR(768)) map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
         .cyc_i(s_cyc), .par_stb(s_stb[12]), .sr0_stb(s_stb[13]), .we_i(s_we),

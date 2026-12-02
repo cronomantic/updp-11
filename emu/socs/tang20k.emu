@@ -3,7 +3,7 @@
 # '<type> <name> key=value...'; numbers with a leading 0 are octal.
 soc updp11_soc_tang20k clock_hz=50400000
 cpu cpu eis=1 reset_pc=0174000
-memory ram sram=1 ram_kb=8 cache_kb=32 sram_top=037760000 sqi_half=1 mapping=1 phys_bits=23
+memory ram sram=1 ram_kb=8 cache_kb=32 sram_top=030000000 sqi_half=1 mapping=1 phys_bits=23
 rom rom base=0174000 kb=1 file=monitor source=sw/monitor/xyloni.s include=sw/socs/tang20k
 firmware fw source=sw/firmware/firmware.s include=sw/socs/tang20k address=0x200000 flash_size=0x800000
 map map par=0172340 sr0=0177572 mapx=0172360

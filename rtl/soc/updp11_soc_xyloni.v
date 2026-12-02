@@ -361,7 +361,7 @@ module updp11_soc_xyloni #(
     );
 
     // --------------------------------------------------- Mapping registers
-    updp11_map #(.PAW(18)) map (
+    updp11_map #(.PAW(18), .NFR(31)) map (
         .clk(clk), .rst(rst), .init(init),
         .va(b_adr), .pa(p_adr), .io(p_io),
         .cyc_i(s_cyc), .par_stb(s_stb[12]), .sr0_stb(s_stb[13]), .we_i(s_we),

@@ -15,7 +15,7 @@ cambia respecto a la Tang Nano 9K:
 | FPGA | GW1NR-9: 8.640 LUT, 26 bloques de RAM | GW2AR-18: 20.736 LUT, 46 bloques de RAM, 48 multiplicadores |
 | Reloj de la CPU | 25,2 MHz, también el de píxel | **50,4 MHz**; la imagen con sus propios 25,2 MHz (§6) |
 | RAM | los dos dados de PSRAM (HyperBus, 8 bits, 63 MHz, calibración al arrancar) | la **SDRAM** de dentro de la GW2AR-18 (64 Mbit, **32 bits**), con el reloj del sistema, sin calibración |
-| Memoria del BASIC | 8184 KB con mapeo de 23 bits, caché de 32 KB | lo mismo |
+| Memoria del BASIC | 8184 KB con mapeo de 23 bits, caché de 32 KB; `BANK` 0–127 | 6144 KB (los 2 MB de arriba de la SDRAM son de la GPU), caché de 32 KB; `BANK` 0–95 |
 | Sonido | HDMI | HDMI y el amplificador y el altavoz de la placa (MAX98357A, I2S) |
 | Flash | 4 MB, toda nuestra: firmware en 0, 60 huecos desde 0x040000 | 8 MB, la de la que arranca la FPGA: firmware en 0x200000, 80 huecos desde 0x300000 (como en la Xyloni) |
 | Botón S2 | solo con `--s2` (es JTAGSEL_N) | siempre `gpio0[4]` |
@@ -80,9 +80,11 @@ la Tang Nano 9K ([tang9k.md](tang9k.md) §2).
 
 La GW2AR-18 lleva en el encapsulado una SDRAM SDR de 64 Mbit y 32 bits (4 bancos × 2048 filas
 × 256 columnas, hasta 166 MHz) en pines propios (`O_sdram_*`, `IO_sdram_dq`: sin
-restricciones; el informe de pines los muestra como `pN`, dentro del encapsulado). El SoC la
-usa entera, 8 MB, detrás de la caché de 32 KB, con el mapeo de 23 bits de la Tang Nano 9K
-([soc.md](soc.md) §4.2).
+restricciones; el informe de pines los muestra como `pN`, dentro del encapsulado). Está
+repartida: los **6 primeros MB son de la CPU**, detrás de la caché de 32 KB, con el mapeo de 23
+bits de la Tang Nano 9K (`sram_top = 0x600000`: `MAP_NFR` = 768 marcos, 6144 KB; el disco RAM y
+`DIM BANK` tienen 6088 KB y `BANK` va de 0 a 95), y los **2 MB de arriba son de la GPU** (los
+gráficos 2D, por venir), donde la CPU recibe un error de bus ([soc.md](soc.md) §4.2).
 
 El controlador ([rtl/periph/updp11_sdram.v](../../rtl/periph/updp11_sdram.v)) tiene la misma
 interfaz hacia la caché que los otros dos y **funciona con el reloj del sistema**: el reloj de
@@ -147,7 +149,7 @@ lenta (0,5 ns), así que no valdría un divisor fraccionario para 48 kHz exactos
 | `sdram`, `sdram_50`, `sdram_ref` | el controlador contra el modelo de la SDRAM, a 25,2 y 50,4 MHz, y con un refresco cada 23 ciclos (peticiones que coinciden con refrescos): escrituras y lecturas de líneas por los 8 MB contra un espejo, un tramo de reposo, los ciclos de una línea (§3) |
 | `i2s` | la salida I2S contra un receptor modelado: la trama, su frecuencia, las muestras (§4) |
 | `vga_2clk`, `sound_pre` | la pantalla con un reloj de píxel propio (25,2 MHz, desfasado de los 50,4 MHz de la CPU), comparada píxel a píxel; el sonido en pasos de dos ciclos (§6) |
-| `mapping_sdram` | el mapeo de 23 bits sobre la SDRAM: todos los marcos hasta 8184 KB ([soc.md](soc.md) §4.2) |
+| `mapping_sdram` | el mapeo de 23 bits sobre la SDRAM, repartida como aquí: todos los marcos hasta 6144 KB, y error de bus más allá ([soc.md](soc.md) §4.2) |
 | `firmware_tang20k` | el firmware arrancado de la flash en 0x200000 en el SoC entero, con el modelo de la SDRAM, a 50,4 MHz con la imagen a 25,2: el BASIC tecleado en un teclado modelado, la pantalla comparada |
 
 El emulador también tiene la máquina ([emu.md](emu.md)): `python tools/emu.py tang20k`.

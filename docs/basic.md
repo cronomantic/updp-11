@@ -80,7 +80,7 @@ order.
 | `SOUND f, v [, d]` | note of f Hz (48 or more; 0 silences) at volume v (0–15); with d, it lasts d sixtieths of a second |
 | `BEEP` | beep |
 | `POKE a, b`, `DOKE a, w` | writes a byte or a word (DOKE, at an even address) |
-| `BANK n`, `BANK` | PEEK, POKE, DEEK and DOKE go to the physical memory n × 64 KB + address (n 0–3; 0–127 on the Tang Nano 9K, §6); BANK alone, back to the normal view |
+| `BANK n`, `BANK` | PEEK, POKE, DEEK and DOKE go to the physical memory n × 64 KB + address (n 0–3; 0–127 on the Tang Nano 9K, 0–95 on the 20K, §6); BANK alone, back to the normal view |
 | `SYS a` | calls machine code at address a (it returns with `RTS PC`) |
 | `KEYB "ES"`, `KEYB "US"` | keyboard layout |
 | `SAVE "name"`, `LOAD "name"`, `DIR`, `KILL "name"` | programs on the flash, the microSD or the RAM disk (§7) |
@@ -155,7 +155,8 @@ goes back to the normal view. BANK lasts until it is changed (also after an erro
 firmware reaches that memory by putting a frame on page 5 (`120000`–`137777`) for a moment,
 with the mapping registers ([soc.md](soc.md) §4.2). On the Tang Nano 9K ([tang9k.md](tang9k.md))
 the extra memory is 8128 KB (physical `160000`–`37757777`, both PSRAM dies) and the banks go
-from 0 to 127; everything else is the same.
+from 0 to 127; on the Tang Nano 20K ([tang20k.md](tang20k.md)), 6088 KB (`160000`–`27777777`,
+the 6 MB of the SDRAM the CPU has) and 0 to 95; everything else is the same.
 
 **Big arrays.** `DIM BANK A(300,300)` puts the elements of the array in the extra memory, up to
 the whole 192 KB less what the RAM disk holds: the 90,601 integers of the example take 177 KB.

@@ -93,7 +93,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `sdram`, `sdram_50`, `sdram_ref` | SDR SDRAM controller (the GW2AR-18's) on the system clock, against a model that checks the commands and the timing: line writes and reads over the 8 MB, at 25.2 and 50.4 MHz, and with requests meeting refreshes ([docs/tang20k.md](docs/tang20k.md) §3) |
 | `sdram_mp` | The SDRAM controller with its three clients at once (the cache, the video, the blitter with byte masks), every word read checked against a mirror |
 | `i2s` | The I2S output to the MAX98357A amplifier, against a modelled receiver ([docs/tang20k.md](docs/tang20k.md) §4) |
-| `mapping_sdram` | The 23-bit mapping on the SDRAM model: all 8184 KB |
+| `mapping_sdram` | The 23-bit mapping on the SDRAM model, split as on the Tang Nano 20K: its 6144 KB, and a bus error past them |
 | `firmware_tang20k` | The firmware on the Tang Nano 20K SoC: the RAM in the SDRAM model, the firmware at 0x200000 in the flash |
 | `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples ([docs/tang9k.md](docs/tang9k.md) §4) |
 | `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |

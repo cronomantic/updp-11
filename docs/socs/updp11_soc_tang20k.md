@@ -14,7 +14,7 @@ Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, S
 | Addresses | | |
 |---|---|---|
 | `000000`–`017777` | `0000`–`1FFF` | RAM, 8 KB of block RAM (HAS_SRAM = 0) |
-| `000000`–`157777` | `0000`–`DFFF` | RAM in the SDRAM, with cache (HAS_SRAM = 1): 8184 KB physical, 56 KB at a time through the mapping registers |
+| `000000`–`157777` | `0000`–`DFFF` | RAM in the SDRAM, with cache (HAS_SRAM = 1): 6144 KB physical, 56 KB at a time through the mapping registers |
 | `174000`–`175777` | `F800`–`FBFF` | ROM (monitor), 1 KB |
 | `172340`–`172357` | `F4E0`–`F4EF` | mapping registers KISAR0-7 |
 | `177572`–`177573` | `FF7A`–`FF7B` | SR0: enable mapping |
@@ -221,7 +221,7 @@ At equal priority, the one earlier in the table wins.
 |---|---|---|
 | `MAP_EN` | `000001 (0001)` | SR0: mapping enabled |
 | `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (37760000), with its MAPX bit |
-| `MAP_NFR` | `001777 (03FF)` | RAM frames: 0 to 1022 (8184 KB) |
+| `MAP_NFR` | `001400 (0300)` | RAM frames: 0 to 767 (6144 KB) |
 | `MAP_XIO` | `000200 (0080)` | MAPX: page 7 in the I/O page, pages 0-6 below 4 MB |
 
 **Flash on CS1 of the SPI (address bits 23-16: 64 KB units)**

@@ -27,11 +27,13 @@ eis      = true
 reset_pc = 0o174000
 
 [memory]
-sram      = true                # the SDRAM of the GW2AR-18 (8 MB, 32 bits)
+sram      = true                # the SDRAM of the GW2AR-18 (8 MB, 32 bits): 6 MB for the CPU
 sram_type = "sdram"
 cache_kb  = 32                  # the block RAM is plentiful here (46 blocks of 2 KB)
 mapping   = true                # mapping registers...
-phys_bits = 23                  # ...with 23-bit physical addresses (MAPX): the whole SDRAM (8184 KB of RAM)
+phys_bits = 23                  # ...with 23-bit physical addresses (MAPX)
+sram_top  = 0x600000            # the CPU's RAM: the first 6 MB of the SDRAM; the top 2 MB are
+                                # the GPU's (a bus error for the CPU)
 
 [rom]
 base    = 0o174000

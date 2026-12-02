@@ -19,12 +19,17 @@
 //  - SR0 (177572): bit 0, enable. The other bits read as 0.
 //  - When disabled, pages 0-6 map to themselves and page 7 to the I/O page,
 //    like a PDP-11 with the MMU turned off.
+//  - Frames NFR and up are not RAM: up to the I/O frame (when NFR is below it)
+//    a gap with nothing (an access there goes to the decoder, which ends it
+//    with a bus error, as missing memory on a PDP-11): on the Tang Nano 20K the
+//    top 2 MB of the SDRAM, the GPU's. By default NFR is the I/O frame: all RAM.
 //
 // INIT (the RESET instruction) clears the enable; the KISARs are kept.
 // After a system reset, all are 0.
 
 module updp11_map #(
-    parameter PAW = 18                  // physical address bits: 18, 22 or 23
+    parameter PAW = 18,                 // physical address bits: 18, 22 or 23
+    parameter NFR = (1 << (PAW - 13)) - 1   // RAM frames: 0 to NFR - 1
 ) (
     input  wire        clk,
     input  wire        rst,             // system reset
@@ -32,7 +37,8 @@ module updp11_map #(
 
     input  wire [15:1] va,              // 16-bit address (from the arbiter)
     output wire [PAW-1:1] pa,           // physical address
-    output wire        io,              // pa is in the I/O page (the last frame)
+    output wire        io,              // pa is not RAM: the I/O page (the last frame) or a
+                                        // frame from NFR up
 
     // Wishbone slave: KISAR0-7 (par_stb), SR0 (sr0_stb) and, with PAW = 23, MAPX
     // (mapx_stb); ack on the next cycle
@@ -61,7 +67,7 @@ module updp11_map #(
 
     reg  [KW-1:0] frame [0:7];          // the KISAR part of each page's frame
     reg  [7:0] xbit;                    // MAPX: the top frame bit of each page (PAW = 23)
-    reg  [7:0] fio;                     // the frame of page n is the I/O frame
+    reg  [7:0] fio;                     // the frame of page n is not RAM (NFR up)
     reg        en;
     integer    i;
 
@@ -100,7 +106,7 @@ module updp11_map #(
                 xbit <= dat_i[7:0];
         end
         for (i = 0; i < 8; i = i + 1)
-            fio[i] <= &frame[i] & ((PAW > 22) ? xbit[i] : 1'b1);
+            fio[i] <= (((PAW > 22) ? {xbit[i], frame[i]} : {1'b0, frame[i]}) >= NFR);
         if (init)
             en <= 1'b0;
         else if (cyc_i & sr0_stb & we_i & sel_i[0])

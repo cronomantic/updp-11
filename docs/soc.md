@@ -138,6 +138,11 @@ protection and with aligned 8 KB pages:
   with its MAPX bit set: `MAP_XIO`, `200`, puts page 7 there and pages 0–6 below 4 MB).
   Page 7 has to stay on the I/O page to see the I/O and the ROM; two pages may go to the
   same frame. `MAP_NFR` is the number of RAM frames (31, 511 or 1023).
+- **The RAM may stop short of the I/O page** (`sram_top` in the description, the parameter
+  `NFR` of `updp11_map`): frames from `MAP_NFR` up to the I/O frame are then a gap where the
+  CPU finds nothing, and an access there ends with a bus error (trap to 4), as missing memory
+  on a PDP-11. The Tang Nano 20K leaves its top 2 MB so, for the GPU ([tang20k.md](tang20k.md)):
+  `MAP_NFR` = 768, 6144 KB of RAM.
 - With 22 bits there is no MMR3 to turn them on, as on a real PDP-11: the SoC always works
   with 22.
 - **MAPX** (23 bits) sits at the address of KDSAR0, the first data-space register of a KT11
@@ -150,7 +155,8 @@ protection and with aligned 8 KB pages:
 - The debugger goes through the same registers: with mapping enabled it sees the same as
   the CPU.
 - To keep the critical path short, the mapper hands the cache, already computed per page,
-  whether an access goes to the I/O page; the cache does not compare the physical address.
+  whether an access goes to the I/O page or the gap (uncached, to the decoder); the cache
+  does not compare the physical address.
 - It is not the KT11 MMU: no user mode, page lengths, protection or trap 250. If it is ever
   needed, it can be extended without changing what software already sees.
 
@@ -161,7 +167,10 @@ without mapping, and that RESET turns it off. Test `mapping22`: the same program
 and the PSRAM model ([sim/socs/mapping22.toml](../sim/socs/mapping22.toml)), walking the
 frames up to 4088 KB; test `mapping23`, with 23 bits and two models, one per die
 ([sim/socs/mapping23.toml](../sim/socs/mapping23.toml)): MAPX too, and the frames up to 8184
-KB (a frame above 4 MB that went to the first die would overwrite the one 4 MB below). On the
+KB (a frame above 4 MB that went to the first die would overwrite the one 4 MB below). Test
+`mapping_sdram`, with 23 bits and the SDRAM split as on the Tang Nano 20K
+([sim/socs/mapping_sdram.toml](../sim/socs/mapping_sdram.toml)): the frames up to 6144 KB,
+and the first and the last frame of the gap give a bus error, reading and writing. On the
 board,
 [sw/c/examples/mapping.c](../sw/c/examples/mapping.c) writes and checks the 192 KB of frames
 7–30 through page 5.
