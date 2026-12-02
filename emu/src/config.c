@@ -7,7 +7,7 @@
 
 static const char *const TYPES[] = {
     "soc", "cpu", "memory", "rom", "map", "firmware",
-    "dl11", "kw11l", "swr", "gpio", "timer", "spi", "i2c", "vga", "ps2", "sound", NULL
+    "dl11", "kw11l", "swr", "gpio", "timer", "spi", "i2c", "vga", "ps2", "sound", "pscal", NULL
 };
 
 static int known_type(const char *t)

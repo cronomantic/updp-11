@@ -105,8 +105,9 @@ goes from 0 to 127.
   45 and 49).
 - **Pins** ([rtl/periph/updp11_psram_phy.v](../rtl/periph/updp11_psram_phy.v)), one set
   per die: ODDR for the outputs, and for the inputs (DQ and RWDS) an IODELAY (128 steps of
-  25 ps) and an IDDR. CK and CK# leave as a pair (ELVDS_OBUF), as in Gowin's own
-  controller. One controller drives both dies (`DIES = 2`): the data out goes to both, and
+  25 ps) and an IDDR. CK and CK# come from an ODDR each (CK# inverted): as a differential
+  pair (ELVDS_OBUF) the placer put die 0's on package pins 85/86 instead of the PSRAM's
+  own, and die 1's the wrong way round. One controller drives both dies (`DIES = 2`): the data out goes to both, and
   the die of each transaction gets CS#, CK and the output enables, and its inputs are
   the ones looked at.
 - **Calibration at start-up**, because the PSRAM gives each read byte between 1 and 5.5 ns
@@ -120,8 +121,23 @@ goes from 0 to 127.
   the latency, in the controller), as the two may not have the same delays. It uses the
   last 32 bytes of die 1 (inside the I/O page, never RAM) and the first 32 of die 0 (the
   low vectors, which the ROM writes at every boot), and takes about 2 ms. The result is in
-  the port `psram_cal` of the SoC ({good, phase, delay, latency} per die); **LED 6 stays on
-  if either failed**.
+  the port `psram_cal` of the SoC and in four words the software can read (below); **LED 6
+  stays on if either failed**.
+
+**The calibration, for the software.** With the PSRAM the SoC has four read-only words at
+`176060`–`176067` (`FC30`–`FC37`, the symbols `PS_D0A`, `PS_D0B`, `PS_D1A`, `PS_D1B`), two
+per die (with one die, die 1's read 0), from the BASIC (`DEEK`), a program or the debugger:
+
+| Word | Bits |
+|---|---|
+| A (`PS_D0A`, `PS_D1A`) | 15 good (`PS_GOOD`), 14 phase, 13–7 delay (× 25 ps), 6–2 write latency, 1 RWDS was seen high (`PS_RWDS`: the PSRAM answers), 0 DQ brought some 1 (`PS_DQ`) |
+| B (`PS_D0B`, `PS_D1B`) | 15–14 where it ended: 0 the RWDS sweep found nothing, 1 no write latency worked, 2 the final sweep failed, 3 every step worked (`PS_DONE`); 13 0; 12–8 the most words a calibration read got (0–16); 7–0 the longest good run of the last sweep |
+
+So a die that does not answer at all (pins, clock) reads A with bits 1 and 0 at 0 and B
+with 0 words; one that answers but whose bytes are not caught gets fewer than 16 words; one
+that fails at the latency, a write problem. The emulator answers as a board where both
+calibrated well. Tests `psram_dead` (a die that never answers: its words say so, and the
+start-up still ends) and `mapping22`/`mapping23` (the words read through the bus).
 
 Checked against a model of the W955D8MBYA ([sim/tb/hyperram_w955.v](../sim/tb/hyperram_w955.v))
 with the datasheet's timing: a read byte valid from tCKD after its CK edge until shortly
@@ -181,7 +197,7 @@ monitor).
 
 | Test | What it checks |
 |---|---|
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die` | §3 |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die`, `psram_dead` | §3 |
 | `mapping23` | the 23-bit mapping (MAPX) on the two dies: every frame up to 8184 KB ([soc.md](soc.md) §4.2) |
 | `hdmi` | §4 |
 | `firmware_tang9k` | the firmware booted from the flash at 0 on the whole SoC, with a PSRAM model per die: the BASIC typed on a modelled keyboard, the screen compared |

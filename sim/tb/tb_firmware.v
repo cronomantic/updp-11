@@ -45,7 +45,7 @@ module tb_firmware;
     wire [1:0] p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f, p_dly_set, p_dly_tick;
     wire [7:0] p_dq_a, p_dq_b;
     wire [15:0] p_q_r, p_q_f;
-    wire [27:0] p_cal;
+    wire [63:0] p_cal;
 
     updp11_soc_tang9k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
                         .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (

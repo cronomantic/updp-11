@@ -27,7 +27,13 @@
 //   3. Step 1 again, now comparing the pattern too, for the final setting.
 // The test words go to the last 32 bytes of the last die (with mapping, inside
 // the I/O page, never RAM) and to the first 32 bytes of the others (the low
-// vectors, which the ROM writes at every boot). cal_info tells the result.
+// vectors, which the ROM writes at every boot). cal_info tells the result,
+// two words per die (die 0 in the low bits; the SoC reads them at 176060):
+//   A: 15 good, 14 phase, 13-7 delay, 6-2 write latency, 1 RWDS was seen high,
+//      0 DQ brought some 1 (in the calibration reads)
+//   B: 15-14 where it ended (0 the RWDS sweep found nothing, 1 no write latency
+//      worked, 2 the final sweep failed, 3 good), 13 0, 12-8 the most words a
+//      calibration read got, 7-0 the longest good run of the last sweep
 //
 // Two dies (DIES = 2, as in the GW1NR-9, 8 MB): each has its own pins (its own
 // updp11_psram_phy) except the data out, which both take; the highest address
@@ -64,8 +70,8 @@ module updp11_psram #(
     output reg           rvalid,            // pulse: rdata valid
 
     // Calibration result (clkp side, stable once ready), per die (die 0 in the low
-    // bits): {good, phase, delay, latency}
-    output wire [14*DIES-1:0] cal_info,
+    // bits): {B, A}, as above
+    output wire [32*DIES-1:0] cal_info,
 
     // To updp11_psram_phy (clkp side): one per die; dq_a, dq_b and reset_n go to all
     input  wire              clkp,
@@ -242,9 +248,20 @@ module updp11_psram #(
     reg  [DIES-1:0]   ok_v, p_v;
     reg  [7*DIES-1:0] d_v;
     reg  [5*DIES-1:0] lat_v;
+    // and how it went (diagnosis)
+    reg               rw_any, dq_any;       // this die: RWDS high, DQ with a 1, in a calibration read
+    reg  [4:0]        maxw;                 // the most words a calibration read got
+    reg  [7:0]        run;                  // the longest good run of the last sweep
+    reg               s1_ok, lat_bad;       // step 1 found a run; no latency worked
+    reg  [DIES-1:0]   rw_v, dq_v;
+    reg  [2*DIES-1:0] st_v;
+    reg  [5*DIES-1:0] maxw_v;
+    reg  [8*DIES-1:0] run_v;
     genvar gi;
     generate for (gi = 0; gi < DIES; gi = gi + 1) begin : g_info
-        assign cal_info[14*gi +: 14] = {ok_v[gi], p_v[gi], d_v[7*gi +: 7], lat_v[5*gi +: 5]};
+        assign cal_info[32*gi +: 32] = {st_v[2*gi +: 2], 1'b0, maxw_v[5*gi +: 5], run_v[8*gi +: 8],
+                                        ok_v[gi], p_v[gi], d_v[7*gi +: 7], lat_v[5*gi +: 5],
+                                        rw_v[gi], dq_v[gi]};
     end endgenerate
 
     localparam C_CR0 = 2'd0, C_CAL = 2'd1, C_SYS = 2'd2;
@@ -363,7 +380,15 @@ module updp11_psram #(
                 if (j >= TIMEOUT - 1)
                     e_ok <= 1'b0;               // not all of them
             end
+            if (e_src == C_CAL) begin           // (diagnosis: what the PSRAM gives back)
+                if (j >= 7'd4 && (rwds_r_d || rwds_f_d))
+                    rw_any <= 1'b1;
+                if (j >= WATCH && (q_r_d != 8'd0 || q_f_d != 8'd0))
+                    dq_any <= 1'b1;
+            end
         end
+        if (e_done_t && e_kind == E_RD && e_src == C_CAL && nw > maxw)
+            maxw <= nw;
 
         // ---------------------------------------------------- the steps
         if (cnt != 16'd0)
@@ -394,6 +419,17 @@ module updp11_psram #(
             p_v      <= {DIES{1'b0}};
             d_v      <= {(7*DIES){1'b0}};
             lat_v    <= {DIES{LAT_DEF[4:0]}};
+            rw_v     <= {DIES{1'b0}};
+            dq_v     <= {DIES{1'b0}};
+            st_v     <= {(2*DIES){1'b0}};
+            maxw_v   <= {(5*DIES){1'b0}};
+            run_v    <= {(8*DIES){1'b0}};
+            rw_any   <= 1'b0;
+            dq_any   <= 1'b0;
+            maxw     <= 5'd0;
+            run      <= 8'd0;
+            s1_ok    <= 1'b0;
+            lat_bad  <= 1'b0;
             rd_end   <= 1'b0;
             mode     <= 1'b0;
         end else case (fs)
@@ -486,6 +522,9 @@ module updp11_psram #(
         end
         F_PICK: begin                           // and its middle
             d_to   <= !cal_ok ? 7'd0 : p ? best_s1 + best_n1[7:1] : best_s0 + best_n0[7:1];
+            run    <= p ? best_n1 : best_n0;
+            if (!mode)
+                s1_ok <= cal_ok;
             d_wait <= 1'b1;
             fs     <= F_MOVE;
         end
@@ -511,9 +550,10 @@ module updp11_psram #(
                 mode <= 1'b1;                   // step 3
                 fs   <= F_SWEEP;
             end else if (lat == LAT_HI[4:0]) begin
-                cal_ok <= 1'b0;                 // none: give up
-                lat    <= LAT_DEF[4:0];
-                fs     <= F_DIE;
+                cal_ok  <= 1'b0;                // none: give up
+                lat     <= LAT_DEF[4:0];
+                lat_bad <= 1'b1;
+                fs      <= F_DIE;
             end else begin
                 lat <= lat + 5'd1;
                 start_op(E_WR, 1'b1, CAL_WORDS[4:0], lat + 5'd1, C_CAL);
@@ -527,6 +567,17 @@ module updp11_psram #(
             p_v[dd]          <= p;
             d_v[7*dd +: 7]   <= d;
             lat_v[5*dd +: 5] <= lat;
+            rw_v[dd]         <= rw_any;
+            dq_v[dd]         <= dq_any;
+            maxw_v[5*dd +: 5] <= maxw;
+            run_v[8*dd +: 8] <= run;
+            st_v[2*dd +: 2]  <= !s1_ok ? 2'd0 : lat_bad ? 2'd1 : !cal_ok ? 2'd2 : 2'd3;
+            rw_any  <= 1'b0;                    // (for the next die)
+            dq_any  <= 1'b0;
+            maxw    <= 5'd0;
+            run     <= 8'd0;
+            s1_ok   <= 1'b0;
+            lat_bad <= 1'b0;
             if (dd == DIES - 1) begin
                 cal_done <= 1'b1;
                 fs       <= F_IDLE;

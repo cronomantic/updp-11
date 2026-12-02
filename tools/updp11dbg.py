@@ -100,10 +100,20 @@ class Debugger:
 
     # ------------------------------------------------------------ link
     def enter(self):
-        """BREAK + signature, until PING answers."""
-        for _ in range(3):
+        """BREAK + signature, until PING answers. The BREAK, by the driver or, if
+        that does not work (the Tang Nano 9K's USB bridge does not make one), as a
+        0 byte at 9600 bit/s: the line low for about 100 bits at 115200."""
+        for k in range(4):
             self.ser.reset_input_buffer()
-            self.ser.send_break(0.01)
+            if k % 2 == 0:
+                self.ser.send_break(0.01)
+            else:
+                baud = self.ser.baudrate
+                self.ser.baudrate = 9600
+                self.ser.write(b"\0")
+                self.ser.flush()
+                time.sleep(0.005)
+                self.ser.baudrate = baud
             time.sleep(0.003)           # the UART discards the BREAK frame
             self.ser.write(SIGNATURE)
             self.ser.flush()

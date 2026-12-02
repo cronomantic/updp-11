@@ -428,6 +428,40 @@ class Sound(Device):
 """
 
 
+class PSCal(Device):
+    """The PSRAM's start-up calibration, read only (updp11_psram's cal_info): two
+    words per die. Not declared: the generator adds it with sram_type = "psram"."""
+    kind = "pscal"
+    regs = (("D0A", 0, "die 0: 15 good, 14 phase, 13-7 delay, 6-2 latency, 1 RWDS seen, 0 DQ seen"),
+            ("D0B", 2, "die 0: 15-14 step reached (3 good), 12-8 most words read, 7-0 longest run"),
+            ("D1A", 4, "die 1: as D0A (0 with one die)"),
+            ("D1B", 6, "die 1: as D0B"))
+    bits = (("PS_GOOD", 0o100000, "A: the calibration worked"),
+            ("PS_RWDS", 2, "A: RWDS was seen high (the PSRAM answers)"),
+            ("PS_DQ", 1, "A: DQ brought some 1"),
+            ("PS_DONE", 0o140000, "B, bits 15-14: 3 = every step worked"))
+    descr = "PSRAM calibration (read only)"
+
+    def default_name(self, idx):
+        return "ps"
+
+    def instance(self, k):
+        n = self.name
+        cal = "psram_cal" if self.dies > 1 else "{32'd0, psram_cal}"
+        return f"""    // PSRAM calibration, read only: updp11_psram's cal_info, two words per die (static
+    // once the PSRAM is ready: no synchroniser)
+    wire [63:0] {n}_all = {cal};
+    reg  [15:0] {n}_dat;
+    reg         {n}_ack;
+    always @(posedge clk) begin
+        {n}_ack <= !rst & s_cyc & s_stb[{k}];
+        {n}_dat <= {n}_all[{{s_adr[2:1], 4'd0}} +: 16];
+    end
+    assign s_rdat[{k}*16 +: 16] = {n}_dat, s_ack[{k}] = {n}_ack, s_err[{k}] = 1'b0,
+           s_stall[{k}] = 1'b0;
+"""
+
+
 TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound)}
 
 # Mapping registers (updp11_map), at the KT11 addresses
@@ -549,6 +583,10 @@ class Soc:
             idx = count.get(tp, 0)
             count[tp] = idx + 1
             self.devs.append(TYPES[tp](d, idx))
+        if self.sram_type == "psram":       # the calibration result, for the software
+            ps = PSCal({}, 0)
+            ps.dies = self.dies
+            self.devs.append(ps)
         names = [self.con.name] + [d.name for d in self.devs]
         dup = {n for n in names if names.count(n) > 1}
         if dup:
@@ -857,8 +895,8 @@ def gen_verilog(s):
                   (f"input  wire {w(1)}psram_rwds_r", ""), (f"input  wire {w(1)}psram_rwds_f", ""),
                   (f"output wire {w(1)}psram_dly_set", ""), ("output wire        psram_dly_up", ""),
                   (f"output wire {w(1)}psram_dly_tick", ""),
-                  (f"output wire {w(14)}psram_cal",
-                   "calibration: {good, phase, delay, latency}" + (" per die" if nd > 1 else ""))]
+                  (f"output wire {w(32)}psram_cal",
+                   "calibration: {B, A}" + (" per die" if nd > 1 else "") + " (updp11_psram)")]
     for d in devs:
         if d.ports():
             ports += [None, (f"// {d.descr} '{d.name}'", None)] + [(x, "") for x in d.ports()]
@@ -1335,6 +1373,8 @@ def gen_emu(s):
             extra = f" cs={d.ncs()}"
         elif isinstance(d, VGA):
             extra = f" screen={o(d.screen)} font={d.d.get('font', 'font.hex')}"
+        elif isinstance(d, PSCal):
+            extra = f" dies={d.dies}"
         if d.name in s.emu_attach:
             extra += f" attach={','.join(s.emu_attach[d.name])}"
         L.append(f"{d.kind} {d.name} base={o(d.base)}{irq(d)}{extra}\n")

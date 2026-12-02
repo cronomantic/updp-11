@@ -106,8 +106,9 @@ tienen 8128 KB y `BANK` va de 0 a 127.
   mitad del reloj del sistema, 45 y 49).
 - **Pines** ([rtl/periph/updp11_psram_phy.v](../../rtl/periph/updp11_psram_phy.v)), un
   juego por dado: ODDR para las salidas, y para las entradas (DQ y RWDS) un IODELAY (128
-  pasos de 25 ps) y un IDDR. CK y CK# salen como par (ELVDS_OBUF), como en el controlador
-  del propio Gowin. Un solo controlador lleva los dos dados (`DIES = 2`): los datos de
+  pasos de 25 ps) y un IDDR. CK y CK# salen de un ODDR cada uno (CK# invertido): como par
+  diferencial (ELVDS_OBUF), el placer ponía el del dado 0 en los pines 85/86 del encapsulado
+  en vez de en los de la PSRAM, y el del dado 1 al revés. Un solo controlador lleva los dos dados (`DIES = 2`): los datos de
   salida van a los dos, y el dado de cada transacción recibe CS#, CK y las habilitaciones
   de salida, y son sus entradas las que se miran.
 - **Calibración al arrancar**, porque la PSRAM da cada byte leído entre 1 y 5,5 ns después
@@ -121,8 +122,25 @@ tienen 8128 KB y `BANK` va de 0 a 127.
   controlador), porque los dos pueden no tener los mismos retardos. Usa los últimos 32
   bytes del dado 1 (dentro de la página de E/S, nunca RAM) y los 32 primeros del dado 0
   (los vectores bajos, que la ROM escribe en cada arranque), y tarda en torno a 2 ms. El
-  resultado está en el puerto `psram_cal` del SoC ({bien, fase, retardo, latencia} por
-  dado); **el LED 6 se queda encendido si alguno ha fallado**.
+  resultado está en el puerto `psram_cal` del SoC y en cuatro palabras que el software puede
+  leer (abajo); **el LED 6 se queda encendido si alguno ha fallado**.
+
+**La calibración, para el software.** Con la PSRAM, el SoC tiene cuatro palabras de solo
+lectura en `176060`–`176067` (`FC30`–`FC37`, los símbolos `PS_D0A`, `PS_D0B`, `PS_D1A`,
+`PS_D1B`), dos por dado (con un dado, las del dado 1 se leen a 0), desde el BASIC (`DEEK`),
+un programa o el depurador:
+
+| Palabra | Bits |
+|---|---|
+| A (`PS_D0A`, `PS_D1A`) | 15 bien (`PS_GOOD`), 14 fase, 13–7 retardo (× 25 ps), 6–2 latencia de escritura, 1 RWDS se vio a 1 (`PS_RWDS`: la PSRAM contesta), 0 DQ trajo algún 1 (`PS_DQ`) |
+| B (`PS_D0B`, `PS_D1B`) | 15–14 dónde terminó: 0 el barrido de RWDS no encontró nada, 1 ninguna latencia de escritura funcionó, 2 falló el barrido final, 3 todos los pasos bien (`PS_DONE`); 13 0; 12–8 el máximo de palabras de una lectura de calibración (0–16); 7–0 la racha buena más larga del último barrido |
+
+Así, un dado que no contesta en absoluto (pines, reloj) lee A con los bits 1 y 0 a 0 y B con
+0 palabras; uno que contesta pero cuyos bytes no se cazan recibe menos de 16 palabras; uno
+que falla en la latencia, un problema de escritura. El emulador responde como una placa en la
+que los dos calibraron bien. Pruebas `psram_dead` (un dado que nunca contesta: sus palabras
+lo dicen, y el arranque termina igual) y `mapping22`/`mapping23` (las palabras leídas por el
+bus).
 
 Comprobado contra un modelo de la W955D8MBYA ([sim/tb/hyperram_w955.v](../../sim/tb/hyperram_w955.v))
 con los tiempos de la hoja de datos: un byte leído es válido desde tCKD después de su
@@ -184,7 +202,7 @@ BTN2 en la Xyloni (pulsado en el reset: el monitor).
 
 | Prueba | Qué comprueba |
 |---|---|
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die` | §3 |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die`, `psram_dead` | §3 |
 | `mapping23` | el mapeo de 23 bits (MAPX) en los dos dados: todos los marcos hasta 8184 KB ([soc.md](soc.md) §4.2) |
 | `hdmi` | §4 |
 | `firmware_tang9k` | el firmware arrancado de la flash en 0 en el SoC entero, con un modelo de la PSRAM por dado: el BASIC tecleado en un teclado modelado, la pantalla comparada |

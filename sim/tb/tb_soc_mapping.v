@@ -34,7 +34,7 @@ module tb_soc_mapping;
     wire [1:0] p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f, p_dly_set, p_dly_tick;
     wire [7:0] p_dq_a, p_dq_b;
     wire [15:0] p_q_r, p_q_f;
-    wire [27:0] p_cal;
+    wire [63:0] p_cal;
 
     updp11_soc_mapping23 #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .PSRAM_INIT(10000),
                            .ROM_LO("mapping_lo.hex"), .ROM_HI("mapping_hi.hex")) soc (
@@ -69,7 +69,7 @@ module tb_soc_mapping;
     wire       p_reset_n, p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f;
     wire       p_dly_set, p_dly_up, p_dly_tick;
     wire [7:0] p_dq_a, p_dq_b, p_q_r, p_q_f, dq;
-    wire [13:0] p_cal;
+    wire [31:0] p_cal;
     wire       ck, ck_n, pcs_n, rwds;
 
     updp11_soc_mapping22 #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .PSRAM_INIT(10000),

@@ -73,7 +73,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `unified_*` | Las mismas pruebas del core con `updp11_core_unified` (un solo puerto de bus) |
 | `soc` | SoC perfil PDP-11: monitor de la ROM, consola, reloj de línea e interrupciones |
 | `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | Lo mismo con la RAM en la SRAM serie (modelo de la 23AA02M) y la caché (la última, de 1 KB) |
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die` | Controlador de la PSRAM HyperBus y sus pines DDR, a 63 MHz con su propio reloj, contra un modelo de la W955D8MBYA que comprueba los tiempos del bus: la calibración del arranque (retardo y fase de lectura, latencia de escritura), escrituras y lecturas de líneas; con dos dados, cada uno calibrado por su cuenta ([docs/es/tang9k.md](docs/es/tang9k.md) §3) |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die`, `psram_dead` | Controlador de la PSRAM HyperBus y sus pines DDR, a 63 MHz con su propio reloj, contra un modelo de la W955D8MBYA que comprueba los tiempos del bus: la calibración del arranque (retardo y fase de lectura, latencia de escritura), escrituras y lecturas de líneas; con dos dados, cada uno calibrado por su cuenta ([docs/es/tang9k.md](docs/es/tang9k.md) §3) |
 | `sqi_*`, `cache_*` | Controlador SQI de la SRAM y caché write-back (8 KB; 1, 2 y 32 KB en `cache_1k`, `cache_2k`, `cache_32k`; direcciones de 18 bits en `cache_18`), contra el modelo de la 23AA02M |
 | `mapping` | Registros de mapeo (KISAR0-7, SR0) con la SRAM: los 248 KB, en un SoC generado |
 | `mapping22` | Lo mismo con mapeo de 22 bits y el modelo de la PSRAM: los 4088 KB |

@@ -133,11 +133,12 @@ and the ports that go to `updp11_psram_phy` in the board (the FPGA's DDR I/O cel
 `psram_clk` 90° later for CK) are on it: `psram_reset_n`, `psram_ck_en`, `psram_cs_n`,
 `psram_dq_a[7:0]`, `psram_dq_b[7:0]`, `psram_dq_oe`, `psram_rwds_oe`, `psram_q_r[7:0]`,
 `psram_q_f[7:0]`, `psram_rwds_r`, `psram_rwds_f`, `psram_dly_set`, `psram_dly_up`,
-`psram_dly_tick`; `psram_cal[13:0]` gives the start-up calibration ({good, phase, delay,
-latency}, [tang9k.md](tang9k.md) §3). With `phys_bits = 23` there are two dies, each with its
+`psram_dly_tick`; `psram_cal[31:0]` gives the start-up calibration (two words, B and A,
+[tang9k.md](tang9k.md) §3), which the generator also puts on the bus as a read-only device
+of its own, `ps` (`PS_D0A`...: 8 bytes in the `io_block`, after the declared devices). With `phys_bits = 23` there are two dies, each with its
 own `updp11_psram_phy`: `psram_ck_en`, `psram_cs_n`, `psram_dq_oe`, `psram_rwds_oe`,
 `psram_rwds_r`, `psram_rwds_f`, `psram_dly_set` and `psram_dly_tick` have one bit per die,
-`psram_q_r` and `psram_q_f` one byte (die 0 in the low bits) and `psram_cal` 28 bits; the
+`psram_q_r` and `psram_q_f` one byte (die 0 in the low bits) and `psram_cal` 64 bits; the
 rest go to both. The parameter `PSRAM_INIT` (10000 cycles of
 `psram_clk`, 159 µs at 63 MHz) replaces `SQI_HALF` and `SQI_INIT`.
 

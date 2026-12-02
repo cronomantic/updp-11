@@ -16,15 +16,17 @@
 // What the controller sets at the rising edge n reaches the pins from n + 3 (the
 // ODDR takes it at n + 1 and puts it out in cycle n + 3); CK the same, through
 // a register on the falling edge of clk to cross to clk90 with room: CK rises
-// at n + 3.25 and falls at n + 3.75, in the middle of A and of B. The inputs (DQ and RWDS) go through an IODELAY each (0 to 127 steps of
-// about 25 ps, the same for all: dly_up and dly_tick move it one step, dly_set
+// at n + 3.25 and falls at n + 3.75, in the middle of A and of B. The inputs
+// (DQ and RWDS) go through an IODELAY each (0 to 127 steps of about 25 ps, the same for all: dly_up and dly_tick move it one step, dly_set
 // brings it back to 0) and an IDDR on clk: in cycle m, q_r (DQ) and rwds_r are
 // what was on the pins at the rising edge m - 1, q_f and rwds_f at the falling
 // edge m - 0.5.
 //
-// With GOWIN defined, the Gowin primitives (ODDR, IDDR, IODELAY, IOBUF, and CK
-// with CK# as a pair through ELVDS_OBUF, as in Gowin's own controller);
-// without it, models with the timing of Gowin's prim_sim.v, for the simulations.
+// With GOWIN defined, the Gowin primitives (ODDR, IDDR, IODELAY, IOBUF; CK and
+// CK# from an ODDR each, CK# inverted, not from a differential buffer: the
+// placer put the ELVDS_OBUF of die 0 on package pins 85/86 instead of the
+// PSRAM's own); without it, models with the timing of Gowin's prim_sim.v, for
+// the simulations.
 
 `timescale 1ns/1ps                      // (the IODELAY model's delay is in ns)
 
@@ -62,13 +64,15 @@ module updp11_psram_phy (
 
     wire [7:0] dq_q, dq_oen, dq_in, dq_dl;
     wire       rw_q, rw_oen, rw_in, rw_dl;
-    wire       ck_q, ck_q1, cs_q1;          // (q1: tristate outputs, unused)
+    wire       ck_q1, ckn_q1, cs_q1;        // (q1: tristate outputs, unused)
     wire [8:0] df;                          // (IODELAY at a limit: unused)
     wire       sdtap = ~dly_set;            // 0: the static delay (0); 1: steps
 
 `ifdef GOWIN
-    ODDR #(.INIT(1'b0)) o_ck (.Q0(ck_q), .Q1(ck_q1), .D0(ck_en_n), .D1(1'b0), .TX(1'b0), .CLK(clk90));
-    ELVDS_OBUF          b_ck (.I(ck_q), .O(psram_ck), .OB(psram_ck_n));
+    ODDR #(.INIT(1'b0)) o_ck  (.Q0(psram_ck), .Q1(ck_q1), .D0(ck_en_n), .D1(1'b0), .TX(1'b0),
+                               .CLK(clk90));
+    ODDR #(.INIT(1'b1)) o_ckn (.Q0(psram_ck_n), .Q1(ckn_q1), .D0(~ck_en_n), .D1(1'b1), .TX(1'b0),
+                               .CLK(clk90));
     ODDR #(.INIT(1'b1)) o_cs (.Q0(psram_cs_n), .Q1(cs_q1), .D0(cs_n), .D1(cs_n), .TX(1'b0), .CLK(clk));
     genvar i;
     generate for (i = 0; i < 8; i = i + 1) begin : g_dq
@@ -84,9 +88,10 @@ module updp11_psram_phy (
                                       .DO(rw_dl), .DF(df[8]));
     IDDR    n_rw (.Q0(rwds_r), .Q1(rwds_f), .D(rw_dl), .CLK(clk));
 `else
-    updp11_psram_oddr #(.INIT(1'b0)) o_ck (.clk(clk90), .d0(ck_en_n), .d1(1'b0), .tx(1'b0),
-                                           .q0(ck_q), .q1(ck_q1));
-    assign psram_ck = ck_q, psram_ck_n = ~ck_q;
+    updp11_psram_oddr #(.INIT(1'b0)) o_ck  (.clk(clk90), .d0(ck_en_n), .d1(1'b0), .tx(1'b0),
+                                            .q0(psram_ck), .q1(ck_q1));
+    updp11_psram_oddr #(.INIT(1'b1)) o_ckn (.clk(clk90), .d0(~ck_en_n), .d1(1'b1), .tx(1'b0),
+                                            .q0(psram_ck_n), .q1(ckn_q1));
     updp11_psram_oddr #(.INIT(1'b1)) o_cs (.clk(clk), .d0(cs_n), .d1(cs_n), .tx(1'b0),
                                            .q0(psram_cs_n), .q1(cs_q1));
     reg [6:0] dly = 7'd0;                   // the IODELAYs' setting (all the same)

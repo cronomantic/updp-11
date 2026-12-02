@@ -17,6 +17,7 @@
 module tb_updp11_psram;
     parameter        N    = 200;
     parameter        DIES = 1;
+    parameter        DEAD = 0;              // 1: the last die never answers (CS# never reaches it)
     parameter real   TCKD = 3.0;
     parameter real   TCKD1 = 5.0;           // (the second die)
     parameter real   TCKDI = -1.0;
@@ -39,7 +40,7 @@ module tb_updp11_psram;
     reg  [AW-1:0] addr = 0;
     wire [15:0] wdata, rdata;
     wire        ready, busy, wnext, rvalid;
-    wire [14*DIES-1:0] cal_info;
+    wire [32*DIES-1:0] cal_info;
     wire        reset_n, dly_up;
     wire [DIES-1:0] ck_en, cs_n, dq_oe, rwds_oe, rwds_r, rwds_f, dly_set, dly_tick;
     wire [7:0]  dq_a, dq_b;
@@ -71,7 +72,8 @@ module tb_updp11_psram;
         );
         hyperram_w955 #(.AW(17), .TCKD(g ? TCKD1 : TCKD), .TCKDI(TCKDI), .TDSS(TDSS),
                         .TVCS(2000.0), .DOFF(DOFF)) mem (
-            .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(reset_n), .dq(dq), .rwds(rwds)
+            .ck(ck), .ck_n(ck_n), .cs_n((DEAD && g == DIES - 1) ? 1'b1 : pcs_n),
+            .reset_n(reset_n), .dq(dq), .rwds(rwds)
         );
     end endgenerate
 
@@ -150,7 +152,7 @@ module tb_updp11_psram;
         end
     endtask
 
-    reg [13:0] ci;
+    reg [31:0] ci;
     initial begin
         for (i = 0; i < 16384; i = i + 1)
             known[i] = 1'b0;
@@ -158,21 +160,31 @@ module tb_updp11_psram;
         rst = 0;
         @(posedge ready);
         for (i = 0; i < DIES; i = i + 1) begin
-            ci = cal_info >> (14 * i);
-            $display("psram: die %0d (TCKD %0.2f ns): calibration %0s: phase %0d, delay %0d (%0.3f ns), write latency %0d",
-                     i, i ? TCKD1 : TCKD, ci[13] ? "good" : "FAILED", ci[12], ci[11:5],
-                     0.025 * ci[11:5], ci[4:0]);
-            if (!ci[13]) begin
+            ci = cal_info >> (32 * i);          // {B, A}
+            $display("psram: die %0d (TCKD %0.2f ns): calibration %0s: phase %0d, delay %0d (%0.3f ns), write latency %0d; RWDS %0d, DQ %0d, step %0d, %0d words, run %0d",
+                     i, i ? TCKD1 : TCKD, ci[15] ? "good" : "bad", ci[14], ci[13:7],
+                     0.025 * ci[13:7], ci[6:2], ci[1], ci[0], ci[31:30], ci[28:24], ci[23:16]);
+            if (DEAD && i == DIES - 1) begin    // it never answers: nothing comes back
+                if (ci[15] || ci[1:0] !== 2'b00 || ci[31:30] !== 2'd0 || ci[28:24] !== 5'd0) begin
+                    errors = errors + 1;
+                    $display("ERROR: die %0d that does not answer: diagnosis %08x", i, ci);
+                end
+            end else if (!ci[15]) begin
                 errors = errors + 1;
                 $display("ERROR: the calibration of die %0d failed", i);
             end
-            if (ci[4:0] !== LAT_EXPECT) begin
+            if (!(DEAD && i == DIES - 1) && ci[6:2] !== LAT_EXPECT) begin
                 errors = errors + 1;
-                $display("ERROR: die %0d: write latency %0d, expected %0d", i, ci[4:0],
+                $display("ERROR: die %0d: write latency %0d, expected %0d", i, ci[6:2],
                          LAT_EXPECT);
             end
+            if (!(DEAD && i == DIES - 1) && (ci[1:0] !== 2'b11 || ci[31:30] !== 2'd3 ||
+                    ci[29] !== 1'b0 || ci[28:24] !== 5'd16 || ci[23:16] == 8'd0)) begin
+                errors = errors + 1;
+                $display("ERROR: die %0d: diagnosis %08x", i, ci);
+            end
         end
-        for (n = 0; n < N; n = n + 1) begin
+        for (n = 0; n < (DEAD ? 0 : N); n = n + 1) begin
             ln = $random;
             burst(1'b1, ln);
             burst(1'b0, ln);
@@ -181,12 +193,13 @@ module tb_updp11_psram;
                 burst(1'b0, ln);
             end
         end
-        $display("psram: %0.1f MHz, TCKD %0.2f ns: line write %0.1f cycles, line read %0.1f cycles (at 25.2 MHz)",
-                 FP, TCKD, wcyc / nwr, rcyc / nrd);
+        if (!DEAD)
+            $display("psram: %0.1f MHz, TCKD %0.2f ns: line write %0.1f cycles, line read %0.1f cycles (at 25.2 MHz)",
+                     FP, TCKD, wcyc / nwr, rcyc / nrd);
         merr = die[0].mem.errors;
         if (DIES > 1) begin
             merr = merr + die[DIES-1].mem.errors;
-            if (ndie1 == 0) begin
+            if (ndie1 == 0 && !DEAD) begin
                 errors = errors + 1;
                 $display("ERROR: no access to die 1");
             end

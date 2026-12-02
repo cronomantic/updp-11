@@ -195,6 +195,26 @@ uint16_t swr_display(device_t *d)
     return ((swr_t *)d->st)->disp;
 }
 
+/* ----------------------------------------------------------------- PSCAL */
+/* The PSRAM's calibration (read only): every die calibrated well, as a board
+ * with tCKD 3 ns would (delay 64, latency 8, every word, a run of 64) */
+typedef struct {
+    long dies;
+} pscal_t;
+
+static uint16_t pscal_rd(machine_t *m, device_t *d, uint32_t off)
+{
+    (void)m;
+    if ((long)(off >> 2) >= ((pscal_t *)d->st)->dies)
+        return 0;
+    return (off & 2) ? 0xD040 : 0xA023;
+}
+
+static void pscal_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
+{
+    (void)m; (void)d; (void)off; (void)sel; (void)v;
+}
+
 /* ------------------------------------------------------------------ setup */
 int dev_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int errlen)
 {
@@ -225,6 +245,12 @@ int dev_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int er
         d->wr = swr_wr;
         d->init = swr_init;
         size = 2;
+    } else if (!strcmp(d->type, "pscal")) {
+        pscal_t *s = calloc(1, sizeof *s);
+        s->dies = cfg_num(it, "dies", 1);
+        d->st = s;
+        d->rd = pscal_rd;
+        d->wr = pscal_wr;
     } else {
         return periph_setup(m, d, it, err, errlen);
     }

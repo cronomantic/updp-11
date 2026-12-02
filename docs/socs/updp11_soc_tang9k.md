@@ -29,6 +29,7 @@ Tang Nano 9K SoC: classic profile with mapping registers, PSRAM, GPIO, timer, SP
 | `160000`–`167777` | `E000`–`EFFF` | VGA text screen 'vga': screen (40 x 30 words: character and color) |
 | `176040`–`176047` | `FC20`–`FC27` | PS/2 keyboard 'kbd'  vector 320 (D0), BR4 |
 | `176050`–`176057` | `FC28`–`FC2F` | sound 'sound' |
+| `176060`–`176067` | `FC30`–`FC37` | PSRAM calibration (read only) 'ps' |
 | `177776`–`177777` | `FFFE`–`FFFF` | PSW (inside the core) |
 
 ## Interrupts
@@ -127,6 +128,15 @@ At equal priority, the one earlier in the table wins.
 | `SOUND_FRQ` | `176050 (FC28)` | note: f = clock / (16 x (FRQ + 1)) |
 | `SOUND_VOL` | `176052 (FC2A)` | volume: 0 (silence) to 15 |
 
+**PSRAM calibration (read only) 'ps' at 176060 (FC30)**
+
+| Symbol | Value | |
+|---|---|---|
+| `PS_D0A` | `176060 (FC30)` | die 0: 15 good, 14 phase, 13-7 delay, 6-2 latency, 1 RWDS seen, 0 DQ seen |
+| `PS_D0B` | `176062 (FC32)` | die 0: 15-14 step reached (3 good), 12-8 most words read, 7-0 longest run |
+| `PS_D1A` | `176064 (FC34)` | die 1: as D0A (0 with one die) |
+| `PS_D1B` | `176066 (FC36)` | die 1: as D0B |
+
 **Bits and values: GPIO**
 
 | Symbol | Value | |
@@ -199,6 +209,15 @@ At equal priority, the one earlier in the table wins.
 | `PS2_ERROR` | `100000 (8000)` | OVERRUN or FRAMING |
 | `PS2_OVERRUN` | `040000 (4000)` | the previous byte was lost |
 | `PS2_FRAMING` | `020000 (2000)` | bad frame (start, parity or stop) |
+
+**Bits and values: PSRAM calibration (read only)**
+
+| Symbol | Value | |
+|---|---|---|
+| `PS_GOOD` | `100000 (8000)` | A: the calibration worked |
+| `PS_RWDS` | `000002 (0002)` | A: RWDS was seen high (the PSRAM answers) |
+| `PS_DQ` | `000001 (0001)` | A: DQ brought some 1 |
+| `PS_DONE` | `140000 (C000)` | B, bits 15-14: 3 = every step worked |
 
 **mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)**
 

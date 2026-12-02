@@ -18,6 +18,8 @@
 ;   6  without mapping, page 1 goes back to frame 1
 ;   7  RESET turns mapping off
 ;   8  no unexpected traps or interrupts
+;   9  with the PSRAM: the calibration registers (PS_D0A...) say every die
+;      calibrated well (and a second die's words read 0 with one die)
 
         .include "updp11_soc.mac"
 
@@ -157,6 +159,24 @@ m2:     jsr pc, kis1
         beq .+6
         jmp fail
 
+; ---- 9 the PSRAM's calibration
+        inc r5
+        .if df PS_D0A
+        mov #PS_D0A, r0
+        jsr pc, psok
+        .if df MAPX
+        mov #PS_D1A, r0                 ; two dies
+        jsr pc, psok
+        .iff
+        tst @#PS_D1A                    ; one: nothing there
+        beq .+6
+        jmp fail
+        tst @#PS_D1B
+        beq .+6
+        jmp fail
+        .endc
+        .endc
+
         mov #msgok, r1
         jsr pc, puts
         clr r0
@@ -169,6 +189,21 @@ fail:   mov #msgbad, r1
         jsr pc, putc
         mov r5, r0
         halt
+
+; The die whose words are at R0 calibrated well: A good, RWDS and DQ seen; B
+; every step, 16 words
+        .if df PS_D0A
+psok:   mov (r0)+, r1
+        bic #177777-<PS_GOOD!PS_RWDS!PS_DQ>, r1
+        cmp r1, #PS_GOOD!PS_RWDS!PS_DQ
+        bne 1$
+        mov (r0), r1
+        bic #177777-<PS_DONE!17400>, r1 ; (bits 12-8: the words)
+        cmp r1, #PS_DONE!10000
+        bne 1$
+        rts pc
+1$:     jmp fail
+        .endc
 
 ; Page 1 on frame R1 (KISAR1 = frame x 200; with MAPX, its bit 9 in MAPX bit 1)
 kis1:   mov r1, r2

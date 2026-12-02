@@ -16,3 +16,4 @@ spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 vga vga base=0176030 vector=0314 priority=4 irq=6 screen=0160000 font=font.hex
 ps2 kbd base=0176040 vector=0320 priority=4 irq=7
 sound sound base=0176050
+pscal ps base=0176060 dies=2

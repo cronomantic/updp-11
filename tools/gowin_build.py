@@ -166,7 +166,6 @@ def main():
             "set_option -use_mspi_as_gpio 1",
             "set_option -use_sspi_as_gpio 1",
             f"set_option -use_jtag_as_gpio {int(a.s2)}",
-            "set_option -gen_text_timing_rpt 1",
             "set_option -rpt_auto_place_io_info 1",
             "set_option -timing_driven 1"]
     if a.place is not None:

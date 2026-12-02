@@ -335,6 +335,9 @@ TESTS = {
     "psram_doff3": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.DOFF=3",
                                                      "-Ptb_updp11_psram.LAT_EXPECT=9"]),
     "psram_2die": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.DIES=2"]),
+    # die 1 never answers (CS# does not reach it): the calibration ends, its diagnosis says so
+    "psram_dead": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.DIES=2",
+                                                    "-Ptb_updp11_psram.DEAD=1"]),
     "cache_h1": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=1"]),
     "cache_h2": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.HALF=2"]),
     "cache_1k": ("tb_updp11_cache", CACHE, None, ["-Ptb_updp11_cache.KB=1"]),

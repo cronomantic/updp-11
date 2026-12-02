@@ -155,7 +155,7 @@ module updp11_tang9k (
     wire [1:0]  p_ck_en, p_cs_n, p_dq_oe, p_rwds_oe, p_rwds_r, p_rwds_f, p_dly_set, p_dly_tick;
     wire [7:0]  p_dq_a, p_dq_b;
     wire [15:0] p_q_r, p_q_f;
-    wire [27:0] p_cal;
+    wire [63:0] p_cal;
 
     updp11_soc_tang9k #(
         .CLK_HZ(CLK_HZ), .BAUD(115200), .LINE_HZ(50),
@@ -219,6 +219,6 @@ module updp11_tang9k (
     assign status = {act != 0, waiting, halted, dbg_active ? beat[21] : beat[23]};
     // Each LED comes from the GPIO if software has made it an output
     assign led = (g_oe[3:0] & g_o[3:0]) | (~g_oe[3:0] & status);
-    assign led_n = ~{snd | ~(p_cal[13] & p_cal[27]), tim_out, led};
+    assign led_n = ~{snd | ~(p_cal[15] & p_cal[47]), tim_out, led};
 
 endmodule

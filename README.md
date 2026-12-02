@@ -76,7 +76,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `unified_*` | The same core tests with `updp11_core_unified` (a single bus port) |
 | `soc` | PDP-11 profile SoC: ROM monitor, console, line clock and interrupts |
 | `soc_sram`, `soc_dbg_sram`, `soc_sram_1k` | The same with the RAM in the serial SRAM (23AA02M model) and the cache (the last one, 1 KB) |
-| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die` | HyperBus PSRAM controller and its DDR pins, at 63 MHz on its own clock, against a W955D8MBYA model that checks the bus timing: the start-up calibration (read delay and phase, write latency), line writes and reads; with two dies, each calibrated by itself ([docs/tang9k.md](docs/tang9k.md) §3) |
+| `psram`, `psram_slow`, `psram_lat4`, `psram_doff3`, `psram_2die`, `psram_dead` | HyperBus PSRAM controller and its DDR pins, at 63 MHz on its own clock, against a W955D8MBYA model that checks the bus timing: the start-up calibration (read delay and phase, write latency), line writes and reads; with two dies, each calibrated by itself ([docs/tang9k.md](docs/tang9k.md) §3) |
 | `sqi_*`, `cache_*` | SQI controller of the SRAM and write-back cache (8 KB; 1, 2 and 32 KB in `cache_1k`, `cache_2k`, `cache_32k`; 18-bit addresses in `cache_18`), against the 23AA02M model |
 | `mapping` | Mapping registers (KISAR0-7, SR0) with the SRAM: all 248 KB, in a generated SoC |
 | `mapping22` | The same with 22-bit mapping and the PSRAM model: all 4088 KB |

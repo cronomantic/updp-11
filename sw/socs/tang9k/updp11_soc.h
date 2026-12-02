@@ -67,6 +67,12 @@
 #define SOUND_FRQ      UPDP11_REG(0176050)    /* note: f = clock / (16 x (FRQ + 1)) */
 #define SOUND_VOL      UPDP11_REG(0176052)    /* volume: 0 (silence) to 15 */
 
+/* PSRAM calibration (read only) 'ps' at 176060 (FC30) */
+#define PS_D0A         UPDP11_REG(0176060)    /* die 0: 15 good, 14 phase, 13-7 delay, 6-2 latency, 1 RWDS seen, 0 DQ seen */
+#define PS_D0B         UPDP11_REG(0176062)    /* die 0: 15-14 step reached (3 good), 12-8 most words read, 7-0 longest run */
+#define PS_D1A         UPDP11_REG(0176064)    /* die 1: as D0A (0 with one die) */
+#define PS_D1B         UPDP11_REG(0176066)    /* die 1: as D0B */
+
 /* Bits and values: GPIO */
 #define GPIO_CHG       0200                   /* some input has changed (writing 0 clears it) */
 #define GPIO_IE        0100                   /* interrupt on change */
@@ -124,6 +130,12 @@
 #define PS2_ERROR      0100000                /* OVERRUN or FRAMING */
 #define PS2_OVERRUN    040000                 /* the previous byte was lost */
 #define PS2_FRAMING    020000                 /* bad frame (start, parity or stop) */
+
+/* Bits and values: PSRAM calibration (read only) */
+#define PS_GOOD        0100000                /* A: the calibration worked */
+#define PS_RWDS        02                     /* A: RWDS was seen high (the PSRAM answers) */
+#define PS_DQ          01                     /* A: DQ brought some 1 */
+#define PS_DONE        0140000                /* B, bits 15-14: 3 = every step worked */
 
 /* mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0) */
 #define KISAR0         UPDP11_REG(0172340)    /* page 0 (000000): 8 KB frame in bits 15-7 */
