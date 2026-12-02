@@ -1,49 +1,69 @@
 // updp11_sdram.v - Controller for an SDR SDRAM of 32 bits (the one inside the
 // GW2AR-18 of the Tang Nano 20K: 4 banks x 2048 rows x 256 columns, 8 MB),
-// behind the cache
+// with three clients: the cache, the video and the blitter
 //
-// The same interface as updp11_sqi and updp11_psram on the system's clock
-// (clk): bursts of WORDS = 8 words of 16 bits (one 16-byte cache line), to
-// write or read, at an address aligned to the line. Everything runs on clk:
-// the SDRAM's own clock is clk inverted (the board makes it), so it samples
-// the commands, the addresses and the write data that leave on a rising edge
-// of clk half a cycle later, and the read data it gives TAC after its edge
-// are taken at the next rising edge of clk (RD_LAT: the edge after the READ
-// command when the first word is on sd_dq_i; 2 with CAS latency 2).
+// Everything runs on the system's clock (clk): the SDRAM's own clock is clk
+// inverted (the board makes it), so it samples the commands, the addresses
+// and the write data that leave on a rising edge of clk half a cycle later,
+// and the read data it gives TAC after its edge are taken at the next rising
+// edge of clk (RD_LAT: 2 with CAS latency 2).
 //
-// A line is 4 words of 32 bits (word w: the cache's words 2w, low half, and
-// 2w + 1, high half): ACTIVE, then READ or WRITE with auto precharge and a
-// burst of 4 (the mode register: CAS latency 2, bursts of 4, sequential).
-// Byte address -> column bits 9-2, bank 11-10, row 22-12 (consecutive lines
-// in one row; the banks every 1 KB).
+// One word a cycle: bursts of 1 (the mode register: CAS latency 2, bursts of
+// 1), a READ or a WRITE command every cycle while the rows are open, so a run
+// of words goes at 4 bytes a cycle. Rows are left open until another row of
+// the same bank or a refresh needs the bank (PRECHARGE, then ACTIVE: two
+// cycles, three if the row opened less than tRAS before). Word address ->
+// column bits 7-0, bank 9-8, row 20-10 (byte address: 9-2, 11-10, 22-12): 1 KB
+// of a row, then the next bank.
 //
-// Read: rvalid with each word in rdata, in order, one per cycle, from 2 cycles
-// after the first 32-bit word comes in (about 13 cycles from start to the last
-// one). Write: wdata holds word 0 when start is given; the controller asks
-// for the other seven with wnext, one per cycle (the cache gives each one two
-// cycles after it is asked), then writes them (about 16 cycles).
+// The clients:
+//  - The cache (c): the interface of updp11_sqi and updp11_psram. Bursts of
+//    WORDS = 8 words of 16 bits (one 16-byte line, four 32-bit words: word w
+//    is the cache's words 2w, low half, and 2w + 1, high half), at an address
+//    aligned to the line. Write: wdata holds word 0 when start is given; the
+//    controller asks for the other seven with wnext, one per cycle (the cache
+//    gives each one two cycles after it is asked), then writes the line.
+//    Read: rvalid with each 16-bit word in rdata, in order, one per cycle,
+//    from the cycle after the first 32-bit word comes in. A request is kept
+//    from start until it can be served (the cache gives start two cycles
+//    after it saw busy low).
+//  - The video (v) and the blitter (b): runs of 1 to 1023 32-bit words at a
+//    word address, given with a pulse of *_req while *_busy is low. The video
+//    only reads; the blitter reads or writes (b_we). Read words come out in
+//    order in *_rdata with *_rvalid. Write words are taken from b_wdata and
+//    b_wmask (a 1 keeps that byte: the SDRAM's DQM) in the cycle b_wnext is
+//    high (combinational): the next one must be there in the next cycle.
+//    *_busy stays high until the last word is written or has come out.
+//
+// Who goes: the video, then the cache, then the blitter. A client keeps the
+// SDRAM until its run ends or, for the video and the blitter, until the end of
+// a group of 8 words (aligned) when another one is waiting; a cache line is
+// never cut. A refresh (AUTO REFRESH every REF_CYC cycles, at most 15.6 us)
+// goes in between: PRECHARGE ALL, then REFRESH.
 //
 // Start-up: INIT_CYC cycles of NOP (at least 200 us), PRECHARGE ALL, two AUTO
-// REFRESH, LOAD MODE REGISTER, then ready. An AUTO REFRESH every REF_CYC
-// cycles (at most 15.6 us). A request is kept from start (whatever is going
-// on) until it can begin, before a refresh that became due meanwhile: the
-// cache gives start two cycles after it saw busy low. The waits in cycles
-// hold up to 50 MHz (T_RFC: tRFC 60 ns; one cycle covers tRCD and tRP, 18 ns).
+// REFRESH, LOAD MODE REGISTER, then ready. The waits in cycles hold up to 55
+// MHz: one cycle covers tRCD and tRP (18 ns) and tWR (12 ns), T_RAS cycles
+// tRAS (42 ns), T_RFC cycles tRFC (60 ns), and a WRITE goes 3 cycles after a
+// READ at least (the data bus turns round).
 
 module updp11_sdram #(
-    parameter        AW       = 23,         // byte address bits (up to 23: 8 MB)
-    parameter        WORDS    = 8,          // words of 16 bits per burst (a 16-byte line)
+    parameter        AW       = 23,         // byte address bits of the cache's side (up to 23)
+    parameter        WORDS    = 8,          // words of 16 bits per cache burst (must be 8)
     parameter        INIT_CYC = 5100,       // power-up wait (200 us at 25.2 MHz: 5040)
     parameter        REF_CYC  = 380,        // cycles between refreshes (15.6 us at 25.2 MHz: 393)
-    parameter        RD_LAT   = 2,          // cycles from the READ command to the first word in
-    parameter        T_RFC    = 3,          // cycles after AUTO REFRESH
-    parameter [10:0] MODE     = 11'h022     // burst write, CAS latency 2, sequential, burst of 4
+    parameter        RD_LAT   = 2,          // cycles from the READ command to its word in
+    parameter        T_RFC    = 4,          // cycles from AUTO REFRESH to the next command
+    parameter        T_RAS    = 3,          // cycles from ACTIVE to PRECHARGE (1 to 3)
+    parameter        RW_GAP   = 3,          // cycles from a READ to a WRITE (1 to 3)
+    parameter [10:0] MODE     = 11'h020     // burst write, CAS latency 2, sequential, burst of 1
 ) (
     input  wire          clk,
     input  wire          rst,
     output wire          ready,             // initialisation done
-    output wire          busy,
 
+    // The cache
+    output wire          busy,
     input  wire          start,             // pulse: start a burst (with !busy and ready)
     input  wire          we,                // 1 write, 0 read
     input  wire [AW-1:0] addr,              // byte address (aligned to the line)
@@ -51,6 +71,26 @@ module updp11_sdram #(
     output reg           wnext,             // pulse: wdata taken, provide the next one
     output reg  [15:0]   rdata,
     output reg           rvalid,            // pulse: rdata valid
+
+    // The video: reads
+    input  wire          v_req,
+    input  wire [20:0]   v_addr,            // word address
+    input  wire [9:0]    v_len,             // words (1-1023)
+    output wire          v_busy,
+    output reg  [31:0]   v_rdata,
+    output reg           v_rvalid,
+
+    // The blitter: reads and writes
+    input  wire          b_req,
+    input  wire          b_we,
+    input  wire [20:0]   b_addr,
+    input  wire [9:0]    b_len,
+    output wire          b_busy,
+    input  wire [31:0]   b_wdata,
+    input  wire [3:0]    b_wmask,           // 1: keep that byte
+    output wire          b_wnext,           // (combinational) b_wdata taken this cycle
+    output reg  [31:0]   b_rdata,
+    output reg           b_rvalid,
 
     // The SDRAM (its clock: clk inverted, made by the board)
     output reg           sd_cke,
@@ -69,53 +109,119 @@ module updp11_sdram #(
     // Commands: {CS#, RAS#, CAS#, WE#}
     localparam [3:0] C_NOP = 4'b0111, C_ACT = 4'b0011, C_READ = 4'b0101, C_WRITE = 4'b0100,
                      C_PRE = 4'b0010, C_REF = 4'b0001, C_LMR = 4'b0000;
+    // Clients
+    localparam [1:0] P_NONE = 2'd0, P_C = 2'd1, P_V = 2'd2, P_B = 2'd3;
 
+    // ------------------------------------------------------------ The cache
     wire [23:0] a_x = {{(24 - AW){1'b0}}, addr};
-    reg  [7:0]  col;                        // the operation's
-    reg  [1:0]  bank;
-    reg  [10:0] rowa;
-    // The request, kept from start until it can begin: the cache gives start two
-    // cycles after it saw busy low, and meanwhile a refresh may have begun
-    reg         pend;
-    reg  [7:0]  p_col;
-    reg  [1:0]  p_bank;
-    reg  [10:0] p_row;
+    reg         pend;                       // a request waiting to be taken
+    reg  [20:0] p_wa;
     reg         p_we;
     reg  [15:0] p_w0;
-
+    reg         c_fill;                     // asking the cache for the words to write
+    reg  [3:0]  fc;
     reg  [15:0] wbuf [0:WORDS-1];
+    reg         c_on;                       // the line is ready to go to the SDRAM
+    reg         c_we;
+    reg  [20:0] c_wa;                       // its next word
+    reg  [2:0]  c_left;
     reg  [31:0] rbuf [0:3];
+    reg  [2:0]  c_in;                       // read words in
+    reg  [3:0]  ro;                         // 16-bit words out (rvalid)
 
-    // ---- The steps
-    localparam S_RST = 4'd0, S_WAIT = 4'd1, S_PALL = 4'd2, S_REF1 = 4'd3, S_REF2 = 4'd4,
-               S_LMR = 4'd5, S_IDLE = 4'd6, S_FILL = 4'd7, S_ACT = 4'd8, S_RW = 4'd9,
-               S_RD = 4'd10, S_WR = 4'd11, S_GAP = 4'd12, S_REF = 4'd13;
-    reg  [3:0]  st;
+    // ------------------------------------------------ The video and the blitter
+    reg         v_on, b_on, b_wr;
+    reg  [20:0] v_wa, b_wa;
+    reg  [9:0]  v_left, b_left;
+
+    // ------------------------------------------------------- Banks and timers
+    reg  [3:0]  open;
+    reg  [10:0] row [0:3];
+    reg  [1:0]  ras [0:3];                  // cycles since ACTIVE (saturates at 3)
+    reg  [1:0]  rdgap;                      // cycles since the last READ (saturates at 3)
+    reg  [RD_LAT-1:0] t_v;                  // the reads in flight: valid, client, word
+    reg  [1:0]  t_p [0:RD_LAT-1];
+    reg  [1:0]  t_i [0:RD_LAT-1];
+
+    // ----------------------------------------------------------------- Steps
+    localparam S_RST = 3'd0, S_WAIT = 3'd1, S_PALL = 3'd2, S_REF1 = 3'd3, S_REF2 = 3'd4,
+               S_LMR = 3'd5, S_RUN = 3'd6, S_REFW = 3'd7;
+    reg  [2:0]  st;
     reg  [15:0] cnt;                        // waits (the power-up one: 65535 cycles, 320 MHz)
     reg  [10:0] rc;                         // refresh countdown (up to 2047: 130 MHz)
     reg         ref_due;
-    reg         we_s;
-    reg  [4:0]  c;                          // words: fill, write, read in, read out
-    reg  [3:0]  ro;                         // words out (rvalid)
-    reg         rd_on;                      // a read's words are coming in
-    reg  [2:0]  ri;                         // 32-bit words in
-    reg  [2:0]  rwait;                      // cycles until the first word
     reg         rdy;
+    reg  [1:0]  cur;                        // the client being served
     assign ready = rdy;
-    assign busy  = (st != S_IDLE) | ref_due | pend | rd_on | (ro != 4'd0) | rvalid;
+
+    // Reads in flight per client
+    reg         fl_c, fl_v, fl_b;
+    integer     j;
+    always @* begin
+        fl_c = 1'b0; fl_v = 1'b0; fl_b = 1'b0;
+        for (j = 0; j < RD_LAT; j = j + 1)
+            if (t_v[j]) begin
+                if (t_p[j] == P_C) fl_c = 1'b1;
+                if (t_p[j] == P_V) fl_v = 1'b1;
+                if (t_p[j] == P_B) fl_b = 1'b1;
+            end
+    end
+    assign busy   = pend | c_fill | c_on | fl_c | (c_in != 3'd0) | (ro != 4'd0) | rvalid;
+    assign v_busy = v_on | fl_v;
+    assign b_busy = b_on | fl_b;
+
+    // ---- What the current client wants: its next word
+    reg  [20:0] t_wa;
+    reg         t_we;
+    reg         t_last;                     // its run ends with this word
+    reg         t_grp;                      // ... or a group of 8 does
+    always @* begin
+        case (cur)
+        P_C:     begin t_wa = c_wa; t_we = c_we; t_last = (c_left == 3'd1); t_grp = 1'b0; end
+        P_V:     begin t_wa = v_wa; t_we = 1'b0; t_last = (v_left == 10'd1); t_grp = (v_wa[2:0] == 3'd7); end
+        P_B:     begin t_wa = b_wa; t_we = b_wr; t_last = (b_left == 10'd1); t_grp = (b_wa[2:0] == 3'd7); end
+        default: begin t_wa = 21'd0; t_we = 1'b0; t_last = 1'b0; t_grp = 1'b0; end
+        endcase
+    end
+    wire [1:0]  tb  = t_wa[9:8];
+    wire [10:0] tr  = t_wa[20:10];
+    wire        hit = open[tb] && row[tb] == tr;
+    wire        run = (st == S_RUN) && (cur != P_NONE);
+    wire        do_col = run && hit && (!t_we || rdgap >= RW_GAP);
+    wire        do_act = run && !open[tb];
+    wire        do_pre = run && open[tb] && !hit && ras[tb] >= T_RAS;
+    assign b_wnext = do_col && cur == P_B && b_wr;
+
+    // Who goes next, once this word is done (the clients still on after it)
+    wire v_more = v_on && !(do_col && cur == P_V && t_last);
+    wire c_more = c_on && !(do_col && cur == P_C && t_last);
+    wire b_more = b_on && !(do_col && cur == P_B && t_last);
+    wire [1:0] pick = v_more ? P_V : c_more ? P_C : b_more ? P_B : P_NONE;
+
+    // All the open banks can be precharged (for a refresh)
+    wire pall_ok = (!open[0] || ras[0] >= T_RAS) && (!open[1] || ras[1] >= T_RAS) &&
+                   (!open[2] || ras[2] >= T_RAS) && (!open[3] || ras[3] >= T_RAS);
 
     task cmd(input [3:0] k);
         {sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n} <= k;
     endtask
 
+    integer k;
     always @(posedge clk) begin
-        wnext  <= 1'b0;
-        rvalid <= 1'b0;
+        wnext    <= 1'b0;
+        rvalid   <= 1'b0;
+        v_rvalid <= 1'b0;
+        b_rvalid <= 1'b0;
         cmd(C_NOP);
         sd_dq_oe <= 1'b0;
         sd_dqm   <= 4'b0000;
         if (cnt != 16'd0)
             cnt <= cnt - 16'd1;
+        for (k = 0; k < 4; k = k + 1)
+            if (ras[k] != 2'd3)
+                ras[k] <= ras[k] + 2'd1;
+        if (rdgap != 2'd3)
+            rdgap <= rdgap + 2'd1;
 
         // refresh timer
         if (rc != 11'd0)
@@ -125,27 +231,34 @@ module updp11_sdram #(
             rc      <= REF_CYC[10:0];
         end
 
-        // a request: kept until the steps can take it
+        // ---- The cache: the request, the words to write, the line read out
         if (start) begin
-            pend   <= 1'b1;
-            p_col  <= a_x[9:2];
-            p_bank <= a_x[11:10];
-            p_row  <= a_x[22:12];
-            p_we   <= we;
-            p_w0   <= wdata;
+            pend <= 1'b1;
+            p_wa <= {a_x[22:4], 2'b00};
+            p_we <= we;
+            p_w0 <= wdata;
         end
-
-        // the read's words in (RD_LAT after the READ), and out as 16-bit words
-        if (rd_on) begin
-            if (rwait != 3'd0)
-                rwait <= rwait - 3'd1;
-            else begin
-                rbuf[ri[1:0]] <= sd_dq_i;
-                ri <= ri + 3'd1;
-                if (ri == 3'd3)
-                    rd_on <= 1'b0;
-                if (ri == 3'd0)
-                    ro <= 4'd8;             // the words go out from the next cycle
+        if (pend && !c_fill && !c_on && !fl_c && c_in == 3'd0 && ro == 4'd0 && !rvalid) begin
+            pend <= 1'b0;
+            c_wa <= p_wa;
+            c_we <= p_we;
+            c_left <= 3'd4;
+            if (p_we) begin
+                wbuf[0] <= p_w0;
+                c_fill  <= 1'b1;
+                fc      <= 4'd0;
+            end else
+                c_on <= 1'b1;
+        end
+        if (c_fill) begin                   // the other words, two cycles after each wnext
+            fc <= fc + 4'd1;
+            if (fc < WORDS - 1)
+                wnext <= 1'b1;
+            if (fc >= 3 && fc <= WORDS + 1)
+                wbuf[fc - 2] <= wdata;
+            if (fc == WORDS + 1) begin
+                c_fill <= 1'b0;
+                c_on   <= 1'b1;
             end
         end
         if (ro != 4'd0) begin
@@ -154,14 +267,50 @@ module updp11_sdram #(
             ro     <= ro - 4'd1;
         end
 
+        // ---- The video and the blitter: their runs
+        if (v_req && !v_busy) begin
+            v_on <= 1'b1; v_wa <= v_addr; v_left <= v_len;
+        end
+        if (b_req && !b_busy) begin
+            b_on <= 1'b1; b_wa <= b_addr; b_left <= b_len; b_wr <= b_we;
+        end
+
+        // ---- The read words in, RD_LAT cycles after their READ
+        t_v <= {t_v[RD_LAT-2:0], 1'b0};
+        for (k = RD_LAT - 1; k > 0; k = k - 1) begin
+            t_p[k] <= t_p[k - 1];
+            t_i[k] <= t_i[k - 1];
+        end
+        if (t_v[RD_LAT-1])
+            case (t_p[RD_LAT-1])
+            P_C: begin
+                rbuf[t_i[RD_LAT-1]] <= sd_dq_i;
+                c_in <= (c_in == 3'd3) ? 3'd0 : c_in + 3'd1;
+                if (t_i[RD_LAT-1] == 2'd0)
+                    ro <= 4'd8;             // the words go out from the next cycle
+            end
+            P_V: begin v_rdata <= sd_dq_i; v_rvalid <= 1'b1; end
+            default: begin b_rdata <= sd_dq_i; b_rvalid <= 1'b1; end
+            endcase
+
         if (rst) begin
             st      <= S_RST;
             rdy     <= 1'b0;
             sd_cke  <= 1'b0;
             ref_due <= 1'b0;
             pend    <= 1'b0;
-            rd_on   <= 1'b0;
+            c_fill  <= 1'b0;
+            c_on    <= 1'b0;
+            c_in    <= 3'd0;
             ro      <= 4'd0;
+            v_on    <= 1'b0;
+            b_on    <= 1'b0;
+            t_v     <= {RD_LAT{1'b0}};
+            open    <= 4'b0000;
+            cur     <= P_NONE;
+            rdgap   <= 2'd3;
+            for (k = 0; k < 4; k = k + 1)
+                ras[k] <= 2'd3;
             rc      <= REF_CYC[10:0];
             cnt     <= INIT_CYC[15:0];
         end else case (st)
@@ -177,12 +326,12 @@ module updp11_sdram #(
         end
         S_PALL: if (cnt == 16'd0) begin
             cmd(C_REF);
-            cnt <= T_RFC;
+            cnt <= T_RFC - 1;
             st  <= S_REF1;
         end
         S_REF1: if (cnt == 16'd0) begin
             cmd(C_REF);
-            cnt <= T_RFC;
+            cnt <= T_RFC - 1;
             st  <= S_REF2;
         end
         S_REF2: if (cnt == 16'd0) begin
@@ -195,76 +344,80 @@ module updp11_sdram #(
         S_LMR: if (cnt == 16'd0) begin
             rdy <= 1'b1;
             rc  <= REF_CYC[10:0];
-            st  <= S_IDLE;
+            st  <= S_RUN;
         end
+        S_REFW: if (cnt == 16'd0)
+            st <= S_RUN;
 
-        // A waiting request first (a refresh that became due meanwhile waits one
-        // burst, at most about 20 cycles; busy keeps the next request away)
-        S_IDLE: if (pend && !rd_on && ro == 4'd0 && !rvalid) begin
-            pend <= 1'b0;
-            col  <= p_col;
-            bank <= p_bank;
-            rowa <= p_row;
-            we_s <= p_we;
-            c    <= 5'd0;
-            if (p_we) begin
-                wbuf[0] <= p_w0;
-                st      <= S_FILL;
+        S_RUN: if (cur == P_NONE) begin
+            // Between runs and groups: a refresh first, then the next client
+            if (ref_due) begin
+                if (open != 4'b0000) begin
+                    if (pall_ok) begin
+                        cmd(C_PRE);
+                        sd_addr <= 11'h400;
+                        open    <= 4'b0000;
+                    end
+                end else begin
+                    cmd(C_REF);
+                    ref_due <= 1'b0;
+                    cnt     <= T_RFC - 2;
+                    st      <= S_REFW;
+                end
             end else
-                st <= S_ACT;
-        end else if (ref_due) begin
-            cmd(C_REF);
-            ref_due <= 1'b0;
-            cnt     <= T_RFC;
-            st      <= S_REF;
-        end
-        S_REF: if (cnt == 16'd0)
-            st <= S_IDLE;
-        S_FILL: begin                       // the other words, two cycles after each wnext
-            c <= c + 5'd1;
-            if (c < WORDS - 1)
-                wnext <= 1'b1;
-            if (c >= 3 && c <= WORDS + 1)
-                wbuf[c - 2] <= wdata;
-            if (c == WORDS + 1)
-                st <= S_ACT;
-        end
-        S_ACT: begin                        // open the row (tRCD: one cycle, below 50 MHz)
-            cmd(C_ACT);
-            sd_ba   <= bank;
-            sd_addr <= rowa;
-            st      <= S_RW;
-        end
-        S_RW: begin                         // READ or WRITE, auto precharge, from column 0 of the line
-            sd_ba   <= bank;
-            sd_addr <= {3'b100, col};    // A10: auto precharge
-            if (we_s) begin
+                cur <= pick;
+        end else if (do_col) begin
+            // READ or WRITE, no auto precharge
+            sd_ba   <= tb;
+            sd_addr <= {3'b000, t_wa[7:0]};
+            if (t_we) begin
                 cmd(C_WRITE);
-                sd_dq_o  <= {wbuf[1], wbuf[0]};
                 sd_dq_oe <= 1'b1;
-                c        <= 5'd1;
-                st       <= S_WR;
+                if (cur == P_C) begin
+                    sd_dq_o <= {wbuf[{t_wa[1:0], 1'b1}], wbuf[{t_wa[1:0], 1'b0}]};
+                    sd_dqm  <= 4'b0000;
+                end else begin
+                    sd_dq_o <= b_wdata;
+                    sd_dqm  <= b_wmask;
+                end
             end else begin
                 cmd(C_READ);
-                rd_on <= 1'b1;
-                rwait <= RD_LAT - 1;
-                ri    <= 3'd0;
-                st    <= S_RD;
+                rdgap  <= 2'd1;
+                t_v[0] <= 1'b1;
+                t_p[0] <= cur;
+                t_i[0] <= t_wa[1:0];
             end
-        end
-        S_WR: begin                         // the other three words of the burst
-            sd_dq_o  <= {wbuf[2 * c + 1], wbuf[2 * c]};
-            sd_dq_oe <= 1'b1;
-            c        <= c + 5'd1;
-            if (c == 5'd3) begin
-                cnt <= 16'd2;               // tWR + tRP before the bank opens again
-                st  <= S_GAP;
+            case (cur)
+            P_C: begin
+                c_wa <= c_wa + 21'd1; c_left <= c_left - 3'd1;
+                if (t_last) c_on <= 1'b0;
             end
+            P_V: begin
+                v_wa <= v_wa + 21'd1; v_left <= v_left - 10'd1;
+                if (t_last) v_on <= 1'b0;
+            end
+            default: begin
+                b_wa <= b_wa + 21'd1; b_left <= b_left - 10'd1;
+                if (t_last) b_on <= 1'b0;
+            end
+            endcase
+            // the next client: at the end of a run, or of a group when a refresh or
+            // another client is waiting
+            if (t_last || (t_grp && (ref_due || pick != cur)))
+                cur <= ref_due ? P_NONE : pick;
+        end else if (do_act) begin
+            cmd(C_ACT);
+            sd_ba    <= tb;
+            sd_addr  <= tr;
+            open[tb] <= 1'b1;
+            row[tb]  <= tr;
+            ras[tb]  <= 2'd1;
+        end else if (do_pre) begin
+            cmd(C_PRE);
+            sd_ba    <= tb;
+            sd_addr  <= 11'h000;
+            open[tb] <= 1'b0;
         end
-        S_RD: if (!rd_on)                   // (the words go out meanwhile)
-            st <= S_IDLE;
-        S_GAP: if (cnt == 16'd0)
-            st <= S_IDLE;
         default: st <= S_RST;
         endcase
     end

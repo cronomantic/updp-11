@@ -90,15 +90,28 @@ la SDRAM es ese reloj invertido (un ODDR en la placa), así que toma las órdene
 direcciones y los datos que se escriben medio ciclo después de que salgan, y sus datos leídos
 se toman en el siguiente flanco de subida. A 50,4 MHz medio ciclo son 9,9 ns: la SDRAM saca
 sus datos 5,4 ns después de su flanco (latencia CAS 2), y quedan unos 4,5 ns, sin
-calibración. Una línea de caché son 4 palabras de 32 bits: ACTIVE, después READ o WRITE con
-precarga automática y una ráfaga de 4 (latencia CAS 2). Leer una línea cuesta unos 15 ciclos
-y escribirla unos 20, 0,3 y 0,4 µs (la PSRAM de la Tang Nano 9K: 23 y 22 ciclos de 25,2 MHz,
-0,9 µs; la SRAM serie, unos 84). Al
-arrancar espera 200 µs, precarga, hace dos refrescos y carga el registro de modo; después, un
-AUTO REFRESH cada 15 µs.
+calibración.
 
-Una petición se guarda desde que llega hasta que puede empezar: la caché pide dos ciclos
-después de ver libre el controlador, y entretanto puede haber empezado un refresco (la
+**Una palabra por ciclo.** Ráfagas de 1 (latencia CAS 2): una orden READ o WRITE cada ciclo
+mientras las filas están abiertas, así que una tanda de palabras va a 4 bytes por ciclo, 200
+MB/s a 50,4 MHz. Las filas se quedan abiertas hasta que otra fila del mismo banco o un
+refresco necesitan el banco (PRECHARGE y ACTIVE: dos ciclos). Dirección de byte → columna bits
+9–2, banco 11–10, fila 22–12: 1 KB de una fila y luego el banco siguiente. Una línea de caché
+son 4 palabras de 32 bits: leerla cuesta unos 15 ciclos y escribirla unos 19, contando las
+palabras que da la caché (0,3 y 0,4 µs; la PSRAM de la Tang Nano 9K: 23 y 22 ciclos de 25,2
+MHz, 0,9 µs; la SRAM serie, unos 84). Al arrancar espera 200 µs, precarga, hace dos refrescos
+y carga el registro de modo; después, un AUTO REFRESH cada 15 µs, entre tandas.
+
+**Tres clientes**, para los gráficos 2D que vienen: la caché, el vídeo (tandas de palabras
+que leer: las líneas de la pantalla) y el blitter (tandas que leer o escribir, con máscaras de
+byte: DQM, para los píxeles transparentes). Primero el vídeo, después la caché y después el
+blitter; un cliente se queda la SDRAM hasta que acaba su tanda o, el vídeo y el blitter, hasta
+el final de un grupo de 8 palabras si otro espera, y una línea de caché nunca se corta. Medido
+contra el modelo: 1000 palabras escritas en 1016 ciclos y leídas en 1023; con el vídeo leyendo
+una tanda de 320 palabras a la vez, las 1000 tardan 1338 ciclos (las 320 del vídeo en medio).
+
+Una petición de la caché se guarda desde que llega hasta que puede empezar: la caché pide dos
+ciclos después de ver libre el controlador, y entretanto puede haber empezado un refresco (la
 primera versión perdía esa petición, y lo destapó el recorrido de los 8 MB de
 `mapping_sdram`).
 
@@ -108,6 +121,13 @@ byte, los datos leídos válidos 5,4 ns después del flanco de reloj (X antes), 
 "FAIL" de lo que un controlador no debe hacer: una orden antes de la espera de arranque, READ
 o WRITE sin fila abierta, ACTIVE a un banco abierto, tRCD, tRP, tRC, tRAS, tRFC, tWR,
 demasiado tiempo sin refresco, preparación y mantenimiento de 1,5 y 0,8 ns, conflicto en DQ.
+`sdram_mp` tiene los tres clientes a la vez sobre un espejo de la memoria: líneas de caché por
+los primeros 6 MB, tandas del vídeo y del blitter (escrituras con máscaras al azar sobre un
+tramo escrito antes, y lecturas), con cada palabra leída comprobada, más palabras sueltas a
+otras filas de un banco (tRAS, tRP) y lecturas seguidas de escrituras (el bus de datos dando
+la vuelta). Detecta cada uno de estos fallos metidos a propósito: un WRITE un ciclo antes de
+tiempo tras un READ, un PRECHARGE antes de tRAS, una orden antes de tRFC, las máscaras
+ignoradas, los datos de escritura del blitter tomados en sus lecturas.
 
 ## 4. El sonido: HDMI y el altavoz
 

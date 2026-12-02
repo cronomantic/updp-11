@@ -348,6 +348,9 @@ TESTS = {
     "sdram": ("tb_updp11_sdram", SDRAM, None, []),
     "sdram_50": ("tb_updp11_sdram", SDRAM, None, ["-Ptb_updp11_sdram.FC=50.4"]),
     "sdram_ref": ("tb_updp11_sdram", SDRAM, None, ["-Ptb_updp11_sdram.REF=23"]),
+    # The three clients at once (cache, video, blitter), every read checked
+    "sdram_mp": ("tb_updp11_sdram_mp", ["rtl/periph/updp11_sdram.v", "sim/tb/sdram_gw2ar.v",
+                                        "sim/tb/tb_updp11_sdram_mp.v"], None, []),
     # I2S output to the MAX98357A, against a modelled receiver
     "i2s": ("tb_updp11_i2s", ["rtl/periph/updp11_i2s_out.v", "sim/tb/tb_updp11_i2s.v"], None, []),
     "psram": ("tb_updp11_psram", PSRAM, None, []),

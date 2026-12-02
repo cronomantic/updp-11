@@ -89,6 +89,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `firmware` | El firmware de la Xyloni ([docs/es/firmware.md](docs/es/firmware.md)) arrancado desde la flash: un teclado PS/2 modelado teclea órdenes de BASIC y se compara la pantalla (letras del español, edición, líneas de dos filas, colores) |
 | `firmware_tang9k` | Lo mismo en el SoC de la Tang Nano 9K: la RAM en los modelos de la PSRAM (los dos dados), el firmware en 0 en la flash |
 | `sdram`, `sdram_50`, `sdram_ref` | Controlador de la SDRAM SDR (la de la GW2AR-18) con el reloj del sistema, contra un modelo que comprueba las órdenes y los tiempos: escrituras y lecturas de líneas por los 8 MB, a 25,2 y 50,4 MHz, y con peticiones que coinciden con refrescos ([docs/es/tang20k.md](docs/es/tang20k.md) §3) |
+| `sdram_mp` | El controlador de la SDRAM con sus tres clientes a la vez (la caché, el vídeo, el blitter con máscaras de byte), cada palabra leída comprobada contra un espejo |
 | `i2s` | La salida I2S al amplificador MAX98357A, contra un receptor modelado ([docs/es/tang20k.md](docs/es/tang20k.md) §4) |
 | `mapping_sdram` | El mapeo de 23 bits sobre el modelo de la SDRAM: los 8184 KB |
 | `firmware_tang20k` | El firmware en el SoC de la Tang Nano 20K: la RAM en el modelo de la SDRAM, el firmware en 0x200000 en la flash |

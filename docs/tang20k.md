@@ -88,22 +88,41 @@ interface towards the cache as the other two and **runs on the system clock**: t
 clock is that clock inverted (an ODDR in the board), so it takes the commands, the addresses
 and the write data half a cycle after they leave, and its read data are taken at the next
 rising edge. At 50.4 MHz half a cycle is 9.9 ns: the SDRAM has its data out 5.4 ns after its
-edge (CAS latency 2), which leaves some 4.5 ns, with no calibration. A cache line is 4
-words of 32 bits: ACTIVE, then READ or WRITE with auto precharge and a burst of 4 (CAS
-latency 2). A line read takes about 15 cycles and a write about 20, 0.3 and 0.4 µs (the PSRAM
-of the Tang Nano 9K: 23 and 22 cycles of 25.2 MHz, 0.9 µs; the serial SRAM, about 84). At start-up it waits 200 µs, precharges, does
-two refreshes and loads the mode register; then one AUTO REFRESH every 15 µs.
+edge (CAS latency 2), which leaves some 4.5 ns, with no calibration.
 
-A request is kept from the moment it comes until it can begin: the cache asks two cycles after
-it saw the controller free, and a refresh may have started in between (the first version
-lost that request, which the 8 MB walk of `mapping_sdram` showed).
+**One word a cycle.** Bursts of 1 (CAS latency 2): a READ or a WRITE command every cycle while
+the rows are open, so a run of words goes at 4 bytes a cycle, 200 MB/s at 50.4 MHz. Rows stay
+open until another row of the same bank or a refresh needs the bank (PRECHARGE and ACTIVE:
+two cycles). Byte address → column bits 9–2, bank 11–10, row 22–12: 1 KB of a row, then the
+next bank. A cache line is 4 words of 32 bits: reading it takes about 15 cycles and writing it
+about 19, counting the words the cache gives (0.3 and 0.4 µs; the PSRAM of the Tang Nano 9K:
+23 and 22 cycles of 25.2 MHz, 0.9 µs; the serial SRAM, about 84). At start-up it waits 200
+µs, precharges, does two refreshes and loads the mode register; then one AUTO REFRESH every 15
+µs, between runs.
+
+**Three clients**, for the 2D graphics to come: the cache, the video (runs of words to read:
+the lines of the screen) and the blitter (runs to read or to write, with byte masks: DQM,
+for the transparent pixels). The video goes first, then the cache, then the blitter; a client
+keeps the SDRAM until its run ends or, for the video and the blitter, until the end of a group
+of 8 words when another one is waiting, and a cache line is never cut. Measured against the
+model: 1000 words written in 1016 cycles and read in 1023; with the video reading a 320-word
+run meanwhile, the 1000 words take 1338 cycles (the 320 of the video in between).
+A cache request is kept from the moment it comes until it can begin: the cache asks two
+cycles after it saw the controller free, and a refresh may have started in between (the
+first version lost that request, which the 8 MB walk of `mapping_sdram` showed).
 
 Checked against a model of the SDRAM ([sim/tb/sdram_gw2ar.v](../sim/tb/sdram_gw2ar.v)): the
 commands, the banks and their rows, auto precharge, bursts and byte masks, read data valid
 5.4 ns after the clock edge (X before), and it reports with "FAIL" what a controller must not
 do: a command before the power-up wait, READ or WRITE without an open row, ACTIVE to an open
 bank, tRCD, tRP, tRC, tRAS, tRFC, tWR, too long without a refresh, set-up and hold of 1.5 and
-0.8 ns, contention on DQ.
+0.8 ns, contention on DQ. `sdram_mp` has the three clients at once over a mirror of the
+memory: cache lines over the first 6 MB, video runs and blitter runs (writes with random
+masks over a stretch written before, reads), every word read checked, plus single words to
+other rows of one bank (tRAS, tRP) and reads followed by writes (the data bus turning round).
+It catches each of these faults put in on purpose: a WRITE a cycle early after a READ, a
+PRECHARGE before tRAS, a command before tRFC, the masks ignored, the blitter's write data
+taken on its reads.
 
 ## 4. Sound: HDMI and the speaker
 
