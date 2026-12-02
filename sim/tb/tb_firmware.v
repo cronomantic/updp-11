@@ -10,14 +10,22 @@
 //
 // With TANG9K defined, the Tang Nano 9K SoC instead (socs/tang9k.toml): the RAM
 // in the PSRAM (updp11_psram_phy and the W955D8MBYA model, with its real
-// start-up wait), the firmware at 0 in the flash, 25.2 MHz.
+// start-up wait), the firmware at 0 in the flash, 25.2 MHz. With TANG20K, the
+// Tang Nano 20K SoC (socs/tang20k.toml): the RAM in the model of the GW2AR-18's
+// SDRAM (its real start-up wait too), the firmware at 0x200000 in an 8 MB flash.
 `timescale 1ns/1ps
 
 module tb_firmware;
-`ifdef TANG9K
+`ifdef TANG20K
+    parameter CLK_HZ  = 25200000;
+    localparam FW = 24'h200000;
+    localparam FL_SIZE = 8 * 1024 * 1024;
+`elsif TANG9K
     parameter CLK_HZ  = 25200000;
     localparam FW = 24'h000000;
+    localparam FL_SIZE = 4 * 1024 * 1024;
 `else
+    localparam FL_SIZE = 4 * 1024 * 1024;
     parameter CLK_HZ  = 25000000;       // the real one: the keyboard uses it for its timeout
     localparam FW = 24'h200000;
 `endif
@@ -37,7 +45,36 @@ module tb_firmware;
     wire [4:0] g_o, g_oe;
     reg        kclk = 1, kdat = 1;
 
-`ifdef TANG9K
+`ifdef TANG20K
+    wire        sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_oe;
+    wire [3:0]  sd_dqm;
+    wire [10:0] sd_a;
+    wire [1:0]  sd_ba;
+    wire [31:0] sd_o, sd_dq;
+    assign sd_dq = sd_oe ? sd_o : 32'hzzzzzzzz;
+
+    updp11_soc_tang20k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
+                         .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
+        .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
+        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
+        .sdram_cke(sd_cke), .sdram_cs_n(sd_cs_n), .sdram_ras_n(sd_ras_n), .sdram_cas_n(sd_cas_n),
+        .sdram_we_n(sd_we_n), .sdram_dqm(sd_dqm), .sdram_addr(sd_a), .sdram_ba(sd_ba),
+        .sdram_dq_o(sd_o), .sdram_dq_oe(sd_oe), .sdram_dq_i(sd_dq),
+        .gpio0_i(5'b00000), .gpio0_o(g_o), .gpio0_oe(g_oe),
+        .tim0_out(),
+        .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
+        .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
+        .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
+        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(), .sound_wave(), .sound_vol()
+    );
+
+    // The SDRAM of the GW2AR-18 (8 MB), its clock clk inverted, as on the board
+    wire #1 sclk = ~clk;
+    sdram_gw2ar sdram (
+        .clk(sclk), .cke(sd_cke), .cs_n(sd_cs_n), .ras_n(sd_ras_n), .cas_n(sd_cas_n),
+        .we_n(sd_we_n), .dqm(sd_dqm), .addr(sd_a), .ba(sd_ba), .dq(sd_dq)
+    );
+`elsif TANG9K
     reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later
     initial #3.3 forever #7.937 clkp = ~clkp;
     always @(clkp) clkp90 <= #3.968 clkp;
@@ -106,7 +143,7 @@ module tb_firmware;
     sram_23aa02m sram (.cs_n(cs_d), .sck(sck_d), .sio(sio));
 `endif
 
-    spi_flash_model #(.SIZE(4 * 1024 * 1024), .DPD(1)) fl (
+    spi_flash_model #(.SIZE(FL_SIZE), .DPD(1)) fl (
         .cs_n(s_cs_n[1]), .sck(s_sck), .mosi(s_mosi), .miso(fl_miso));
 
     // Firmware image in the flash
@@ -172,7 +209,10 @@ module tb_firmware;
         $fclose(fo);
         $display("keys: %0d bytes; halted=%0d PC=%o", n, halted, soc.cpu.core.w_pc);
         if (fl.errors != 0) $display("FAIL: %0d errors in the flash model", fl.errors);
-`ifdef TANG9K
+`ifdef TANG20K
+        if (sdram.errors != 0)
+            $display("FAIL: %0d errors in the SDRAM model", sdram.errors);
+`elsif TANG9K
         if (die[0].psram.errors + die[1].psram.errors != 0)
             $display("FAIL: %0d errors in the PSRAM models", die[0].psram.errors + die[1].psram.errors);
 `endif

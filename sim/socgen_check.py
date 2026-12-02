@@ -81,13 +81,17 @@ MAP_PROG = os.path.join(ROOT, "sim", "tests_soc", "mapping.s")
 # with 23 and the two dies (test "mapping23"): sim/socs/mapping23.toml
 MAP22_SOC = os.path.join(ROOT, "sim", "socs", "mapping22.toml")
 MAP23_SOC = os.path.join(ROOT, "sim", "socs", "mapping23.toml")
+# and with 23 and the SDRAM (test "mapping_sdram"): sim/socs/mapping_sdram.toml
+MAPSD_SOC = os.path.join(ROOT, "sim", "socs", "mapping_sdram.toml")
 
 
 def map_soc(bits):
-    return {22: MAP22_SOC, 23: MAP23_SOC}.get(bits, MAP_SOC)
+    return {22: MAP22_SOC, 23: MAP23_SOC, "sdram": MAPSD_SOC}.get(bits, MAP_SOC)
 
 
 def map_sources(bits=18):
+    if bits == "sdram":
+        return socgen.Soc(MAPSD_SOC).rtl_files() + ["sim/tb/sdram_gw2ar.v", "sim/tb/tb_soc_mapping.v"]
     if bits >= 22:
         return socgen.Soc(map_soc(bits)).rtl_files() + ["rtl/periph/updp11_psram_phy.v",
                                                         "sim/tb/hyperram_w955.v",

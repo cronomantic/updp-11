@@ -1,0 +1,26 @@
+# mapping_sdram.toml - Test SoC with the SDRAM and 23-bit mapping registers (test "mapping_sdram")
+
+[soc]
+module      = "updp11_soc_mapping_sdram"
+description = "Test SoC with the SDRAM and 23-bit mapping registers"
+clock_hz    = 25200000
+
+[memory]
+sram      = true
+sram_type = "sdram"
+mapping   = true
+phys_bits = 23
+
+[rom]
+file    = "mapping"
+
+[emulator]
+rom = "sim/tests_soc/mapping.s"
+
+[output]
+verilog = "sim/build/socgen/mapping_sdram/updp11_soc_mapping_sdram.v"
+c       = "sim/build/socgen/mapping_sdram/updp11_soc.h"
+gnu     = "sim/build/socgen/mapping_sdram/updp11_soc.inc"
+asm11   = "sim/build/socgen/mapping_sdram/updp11_soc.mac"
+doc     = "sim/build/socgen/mapping_sdram/updp11_soc_mapping_sdram.md"
+emu     = "sim/build/socgen/mapping_sdram/mapping_sdram.emu"

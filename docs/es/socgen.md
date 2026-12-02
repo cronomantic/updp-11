@@ -55,7 +55,7 @@ reset_pc = 0o174000             # dentro de la ROM
 
 [memory]
 sram       = true               # HAS_SRAM: RAM en la SRAM serie con caché
-sram_type  = "sqi"              # "sqi": una 23AA02M (updp11_sqi); "psram": una PSRAM HyperBus (updp11_psram)
+sram_type  = "sqi"              # "sqi": una 23AA02M (updp11_sqi); "psram": una PSRAM HyperBus (updp11_psram); "sdram": una SDRAM SDR de 32 bits (updp11_sdram)
 ram_kb     = 8                  # RAM de bloques (sin SRAM)
 cache_kb   = 8                  # caché de la SRAM: 1 a 32 KB
 sram_top   = 0o160000           # fin de la RAM con SRAM (el resto, E/S y ROM)
@@ -143,6 +143,15 @@ cada uno con su `updp11_psram_phy`: `psram_ck_en`, `psram_cs_n`, `psram_dq_oe`,
 bit por dado, `psram_q_r` y `psram_q_f` un byte (el dado 0 en los bits bajos) y `psram_cal`
 64 bits; los demás van a los dos. El parámetro `PSRAM_INIT` (10000
 ciclos de `psram_clk`, 159 µs a 63 MHz) sustituye a `SQI_HALF` y `SQI_INIT`.
+
+**Con `sram_type = "sdram"`** la RAM externa es una SDRAM SDR de 32 bits (la que lleva
+dentro la GW2AR-18 de la Tang Nano 20K, [tang20k.md](tang20k.md)): el controlador
+`updp11_sdram`, con la misma interfaz hacia la caché, con el reloj del sistema. Sus puertos:
+`sdram_cke`, `sdram_cs_n`, `sdram_ras_n`, `sdram_cas_n`, `sdram_we_n`, `sdram_dqm[3:0]`,
+`sdram_addr[10:0]`, `sdram_ba[1:0]`, `sdram_dq_o[31:0]`, `sdram_dq_oe` y `sdram_dq_i[31:0]`;
+la placa da a la SDRAM `clk` invertido como reloj y pone los búferes de DQ. Los parámetros
+`SDRAM_INIT` (la espera de arranque, 204 µs) y `SDRAM_REF` (ciclos entre refrescos, 15,2 µs)
+salen de `CLK_HZ`; un banco de pruebas que cambia `CLK_HZ` (como para la UART) los fija.
 
 **La sección `[flash]`** da los símbolos `FLASH_FW` y `FLASH_SLOTS` (los bits 23–16 de la
 dirección: unidades de 64 KB) y `FLASH_NSLOTS`, que usan la ROM

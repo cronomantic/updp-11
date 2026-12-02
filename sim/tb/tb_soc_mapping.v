@@ -6,6 +6,7 @@
 // With PSRAM22 defined, sim/socs/mapping22.toml instead: 22-bit mapping, the RAM
 // in the W955D8MBYA model (4 MB, through updp11_psram_phy). With PSRAM23 (and
 // PSRAM22), sim/socs/mapping23.toml: 23-bit mapping (MAPX), two dies, two models.
+// With SDRAM23, sim/socs/mapping_sdram.toml: 23 bits and the GW2AR-18's SDRAM model.
 `timescale 1ns/1ps
 
 module tb_soc_mapping;
@@ -15,7 +16,9 @@ module tb_soc_mapping;
     localparam DIV = CLK_HZ / BAUD;
 
     reg clk = 0, rst = 1;
-`ifdef PSRAM22
+`ifdef SDRAM23
+    always #19.841 clk = ~clk;          // 25.2 MHz
+`elsif PSRAM22
     always #19.841 clk = ~clk;          // 25.2 MHz
 `else
     always #16 clk = ~clk;              // 31.25 MHz: SRAM SCK at 15.6 MHz
@@ -25,7 +28,47 @@ module tb_soc_mapping;
     wire       cs_n, sck;
     wire [3:0] sio_o, sio_oe, sio;
 
-`ifdef PSRAM22
+`ifdef SDRAM23
+    wire        sd_cke, sd_cs_n, sd_ras_n, sd_cas_n, sd_we_n, sd_oe;
+    wire [3:0]  sd_dqm;
+    wire [10:0] sd_a;
+    wire [1:0]  sd_ba;
+    wire [31:0] sd_o, sd_dq;
+    assign sd_dq = sd_oe ? sd_o : 32'hzzzzzzzz;
+
+    // (CLK_HZ is the UART's: the SDRAM's waits in cycles of 25.2 MHz)
+    updp11_soc_mapping_sdram #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SDRAM_INIT(5200), .SDRAM_REF(380),
+                               .ROM_LO("mapping_lo.hex"), .ROM_HI("mapping_hi.hex")) soc (
+        .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
+        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
+        .sdram_cke(sd_cke), .sdram_cs_n(sd_cs_n), .sdram_ras_n(sd_ras_n), .sdram_cas_n(sd_cas_n),
+        .sdram_we_n(sd_we_n), .sdram_dqm(sd_dqm), .sdram_addr(sd_a), .sdram_ba(sd_ba),
+        .sdram_dq_o(sd_o), .sdram_dq_oe(sd_oe), .sdram_dq_i(sd_dq)
+    );
+    wire #1 sclk = ~clk;
+    sdram_gw2ar sdram (
+        .clk(sclk), .cke(sd_cke), .cs_n(sd_cs_n), .ras_n(sd_ras_n), .cas_n(sd_cas_n),
+        .we_n(sd_we_n), .dqm(sd_dqm), .addr(sd_a), .ba(sd_ba), .dq(sd_dq)
+    );
+    wire [31:0] merr = sdram.errors;
+`ifdef SDBG
+    // (debugging: the line operations on frame SDBG's first and last lines)
+    always @(posedge clk)
+        if (soc.g_sram.q_start && (soc.g_sram.q_addr == `SDBG * 8192 || soc.g_sram.q_addr == `SDBG * 8192 + 8176))
+            $display("%0t q %s %o", $time, soc.g_sram.q_we ? "W" : "R", soc.g_sram.q_addr);
+    always @(posedge clk)
+        if (soc.g_sram.sdram.rvalid && (soc.g_sram.sdram.rowa == (`SDBG * 8192) >> 12 ||
+                                        soc.g_sram.sdram.rowa == (`SDBG * 8192 + 8176) >> 12))
+            $display("%0t   rdata %h", $time, soc.g_sram.sdram.rdata);
+    initial #1 $display("model word at start: %h", sdram.mem[(`SDBG * 8192) >> 2 & 255 | ((`SDBG * 8192) >> 12) << 8]);
+    always @(posedge sclk)
+        if (!sd_cs_n && sd_cke && sd_a[10:0] !== 11'hx &&
+            ((({sd_ras_n, sd_cas_n, sd_we_n} == 3'b011) && sd_a == ((`SDBG * 8192) >> 12) && sd_ba == 0) ||
+             ({sd_ras_n, sd_cas_n, sd_we_n} == 3'b100 && soc.g_sram.sdram.rowa == ((`SDBG * 8192) >> 12) && sd_ba == 0)))
+            $display("%0t   sdram cmd %b a=%h ba=%0d dq=%h oe=%b mem=%h", $time, {sd_ras_n, sd_cas_n, sd_we_n}, sd_a, sd_ba, sd_dq, sd_oe,
+                     sdram.mem[(((`SDBG * 8192) >> 12) << 8)]);
+`endif
+`elsif PSRAM22
     reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later
     initial #3.3 forever #7.937 clkp = ~clkp;
     always @(clkp) clkp90 <= #3.968 clkp;
@@ -159,6 +202,9 @@ module tb_soc_mapping;
         $fclose(fo);
         $display("SOC: %0d cycles, halted=%0d, R0=%0d, %0d SRAM accesses above 56 KB",
                  cyc, halted, soc.cpu.core.rf.regs[0], n_hi);
+        if (soc.cpu.core.rf.regs[0] != 0)   // (a failure: where)
+            $display("     R1=%o R2=%o R3=%o", soc.cpu.core.rf.regs[1], soc.cpu.core.rf.regs[2],
+                     soc.cpu.core.rf.regs[3]);
         if (!halted)    $display("FAIL: does not reach HALT");
         if (n_hi < 20)  $display("FAIL: the SRAM above 56 KB is barely used");
         if (merr != 0)  $display("FAIL: %0d errors in the SRAM model", merr);

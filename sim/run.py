@@ -195,6 +195,16 @@ def post_firmware():
     return firmware_check.check(BUILD)
 
 
+def prep_firmware_tang20k():
+    import firmware_check
+    return firmware_check.gen(BUILD, "tang20k")
+
+
+def post_firmware_tang20k():
+    import firmware_check
+    return firmware_check.check(BUILD, "tang20k")
+
+
 def prep_firmware_tang9k():
     import firmware_check
     return firmware_check.gen(BUILD, "tang9k")
@@ -218,6 +228,11 @@ def prep_mapping22():
 def prep_mapping23():
     import socgen_check
     return socgen_check.map_gen(BUILD, 23)
+
+
+def prep_mapping_sdram():
+    import socgen_check
+    return socgen_check.map_gen(BUILD, "sdram")
 
 
 def post_mapping():
@@ -300,6 +315,7 @@ FETCH_TOP = "tb_updp11_fetch"
 DEC = ["rtl/soc/updp11_wb_dec.v", "sim/tb/tb_updp11_wb_dec.v"]
 DEC_TOP = "tb_updp11_wb_dec"
 SQI = ["rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v", "sim/tb/tb_updp11_sqi.v"]
+SDRAM = ["rtl/periph/updp11_sdram.v", "sim/tb/sdram_gw2ar.v", "sim/tb/tb_updp11_sdram.v"]
 PSRAM = ["rtl/periph/updp11_psram.v", "rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v",
          "sim/tb/tb_updp11_psram.v"]
 CACHE = ["rtl/soc/updp11_cache.v", "rtl/periph/updp11_sqi.v", "sim/tb/sram_23aa02m.v",
@@ -328,6 +344,12 @@ TESTS = {
                  prep_core_dbg, []),
     "sqi_h1": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=1"]),
     "sqi_h2": ("tb_updp11_sqi", SQI, None, ["-Ptb_updp11_sqi.HALF=2"]),
+    # SDR SDRAM controller (the GW2AR-18's) on the system's clock, against its model
+    "sdram": ("tb_updp11_sdram", SDRAM, None, []),
+    "sdram_50": ("tb_updp11_sdram", SDRAM, None, ["-Ptb_updp11_sdram.FC=50.4"]),
+    "sdram_ref": ("tb_updp11_sdram", SDRAM, None, ["-Ptb_updp11_sdram.REF=23"]),
+    # I2S output to the MAX98357A, against a modelled receiver
+    "i2s": ("tb_updp11_i2s", ["rtl/periph/updp11_i2s_out.v", "sim/tb/tb_updp11_i2s.v"], None, []),
     "psram": ("tb_updp11_psram", PSRAM, None, []),
     "psram_slow": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.TCKD=5.5"]),
     "psram_lat4": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.CR0=16'h8FFE",
@@ -403,6 +425,9 @@ TESTS = {
     # 23 bits (MAPX) and the two PSRAM dies: 8184 KB of RAM
     "mapping23": ("tb_soc_mapping", "mapping23", prep_mapping23, ["-DPSRAM22", "-DPSRAM23"],
                   post_mapping),
+    # 23 bits and the SDRAM of the Tang Nano 20K (its model, 8 MB)
+    "mapping_sdram": ("tb_soc_mapping", "mapping_sdram", prep_mapping_sdram, ["-DSDRAM23"],
+                      post_mapping),
     # Software SD (sw/c/lib/sd.c) through the SPI of a generated SoC (needs the C toolchain)
     "sd_hc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=1"], post_sd_hc),
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
@@ -413,6 +438,8 @@ TESTS = {
     # The same on the Tang Nano 9K SoC: the RAM in the PSRAM (model), the firmware at 0
     "firmware_tang9k": ("tb_firmware", "firmware_tang9k", prep_firmware_tang9k, ["-DTANG9K"],
                         post_firmware_tang9k),
+    "firmware_tang20k": ("tb_firmware", "firmware_tang20k", prep_firmware_tang20k, ["-DTANG20K"],
+                         post_firmware_tang20k),
     # Python only: tools/load.py against the monitor on the ISA model
     "load": (None, [], None, [], post_load),
     # Python only: the firmware BASIC on the Xyloni model (sim/xyloni_model.py)
@@ -470,6 +497,9 @@ def run(name):
     elif srcs in ("mapping22", "mapping23"):
         import socgen_check
         srcs = socgen_check.map_sources(int(srcs[-2:]))
+    elif srcs == "mapping_sdram":
+        import socgen_check
+        srcs = socgen_check.map_sources("sdram")
     elif srcs == "mapping":
         import socgen_check
         srcs = socgen_check.map_sources()
@@ -482,6 +512,9 @@ def run(name):
     elif srcs == "firmware":
         import firmware_check
         srcs = firmware_check.sources()
+    elif srcs == "firmware_tang20k":
+        import firmware_check
+        srcs = firmware_check.sources("tang20k")
     elif srcs == "firmware_tang9k":
         import firmware_check
         srcs = firmware_check.sources("tang9k")
@@ -517,7 +550,7 @@ def cc_available():
 
 
 # Long tests first, to spread the parallel work better
-SLOW = ["diag", "gcc", "firmware", "firmware_tang9k", "maindec", "unified_core", "core", "unified_directed",
+SLOW = ["diag", "gcc", "firmware", "firmware_tang9k", "firmware_tang20k", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 

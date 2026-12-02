@@ -54,7 +54,7 @@ reset_pc = 0o174000             # inside the ROM
 
 [memory]
 sram       = true               # HAS_SRAM: RAM in the serial SRAM with cache
-sram_type  = "sqi"              # "sqi": a 23AA02M (updp11_sqi); "psram": a HyperBus PSRAM (updp11_psram)
+sram_type  = "sqi"              # "sqi": a 23AA02M (updp11_sqi); "psram": a HyperBus PSRAM (updp11_psram); "sdram": a 32-bit SDR SDRAM (updp11_sdram)
 ram_kb     = 8                  # block RAM (without SRAM)
 cache_kb   = 8                  # SRAM cache: 1 to 32 KB
 sram_top   = 0o160000           # end of the RAM with SRAM (the rest, I/O and ROM)
@@ -141,6 +141,15 @@ own `updp11_psram_phy`: `psram_ck_en`, `psram_cs_n`, `psram_dq_oe`, `psram_rwds_
 `psram_q_r` and `psram_q_f` one byte (die 0 in the low bits) and `psram_cal` 64 bits; the
 rest go to both. The parameter `PSRAM_INIT` (10000 cycles of
 `psram_clk`, 159 µs at 63 MHz) replaces `SQI_HALF` and `SQI_INIT`.
+
+**With `sram_type = "sdram"`** the external RAM is a 32-bit SDR SDRAM (the one inside the
+GW2AR-18 of the Tang Nano 20K, [tang20k.md](tang20k.md)): the controller `updp11_sdram`, with
+the same interface to the cache, on the system clock. Its ports: `sdram_cke`, `sdram_cs_n`,
+`sdram_ras_n`, `sdram_cas_n`, `sdram_we_n`, `sdram_dqm[3:0]`, `sdram_addr[10:0]`,
+`sdram_ba[1:0]`, `sdram_dq_o[31:0]`, `sdram_dq_oe` and `sdram_dq_i[31:0]`; the board gives
+the SDRAM `clk` inverted as its clock and puts the DQ buffers. The parameters `SDRAM_INIT`
+(the start-up wait, 204 µs) and `SDRAM_REF` (cycles between refreshes, 15.2 µs) come from
+`CLK_HZ`; a test bench that changes `CLK_HZ` (as for the UART) sets them.
 
 **The `[flash]` section** gives the symbols `FLASH_FW` and `FLASH_SLOTS` (address bits
 23–16: 64 KB units) and `FLASH_NSLOTS`, which the ROM ([sw/monitor/xyloni.s](../sw/monitor/xyloni.s))

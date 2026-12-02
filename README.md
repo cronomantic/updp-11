@@ -8,7 +8,8 @@ home microcomputer, with its own tools.
 
 Initial platform: the **Efinix Xyloni** board (Trion T8F81C2 FPGA). The same micro also
 runs on the **Sipeed Tang Nano 9K** (Gowin GW1NR-9), with its PSRAM and HDMI
-([docs/tang9k.md](docs/tang9k.md)).
+([docs/tang9k.md](docs/tang9k.md)), and on the **Sipeed Tang Nano 20K** (Gowin GW2AR-18),
+with its SDRAM ([docs/tang20k.md](docs/tang20k.md)): the base for its fuller version.
 
 The documentation is also available in Spanish: [README.es.md](README.es.md) and
 [docs/es/](docs/es/).
@@ -28,6 +29,7 @@ Documentation:
 - [docs/emu.md](docs/emu.md) — the PC emulator (C, with a Qt 6 desktop application): the machine from the same description, menus, SD card and BASIC programs, serial console, debugger and profiler.
 - [docs/conv6502.md](docs/conv6502.md) — the 6502 to PDP-11 source converter (ca65, DASM and beebasm sources, for PET and BBC Micro programs).
 - [docs/tang9k.md](docs/tang9k.md) — the Xyloni micro on the Tang Nano 9K: the PSRAM controller, picture and sound over HDMI, building with the Gowin IDE.
+- [docs/tang20k.md](docs/tang20k.md) — the micro on the Tang Nano 20K: the SDRAM controller, the sound to the speaker (I2S), what the bigger FPGA gives.
 
 ## Structure
 
@@ -35,10 +37,11 @@ Documentation:
 |---|---|
 | `rtl/core/` | The `updp11` core (no peripherals), with its optional bus arbiter |
 | `rtl/soc/` | Wishbone interconnect (decoder), memories, cache, interrupt controller, debugger and the generated SoCs (classic profile and Xyloni) |
-| `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI), HyperBus PSRAM, HDMI output; peripheral library: GPIO, timer, SPI, I²C |
+| `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI), HyperBus PSRAM, SDR SDRAM, HDMI and I2S outputs; peripheral library: GPIO, timer, SPI, I²C |
 | `socs/` | SoC descriptions for the generator (`tools/socgen.py`) |
 | `boards/xyloni/` | Efinity project, constraints and board top level |
 | `boards/tang9k/` | Tang Nano 9K: board top level, pins and clocks (built with `tools/gowin_build.py`) |
+| `boards/tang20k/` | Tang Nano 20K: the same (`tools/gowin_build.py tang20k`) |
 | `model/` | Reference models in Python (golden model) |
 | `sim/` | Testbenches, models (SRAM, SD card, I²C EEPROM) and test runner |
 | `sw/` | PDP-11 software: ROM monitor, Xyloni firmware (`sw/firmware`), examples, diagnostics, libc (`sw/c`) and SoC maps |
@@ -87,6 +90,10 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
 | `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM models (both dies), the firmware at 0 in the flash |
+| `sdram`, `sdram_50`, `sdram_ref` | SDR SDRAM controller (the GW2AR-18's) on the system clock, against a model that checks the commands and the timing: line writes and reads over the 8 MB, at 25.2 and 50.4 MHz, and with requests meeting refreshes ([docs/tang20k.md](docs/tang20k.md) §3) |
+| `i2s` | The I2S output to the MAX98357A amplifier, against a modelled receiver ([docs/tang20k.md](docs/tang20k.md) §4) |
+| `mapping_sdram` | The 23-bit mapping on the SDRAM model: all 8184 KB |
+| `firmware_tang20k` | The firmware on the Tang Nano 20K SoC: the RAM in the SDRAM model, the firmware at 0x200000 in the flash |
 | `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples ([docs/tang9k.md](docs/tang9k.md) §4) |
 | `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
@@ -117,8 +124,9 @@ python tools/efx_synth.py core      # only the core
 python tools/efx_build.py           # Xyloni bitstream (boards/xyloni/outflow/)
 ```
 
-For the Tang Nano 9K, the Gowin IDE (looked for in `GOWIN_HOME` or in `C:\Gowin`):
-`python tools/gowin_build.py` ([docs/tang9k.md](docs/tang9k.md)).
+For the Tang Nano 9K and 20K, the Gowin IDE, 1.9.12.04 or later (looked for in `GOWIN_HOME` or
+in `C:\Gowin`): `python tools/gowin_build.py [tang9k | tang20k]` ([docs/tang9k.md](docs/tang9k.md),
+[docs/tang20k.md](docs/tang20k.md)).
 
 ## On the board
 

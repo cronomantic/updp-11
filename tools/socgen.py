@@ -508,12 +508,13 @@ class Soc:
         m = self.sec("memory", {"sram", "sram_type", "ram_kb", "cache_kb", "sram_top", "sqi_half",
                                 "mapping", "phys_bits"})
         self.sram = m.get("sram", False)
-        # The external RAM: "sqi" (a 23AA02M serial SRAM, updp11_sqi) or "psram" (a
+        # The external RAM: "sqi" (a 23AA02M serial SRAM, updp11_sqi), "psram" (a
         # HyperBus PSRAM, updp11_psram; its pins through updp11_psram_phy, in the board)
+        # or "sdram" (a 32-bit SDR SDRAM, updp11_sdram, on the system's clock)
         self.sram_type = m.get("sram_type", "sqi")
-        if self.sram_type not in ("sqi", "psram"):
-            raise SocError('[memory]: sram_type = "sqi" or "psram"')
-        self.ext = "serial SRAM" if self.sram_type == "sqi" else "PSRAM"
+        if self.sram_type not in ("sqi", "psram", "sdram"):
+            raise SocError('[memory]: sram_type = "sqi", "psram" or "sdram"')
+        self.ext = {"sqi": "serial SRAM", "psram": "PSRAM", "sdram": "SDRAM"}[self.sram_type]
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
         # Mapping registers (updp11_map): 18-bit physical addresses (256 KB), 22
@@ -538,7 +539,8 @@ class Soc:
         if self.mapping and self.sram_top != self.io_base:
             raise SocError(f"with mapping, the SRAM always reaches the I/O page ({self.io_base:o})")
         if self.paw >= 22 and self.sram_type == "sqi":
-            raise SocError(f"{self.paw}-bit mapping needs a larger RAM than the 23AA02M (sram_type = \"psram\")")
+            raise SocError(f"{self.paw}-bit mapping needs a larger RAM than the 23AA02M "
+                           "(sram_type = \"psram\" or \"sdram\")")
 
         r = self.sec("rom", {"base", "kb", "file"})
         self.rom_base = r.get("base", 0o174000)
@@ -718,7 +720,8 @@ class Soc:
         for d in self.devs:
             f += [x for x in d.rtl if x not in f]
         f += ["rtl/soc/updp11_dbg.v", "rtl/soc/updp11_cache.v",
-              "rtl/periph/updp11_sqi.v" if self.sram_type == "sqi" else "rtl/periph/updp11_psram.v"]
+              {"sqi": "rtl/periph/updp11_sqi.v", "psram": "rtl/periph/updp11_psram.v",
+               "sdram": "rtl/periph/updp11_sdram.v"}[self.sram_type]]
         if self.mapping:
             f.append("rtl/soc/updp11_map.v")
         f.append(os.path.relpath(self.outputs()["verilog"], ROOT).replace("\\", "/"))
@@ -795,6 +798,18 @@ PSRAM_CTRL = """        updp11_psram #(.AW(@QAW@), .DIES(@DIES@), .INIT_CYC(PSRA
             .q_r(psram_q_r), .q_f(psram_q_f), .rwds_r(psram_rwds_r), .rwds_f(psram_rwds_f),
             .dly_set(psram_dly_set), .dly_up(psram_dly_up), .dly_tick(psram_dly_tick)
         );"""
+SDRAM_CTRL = """        updp11_sdram #(.AW(@QAW@), .INIT_CYC(SDRAM_INIT), .REF_CYC(SDRAM_REF), .WORDS(8)) sdram (
+            .clk(clk), .rst(rst), .ready(q_ready), .busy(q_busy),
+            .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
+            .rdata(q_rdata), .rvalid(q_rvalid),
+            .sd_cke(sdram_cke), .sd_cs_n(sdram_cs_n), .sd_ras_n(sdram_ras_n),
+            .sd_cas_n(sdram_cas_n), .sd_we_n(sdram_we_n), .sd_dqm(sdram_dqm),
+            .sd_addr(sdram_addr), .sd_ba(sdram_ba), .sd_dq_o(sdram_dq_o), .sd_dq_oe(sdram_dq_oe),
+            .sd_dq_i(sdram_dq_i)
+        );"""
+SDRAM_IDLE = """        assign sdram_cke = 1'b0, sdram_cs_n = 1'b1, sdram_ras_n = 1'b1, sdram_cas_n = 1'b1,
+               sdram_we_n = 1'b1, sdram_dqm = 4'hF, sdram_addr = 11'd0, sdram_ba = 2'd0,
+               sdram_dq_o = 32'd0, sdram_dq_oe = 1'b0;"""
 PSRAM_IDLE = """        assign psram_reset_n = 1'b0, psram_ck_en = 0, psram_cs_n = ~0, psram_dq_a = 8'd0,
                psram_dq_b = 8'd0, psram_dq_oe = 0, psram_rwds_oe = 0, psram_dly_set = ~0,
                psram_dly_up = 1'b0, psram_dly_tick = 0, psram_cal = 0;"""
@@ -842,6 +857,12 @@ def gen_verilog(s):
           "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
           "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The SRAM\n"
           "// pins are always in the interface; with HAS_SRAM = 0 they stay inactive.\n\n")
+    elif s.sram_type == "sdram":
+        a("//\n"
+          "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
+          "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The SDRAM\n"
+          "// controller (updp11_sdram) runs on clk; the board gives the SDRAM clk inverted as\n"
+          "// its clock and the DQ buffers. With HAS_SRAM = 0 the pins stay inactive.\n\n")
     else:
         a("//\n"
           "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
@@ -864,8 +885,11 @@ def gen_verilog(s):
     if s.sram_type == "sqi":
         params += [(f"parameter SQI_HALF = {s.sqi_half}", "SCK = clk / (2 SQI_HALF)"),
                    ("parameter SQI_INIT = CLK_HZ / 5000", "initial SRAM wait (200 us)")]
-    else:
+    elif s.sram_type == "psram":
         params += [("parameter PSRAM_INIT = 10000", "initial PSRAM wait, psram_clk cycles (159 us at 63 MHz)")]
+    else:
+        params += [("parameter SDRAM_INIT = CLK_HZ / 4900 + 1", "initial SDRAM wait, cycles (204 us)"),
+                   ("parameter SDRAM_REF = CLK_HZ / 66000", "cycles between refreshes (15.2 us)")]
     a(_decl(params))
     a(") (\n")
     ports = [("input  wire       clk", ""), ("input  wire       rst", ""),
@@ -879,6 +903,14 @@ def gen_verilog(s):
                   ("output wire       sram_cs_n", ""), ("output wire       sram_sck", ""),
                   ("output wire [3:0] sram_sio_o", ""), ("output wire [3:0] sram_sio_oe", ""),
                   ("input  wire [3:0] sram_sio_i", "")]
+    elif s.sram_type == "sdram":
+        ports += [("// SDR SDRAM, 32 bits (its clock: clk inverted, from the board)", None),
+                  ("output wire        sdram_cke", ""), ("output wire        sdram_cs_n", ""),
+                  ("output wire        sdram_ras_n", ""), ("output wire        sdram_cas_n", ""),
+                  ("output wire        sdram_we_n", ""), ("output wire [3:0]  sdram_dqm", ""),
+                  ("output wire [10:0] sdram_addr", ""), ("output wire [1:0]  sdram_ba", ""),
+                  ("output wire [31:0] sdram_dq_o", ""), ("output wire        sdram_dq_oe", ""),
+                  ("input  wire [31:0] sdram_dq_i", "")]
     else:
         nd = s.dies
 
@@ -1047,9 +1079,9 @@ def gen_verilog(s):
 @IDLE@
     end endgenerate
 
-""".replace("@EXT@", "Serial SRAM" if s.sram_type == "sqi" else "PSRAM").replace(
-        "@CTRL@", SQI_CTRL if s.sram_type == "sqi" else PSRAM_CTRL).replace(
-        "@IDLE@", SQI_IDLE if s.sram_type == "sqi" else PSRAM_IDLE))
+""".replace("@EXT@", {"sqi": "Serial SRAM", "psram": "PSRAM", "sdram": "SDRAM"}[s.sram_type]).replace(
+        "@CTRL@", {"sqi": SQI_CTRL, "psram": PSRAM_CTRL, "sdram": SDRAM_CTRL}[s.sram_type]).replace(
+        "@IDLE@", {"sqi": SQI_IDLE, "psram": PSRAM_IDLE, "sdram": SDRAM_IDLE}[s.sram_type]))
 
     # Decoder
     names = [n for n, _ in slaves]

@@ -1,7 +1,7 @@
 """Build a board's bitstream with the Gowin IDE (gw_sh, full flow).
 
 Usage:
-  python tools/gowin_build.py [tang9k] [--s2]
+  python tools/gowin_build.py [tang9k | tang20k] [--s2]
 
 Steps, in boards/<board>/:
   1. Assemble the ROM (monitor_lo.hex / monitor_hi.hex) with the SoC's symbols,
@@ -14,13 +14,15 @@ Steps, in boards/<board>/:
      stops growing for 5 minutes, it is stopped and run again (3 attempts).
   4. Summarise resources and timing.
 
---s2: button S2 (pin 4) as gpio0[4], the button the ROM looks at to stay in the
-monitor. The pin is JTAGSEL_N: as a regular IO (use_jtag_as_gpio), JTAG only
-works if S2 is held at power-up (docs/tang9k.md).
+--s2 (Tang Nano 9K): button S2 (pin 4) as gpio0[4], the button the ROM looks at
+to stay in the monitor. The pin is JTAGSEL_N: as a regular IO (use_jtag_as_gpio),
+JTAG only works if S2 is held at power-up (docs/tang9k.md). On the Tang Nano 20K
+S2 is always gpio0[4] (pin 87, MODE1: regular IO once configured).
 
 Looks for the Gowin IDE in GOWIN_HOME or in the most recent version in C:\\Gowin
 (1.9.12.04 or later: see step 3).
-Load the bitstream with openFPGALoader -b tangnano9k [-f] boards/tang9k/impl/pnr/updp11_tang9k.fs.
+Load the bitstream with openFPGALoader -b tangnano9k [-f] boards/tang9k/impl/pnr/updp11_tang9k.fs
+(-b tangnano20k and boards/tang20k/... for the Tang Nano 20K).
 """
 
 import argparse
@@ -42,7 +44,14 @@ BOARDS = {
     "tang9k": {"project": "updp11_tang9k", "part": "GW1NR-LV9QN88PC6/I5", "device": "GW1NR-9C",
                "soc": "socs/tang9k.toml",
                "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/tang9k"]),
-               "rtl": ["rtl/periph/updp11_psram_phy.v", "rtl/periph/updp11_hdmi_out.v"]},
+               "rtl": ["rtl/periph/updp11_psram_phy.v", "rtl/periph/updp11_hdmi_out.v"],
+               "s2": True},
+    "tang20k": {"project": "updp11_tang20k", "part": "GW2AR-LV18QN88C8/I7", "device": "GW2AR-18C",
+                "soc": "socs/tang20k.toml",
+                "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/tang20k"]),
+                "rtl": ["rtl/periph/updp11_hdmi_out.v", "rtl/periph/updp11_i2s_out.v"],
+                # the buttons are on MODE0/MODE1
+                "options": ["set_option -use_mode_as_gpio 1"]},
 }
 
 
@@ -129,6 +138,8 @@ def main():
                     help="gw_sh route_option (0-2; 1 by default: it meets timing with room at 90%% full)")
     a = ap.parse_args()
     cfg = BOARDS[a.board]
+    if a.s2 and not cfg.get("s2"):
+        sys.exit(f"gowin_build: --s2 is for the Tang Nano 9K (on {a.board} S2 is always there)")
     proj = cfg["project"]
     bdir = os.path.join(ROOT, "boards", a.board)
     build = os.path.join(bdir, "build")
@@ -171,7 +182,7 @@ def main():
             "set_option -use_sspi_as_gpio 1",
             f"set_option -use_jtag_as_gpio {int(a.s2)}",
             "set_option -rpt_auto_place_io_info 1",
-            "set_option -timing_driven 1"]
+            "set_option -timing_driven 1"] + cfg.get("options", [])
     if a.place is not None:
         tcl.append(f"set_option -place_option {a.place}")
     if a.route is not None:

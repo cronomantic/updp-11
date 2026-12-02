@@ -27,7 +27,7 @@ execution addresses) and the file: a program's text as LIST prints it, one
 line per LF, or the bytes of a data file (the files of converted programs). The
 card is used whole: 128 slots from block 0. The flash: as the SoC description
 has it (--board: on the Xyloni, 208 slots from 0x300000; on the Tang Nano 9K,
-60 from 0x040000). The Spanish letters of the console (codes 10-1F) are UTF-8 in the
+60 from 0x040000; on the Tang Nano 20K, 80 from 0x300000). The Spanish letters of the console (codes 10-1F) are UTF-8 in the
 files on the PC.
 
 Safety: a device is only opened if the system says it is removable (and it
@@ -378,7 +378,7 @@ def main(argv=None):
     ap.add_argument("command", nargs="?", default="dir")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--flash", action="store_true", help="the target is a flash image")
-    ap.add_argument("--board", default="xyloni", choices=("xyloni", "tang9k"),
+    ap.add_argument("--board", default="xyloni", choices=("xyloni", "tang9k", "tang20k"),
                     help="--flash: the board whose flash it is (its slots)")
     ap.add_argument("--force", action="store_true", help="write even if it does not look like ours")
     ap.add_argument("--yes", action="store_true", help="format a device")
