@@ -272,8 +272,9 @@ su consola en el puerto TCP 5555, y tras `SERVE` en la máquina emulada,
 Va bloque a bloque (512 bytes, unos 45 ms cada uno a 115200): un hueco de 64 KB tarda unos 6
 s, y `dir` lee las 128 cabeceras, otros 6 s. En las placas Tang `sdcard.py` pasa antes la
 línea a 921600 bits/s (SERVE versión 2, `SPEED` más abajo; `--baud` para quedarse más
-despacio): unos 6 ms por bloque, menos de un segundo por hueco; en la Xyloni, que ya no tiene
-sitio para ello, la línea se queda a 115200. El protocolo, para otro programa: el PC envía un
+despacio): un bloque tarda entonces unos 34 ms en la Tang Nano 20K (medido; leer la tarjeta y
+el CRC en la placa son el límite, igual a 460800), un hueco unos 4,4 s; en la Xyloni, que ya
+no tiene sitio para ello, la línea se queda a 115200. El protocolo, para otro programa: el PC envía un
 paquete (la orden, el número de bloque, 16 bits, primero el byte bajo, 512 bytes de datos en
 una escritura, y un CRC) y la placa responde (un estado, los datos, un CRC):
 

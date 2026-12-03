@@ -266,9 +266,10 @@ puts its console on TCP port 5555, and after `SERVE` on the emulated machine,
 
 It goes block by block (512 bytes, about 45 ms each at 115200): a 64 KB slot takes about 6
 s, and `dir` reads the 128 headers, another 6 s. On the Tang boards `sdcard.py` first moves
-the line to 921600 bits/s (SERVE version 2, `SPEED` below; `--baud` to stay slower): about 6
-ms a block, under a second a slot; on the Xyloni, with no room left for it, the line stays
-at 115200. The protocol, for another program: the PC sends a
+the line to 921600 bits/s (SERVE version 2, `SPEED` below; `--baud` to stay slower): a block
+then takes about 34 ms on the Tang Nano 20K (measured; reading the card and the CRC on the
+board are the limit, the same at 460800), a slot about 4.4 s; on the Xyloni, with no room
+left for it, the line stays at 115200. The protocol, for another program: the PC sends a
 packet (the command, the block number, 16 bits, low byte first, 512 bytes of data for a
 write, and a CRC), the board answers (a status, the data, a CRC):
 
