@@ -90,10 +90,13 @@ gráficos 2D, por venir), donde la CPU recibe un error de bus ([soc.md](soc.md) 
 El controlador ([rtl/periph/updp11_sdram.v](../../rtl/periph/updp11_sdram.v)) tiene la misma
 interfaz hacia la caché que los otros dos y **funciona con el reloj del sistema**: el reloj de
 la SDRAM es ese reloj invertido (un ODDR en la placa), así que toma las órdenes, las
-direcciones y los datos que se escriben medio ciclo después de que salgan, y sus datos leídos
-se toman en el siguiente flanco de subida. A 50,4 MHz medio ciclo son 9,9 ns: la SDRAM saca
-sus datos 5,4 ns después de su flanco (latencia CAS 2), y quedan unos 4,5 ns, sin
-calibración.
+direcciones y los datos que se escriben medio ciclo después de que salgan. Sus datos leídos
+(latencia CAS 2) estarían en el segundo flanco de subida tras el READ, pero en la placa
+llegan un ciclo después: el reloj de la SDRAM al salir y los datos al volver suman de 5 a 24
+ns a los 5,4 ns de la propia SDRAM (medido: con 2 la primera palabra leída era el bus vacío
+y las demás llegaban una palabra tarde). Así que el controlador los toma **en el tercer
+flanco** (`RD_LAT` = 3), sin calibración; a 25,2 MHz el mismo retraso pide 2. El modelo de la
+SDRAM de las simulaciones tiene ese retraso (`TBRD`, 10 ns) y falla como la placa con 2.
 
 **Una palabra por ciclo.** Ráfagas de 1 (latencia CAS 2): una orden READ o WRITE cada ciclo
 mientras las filas están abiertas, así que una tanda de palabras va a 4 bytes por ciclo, 200

@@ -31,7 +31,7 @@ module tb_updp11_sdram;
     wire [1:0]  ba;
     wire [31:0] dq_o, dq;
 
-    updp11_sdram #(.AW(23), .INIT_CYC(FC > 30.0 ? 120 : 60),
+    updp11_sdram #(.AW(23), .INIT_CYC(FC > 30.0 ? 120 : 60), .RD_LAT(FC > 30.0 ? 3 : 2),
                    .REF_CYC(REF ? REF : FC > 30.0 ? 760 : 380)) dut (
         .clk(clk), .rst(rst), .ready(ready), .busy(busy),
         .start(start), .we(we), .addr(addr), .wdata(wdata), .wnext(wnext),

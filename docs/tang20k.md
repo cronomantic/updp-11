@@ -90,9 +90,13 @@ CPU gets a bus error ([soc.md](soc.md) §4.2).
 The controller ([rtl/periph/updp11_sdram.v](../rtl/periph/updp11_sdram.v)) has the same
 interface towards the cache as the other two and **runs on the system clock**: the SDRAM's
 clock is that clock inverted (an ODDR in the board), so it takes the commands, the addresses
-and the write data half a cycle after they leave, and its read data are taken at the next
-rising edge. At 50.4 MHz half a cycle is 9.9 ns: the SDRAM has its data out 5.4 ns after its
-edge (CAS latency 2), which leaves some 4.5 ns, with no calibration.
+and the write data half a cycle after they leave. Its read data (CAS latency 2) would be
+there at the second rising edge after the READ, but on the board they come a cycle later:
+the SDRAM's clock going out and the data coming back add 5 to 24 ns to the 5.4 ns of the
+SDRAM itself (measured: with 2 the first word read was the empty bus and the others came one
+word late). So the controller takes them **at the third edge** (`RD_LAT` = 3), with no
+calibration; at 25.2 MHz the same delay needs 2. The model of the SDRAM in the simulations
+has that delay (`TBRD`, 10 ns) and fails as the board did with 2.
 
 **One word a cycle.** Bursts of 1 (CAS latency 2): a READ or a WRITE command every cycle while
 the rows are open, so a run of words goes at 4 bytes a cycle, 200 MB/s at 50.4 MHz. Rows stay

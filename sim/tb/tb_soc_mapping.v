@@ -17,7 +17,7 @@ module tb_soc_mapping;
 
     reg clk = 0, rst = 1;
 `ifdef SDRAM23
-    always #19.841 clk = ~clk;          // 25.2 MHz
+    always #9.921 clk = ~clk;           // 50.4 MHz (the SDRAM's RD_LAT is 3)
 `elsif PSRAM22
     always #19.841 clk = ~clk;          // 25.2 MHz
 `else
@@ -36,8 +36,8 @@ module tb_soc_mapping;
     wire [31:0] sd_o, sd_dq;
     assign sd_dq = sd_oe ? sd_o : 32'hzzzzzzzz;
 
-    // (CLK_HZ is the UART's: the SDRAM's waits in cycles of 25.2 MHz)
-    updp11_soc_mapping_sdram #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SDRAM_INIT(5200), .SDRAM_REF(380),
+    // (CLK_HZ is the UART's: the SDRAM's waits in cycles of 50.4 MHz)
+    updp11_soc_mapping_sdram #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SDRAM_INIT(10400), .SDRAM_REF(760),
                                .ROM_LO("mapping_lo.hex"), .ROM_HI("mapping_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),

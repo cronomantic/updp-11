@@ -10,8 +10,11 @@
 // A6-A4, A9 = 1 single writes), write data taken at the edge of the WRITE
 // command and the next ones (DQM high: that byte is kept), read data driven
 // TAC after the edge CL - 1 edges after the READ (so it can be taken at edge
-// READ + CL) and held until TOH after the next one (X in between). The memory
-// starts with random contents.
+// READ + CL) and held until TOH after the next one (X in between), all of it
+// reaching the controller TBRD later: the board (the clock going out and the
+// data coming back; on the Tang Nano 20K the read data came a cycle of 50.4
+// MHz later than TAC alone gives, so updp11_sdram takes it at RD_LAT = 3).
+// The memory starts with random contents.
 //
 // It reports with "FAIL" what a controller must not do: a command (other than
 // NOP) before TINIT after power-up, READ or WRITE before the mode register is
@@ -28,6 +31,8 @@
 module sdram_gw2ar #(
     parameter      ROWB  = 11,              // row address bits modelled (2^ROWB rows per bank)
     parameter real TAC   = 5.4,             // CLK to read data valid
+    parameter real TBRD  = 10.0,            // the board: the read data reaches the controller
+                                            // this much later (5 to 24 ns, as measured)
     parameter real TOH   = 2.5,             // read data held after the next CLK edge
     parameter real TIS   = 1.5,             // input set-up
     parameter real TIH   = 0.8,             // input hold
@@ -57,7 +62,8 @@ module sdram_gw2ar #(
 
     reg  [31:0] mem [0:NW-1];
     reg  [31:0] dout;
-    reg         doe = 1'b0;
+    reg         doe = 1'b0;                 // the model drives DQ (as the controller sees it)
+    reg         doe_c = 1'b0;               // the same at the chip: TBRD earlier
     assign dq = doe ? dout : 32'hzzzzzzzz;
 
     integer     errors = 0;
@@ -119,7 +125,7 @@ module sdram_gw2ar #(
         t_in = $realtime;
     end
     always @(dq)
-        if (!doe) begin
+        if (!doe && !doe_c) begin
             if ($realtime - t_edge < TIH && $realtime > TIH && wr)
                 fail("write data changed in the hold time");
             t_in = $realtime;
@@ -139,11 +145,14 @@ module sdram_gw2ar #(
 
         // the read data of this edge (it goes out after TOH / TAC)
         if (rq[0] >= 0) begin
-            dout <= #(TOH) 32'hxxxxxxxx;
-            dout <= #(TAC) mem[rq[0]];
-            doe  <= #(TOH) 1'b1;
-        end else if (doe)
-            doe  <= #(TOH) 1'b0;
+            dout  <= #(TOH + TBRD) 32'hxxxxxxxx;
+            dout  <= #(TAC + TBRD) mem[rq[0]];
+            doe   <= #(TOH + TBRD) 1'b1;
+            doe_c <= #(TOH) 1'b1;
+        end else if (doe_c) begin
+            doe   <= #(TOH + TBRD) 1'b0;
+            doe_c <= #(TOH) 1'b0;
+        end
         for (k = 0; k < 15; k = k + 1)
             rq[k] = rq[k + 1];
         rq[15] = -1;
@@ -283,8 +292,9 @@ module sdram_gw2ar #(
         end
     end
 
-    // contention: the model drives DQ while someone else does
+    // contention: the model drives DQ while someone else does (at the chip; the
+    // controller may drive while the last word is still on its way back)
     always @(dq)
-        if (doe && dq !== dout && dout !== 32'hxxxxxxxx)
+        if (doe && doe_c && dq !== dout && dout !== 32'hxxxxxxxx)
             fail("contention on DQ");
 endmodule

@@ -5,8 +5,11 @@
 // Everything runs on the system's clock (clk): the SDRAM's own clock is clk
 // inverted (the board makes it), so it samples the commands, the addresses
 // and the write data that leave on a rising edge of clk half a cycle later,
-// and the read data it gives TAC after its edge are taken at the next rising
-// edge of clk (RD_LAT: 2 with CAS latency 2).
+// and the read data it gives TAC after its edge are taken RD_LAT rising edges
+// of clk after the READ: with CAS latency 2 that would be 2, but on the Tang
+// Nano 20K at 50.4 MHz the data came a cycle later (the clock going out and the
+// data coming back take 5 to 24 ns more than TAC), so RD_LAT is 3; at 25.2 MHz
+// the same delay needs 2.
 //
 // One word a cycle: bursts of 1 (the mode register: CAS latency 2, bursts of
 // 1), a READ or a WRITE command every cycle while the rows are open, so a run
@@ -52,7 +55,8 @@ module updp11_sdram #(
     parameter        WORDS    = 8,          // words of 16 bits per cache burst (must be 8)
     parameter        INIT_CYC = 5100,       // power-up wait (200 us at 25.2 MHz: 5040)
     parameter        REF_CYC  = 380,        // cycles between refreshes (15.6 us at 25.2 MHz: 393)
-    parameter        RD_LAT   = 2,          // cycles from the READ command to its word in
+    parameter        RD_LAT   = 3,          // cycles from the READ command to its word in
+                                            // (3 at 50.4 MHz on the board, 2 at 25.2)
     parameter        T_RFC    = 4,          // cycles from AUTO REFRESH to the next command
     parameter        T_RAS    = 3,          // cycles from ACTIVE to PRECHARGE (1 to 3)
     parameter        RW_GAP   = 3,          // cycles from a READ to a WRITE (1 to 3)
