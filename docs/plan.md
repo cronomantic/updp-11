@@ -46,7 +46,7 @@ Unix V6): there are already many projects that do that.
    6502 converter keeps giving assembler.
 4. A gamepad connector and WS2812 LEDs.
 5. Hearing the sound on the Tang Nano 20K (a speaker, or a monitor with speakers), and the
-   bitstreams of the Tang boards into their flash.
+   bitstream of the Tang Nano 9K into its flash (the Tang Nano 20K's is already there).
 
 **The Xyloni is full.** With the micro and the flash: 7,286 of 7,384 LEs (99 %), all 24 RAM
 blocks (the cache is already down to 4 KB) and 25 MHz with a maximum of ~26.5. For whatever

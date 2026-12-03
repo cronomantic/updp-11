@@ -76,36 +76,41 @@ T_SSTOP=271
 T_SVOL=272
 T_SRATE=273
 T_PLOAD=274
-T_ELSE=275
-T_THEN=276
-T_TO=277
-T_STEP=300
-T_TAB=301
-T_SPC=302
-T_AND=303
-T_OR=304
-T_NOT=305
-T_XOR=306
-T_MOD=307
-T_ABS=310
-T_SGN=311
-T_RND=312
-T_PEEK=313
-T_DEEK=314
-T_LEN=315
-T_LEFT=316
-T_MID=317
-T_RIGHT=320
-T_CHR=321
-T_ASC=322
-T_STR=323
-T_VAL=324
-T_HEX=325
-T_OCT=326
-T_FRE=327
-T_TIME=330
-T_POINT=331
-T_PIXEL=332
+T_TILEMAP=275
+T_TPUT=276
+T_GSAVE=277
+T_PSAVE=300
+T_PAINT=301
+T_ELSE=302
+T_THEN=303
+T_TO=304
+T_STEP=305
+T_TAB=306
+T_SPC=307
+T_AND=310
+T_OR=311
+T_NOT=312
+T_XOR=313
+T_MOD=314
+T_ABS=315
+T_SGN=316
+T_RND=317
+T_PEEK=320
+T_DEEK=321
+T_LEN=322
+T_LEFT=323
+T_MID=324
+T_RIGHT=325
+T_CHR=326
+T_ASC=327
+T_STR=330
+T_VAL=331
+T_HEX=332
+T_OCT=333
+T_FRE=334
+T_TIME=335
+T_POINT=336
+T_PIXEL=337
 
 kwtab:  .asciz /END/
         .asciz /FOR/
@@ -168,6 +173,11 @@ kwtab:  .asciz /END/
         .asciz /SVOL/
         .asciz /SRATE/
         .asciz /PLOAD/
+        .asciz /TILEMAP/
+        .asciz /TPUT/
+        .asciz /GSAVE/
+        .asciz /PSAVE/
+        .asciz /PAINT/
         .asciz /ELSE/
         .asciz /THEN/
         .asciz /TO/
@@ -209,6 +219,7 @@ stmtab: .word s_end, s_for, s_next, s_data, s_input, s_dim, s_read, s_let
         .word s_screen, s_page, s_palette, s_gcolor, s_gcls, s_pset, s_line, s_box
         .word s_circle, s_blit, s_clip, s_show, s_vsync, s_gload
         .word s_sload, s_splay, s_sstop, s_svol, s_srate, s_pload
+        .word s_tilemap, s_tput, s_gsave, s_psave, s_paint
         .word s_else
 
 ; ------------------------------------------------------------- startup

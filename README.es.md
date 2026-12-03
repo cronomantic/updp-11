@@ -93,6 +93,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `audio`, `audio2` | El sonido por muestras: 8 voces contra la referencia (sim/audio_ref.py), un guion al azar de 700 muestras de salida, saturación al final ([docs/es/audio.md](docs/es/audio.md) §8) |
 | `audio_soc`, `emu_audio` | El sonido por muestras en el SoC entero (muestras escritas por la GPU, tocadas con interrupciones; no las palabras viejas tras muestras nuevas) y lo mismo en el emulador |
 | `emu_gpu` | La GPU del emulador: series de órdenes al azar (con DMA) por su CMD, la VRAM y la RAM comparadas con la referencia ([docs/es/gpu.md](docs/es/gpu.md) §7) |
+| `emu_gfx` | TILEMAP, TPUT, PAINT, GSAVE y PSAVE del BASIC en la Tang Nano 20K del emulador |
 | `emu_sample`, `assets` | El sonido por muestras del BASIC en la Tang Nano 20K del emulador (SLOAD, SPLAY, el sonido grabado comparado muestra a muestra), y `tools/assets.py` con PLOAD y GLOAD (imágenes y WAV desde el PC; necesita Pillow y numpy) |
 | `vga`, `vga_2clk` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez; `vga_2clk`, con un reloj de píxel propio (25,2 MHz) y la CPU a 50,4 |
 | `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |

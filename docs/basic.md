@@ -327,6 +327,11 @@ palette.
 | `VSYNC` | waits for the next frame, with everything drawn before it done (Esc gets out) |
 | `GLOAD "name", x, y, w` | the bytes of a file (`sdcard.py ... put --data`: one byte a pixel) to the VRAM at (x, y), rows of w pixels |
 | `PLOAD "name"` | a palette file: its first colour (a byte), then red, green and blue (0–255) of each colour from it on |
+| `GSAVE "name", x, y, w, h` | the w × h rectangle of the VRAM at (x, y) to a file, one byte a pixel, as GLOAD reads it (up to 65024 bytes) |
+| `PSAVE "name" [, f, n]` | the colours f to f + n − 1 (all 256 if not given) to a file, as PLOAD reads it |
+| `TILEMAP mx, my, sx, sy, dx, dy, w, h [, ox, oy [, t]]` | draws a map of tiles ([gpu.md](gpu.md) §5): the map at (mx, my) and the tile sheet at (sx, sy) of the VRAM, into the w × h rectangle at (dx, dy) of the drawing page, from the map's pixel (ox, oy) (0, 0: the fine scroll); tiles of t × t, 8 or 16 (8) |
+| `TPUT x, y, n` | the map entry n (16 bits: the tile 0–1023, + 1024 horizontal flip, + 2048 vertical flip, + 4096 colour 0 transparent) at (x, y) of the VRAM; a map's entry (column c, row r) is at (mx + 2c, my + r) |
+| `PAINT x, y [, c [, b]]` | fills with c (GCOLOR's) the area around (x, y): with b, up to the border of colour b; without it, the area of the colour that is at (x, y); inside CLIP (Esc stops it) |
 | `PIXEL(x, y)` | (function) the colour of a point of the drawing page |
 
 ```
@@ -337,6 +342,20 @@ palette.
 ```
 
 (Draws on the hidden page and shows it at the frame start, flipping two pages.)
+
+**Tiles.** A sheet of tiles, 32 to a row, drawn or loaded anywhere in the VRAM, and a map of
+16-bit entries, one row of the map on each line of the VRAM, built with TPUT (or loaded with
+GLOAD: two bytes an entry, the low one first). TILEMAP draws it with the GPU in one command;
+changing ox and oy scrolls it a pixel at a time:
+
+```
+10 SCREEN 1:PAGE 1,0:BOX 0,0,8,8,5:BOX 8,0,8,8,9:PAGE 0,0
+20 FOR R=0 TO 29:FOR C=0 TO 40:TPUT 2*C,960+R,(C+R) AND 1:NEXT:NEXT
+30 FOR X=0 TO 7:TILEMAP 0,960,0,240,0,0,320,240,X,0:VSYNC:NEXT:GOTO 30
+```
+
+(Two tiles drawn on page 1, a chequered map of 41 × 30 below the pages, scrolled left again
+and again.)
 
 **Pictures from the PC.** `tools/assets.py png` turns a picture (PNG, GIF, BMP...: what
 Pillow reads) into the files of GLOAD and PLOAD, and puts them on the card (an image of it,
@@ -411,7 +430,10 @@ boots it on the Verilog SoC and types over PS/2. Test `emu_sample`
 ([sim/emu_sample_check.py](../sim/emu_sample_check.py)): the sound by samples on the emulator's
 Tang Nano 20K, with a sample on the card: SLOAD, SPLAY at 24000 Hz to the left (the WAV it
 records compared sample by sample with the hardware's interpolation), SPLAY(v), a loop with
-SVOL, SRATE and SSTOP, the errors, and GLOAD below the pages. Test `assets`
+SVOL, SRATE and SSTOP, the errors, and GLOAD below the pages. Test `emu_gfx`
+([sim/emu_gfx_check.py](../sim/emu_gfx_check.py)): TILEMAP of a map built with TPUT (also
+scrolled), PAINT in its two forms (up to a border, the area of a colour within a CLIP), GSAVE
+and GLOAD, PSAVE and PLOAD, read back with PIXEL and the GPU's palette. Test `assets`
 ([sim/assets_check.py](../sim/assets_check.py)): `tools/assets.py` (a picture with known colours
 and a transparent pixel, a 320 × 240 one in two files, WAVs mixed and halved) and, on the
 emulator, PLOAD and GLOAD read back with PIXEL and the GPU's palette, SLOAD and SPLAY.

@@ -45,8 +45,8 @@ Unix V6): ya hay muchos proyectos que lo hacen.
    ensamblador, el enlazador, `libsys` y el BASIC como ejecutable, el cargador, el compilador
    de C). El conversor 6502 sigue generando ensamblador.
 4. Un conector para mando y LEDs WS2812.
-5. Oír el sonido en la Tang Nano 20K (un altavoz, o un monitor con altavoces), y los
-   bitstreams de las placas Tang en su flash.
+5. Oír el sonido en la Tang Nano 20K (un altavoz, o un monitor con altavoces), y el
+   bitstream de la Tang Nano 9K en su flash (el de la Tang Nano 20K ya está).
 
 **La Xyloni está llena.** Con el micro y la flash: 7.286 de 7.384 LEs (99 %), los 24 bloques de
 RAM (la caché es ya de 4 KB) y 25 MHz con un máximo de ~26,5. Para lo que venga, primero se mide; si hace
