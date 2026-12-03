@@ -103,7 +103,10 @@ goes from 0 to 127.
   system side the same interface as the serial SRAM's (`updp11_sqi`), bursts of a 16-byte
   cache line; the bus side runs on `clkp`, and the two meet through a request and an
   answer that cross with toggles (the address, the direction and the words wait in
-  registers). Linear bursts. A cache line takes about 23 cycles of the system clock to
+  registers). The CA asks for linear bursts, but the dies wrap every burst at CR0's
+  length anyway (seen on the board: a 16-word burst with 16-byte wraps never came back
+  right), so CR0 sets 32-byte wraps, enough for the aligned bursts of the cache (16 bytes)
+  and of the calibration (32). A cache line takes about 23 cycles of the system clock to
   read and 22 to write (the serial SRAM, about 84; the PSRAM at half the system clock,
   45 and 49).
 - **Pins** ([rtl/periph/updp11_psram_phy.v](../rtl/periph/updp11_psram_phy.v)), one set

@@ -105,7 +105,10 @@ tienen 8128 KB y `BANK` va de 0 a 127.
   sistema, la misma interfaz que el de la SRAM serie (`updp11_sqi`), ráfagas de una línea
   de caché de 16 bytes; el lado del bus funciona con `clkp`, y los dos se encuentran con
   una petición y una respuesta que cruzan con cambios de nivel (la dirección, el sentido y
-  las palabras esperan en registros). Ráfagas lineales. Leer una línea de caché cuesta unos
+  las palabras esperan en registros). El CA pide ráfagas lineales, pero los dados dan la vuelta en cada ráfaga
+  a la longitud de CR0 de todas formas (visto en la placa: una ráfaga de 16 palabras con
+  vueltas de 16 bytes nunca volvía bien), así que CR0 pone vueltas de 32 bytes, que bastan
+  para las ráfagas alineadas de la caché (16 bytes) y de la calibración (32). Leer una línea de caché cuesta unos
   23 ciclos del reloj del sistema y escribirla 22 (la SRAM serie, unos 84; la PSRAM a la
   mitad del reloj del sistema, 45 y 49).
 - **Pines** ([rtl/periph/updp11_psram_phy.v](../../rtl/periph/updp11_psram_phy.v)), un

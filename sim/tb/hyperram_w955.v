@@ -3,8 +3,9 @@
 //
 // What updp11_psram uses (datasheet A01-001, 2019): CS# low with CK idle, the
 // 48-bit command and address over three CK cycles (first byte on the rising
-// edge), the memory (wrapped bursts of 16, 32, 64 or 128 bytes, CR0[1:0], or
-// linear ones with CA bit 45) and register spaces (ID0, ID1, CR0, CR1; a
+// edge), the memory (wrapped bursts of 16, 32, 64 or 128 bytes, CR0[1:0]; the
+// datasheet has linear ones with CA bit 45, but the dies of the board wrap
+// anyway, and so does this model unless LINEAR = 1) and register spaces (ID0, ID1, CR0, CR1; a
 // register write takes its word right after the CA), the initial latency of
 // CR0[7:4] (3 to 6 clocks), fixed (2x, CR0[3]) or variable (here: 2x when
 // refresh_due), counted from the third CA cycle (the first data word in CK
@@ -35,8 +36,9 @@ module hyperram_w955 #(
                                             // < 0: TCKD - 1, at least 0)
     parameter real TDSS  = 0.0,             // RWDS after DQ (-0.4 to 0.4 ns)
     parameter real TVCS  = 150000.0,        // power-up wait (ns)
-    parameter      DOFF  = 2                // the latency counted from CA cycle DOFF (2: the
+    parameter      DOFF  = 2,               // the latency counted from CA cycle DOFF (2: the
                                             // third; 3: after the CA, the other reading)
+    parameter      LINEAR = 0               // 1: CA bit 45 gives linear bursts (the datasheet)
 ) (
     input  wire       ck,
     input  wire       ck_n,
@@ -120,7 +122,7 @@ module hyperram_w955 #(
         input integer n;
         integer bw;
         begin
-            if (ca[45])
+            if (ca[45] && LINEAR)
                 waddr = start + n;          // linear
             else begin
                 bw = burst_words(cr0[1:0]);

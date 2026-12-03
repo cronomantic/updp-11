@@ -22,7 +22,7 @@ module tb_updp11_psram;
     parameter real   TCKD1 = 5.0;           // (the second die)
     parameter real   TCKDI = -1.0;
     parameter real   TDSS = 0.0;
-    parameter [15:0] CR0  = 16'h8FEE;       // latency 3, fixed (2x)
+    parameter [15:0] CR0  = 16'h8FEF;       // latency 3, fixed (2x), wrapped 32 bytes
     parameter        LAT_EXPECT = 8;
     parameter        DOFF = 2;
     parameter real   FP   = 63.0;           // PSRAM clock, MHz

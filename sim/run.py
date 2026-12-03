@@ -392,7 +392,7 @@ TESTS = {
     "i2s": ("tb_updp11_i2s", ["rtl/periph/updp11_i2s_out.v", "sim/tb/tb_updp11_i2s.v"], None, []),
     "psram": ("tb_updp11_psram", PSRAM, None, []),
     "psram_slow": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.TCKD=5.5"]),
-    "psram_lat4": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.CR0=16'h8FFE",
+    "psram_lat4": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.CR0=16'h8FFF",
                                                     "-Ptb_updp11_psram.LAT_EXPECT=10"]),
     "psram_doff3": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.DOFF=3",
                                                      "-Ptb_updp11_psram.LAT_EXPECT=9"]),

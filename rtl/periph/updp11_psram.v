@@ -12,8 +12,12 @@
 // of command and address (CA, 48 bits, 6 bytes, the first on the rising edge),
 // the initial latency and the data, first byte (bits 15-8 of the word) on the
 // rising edge of CK; a write with RWDS low (no byte masked), a read with RWDS
-// as the strobe of the PSRAM. Linear bursts. CR0 is written at start-up: fixed
-// latency (twice the count, always), a count of 3 (up to 83 MHz).
+// as the strobe of the PSRAM. The CA asks for a linear burst, but the dies of
+// the GW1NR-9 wrap every burst at CR0's length anyway (seen on the board: with
+// 16-byte wraps the 16-word calibration never passed); the system's bursts are
+// 16 bytes, aligned, and the calibration's 32, aligned, so a wrap of 32 bytes
+// fits them all. CR0 is written at start-up: fixed latency (twice the count,
+// always), a count of 3 (up to 83 MHz), wrapped bursts of 32 bytes.
 //
 // Calibration, at start-up, as the PSRAM gives a read byte from 1 to 5.5 ns
 // after each CK edge (its tCKD): the inputs go through an IODELAY (128 steps
@@ -51,7 +55,7 @@ module updp11_psram #(
     parameter        WORDS    = 8,          // words per burst (a 16-byte line)
     parameter        INIT_CYC = 10000,      // clkp cycles after the reset (150 us at 63 MHz: 9450)
     parameter        RST_CYC  = 16,         // clkp cycles of RESET# low (at least 200 ns)
-    parameter [15:0] CR0      = 16'h8FEE,   // normal, 50 ohm, latency 3, fixed, wrapped 16 bytes
+    parameter [15:0] CR0      = 16'h8FEF,   // normal, 50 ohm, latency 3, fixed, wrapped 32 bytes
     parameter        LAT_LO   = 6,          // write latencies tried (the CK cycle of the
     parameter        LAT_HI   = 12,         // first data word)
     parameter        LAT_DEF  = 8           // the one used if none works
@@ -181,7 +185,8 @@ module updp11_psram #(
         end
     endfunction
 
-    // ---- The CA of a memory transaction: linear burst, word address A20-A0
+    // ---- The CA of a memory transaction: linear burst (CR0's wrap, on the chip),
+    // word address A20-A0
     function [47:0] mkca(input rd, input [21:0] w);
         mkca = {rd, 1'b0, 1'b1, 11'd0, w[20:9], w[8:3], 13'd0, w[2:0]};
     endfunction
