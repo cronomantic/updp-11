@@ -539,12 +539,14 @@ def set_sdcard(d):
 
 class FakeServe:
     """SERVE in Python on a card image, as tools/sdcard.py sees the serial port: it
-    keeps what the PC sends and what the board should answer."""
+    keeps what the PC sends and what the board should answer. speeds: the SPEED
+    codes the board has (bit n: code n; the Xyloni only 0)."""
 
-    def __init__(self, img):
+    def __init__(self, img, speeds=1):
         import sdcard
         self.crc = sdcard.serve_crc
         self.img = bytearray(img)
+        self.speeds = speeds
         self.sent, self.ans, self.rx = bytearray(), bytearray(), bytearray()
 
     def reset_input_buffer(self):
@@ -553,14 +555,16 @@ class FakeServe:
     def write(self, pkt):
         self.sent += pkt
         c, blk, data = chr(pkt[0]), int.from_bytes(pkt[1:3], "little"), pkt[3:-2]
-        body = b""
+        body, st = b"", 0
         if c == "I":
-            body = b"uP\x01"
+            body = b"uP\x02"
+        elif c == "B":
+            st = 0 if blk <= 2 and (self.speeds >> blk) & 1 else 3
         elif c == "R":
             body = bytes(self.img[blk * 512:blk * 512 + 512])
         elif c == "W":
             self.img[blk * 512:blk * 512 + 512] = data
-        a = b"\0" + body
+        a = bytes([st]) + body
         a += self.crc(a).to_bytes(2, "little")
         self.ans += a
         self.rx += a
@@ -577,11 +581,19 @@ class FakeServe:
 def set_serve(d):
     """SERVE: tools/sdcard.py puts a program on a card through a model of SERVE (and
     QUITs); the same bytes go to the firmware's SERVE in the emulator, on the console,
-    which must answer the same and leave the card the same."""
+    which must answer the same and leave the card the same. On the Xyloni (no faster
+    speeds: SPEED answers 3) and on the Tang Nano 20K (the line goes to 921600)."""
+    for machine, speeds in (("xyloni", 1), ("tang20k", 7)):
+        if not serve_on(d, machine, speeds):
+            return False
+    return True
+
+
+def serve_on(d, machine, speeds):
     import emu
     import sdcard
     exe = emulator(d)
-    sd = os.path.join(d, "serve")
+    sd = os.path.join(d, "serve_" + machine)
     os.makedirs(sd, exist_ok=True)
     img, inp, out = (os.path.join(sd, f) for f in ("card.img", "in.bin", "out.bin"))
     if os.path.exists(img):
@@ -592,15 +604,18 @@ def set_serve(d):
     if sdcard.main(["create", img, "8"]) or sdcard.main([img, "put", src]):
         print("ERROR serve: create / put")
         return False
-    fake = FakeServe(open(img, "rb").read())
+    fake = FakeServe(open(img, "rb").read(), speeds)
     t = sdcard.SerialTarget("model", ser=fake)
+    if t.code != (2 if speeds == 7 else 0):
+        print(f"ERROR serve ({machine}): the speed agreed is {t.code}")
+        return False
     s = sdcard.Store(t, sdcard.CARD, quick=True)
     s.save("SRV", sdcard.to_console("10 PRINT 6*7\n20 PRINT \"SERVED\"\n"))
     t.cmd("Q")
     with open(inp, "wb") as f:
         f.write(b"\0" + fake.sent)         # (the first byte waits in the UART: SERVE drops it)
-    path = emu.machine_path("xyloni")
-    args = emu.prepare(path, os.path.join(d, "xyloni_serve"), sd=False)
+    path = emu.machine_path(machine)
+    args = emu.prepare(path, os.path.join(d, machine + "_serve"), sd=False)
     r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", "14", "--screen",
                                        "--sd", img, "--serial-in", inp, "--serial-out", out,
                                        "--ps2", emu.keys_to_ps2("SERVE\n"), path],
@@ -610,17 +625,17 @@ def set_serve(d):
     if got != bytes(fake.ans):
         k = next((i for i in range(min(len(got), len(fake.ans))) if got[i] != fake.ans[i]),
                  min(len(got), len(fake.ans)))
-        print(f"ERROR serve: the answers differ from byte {k} ({len(got)} bytes, "
+        print(f"ERROR serve ({machine}): the answers differ from byte {k} ({len(got)} bytes, "
               f"{len(fake.ans)} expected)\n" + "\n".join(lines))
         return False
     if open(img, "rb").read() != bytes(fake.img):
-        print("ERROR serve: the card is not as the model left it")
+        print(f"ERROR serve ({machine}): the card is not as the model left it")
         return False
     if "SERVER DONE" not in lines:
-        print("ERROR serve: SERVE does not end with QUIT\n" + "\n".join(lines))
+        print(f"ERROR serve ({machine}): SERVE does not end with QUIT\n" + "\n".join(lines))
         return False
-    print(f"ok  serve: tools/sdcard.py put through SERVE ({len(fake.sent)} bytes sent, "
-          f"{len(got)} answered)")
+    print(f"ok  serve ({machine}): tools/sdcard.py put through SERVE ({len(fake.sent)} bytes "
+          f"sent, {len(got)} answered, speed {sdcard.SERVE_SPEEDS[2 if speeds == 7 else 0]})")
     return True
 
 

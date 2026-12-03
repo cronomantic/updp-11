@@ -19,3 +19,7 @@ VEC_CLOCK = 0100                / vector, BR6
 SWR = 0177570                   / switches (on read)
 DISP = 0177570                  / display (on write)
 
+/ Console line speeds (XCSR bits 4-3, not DEC)
+CON_SPDM = 030                  / XCSR: the speed's bits
+CON_SPD = 07                    / the speeds there are: bit n speed n (0 the console's, 1 460800, 2 921600)
+

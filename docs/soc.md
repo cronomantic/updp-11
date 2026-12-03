@@ -215,7 +215,7 @@ generated map is in [socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 | `174000`–`175777` (`F800`–`FBFF`) | Monitor ROM, 1 KB | 2 blocks; boot at `174000` (formerly at `172000`: the mapping registers go there) |
 | `177546` (`FF66`) | KW11-L line clock (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
 | `177570` (`FF78`) | Switches / display (`updp11_swr`) | Tied to the virtual panel (§7) |
-| `177560`–`177567` (`FF70`–`FF77`) | DL11 console (`updp11_dl11`) | 115200 8N1; vectors `060`/`064` (`30`/`34`), BR4 |
+| `177560`–`177567` (`FF70`–`FF77`) | DL11 console (`updp11_dl11`) | 115200 8N1; vectors `060`/`064` (`30`/`34`), BR4; XCSR bits 4–3 (not DEC): the line's speed, 0 that one, 1 460800, 2 921600 (with `fast`, [socgen.md](socgen.md); for SERVE), 0 after a reset and RESET |
 | `177776` (`FFFE`) | PSW | inside the core |
 | rest | — | `err` → trap to `004` |
 

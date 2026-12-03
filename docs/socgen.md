@@ -76,6 +76,8 @@ nslots   = 208                  # ...this many (by default, to the end)
 [console]
 baud      = 115200
 debugger  = true                # updp11_dbg and the arbiter; without it, the UART goes straight to the DL11
+fast      = true                # optional: the faster speeds 460800 and 921600 (XCSR bits 4-3, for
+                                # SERVE; symbols CON_SPD, CON_SPDM); false keeps one speed (less logic)
 
 [[device]]                      # one per peripheral, in this order
 type = "gpio"

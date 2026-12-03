@@ -141,6 +141,10 @@
 #define MAP_IO         07600                  /* KISAR of the I/O page (760000) */
 #define MAP_NFR        010                    /* RAM frames: 0 to 7 (64 KB) */
 
+/* Console line speeds (XCSR bits 4-3, not DEC) */
+#define CON_SPDM       030                    /* XCSR: the speed's bits */
+#define CON_SPD        07                     /* the speeds there are: bit n speed n (0 the console's, 1 460800, 2 921600) */
+
 /* Flash on CS1 of the SPI (address bits 23-16: 64 KB units) */
 #define FLASH_FW       040                    /* the firmware (0x200000) */
 #define FLASH_SLOTS    060                    /* the first file slot (0x300000) */

@@ -439,6 +439,8 @@ TESTS = {
     "sdram_mp": ("tb_updp11_sdram_mp", ["rtl/periph/updp11_sdram.v", "sim/tb/sdram_gw2ar.v",
                                         "sim/tb/tb_updp11_sdram_mp.v"], None, []),
     # I2S output to the MAX98357A, against a modelled receiver
+    "uart_spd": ("tb_uart_spd", ["rtl/periph/updp11_uart.v", "rtl/periph/updp11_dl11.v",
+                                 "sim/tb/tb_uart_spd.v"], None, []),
     "i2s": ("tb_updp11_i2s", ["rtl/periph/updp11_i2s_out.v", "sim/tb/tb_updp11_i2s.v"], None, []),
     "i2s_mono": ("tb_updp11_i2s", ["rtl/periph/updp11_i2s_out.v", "sim/tb/tb_updp11_i2s.v"], None,
                  ["-Ptb_updp11_i2s.MONO=1"]),

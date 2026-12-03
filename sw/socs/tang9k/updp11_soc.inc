@@ -150,6 +150,10 @@ MAP_EN = 01                     / SR0: mapping enabled
 MAP_IO = 0177600                / KISAR of the I/O page (37760000), with its MAPX at 0
 MAP_NFR = 01777                 / RAM frames: 0 to 1022 (8184 KB)
 
+/ Console line speeds (XCSR bits 4-3, not DEC)
+CON_SPDM = 030                  / XCSR: the speed's bits
+CON_SPD = 07                    / the speeds there are: bit n speed n (0 the console's, 1 460800, 2 921600)
+
 / Flash on CS1 of the SPI (address bits 23-16: 64 KB units)
 FLASH_FW = 00                   / the firmware (0x000000)
 FLASH_SLOTS = 04                / the first file slot (0x040000)

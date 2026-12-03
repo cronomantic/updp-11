@@ -39,14 +39,11 @@ Unix V6): there are already many projects that do that.
 
 **Pending**, in this order:
 
-1. What was put off of the GPU in the BASIC: `TILEMAP`, `GSAVE`, `PAINT`.
-2. `SERVE`, version 2: a faster speed while it runs (the mapping's open decision is closed:
-   MAPX0–7, one register a page, [soc.md](soc.md) §4.2).
-3. Phase 14, the toolchain, in the order of [toolchain.md](toolchain.md) §8 (the assembler,
+1. Phase 14, the toolchain, in the order of [toolchain.md](toolchain.md) §8 (the assembler,
    the linker, `libsys` and the BASIC as an executable, the loader, the C compiler). The
    6502 converter keeps giving assembler.
-4. A gamepad connector and WS2812 LEDs.
-5. Hearing the sound on the Tang Nano 20K (a speaker, or a monitor with speakers), and the
+2. A gamepad connector and WS2812 LEDs.
+3. Hearing the sound on the Tang Nano 20K (a speaker, or a monitor with speakers), and the
    bitstream of the Tang Nano 9K into its flash (the Tang Nano 20K's is already there).
 
 **The Xyloni is full.** With the micro and the flash: 7,286 of 7,384 LEs (99 %), all 24 RAM

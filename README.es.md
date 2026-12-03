@@ -101,6 +101,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `firmware_tang9k` | Lo mismo en el SoC de la Tang Nano 9K: la RAM en los modelos de la PSRAM (los dos dados), el firmware en 0 en la flash |
 | `sdram`, `sdram_50`, `sdram_ref` | Controlador de la SDRAM SDR (la de la GW2AR-18) con el reloj del sistema, contra un modelo que comprueba las órdenes y los tiempos: escrituras y lecturas de líneas por los 8 MB, a 25,2 y 50,4 MHz, y con peticiones que coinciden con refrescos ([docs/es/tang20k.md](docs/es/tang20k.md) §3) |
 | `sdram_mp` | El controlador de la SDRAM con sus cuatro clientes a la vez (la caché, el vídeo, el sonido, el blitter con máscaras de byte), cada palabra leída comprobada contra un espejo |
+| `uart_spd` | Las tres velocidades de la línea de la consola (los divisores de la UART, los bits 4–3 de XCSR de la DL11, a 0 con RESET) |
 | `i2s`, `i2s_mono`, `i2s_lj` | La salida I2S al amplificador MAX98357A, contra un receptor modelado: los dos canales, o `(L + R) / 2` en los dos ([docs/es/tang20k.md](docs/es/tang20k.md) §4); justificada a la izquierda, para el PT8211 del Dock de la Tang Primer 20K |
 | `firmware_primer20k` | El firmware en el SoC de la Tang Primer 20K: la RAM en 64 KB de RAM de bloques, el firmware en 0x200000 en la flash ([docs/es/primer20k.md](docs/es/primer20k.md)) |
 | `mapping_sdram` | El mapeo de 23 bits sobre el modelo de la SDRAM, repartida como en la Tang Nano 20K: sus 6144 KB, y error de bus más allá |

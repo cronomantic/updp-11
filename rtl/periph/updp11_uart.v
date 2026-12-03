@@ -1,13 +1,18 @@
 // updp11_uart.v - Simple 8N1 UART (transmitter and receiver)
 //
 // DIV = clock cycles per bit. The receiver synchronises the input, detects the
-// start bit and samples in the middle of each bit.
+// start bit and samples in the middle of each bit. spd picks the speed: 0 DIV,
+// 1 DIV1, 2 DIV2 (3: DIV) - the console's faster speeds (the DL11's XCSR bits
+// 4-3, for SERVE); it should only change while the line is idle.
 
 module updp11_uart #(
-    parameter DIV = 289                 // e.g. 33.33 MHz / 115200
+    parameter DIV  = 289,               // e.g. 33.33 MHz / 115200
+    parameter DIV1 = DIV,               // e.g. 33.33 MHz / 460800
+    parameter DIV2 = DIV                // e.g. 33.33 MHz / 921600
 ) (
     input  wire       clk,
     input  wire       rst,
+    input  wire [1:0] spd,              // the speed (0: DIV)
 
     // Transmit
     input  wire       tx_start,         // pulse: send tx_data
@@ -22,9 +27,15 @@ module updp11_uart #(
     output reg        rx_ferr           // framing error of the last character
 );
 
-    localparam CW = $clog2(DIV + 1);
-    localparam [CW-1:0] DIVM = DIV - 1;     // counter reload
-    localparam [CW-1:0] HALF = DIV / 2;     // half a bit
+    localparam DMAX = (DIV > DIV1) ? ((DIV > DIV2) ? DIV : DIV2) : ((DIV1 > DIV2) ? DIV1 : DIV2);
+    localparam CW = $clog2(DMAX + 1);
+    // the counter's reload and half a bit, for the speed (registered: spd only
+    // changes while the line is idle)
+    reg  [CW-1:0] DIVM, HALF;
+    always @(posedge clk) begin
+        DIVM <= (spd == 2'd1) ? DIV1 - 1 : (spd == 2'd2) ? DIV2 - 1 : DIV - 1;
+        HALF <= (spd == 2'd1) ? DIV1 / 2 : (spd == 2'd2) ? DIV2 / 2 : DIV / 2;
+    end
 
     // -------------------------------- TX
     reg [CW-1:0] tcnt;

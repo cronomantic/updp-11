@@ -31,4 +31,8 @@
 #define SWR            UPDP11_REG(0177570)    /* switches (on read) */
 #define DISP           UPDP11_REG(0177570)    /* display (on write) */
 
+/* Console line speeds (XCSR bits 4-3, not DEC) */
+#define CON_SPDM       030                    /* XCSR: the speed's bits */
+#define CON_SPD        07                     /* the speeds there are: bit n speed n (0 the console's, 1 460800, 2 921600) */
+
 #endif

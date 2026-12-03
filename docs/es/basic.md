@@ -269,26 +269,38 @@ El emulador hace lo mismo ([emu.md](emu.md)): `python tools/emu.py tang9k --tcp 
 su consola en el puerto TCP 5555, y tras `SERVE` en la máquina emulada,
 `python tools/sdcard.py serial:socket://localhost:5555 dir` trabaja con su tarjeta.
 
-Va bloque a bloque (512 bytes, unos 45 ms cada uno): un hueco de 64 KB tarda unos 6 s, y
-`dir` lee las 128 cabeceras, otros 6 s. El protocolo, para otro programa: el PC envía un
+Va bloque a bloque (512 bytes, unos 45 ms cada uno a 115200): un hueco de 64 KB tarda unos 6
+s, y `dir` lee las 128 cabeceras, otros 6 s. En las placas Tang `sdcard.py` pasa antes la
+línea a 921600 bits/s (SERVE versión 2, `SPEED` más abajo; `--baud` para quedarse más
+despacio): unos 6 ms por bloque, menos de un segundo por hueco; en la Xyloni, que ya no tiene
+sitio para ello, la línea se queda a 115200. El protocolo, para otro programa: el PC envía un
 paquete (la orden, el número de bloque, 16 bits, primero el byte bajo, 512 bytes de datos en
 una escritura, y un CRC) y la placa responde (un estado, los datos, un CRC):
 
 | Orden | Paquete | Respuesta |
 |---|---|---|
-| `I` (`49`) información | `I`, 0, 0, CRC | estado, `uP` y la versión (1), CRC; inicializa la tarjeta |
+| `I` (`49`) información | `I`, 0, 0, CRC | estado, `uP` y la versión (2), CRC; inicializa la tarjeta |
 | `R` (`52`) leer | `R`, bloque, CRC | estado, los 512 bytes, CRC |
 | `W` (`57`) escribir | `W`, bloque, los 512 bytes, CRC | estado, CRC |
-| `Q` (`51`) salir | `Q`, 0, 0, CRC | estado, CRC; SERVE termina |
+| `B` (`42`) velocidad (versión 2) | `B`, la velocidad (0 115200, 1 460800, 2 921600), CRC | estado, CRC, a la velocidad vieja; después la línea cambia |
+| `Q` (`51`) salir | `Q`, 0, 0, CRC | estado, CRC; SERVE termina (y la línea vuelve a 115200) |
 
 El CRC es CRC-16/XMODEM (polinomio `1021`, inicial 0) de todos los bytes anteriores, primero el
 byte bajo. Estado: 0 hecho, 1 el paquete llegó dañado (no se hace nada: hay que repetirlo), 2
-la tarjeta no responde, 3 orden desconocida; los datos solo vienen con el estado 0. Un paquete
-con más de un cuarto de segundo entre dos de sus bytes se descarta, así que tras un fallo el
-PC espera eso y lo vuelve a enviar. Los bloques son los de la tarjeta, desde 0 (se llega a los
-primeros 32 MB): los huecos de §7 son de 128 bloques. Los bytes que llegan cuando SERVE no
-está en marcha se ignoran. El depurador hardware comparte la línea, pero solo despierta con un
-BREAK y su firma ([soc.md](soc.md) §7), que estos paquetes nunca envían.
+la tarjeta no responde, 3 orden desconocida (o una velocidad que la placa no tiene); los datos
+solo vienen con el estado 0. Un paquete con más de un cuarto de segundo entre dos de sus bytes
+se descarta, así que tras un fallo el PC espera eso y lo vuelve a enviar. Los bloques son los
+de la tarjeta, desde 0 (se llega a los primeros 32 MB): los huecos de §7 son de 128 bloques.
+Los bytes que llegan cuando SERVE no está en marcha se ignoran. El depurador hardware comparte
+la línea, pero solo despierta con un BREAK y su firma ([soc.md](soc.md) §7), que estos
+paquetes nunca envían.
+
+**La velocidad** (versión 2). Tras `B` el PC cambia también su puerto y envía `I` a la
+velocidad nueva; si no vuelve (un puente USB-serie que no llega), vuelve a 115200 y espera dos
+segundos: a una velocidad más alta la placa vuelve sola a 115200 cuando pasan dos segundos sin
+un paquete bueno. Así un PC que acaba sin `Q` (ni `B` 0) no deja la placa donde el siguiente no
+la alcanza. `Q` y Esc vuelven en el acto. La velocidad son los bits 4–3 del XCSR de la DL11
+([soc.md](soc.md) §5).
 
 Solo abre un disco que el sistema da por extraíble (y que no es el de arranque ni el del
 sistema), y no escribe nada en una tarjeta que no parezca nuestra (un programa en algún

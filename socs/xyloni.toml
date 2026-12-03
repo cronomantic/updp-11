@@ -41,6 +41,7 @@ nslots   = 208
 [console]
 baud      = 115200
 debugger  = true
+fast      = false               # no room for the faster speeds (SERVE at 115200)
 
 [[device]]
 type = "kw11l"

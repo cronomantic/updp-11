@@ -39,14 +39,11 @@ Unix V6): ya hay muchos proyectos que lo hacen.
 
 **Pendiente**, en este orden:
 
-1. Lo aplazado de la GPU en el BASIC: `TILEMAP`, `GSAVE`, `PAINT`.
-2. `SERVE`, versión 2: más velocidad mientras funciona (la decisión abierta del mapeo está
-   cerrada: MAPX0–7, un registro por página, [soc.md](soc.md) §4.2).
-3. La fase 14, la cadena de herramientas, en el orden de [toolchain.md](toolchain.md) §8 (el
+1. La fase 14, la cadena de herramientas, en el orden de [toolchain.md](toolchain.md) §8 (el
    ensamblador, el enlazador, `libsys` y el BASIC como ejecutable, el cargador, el compilador
    de C). El conversor 6502 sigue generando ensamblador.
-4. Un conector para mando y LEDs WS2812.
-5. Oír el sonido en la Tang Nano 20K (un altavoz, o un monitor con altavoces), y el
+2. Un conector para mando y LEDs WS2812.
+3. Oír el sonido en la Tang Nano 20K (un altavoz, o un monitor con altavoces), y el
    bitstream de la Tang Nano 9K en su flash (el de la Tang Nano 20K ya está).
 
 **La Xyloni está llena.** Con el micro y la flash: 7.286 de 7.384 LEs (99 %), los 24 bloques de

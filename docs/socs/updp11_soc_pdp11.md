@@ -58,3 +58,10 @@ At equal priority, the one earlier in the table wins.
 | `SWR` | `177570 (FF78)` | switches (on read) |
 | `DISP` | `177570 (FF78)` | display (on write) |
 
+**Console line speeds (XCSR bits 4-3, not DEC)**
+
+| Symbol | Value | |
+|---|---|---|
+| `CON_SPDM` | `000030 (0018)` | XCSR: the speed's bits |
+| `CON_SPD` | `000007 (0007)` | the speeds there are: bit n speed n (0 the console's, 1 460800, 2 921600) |
+

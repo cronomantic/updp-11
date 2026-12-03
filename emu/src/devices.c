@@ -15,6 +15,8 @@
 /* ------------------------------------------------------------------ DL11 */
 /* updp11_dl11.v + updp11_uart.v: a write to XBUF keeps the transmitter busy
  * (READY = 0) for 10 bits of DIV cycles; a received character sets DONE.
+ * XCSR bits 4-3 pick the line's speed (the console's, 460800, 921600: the
+ * same three with fast=0), and the character's time with it.
  * The requests rise on the rising edge of DONE & IE (receiver) and
  * READY & IE (transmitter), and fall with the ack or when the condition goes. */
 typedef struct {
@@ -22,7 +24,9 @@ typedef struct {
     uint8_t rbuf;
     uint64_t tx_free;           /* cycle at which READY returns */
     uint64_t rx_free;           /* the next character can arrive from here */
-    uint64_t frame;             /* cycles of a 10-bit character */
+    uint64_t frame;             /* cycles of a 10-bit character, at the speed */
+    uint64_t frames[3];         /* ... at each speed */
+    int spd;                    /* XCSR bits 4-3 */
     int rx_cond_q, tx_cond_q;
 } dl11_t;
 
@@ -59,7 +63,7 @@ static uint16_t dl11_rd(machine_t *m, device_t *d, uint32_t off)
         s->overrun = 0;
         dl11_update(m, d);
         break;
-    case 4: v = (uint16_t)(dl11_ready(m, s) << 7 | s->tie << 6); break;
+    case 4: v = (uint16_t)(dl11_ready(m, s) << 7 | s->tie << 6 | s->spd << 3); break;
     }
     return v;
 }
@@ -71,8 +75,11 @@ static void dl11_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v
         return;
     if (off == 0)
         s->rie = (v >> 6) & 1;
-    else if (off == 4)
+    else if (off == 4) {
         s->tie = (v >> 6) & 1;
+        s->spd = (v >> 3) & 3;
+        s->frame = s->frames[s->spd < 3 ? s->spd : 0];
+    }
     else if (off == 6 && dl11_ready(m, s)) {
         if (m->host.con_out)
             m->host.con_out(m->host.ctx, (uint8_t)v);
@@ -85,9 +92,11 @@ static void dl11_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v
 static void dl11_init(machine_t *m, device_t *d)
 {
     dl11_t *s = d->st;
-    uint64_t frame = s->frame;
+    uint64_t frames[3];
+    memcpy(frames, s->frames, sizeof frames);
     memset(s, 0, sizeof *s);
-    s->frame = frame;
+    memcpy(s->frames, frames, sizeof frames);
+    s->frame = frames[0];
     s->tx_free = s->rx_free = m->cycles;
     machine_irq(m, d->irq, 0);
     machine_irq(m, d->irq2, 0);
@@ -223,8 +232,14 @@ int dev_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int er
     if (!strcmp(d->type, "dl11")) {
         dl11_t *s = calloc(1, sizeof *s);
         long baud = cfg_num(it, "baud", 115200);
+        int fast = (int)cfg_num(it, "fast", 1);
         long div = (m->clock_hz + baud / 2) / baud;
-        s->frame = (uint64_t)(10 * div);
+        s->frames[0] = s->frames[1] = s->frames[2] = (uint64_t)(10 * div);
+        if (fast) {
+            s->frames[1] = (uint64_t)(10 * ((m->clock_hz + 230400) / 460800));
+            s->frames[2] = (uint64_t)(10 * ((m->clock_hz + 460800) / 921600));
+        }
+        s->frame = s->frames[0];
         d->st = s;
         d->rd = dl11_rd;
         d->wr = dl11_wr;

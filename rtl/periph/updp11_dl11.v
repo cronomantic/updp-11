@@ -4,7 +4,9 @@
 //   +0 RCSR  bit 7 DONE (read only: a character is waiting), bit 6 IE
 //   +2 RBUF  bits 7:0 character, bit 15 ERROR, bit 14 OVERRUN, bit 13 FRAMING;
 //            reading it clears DONE
-//   +4 XCSR  bit 7 READY (read only), bit 6 IE
+//   +4 XCSR  bit 7 READY (read only), bit 6 IE; bits 4-3 the line's speed (not
+//            DEC: 0 the console's, 1 and 2 faster ones, for SERVE; 0 after a
+//            reset and RESET; to be changed with the line idle)
 //   +6 XBUF  writing bits 7:0 sends the character (READY drops until it is out)
 //
 // DEC-style interrupts: the request is raised when the condition (DONE&IE or
@@ -42,7 +44,8 @@ module updp11_dl11 (
     input  wire        rx_ferr,         // framing error of that byte
     output wire        tx_start,        // pulse: send tx_data
     output wire [7:0]  tx_data,
-    input  wire        tx_busy          // busy: READY = 0
+    input  wire        tx_busy,         // busy: READY = 0
+    output reg  [1:0]  spd              // XCSR bits 4-3: the UART's speed
 );
 
     wire       acc = cyc_i & stb_i;
@@ -75,6 +78,7 @@ module updp11_dl11 (
             rdone <= 1'b0; rie <= 1'b0; tie <= 1'b0; overrun <= 1'b0;
             rbuf <= 8'h00; rferr <= 1'b0; ack_o <= 1'b0; tx_pend <= 1'b0;
             rx_cond_q <= 1'b0; tx_cond_q <= 1'b0; rx_req <= 1'b0; tx_req <= 1'b0;
+            spd <= 2'd0;
         end else begin
             ack_o <= acc;
 
@@ -89,7 +93,7 @@ module updp11_dl11 (
             case (adr_i)
                 2'd0: dat_o <= {8'h00, rdone, rie, 6'd0};
                 2'd1: dat_o <= {rferr | overrun, overrun, rferr, 5'd0, rbuf};
-                2'd2: dat_o <= {8'h00, tready, tie, 6'd0};
+                2'd2: dat_o <= {8'h00, tready, tie, 1'b0, spd, 3'd0};
                 default: dat_o <= 16'h0000;
             endcase
             if (rd && adr_i == 2'd1) begin
@@ -99,7 +103,10 @@ module updp11_dl11 (
 
             // Writes
             if (wr && adr_i == 2'd0) rie <= dat_i[6];
-            if (wr && adr_i == 2'd2) tie <= dat_i[6];
+            if (wr && adr_i == 2'd2) begin
+                tie <= dat_i[6];
+                spd <= dat_i[4:3];
+            end
 
             // Receive
             if (rx_valid) begin

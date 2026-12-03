@@ -264,26 +264,38 @@ The emulator can do the same ([emu.md](emu.md)): `python tools/emu.py tang9k --t
 puts its console on TCP port 5555, and after `SERVE` on the emulated machine,
 `python tools/sdcard.py serial:socket://localhost:5555 dir` works on its card.
 
-It goes block by block (512 bytes, about 45 ms each): a 64 KB slot takes about 6 s, and
-`dir` reads the 128 headers, another 6 s. The protocol, for another program: the PC sends a
+It goes block by block (512 bytes, about 45 ms each at 115200): a 64 KB slot takes about 6
+s, and `dir` reads the 128 headers, another 6 s. On the Tang boards `sdcard.py` first moves
+the line to 921600 bits/s (SERVE version 2, `SPEED` below; `--baud` to stay slower): about 6
+ms a block, under a second a slot; on the Xyloni, with no room left for it, the line stays
+at 115200. The protocol, for another program: the PC sends a
 packet (the command, the block number, 16 bits, low byte first, 512 bytes of data for a
 write, and a CRC), the board answers (a status, the data, a CRC):
 
 | Command | Packet | Answer |
 |---|---|---|
-| `I` (`49`) info | `I`, 0, 0, CRC | status, `uP` and the version (1), CRC; it initialises the card |
+| `I` (`49`) info | `I`, 0, 0, CRC | status, `uP` and the version (2), CRC; it initialises the card |
 | `R` (`52`) read | `R`, block, CRC | status, the 512 bytes, CRC |
 | `W` (`57`) write | `W`, block, the 512 bytes, CRC | status, CRC |
-| `Q` (`51`) quit | `Q`, 0, 0, CRC | status, CRC; SERVE ends |
+| `B` (`42`) speed (version 2) | `B`, the speed (0 115200, 1 460800, 2 921600), CRC | status, CRC, at the old speed; then the line changes |
+| `Q` (`51`) quit | `Q`, 0, 0, CRC | status, CRC; SERVE ends (and the line goes back to 115200) |
 
 The CRC is CRC-16/XMODEM (polynomial `1021`, initial 0) of all the bytes before it, low byte
 first. Status: 0 done, 1 the packet arrived damaged (nothing done: send it again), 2 the card
-does not answer, 3 unknown command; the data only come with status 0. A packet with more
-than a quarter of a second between two of its bytes is dropped, so after a failure the PC
-waits that long and sends it again. The blocks are the card's own, from 0 (the first 32 MB
-can be reached): the slots of §7 are 128 blocks each. Bytes that arrive while SERVE is not
-running are ignored. The hardware debugger shares the line but only wakes on a BREAK and its
-signature ([soc.md](soc.md) §7), which these packets never send.
+does not answer, 3 unknown command (or a speed the board does not have); the data only come
+with status 0. A packet with more than a quarter of a second between two of its bytes is
+dropped, so after a failure the PC waits that long and sends it again. The blocks are the
+card's own, from 0 (the first 32 MB can be reached): the slots of §7 are 128 blocks each.
+Bytes that arrive while SERVE is not running are ignored. The hardware debugger shares the
+line but only wakes on a BREAK and its signature ([soc.md](soc.md) §7), which these packets
+never send.
+
+**The speed** (version 2). After `B` the PC changes its port too and sends `I` at the new
+speed; if that does not come back (a USB serial bridge that does not reach it), it goes back to
+115200 and waits two seconds: at a faster speed the board goes back to 115200 by itself when
+two seconds pass without a good packet. So a PC that ends without `Q` (or `B` 0) does not leave
+the board somewhere the next one cannot reach. `Q` and Esc go back at once. The speed is the
+DL11's XCSR bits 4–3 ([soc.md](soc.md) §5).
 
 It only opens a disk the system calls removable (and not the boot or the system disk), and
 it writes nothing on a card that does not look like ours (a program in some slot, or every

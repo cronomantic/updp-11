@@ -701,8 +701,11 @@ class Soc:
             if self.fl_slots <= self.fl_fw < self.fl_slots + (self.fl_nslots << 16):
                 raise SocError("[flash]: the firmware is among the slots")
 
-        k = self.sec("console", {"baud", "debugger"})
+        k = self.sec("console", {"baud", "debugger", "fast"})
         self.baud = k.get("baud", 115200)
+        # The faster speeds of the line (460800 and 921600, the DL11's XCSR bits 4-3,
+        # for SERVE); without them (a full FPGA) the UART keeps one speed
+        self.fast = k.get("fast", True)
         self.dbg = k.get("debugger", True)
 
         self.out_paths = self.sec("output", {"verilog", "c", "asm11", "gnu", "doc", "emu"})
@@ -1423,11 +1426,15 @@ def gen_verilog(s):
     a(f"    wire [{s.nirq - 1}:0] irq_acks;\n\n")
     a("""    // Console UART""" + (", shared with debugging" if s.dbg else "") + """
     localparam DIV = (CLK_HZ + BAUD / 2) / BAUD;
-    wire       u_rxv, u_ferr, u_txs, u_txb, c_rxv, c_ferr, c_txs, c_txb;
+""" + ('''    localparam DIV1 = (CLK_HZ + 230400) / 460800;      // the faster speeds (SERVE)
+    localparam DIV2 = (CLK_HZ + 460800) / 921600;
+''' if s.fast else '''    localparam DIV1 = DIV, DIV2 = DIV;           // one speed only
+''') + """    wire       u_rxv, u_ferr, u_txs, u_txb, c_rxv, c_ferr, c_txs, c_txb;
     wire [7:0] u_rxd, u_txd, c_rxd, c_txd;
+    wire [1:0] con_spd;                 // the line's speed (the DL11's XCSR)
 
-    updp11_uart #(.DIV(DIV)) uart (
-        .clk(clk), .rst(rst),
+    updp11_uart #(.DIV(DIV), .DIV1(DIV1), .DIV2(DIV2)) uart (
+        .clk(clk), .rst(rst), .spd(con_spd),
         .tx_start(u_txs), .tx_data(u_txd), .tx_busy(u_txb), .txd(uart_txd),
         .rxd(uart_rxd), .rx_valid(u_rxv), .rx_data(u_rxd), .rx_ferr(u_ferr)
     );
@@ -1463,7 +1470,7 @@ def gen_verilog(s):
         .rx_irq(con_rx_irq), .rx_irq_ack(irq_acks[0]),
         .tx_irq(con_tx_irq), .tx_irq_ack(irq_acks[1]),
         .rx_valid(c_rxv), .rx_data(c_rxd), .rx_ferr(c_ferr),
-        .tx_start(c_txs), .tx_data(c_txd), .tx_busy(c_txb)
+        .tx_start(c_txs), .tx_data(c_txd), .tx_busy(c_txb), .spd(con_spd)
     );
 
 """)
@@ -1551,6 +1558,11 @@ def symbols(s):
                 ("MAP_NFR", s.sram_top >> 13,
                  f"RAM frames: 0 to {(s.sram_top >> 13) - 1} ({s.sram_top // 1024} KB)")]
         groups.append(("Mapping bits and values", bits, "bit"))
+    groups.append(("Console line speeds (XCSR bits 4-3, not DEC)",
+                   [("CON_SPDM", 0o30, "XCSR: the speed's bits"),
+                    ("CON_SPD", 7 if s.fast else 1,
+                     "the speeds there are: bit n speed n (0 the console's, 1 460800, 2 921600)")],
+                   "bit"))
     if s.flash:
         groups.append(("Flash on CS1 of the SPI (address bits 23-16: 64 KB units)",
                        [("FLASH_FW", s.fl_fw >> 16, f"the firmware (0x{s.fl_fw:06X})"),
@@ -1678,7 +1690,8 @@ def gen_emu(s):
                  + (f" mapx={o(MAP_X)}" if s.mapx else "") + "\n")
     c = s.con
     L.append(f"dl11 {c.name} base={o(c.base)} vector={o(c.irqs[0][2])} priority={c.irqs[0][3]} "
-             f"irq=0 tx_vector={o(c.irqs[1][2])} tx_irq=1 baud={s.baud} debugger={int(s.dbg)}\n")
+             f"irq=0 tx_vector={o(c.irqs[1][2])} tx_irq=1 baud={s.baud} debugger={int(s.dbg)} "
+             f"fast={int(s.fast)}\n")
     for d in s.devs:
         extra = ""
         if isinstance(d, KW11L):

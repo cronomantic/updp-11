@@ -7,7 +7,7 @@ memory ram sram=0 ram_kb=64 cache_kb=8 sram_top=0200000 sqi_half=1 mapping=1
 rom rom base=0174000 kb=1 file=monitor source=sw/monitor/xyloni.s include=sw/socs/primer20k
 firmware fw source=sw/firmware/firmware.s include=sw/socs/primer20k address=0x200000 flash_size=0x400000
 map map par=0172340 sr0=0177572
-dl11 con base=0177560 vector=060 priority=4 irq=0 tx_vector=064 tx_irq=1 baud=115200 debugger=1
+dl11 con base=0177560 vector=060 priority=4 irq=0 tx_vector=064 tx_irq=1 baud=115200 debugger=1 fast=1
 kw11l lclk base=0177546 vector=0100 priority=6 irq=2 hz=50
 swr swr base=0177570
 gpio gpio0 base=0176000 vector=0300 priority=4 irq=3 bits=5 attach=led,led,led,led,button

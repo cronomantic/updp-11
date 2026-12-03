@@ -253,11 +253,13 @@ module updp11_soc_xyloni #(
 
     // Console UART, shared with debugging
     localparam DIV = (CLK_HZ + BAUD / 2) / BAUD;
+    localparam DIV1 = DIV, DIV2 = DIV;           // one speed only
     wire       u_rxv, u_ferr, u_txs, u_txb, c_rxv, c_ferr, c_txs, c_txb;
     wire [7:0] u_rxd, u_txd, c_rxd, c_txd;
+    wire [1:0] con_spd;                 // the line's speed (the DL11's XCSR)
 
-    updp11_uart #(.DIV(DIV)) uart (
-        .clk(clk), .rst(rst),
+    updp11_uart #(.DIV(DIV), .DIV1(DIV1), .DIV2(DIV2)) uart (
+        .clk(clk), .rst(rst), .spd(con_spd),
         .tx_start(u_txs), .tx_data(u_txd), .tx_busy(u_txb), .txd(uart_txd),
         .rxd(uart_rxd), .rx_valid(u_rxv), .rx_data(u_rxd), .rx_ferr(u_ferr)
     );
@@ -285,7 +287,7 @@ module updp11_soc_xyloni #(
         .rx_irq(con_rx_irq), .rx_irq_ack(irq_acks[0]),
         .tx_irq(con_tx_irq), .tx_irq_ack(irq_acks[1]),
         .rx_valid(c_rxv), .rx_data(c_rxd), .rx_ferr(c_ferr),
-        .tx_start(c_txs), .tx_data(c_txd), .tx_busy(c_txb)
+        .tx_start(c_txs), .tx_data(c_txd), .tx_busy(c_txb), .spd(con_spd)
     );
 
     updp11_kw11l #(.CLK_HZ(CLK_HZ), .LINE_HZ(LINE_HZ)) lclk (

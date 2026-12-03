@@ -48,7 +48,7 @@ module sramtest (
     reg  [7:0] txd;
     wire       txb;
     updp11_uart #(.DIV(271)) uart (
-        .clk(clk), .rst(rst), .tx_start(txs), .tx_data(txd), .tx_busy(txb), .txd(uart_tx),
+        .clk(clk), .rst(rst), .spd(2'b00), .tx_start(txs), .tx_data(txd), .tx_busy(txb), .txd(uart_tx),
         .rxd(1'b1), .rx_valid(), .rx_data(), .rx_ferr()
     );
 

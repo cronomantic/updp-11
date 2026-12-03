@@ -287,6 +287,13 @@ At equal priority, the one earlier in the table wins.
 | `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (37760000), with its MAPX at 0 |
 | `MAP_NFR` | `001400 (0300)` | RAM frames: 0 to 767 (6144 KB) |
 
+**Console line speeds (XCSR bits 4-3, not DEC)**
+
+| Symbol | Value | |
+|---|---|---|
+| `CON_SPDM` | `000030 (0018)` | XCSR: the speed's bits |
+| `CON_SPD` | `000007 (0007)` | the speeds there are: bit n speed n (0 the console's, 1 460800, 2 921600) |
+
 **Flash on CS1 of the SPI (address bits 23-16: 64 KB units)**
 
 | Symbol | Value | |

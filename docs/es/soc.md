@@ -209,7 +209,7 @@ generado, en [socs/updp11_soc_pdp11.md](../socs/updp11_soc_pdp11.md).
 | `174000`–`175777` (`F800`–`FBFF`) | ROM del monitor, 1 KB | 2 bloques; arranque en `174000` (antes en `172000`: ahí van los registros de mapeo) |
 | `177546` (`FF66`) | Reloj de línea KW11-L (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
 | `177570` (`FF78`) | Interruptores / visualización (`updp11_swr`) | Unidos al panel virtual (§7) |
-| `177560`–`177567` (`FF70`–`FF77`) | Consola DL11 (`updp11_dl11`) | 115200 8N1; vectores `060`/`064` (`30`/`34`), BR4 |
+| `177560`–`177567` (`FF70`–`FF77`) | Consola DL11 (`updp11_dl11`) | 115200 8N1; vectores `060`/`064` (`30`/`34`), BR4; bits 4–3 de XCSR (no es de DEC): la velocidad de la línea, 0 esa, 1 460800, 2 921600 (con `fast`, [socgen.md](socgen.md); para SERVE), 0 tras un reset y RESET |
 | `177776` (`FFFE`) | PSW | dentro del core |
 | resto | — | `err` → trap a `004` |
 

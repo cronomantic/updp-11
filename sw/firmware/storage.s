@@ -199,11 +199,16 @@ s_dir:  clr st_dev
 ; and the answer:
 ;   status, [3 bytes: INFO; 512: READ], CRC
 ; The CRC: CRC-16/XMODEM (polynomial 1021, initial 0) of the bytes before it,
-; low byte first. Commands: "I" INFO (initialises the card; "uP", version 1),
-; "R" READ, "W" WRITE, "Q" QUIT. Status: 0 good, 1 bad CRC (not executed), 2
-; the card does not answer, 3 unknown command. A packet with more than
-; SV_TMO frames (60 Hz) between two bytes is dropped.
+; low byte first. Commands: "I" INFO (initialises the card; "uP", version 2),
+; "R" READ, "W" WRITE, "Q" QUIT, and (version 2) "B" SPEED: the line's speed
+; in the block's place (0 115200, 1 460800, 2 921600: the DL11's XCSR bits
+; 4-3); the answer goes at the old speed, then the line changes; at a faster
+; speed, SV_TRY frames without a good packet take it back to 115200 (so does
+; QUIT or ESC). Status: 0 good, 1 bad CRC (not executed), 2 the card does not answer,
+; 3 unknown command (or a speed the board does not have). A packet with more
+; than SV_TMO frames (60 Hz) between two bytes is dropped.
 SV_TMO  = 15.
+SV_TRY = 120.
 
 s_serve:
         jsr pc, fresh_line
@@ -211,6 +216,7 @@ s_serve:
         jsr pc, puts
         jsr pc, sd_init         ; (if there is no card, INFO will try again)
         clr kb_break
+        clr sv_prob
         tstb @#RCSR             ; what came before is not ours
         bpl sv_next
         tst @#RBUF
@@ -259,7 +265,8 @@ sv_next:
         beq 5$
         mov #1, r2
         br  sv_ans
-5$:     mov sv_blk, r3
+5$:     mov @#VGA_FRM, sv_t0    ; (a good packet: the time starts again)
+        mov sv_blk, r3
         mov #sdbuf, r4
         cmp sv_cmd, #'I
         bne 6$
@@ -275,7 +282,17 @@ sv_next:
         br  sv_card
 8$:     cmp sv_cmd, #'Q
         beq sv_ans
-        mov #3, r2              ; unknown
+        cmp sv_cmd, #'B
+        bne 9$
+        cmp r3, #2              ; SPEED: one the board has?
+        bhi 9$
+        mov #1, r0
+        ash r3, r0
+        bit r0, #CON_SPD
+        beq 9$
+        mov r3, sv_new
+        br  sv_ans
+9$:     mov #3, r2              ; unknown
         br  sv_ans
 sv_card:
         bcc sv_ans
@@ -291,7 +308,7 @@ sv_ans: clr r3                  ; the answer
         jsr pc, sv_putc
         mov #'P, r0
         jsr pc, sv_putc
-        mov #1, r0
+        mov #2, r0              ; (version 2: SPEED)
         jsr pc, sv_putc
 1$:     cmp sv_cmd, #'R
         bne 3$
@@ -311,13 +328,21 @@ sv_ans: clr r3                  ; the answer
         jne sv_next
         cmp sv_cmd, #'Q         ; QUIT: done
         beq sv_end
+        cmp sv_cmd, #'B         ; SPEED: now
+        jne sv_next
+        mov sv_new, r0
+        jsr pc, sv_speed
+        mov sv_new, sv_prob
+        mov @#VGA_FRM, sv_t0
         jbr sv_next
 sv_drop:
         tst kb_break            ; a packet cut short: drop it (or ESC)
         bne sv_esc
         jbr sv_next
 sv_esc: clr kb_break
-sv_end: mov #m_served, r0
+sv_end: clr r0                  ; back to the console's speed
+        jsr pc, sv_speed
+        mov #m_served, r0
         jsr pc, puts
         jmp end_stmt
 
@@ -331,8 +356,18 @@ sv_getc:
         tst kb_break
         bne 8$
         tst sv_inpk
-        beq 1$
+        bne 3$
+        tst sv_prob             ; at a faster speed: back to 115200 after
+        beq 1$                  ; SV_TRY frames without a good packet
         mov @#VGA_FRM, r0
+        sub sv_t0, r0
+        cmp r0, #SV_TRY
+        blo 1$
+        clr r0
+        jsr pc, sv_speed
+        clr sv_prob
+        br  1$
+3$:     mov @#VGA_FRM, r0
         sub r1, r0
         cmp r0, #SV_TMO
         blo 1$
@@ -343,6 +378,17 @@ sv_getc:
         bic #177400, r0
         mov (sp)+, r1
         clc
+        rts pc
+
+; The line's speed R0 (0-2), once the last byte is out (R0, R1 lost)
+sv_speed:
+1$:     tstb @#XCSR
+        bpl 1$
+        mov @#XCSR, r1
+        bic #CON_SPDM, r1
+        ash #3, r0
+        bis r0, r1
+        mov r1, @#XCSR
         rts pc
 
 ; Send the byte R0 over the serial line, adding it to the CRC in R3
@@ -409,5 +455,8 @@ sv_cmd: .word 0                 ; SERVE: the command, the block, the CRC receive
 sv_blk: .word 0
 sv_crc: .word 0
 sv_inpk: .word 0                ; 1: inside a packet (time limit)
+sv_new: .word 0                 ; SPEED: the speed asked for
+sv_prob: .word 0                ; not 0: a faster speed
+sv_t0:  .word 0                 ; the frame of the last good packet (or the change)
 st_run: .word 0                 ; LOAD then RUN (autoboot)
 errjmp: .word 0                 ; if not 0, an error jumps there quietly

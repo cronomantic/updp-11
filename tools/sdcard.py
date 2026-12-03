@@ -16,8 +16,9 @@ TARGET is a card image (as the emulator's emu/build/xyloni/sd.img), the card
 itself (Windows: \\\\.\\PhysicalDriveN from an administrator console; Linux:
 /dev/sdX), the card in the board while its BASIC runs SERVE (serial:PORT, as
 serial:COM5 or serial:/dev/ttyUSB1: the console's UART, block by block; needs
-pyserial; serial:socket://localhost:N for the emulator started with --tcp N),
-or with --flash an image of the configuration flash (the
+pyserial; serial:socket://localhost:N for the emulator started with --tcp N;
+the line goes up to 921600 bits/s where the board takes it, SERVE version 2,
+and --baud B limits it), or with --flash an image of the configuration flash (the
 emulator's emu/build/xyloni/flash.img).
 
 The format is the firmware's (sw/firmware/stcore.s, docs/basic.md §7): 64 KB
@@ -154,6 +155,9 @@ class Target:
 
 # ------------------------------------------------ the card in the board: SERVE
 SERVE_BAUD = 115200
+SERVE_SPEEDS = (115200, 460800, 921600)     # SERVE's SPEED codes 0-2 (version 2)
+SERVE_TRY = 2.2                     # seconds: a board at a faster speed with no good packet
+                                    # goes back to 115200 by itself after 2
 SERVE_ERR = {1: "the board got a damaged packet", 2: "the card in the board does not answer",
              3: "the board does not know the command"}
 
@@ -176,7 +180,7 @@ class SerialTarget:
     are kept: the board's card does not change behind our back while it serves."""
     device = True                       # a real card: format asks for --yes
 
-    def __init__(self, port, ser=None):
+    def __init__(self, port, ser=None, speed=None):
         self.path = "serial:" + port
         if ser is None:
             try:
@@ -189,16 +193,51 @@ class SerialTarget:
                 raise CardError(f"{port}: {e}")
         self.ser = ser                  # (or a stand-in with the same methods: the tests)
         self.cache = {}
-        if self.cmd("I", n=3)[:2] != b"uP":
+        self.code = 0                   # the line's speed (SERVE_SPEEDS)
+        info = self.cmd("I", n=3)
+        if info[:2] != b"uP":
             raise CardError(f"{self.path}: this is not SERVE answering")
+        top = max(k for k, b in enumerate(SERVE_SPEEDS) if b <= (speed or SERVE_SPEEDS[-1]))
+        if info[2] >= 2 and top > 0:
+            self.speed_up(top)
+
+    def _baud(self, code):
+        if hasattr(self.ser, "baudrate"):
+            self.ser.baudrate = SERVE_SPEEDS[code]
+        self.code = code
+
+    def speed_up(self, top):
+        """The fastest speed up to SPEED code top both ends take (version 2): SPEED, then
+        INFO at the new speed; if that fails, back to 115200 (the board goes back by
+        itself) and the next one down."""
+        for code in range(top, 0, -1):
+            try:
+                self.cmd("B", code)
+            except CardError:
+                continue                # (a speed the board does not have)
+            self._baud(code)
+            try:
+                if self.cmd("I", n=3, tries=2)[:2] == b"uP":
+                    return
+            except CardError:
+                pass
+            self._baud(0)
+            time.sleep(SERVE_TRY)
+            self.cmd("I", n=3)
 
     def close(self):
+        if self.code:                   # back to 115200 for the next one
+            try:
+                self.cmd("B", 0)
+            except CardError:
+                pass
+            self._baud(0)
         self.ser.close()
 
-    def cmd(self, c, blk=0, data=b"", n=0):
+    def cmd(self, c, blk=0, data=b"", n=0, tries=4):
         """Send a command, get its answer (n bytes); a damaged one is tried again."""
         pkt = serve_packet(c, blk, data)
-        for _ in range(4):
+        for _ in range(tries):
             self.ser.reset_input_buffer()
             self.ser.write(pkt)
             st = self.ser.read(1)
@@ -209,6 +248,8 @@ class SerialTarget:
             if len(body) == (n if st[0] == 0 else 0) and len(crc) == 2 \
                     and int.from_bytes(crc, "little") == serve_crc(st + body):
                 if st[0] == 0:
+                    if c == "Q" or (c == "B" and blk == 0):
+                        self._baud(0)   # (the board is back at 115200)
                     return body
                 if st[0] != 1:
                     raise CardError(f"{self.path}: {SERVE_ERR.get(st[0], f'status {st[0]}')}")
@@ -381,6 +422,8 @@ def main(argv=None):
     ap.add_argument("--board", default="xyloni", choices=("xyloni", "tang9k", "tang20k", "primer20k"),
                     help="--flash: the board whose flash it is (its slots)")
     ap.add_argument("--force", action="store_true", help="write even if it does not look like ours")
+    ap.add_argument("--baud", type=int, choices=SERVE_SPEEDS, default=None,
+                    help="serial: the fastest line speed to try (SERVE version 2; 921600)")
     ap.add_argument("--yes", action="store_true", help="format a device")
     ap.add_argument("--data", action="store_true", help="put: the file as data, byte for byte")
     ap.add_argument("--load", type=lambda v: int(v.replace("$", "0x").replace("&", "0x"), 0),
@@ -406,7 +449,7 @@ def main(argv=None):
         serial = o.target.startswith("serial:")
         if serial and o.flash:
             raise CardError("serial: is the card in the board, not the flash")
-        t = SerialTarget(o.target[7:]) if serial else Target(o.target, write)
+        t = SerialTarget(o.target[7:], speed=o.baud) if serial else Target(o.target, write)
         try:
             if o.command == "quit":
                 if not serial:
