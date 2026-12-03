@@ -195,16 +195,6 @@ def post_firmware():
     return firmware_check.check(BUILD)
 
 
-def prep_firmware_primer20k():
-    import firmware_check
-    return firmware_check.gen(BUILD, "primer20k")
-
-
-def post_firmware_primer20k():
-    import firmware_check
-    return firmware_check.check(BUILD, "primer20k")
-
-
 def prep_firmware_tang20k():
     import firmware_check
     return firmware_check.gen(BUILD, "tang20k")
@@ -569,9 +559,6 @@ TESTS = {
                         post_firmware_tang9k),
     "firmware_tang20k": ("tb_firmware", "firmware_tang20k", prep_firmware_tang20k, ["-DTANG20K"],
                          post_firmware_tang20k),
-    # ... on the Tang Primer 20K SoC: the RAM in block RAM
-    "firmware_primer20k": ("tb_firmware", "firmware_primer20k", prep_firmware_primer20k,
-                           ["-DPRIMER20K"], post_firmware_primer20k),
     # Python only: tools/load.py against the monitor on the ISA model
     "load": (None, [], None, [], post_load),
     # Python only: the firmware BASIC on the Xyloni model (sim/xyloni_model.py)
@@ -650,9 +637,6 @@ def run(name):
     elif srcs == "gpu_dma":
         import socgen_check
         srcs = socgen_check.gpu_sources()
-    elif srcs == "firmware_primer20k":
-        import firmware_check
-        srcs = firmware_check.sources("primer20k")
     elif srcs == "firmware_tang20k":
         import firmware_check
         srcs = firmware_check.sources("tang20k")
@@ -691,7 +675,7 @@ def cc_available():
 
 
 # Long tests first, to spread the parallel work better
-SLOW = ["diag", "gcc", "firmware", "firmware_tang9k", "firmware_tang20k", "firmware_primer20k", "maindec", "unified_core", "core", "unified_directed",
+SLOW = ["diag", "gcc", "firmware", "firmware_tang9k", "firmware_tang20k", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 

@@ -14,9 +14,7 @@
 // Tang Nano 20K SoC (socs/tang20k.toml): the RAM in the model of the GW2AR-18's
 // SDRAM (its real start-up wait too), the firmware at 0x200000 in an 8 MB flash,
 // the system clock at 50.4 MHz and the picture on a pixel clock of its own (25.2
-// MHz, out of phase), as on the board. With PRIMER20K, the Tang Primer 20K SoC
-// (socs/primer20k.toml): the RAM in 64 KB of block RAM, the firmware at 0x200000
-// in a 4 MB flash, the clocks as the Tang Nano 20K's.
+// MHz, out of phase), as on the board.
 `timescale 1ns/1ps
 
 module tb_firmware;
@@ -24,10 +22,6 @@ module tb_firmware;
     parameter CLK_HZ  = 50400000;
     localparam FW = 24'h200000;
     localparam FL_SIZE = 8 * 1024 * 1024;
-`elsif PRIMER20K
-    parameter CLK_HZ  = 50400000;
-    localparam FW = 24'h200000;
-    localparam FL_SIZE = 4 * 1024 * 1024;
 `elsif TANG9K
     parameter CLK_HZ  = 25200000;
     localparam FW = 24'h000000;
@@ -89,34 +83,6 @@ module tb_firmware;
         .clk(sclk), .cke(sd_cke), .cs_n(sd_cs_n), .ras_n(sd_ras_n), .cas_n(sd_cas_n),
         .we_n(sd_we_n), .dqm(sd_dqm), .addr(sd_a), .ba(sd_ba), .dq(sd_dq)
     );
-`elsif PRIMER20K
-    // The pixel clock (25.2 MHz) and its reset, as the board makes them
-    reg       pclk = 1'b0;
-    initial #2.3 forever #19.841 pclk = ~pclk;
-    reg [1:0] prst_s = 2'b11;
-    always @(posedge pclk) prst_s <= {prst_s[0], rst};
-
-    updp11_soc_primer20k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
-                           .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
-        .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
-        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
-        .sram_cs_n(), .sram_sck(), .sram_sio_o(), .sram_sio_oe(), .sram_sio_i(4'b0000),
-        .gpio0_i(5'b00000), .gpio0_o(g_o), .gpio0_oe(g_oe),
-        .tim0_out(),
-        .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
-        .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
-        .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
-        .vga_pclk(pclk), .vga_prst(prst_s[1]),
-        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(), .sound_wave(), .sound_vol()
-    );
-    // The block RAM at power-up: zeros, as the bitstream leaves it on the board (the
-    // firmware checks the RAM disk's chain there at start-up)
-    integer zi;
-    initial
-        for (zi = 0; zi < 32768; zi = zi + 1) begin
-            soc.g_ram.ram.lo[zi] = 8'h00;
-            soc.g_ram.ram.hi[zi] = 8'h00;
-        end
 `elsif TANG9K
     reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later
     initial #3.3 forever #7.937 clkp = ~clkp;

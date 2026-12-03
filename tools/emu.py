@@ -8,7 +8,7 @@ Usage:
   python tools/emu.py --gui [profile] [options]     the desktop application
 
 profile: a machine file (.emu), or the name of one in emu/socs/ (xyloni, tang9k,
-tang20k, primer20k, pdp11_classic); xyloni by default. The launcher:
+tang20k, pdp11_classic); xyloni by default. The launcher:
   1. builds the emulator (emu/build/) with the host C compiler, if a source
      is newer than the executable;
   2. builds the profile's compiled images if a source is newer

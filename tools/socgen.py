@@ -658,8 +658,7 @@ class Soc:
         # sram_top, less: from there to the I/O page the CPU finds nothing (a bus
         # error), as the top 2 MB of the Tang Nano 20K's SDRAM, the GPU's
         # Without SRAM, with mapping: the block RAM is the whole RAM, at physical 0 (64
-        # KB or more: the BASIC's 56 KB and the rest through the mapping registers, as
-        # on the Tang Primer 20K before its DDR3)
+        # KB or more: the BASIC's 56 KB and the rest through the mapping registers)
         if not self.sram and self.mapping:
             self.sram_top = m.get("sram_top", self.ram_kb * 1024)
             if self.sram_top != self.ram_kb * 1024:
