@@ -1,0 +1,43 @@
+# audio_soc.toml - Test SoC with the sound by samples (test "audio_soc"): as the Tang Nano
+# 20K's, the SDRAM split 6 + 2 MB, the GPU (the samples are in its VRAM), the square wave
+
+[soc]
+module      = "updp11_soc_audio"
+description = "Test SoC with the SDRAM, the 2D GPU and the sound by samples"
+clock_hz    = 50400000
+
+[memory]
+sram      = true
+sram_type = "sdram"
+cache_kb  = 32
+mapping   = true
+phys_bits = 23
+sram_top  = 0x600000
+
+[rom]
+file    = "audio_soc"
+
+[[device]]
+type     = "vga"
+pixel_hz = 25200000
+
+[[device]]
+type  = "sound"
+level = true
+
+[[device]]
+type = "gpu"
+
+[[device]]
+type = "audio"
+
+[emulator]
+rom = "sim/tests_soc/audio_soc.s"
+
+[output]
+verilog = "sim/build/socgen/audio_soc/updp11_soc_audio.v"
+c       = "sim/build/socgen/audio_soc/updp11_soc.h"
+gnu     = "sim/build/socgen/audio_soc/updp11_soc.inc"
+asm11   = "sim/build/socgen/audio_soc/updp11_soc.mac"
+doc     = "sim/build/socgen/audio_soc/updp11_soc_audio.md"
+emu     = "sim/build/socgen/audio_soc/audio_soc.emu"

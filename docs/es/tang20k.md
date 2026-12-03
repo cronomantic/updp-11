@@ -85,7 +85,7 @@ restricciones; el informe de pines los muestra como `pN`, dentro del encapsulado
 repartida: los **6 primeros MB son de la CPU**, detrás de la caché de 32 KB, con el mapeo de 23
 bits de la Tang Nano 9K (`sram_top = 0x600000`: `MAP_NFR` = 768 marcos, 6144 KB; el disco RAM y
 `DIM BANK` tienen 6088 KB y `BANK` va de 0 a 95), y los **2 MB de arriba son de la GPU** (los
-gráficos 2D, por venir), donde la CPU recibe un error de bus ([soc.md](soc.md) §4.2).
+gráficos 2D, [gpu.md](gpu.md), y las muestras del sonido, [audio.md](audio.md)), donde la CPU recibe un error de bus ([soc.md](soc.md) §4.2).
 
 El controlador ([rtl/periph/updp11_sdram.v](../../rtl/periph/updp11_sdram.v)) tiene la misma
 interfaz hacia la caché que los otros dos y **funciona con el reloj del sistema**: el reloj de
@@ -108,10 +108,11 @@ palabras que da la caché (0,3 y 0,4 µs; la PSRAM de la Tang Nano 9K: 23 y 22 c
 MHz, 0,9 µs; la SRAM serie, unos 84). Al arrancar espera 200 µs, precarga, hace dos refrescos
 y carga el registro de modo; después, un AUTO REFRESH cada 15 µs, entre tandas.
 
-**Tres clientes**, para los gráficos 2D que vienen: la caché, el vídeo (tandas de palabras
-que leer: las líneas de la pantalla) y el blitter (tandas que leer o escribir, con máscaras de
-byte: DQM, para los píxeles transparentes). Primero el vídeo, después la caché y después el
-blitter; un cliente se queda la SDRAM hasta que acaba su tanda o, el vídeo y el blitter, hasta
+**Cuatro clientes**: la caché, el vídeo (tandas de palabras que leer: las líneas de la
+pantalla), el sonido (tandas de dos palabras que leer: las muestras, [audio.md](audio.md)) y el
+blitter (tandas que leer o escribir, con máscaras de byte: DQM, para los píxeles
+transparentes). Primero el vídeo, después la caché, después el sonido y después el blitter; un
+cliente se queda la SDRAM hasta que acaba su tanda o, el vídeo, el sonido y el blitter, hasta
 el final de un grupo de 8 palabras si otro espera, y una línea de caché nunca se corta. Medido
 contra el modelo: 1000 palabras escritas en 1016 ciclos y leídas en 1023; con el vídeo leyendo
 una tanda de 320 palabras a la vez, las 1000 tardan 1338 ciclos (las 320 del vídeo en medio).
@@ -127,22 +128,25 @@ byte, los datos leídos válidos 5,4 ns después del flanco de reloj (X antes), 
 "FAIL" de lo que un controlador no debe hacer: una orden antes de la espera de arranque, READ
 o WRITE sin fila abierta, ACTIVE a un banco abierto, tRCD, tRP, tRC, tRAS, tRFC, tWR,
 demasiado tiempo sin refresco, preparación y mantenimiento de 1,5 y 0,8 ns, conflicto en DQ.
-`sdram_mp` tiene los tres clientes a la vez sobre un espejo de la memoria: líneas de caché por
-los primeros 6 MB, tandas del vídeo y del blitter (escrituras con máscaras al azar sobre un
-tramo escrito antes, y lecturas), con cada palabra leída comprobada, más palabras sueltas a
+`sdram_mp` tiene los cuatro clientes a la vez sobre un espejo de la memoria: líneas de caché
+por los primeros 6 MB, tandas del vídeo, del sonido y del blitter (escrituras con máscaras al
+azar sobre un tramo escrito antes, y lecturas), con cada palabra leída comprobada, más palabras sueltas a
 otras filas de un banco (tRAS, tRP) y lecturas seguidas de escrituras (el bus de datos dando
 la vuelta). Detecta cada uno de estos fallos metidos a propósito: un WRITE un ciclo antes de
 tiempo tras un READ, un PRECHARGE antes de tRAS, una orden antes de tRFC, las máscaras
-ignoradas, los datos de escritura del blitter tomados en sus lecturas.
+ignoradas, los datos de escritura del blitter tomados en sus lecturas; y del puerto del
+sonido: sus palabras dadas a otro cliente, sus tandas nunca atendidas, su ocupado sin las
+lecturas en vuelo, su dirección sin avanzar.
 
 ## 4. El sonido: HDMI y el altavoz
 
-El sonido va, como en la Tang Nano 9K, en el audio del HDMI ([tang9k.md](tang9k.md) §4), y
-también al amplificador MAX98357A de la placa (el conector del altavoz), por I2S:
-[rtl/periph/updp11_i2s_out.v](../../rtl/periph/updp11_i2s_out.v). La misma muestra que en el
-HDMI (+ o − el volumen × 2048, 16 bits, la misma en los dos canales); BCLK = 25,2 MHz / 16 =
-1,575 MHz (con el reloj de píxel, §6), 32 bits por trama: 49,2 kHz, dentro de los 30,4–50,4
-kHz que el MAX98357A acepta
+El sonido es la mezcla del sonido por muestras ([audio.md](audio.md): ocho voces de la VRAM,
+en estéreo) con la onda cuadrada del dispositivo `sound` como una voz más. Va en el audio del
+HDMI, en estéreo ([tang9k.md](tang9k.md) §4), y al amplificador MAX98357A de la placa (el
+conector del altavoz), por I2S: [rtl/periph/updp11_i2s_out.v](../../rtl/periph/updp11_i2s_out.v).
+El amplificador toca un canal (la palabra izquierda, con su SD_MODE alto), así que las dos
+palabras llevan `(L + R) / 2` (`MONO`); BCLK = 25,2 MHz / 16 = 1,575 MHz (con el reloj de
+píxel, §6), 32 bits por trama: 49,2 kHz, dentro de los 30,4–50,4 kHz que el MAX98357A acepta
 para 48 kHz. Cada flanco sale de una división exacta: el amplificador tolera poca fluctuación
 lenta (0,5 ns), así que no valdría un divisor fraccionario para 48 kHz exactos.
 
@@ -151,7 +155,8 @@ lenta (0,5 ns), así que no valdría un divisor fraccionario para 48 kHz exactos
 | Prueba | Qué comprueba |
 |---|---|
 | `sdram`, `sdram_50`, `sdram_ref` | el controlador contra el modelo de la SDRAM, a 25,2 y 50,4 MHz, y con un refresco cada 23 ciclos (peticiones que coinciden con refrescos): escrituras y lecturas de líneas por los 8 MB contra un espejo, un tramo de reposo, los ciclos de una línea (§3) |
-| `i2s` | la salida I2S contra un receptor modelado: la trama, su frecuencia, las muestras (§4) |
+| `i2s`, `i2s_mono` | la salida I2S contra un receptor modelado: la trama, su frecuencia, las muestras de cada canal, y `(L + R) / 2` en los dos (§4) |
+| `audio`, `audio2`, `audio_soc`, `emu_audio` | el sonido por muestras, solo contra su referencia, en el SoC entero y en el emulador ([audio.md](audio.md) §8) |
 | `vga_2clk`, `sound_pre` | la pantalla con un reloj de píxel propio (25,2 MHz, desfasado de los 50,4 MHz de la CPU), comparada píxel a píxel; el sonido en pasos de dos ciclos (§6) |
 | `mapping_sdram` | el mapeo de 23 bits sobre la SDRAM, repartida como aquí: todos los marcos hasta 6144 KB, y error de bus más allá ([soc.md](soc.md) §4.2) |
 | `firmware_tang20k` | el firmware arrancado de la flash en 0x200000 en el SoC entero, con el modelo de la SDRAM, a 50,4 MHz con la imagen a 25,2: el BASIC tecleado en un teclado modelado, la pantalla comparada |
@@ -179,8 +184,9 @@ que pasa de uno a otro cruza por sincronizadores:
 - VBL, que nace en `pclk`, llega al CSR en `clk` como un conmutador a través de dos
   biestables; UCH va al revés por dos biestables (`updp11_vga` con `OWN_PCLK`; en la
   descripción del SoC, `pixel_hz` en el dispositivo `vga`: [socgen.md](socgen.md)).
-- La onda y el volumen del sonido van al HDMI y al I2S por dos biestables (un volumen pillado a
-  medio cambiar es, como mucho, una muestra mal).
+- El sonido (la mezcla estéreo de `audio`, una pareja nueva cada 1050 ciclos) cruza con un
+  cambio de nivel por tres biestables, y la pareja se toma cuando el cambio ha cruzado: para
+  entonces lleva un rato estable.
 - La temporización del VGA y el HDMI arrancan juntos con el mismo reset en `pclk` (el de la
   placa, llevado por dos biestables).
 

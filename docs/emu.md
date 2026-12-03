@@ -26,7 +26,7 @@ emulator (§2–§4) is the same core, for the tests and the scripts.
 |---|---|---|
 | CPU | [cpu.c](../emu/src/cpu.c) | functional, a translation of [model/pdp11_isa.py](../model/pdp11_isa.py) (with EIS) |
 | Machine | [machine.c](../emu/src/machine.c) | bus, mapping registers (18 bits), ROM, RAM, interrupt controller, cycle scheduler |
-| Devices | [devices.c](../emu/src/devices.c), [periph.c](../emu/src/periph.c), [serial.c](../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, timer, VGA, PS/2, sound, SPI, I²C, each after its RTL; the 2D GPU and its blitter ([gpu.md](gpu.md) §7) |
+| Devices | [devices.c](../emu/src/devices.c), [periph.c](../emu/src/periph.c), [serial.c](../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, timer, VGA, PS/2, sound, SPI, I²C, each after its RTL; the 2D GPU and its blitter ([gpu.md](gpu.md) §7); the sound by samples ([audio.md](audio.md) §7) |
 | Media | [storage.c](../emu/src/storage.c) | configuration flash (W25Q128JV) and SD card in SPI mode, on image files |
 | Board | [board.c](../emu/src/board.c) | what the board connects (the `[emulator]` section), and the peripherals test bench |
 | Window | [frontend.c](../emu/src/frontend.c) | SDL3: screen, keyboard, sound, LEDs |
@@ -93,7 +93,7 @@ and prepares:
 | `--keys TEXT` | type on the PS/2 keyboard (Spanish layout, the firmware's); waits 0.9 s for the boot |
 | `--flash FILE`, `--sd FILE`, `--sdsc`, `--nosd` | other images; an SDSC card; no card |
 | `--swr N` | switch register |
-| `--screen`, `--shot FILE.bmp`, `--wav FILE` | at the end, the screen as text or as a picture (with a GPU, its bitmap under the text); record the sound |
+| `--screen`, `--shot FILE.bmp`, `--wav FILE` | at the end, the screen as text or as a picture (with a GPU, its bitmap under the text); record the sound (in stereo with an `audio` device: its mix) |
 | `--load FILE@ADDR`, `--dump FILE@ADDR:LEN`, `--vram FILE` | a file into the RAM at a physical address (octal with a leading 0, hex with 0x) after the reset; at the end, part of the RAM or the GPU's VRAM (2 MB) to a file |
 | `--exact`, `--cctrace FILE` | exact mode (§1); the cycle of every retired instruction |
 | `--program FILE.bas` | a BASIC program typed on the PS/2 keyboard (NEW, its lines, RUN) |

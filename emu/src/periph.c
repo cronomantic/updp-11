@@ -851,6 +851,205 @@ static void gpu_event(machine_t *m, device_t *d)
     machine_schedule(m, d, s->frame_at);
 }
 
+/* ----------------------------------------------------------------- audio */
+/* updp11_audio, after its RTL and the reference (sim/audio_ref.py): every div
+ * cycles a mix of the 8 voices (two samples around each position, linear
+ * interpolation, the volumes), the square wave of the sound as one more voice,
+ * the sums / 8 saturated. The buffers are taken as Paula does: when a voice
+ * starts and at the end of each one, with its flag. */
+static int sb8(uint8_t b)
+{
+    return b & 0x80 ? (int)b - 256 : (int)b;
+}
+
+static int16_t aud_sat(long v)
+{
+    long q = v >> 3;                    /* (arithmetic: as the RTL's >>>) */
+    if (v < 0 && (v & 7))
+        q = -((-v + 7) >> 3);
+    return (int16_t)(q > 32767 ? 32767 : q < -32768 ? -32768 : q);
+}
+
+static void aud_irq(machine_t *m, device_t *d, int raise)
+{
+    audio_t *s = d->st;
+    if (raise)
+        machine_irq(m, d->irq, 1);
+    else if (!(s->flags & s->ie))
+        machine_irq(m, d->irq, 0);
+}
+
+static void aud_mix(machine_t *m, device_t *d)
+{
+    audio_t *s = d->st;
+    long acc_l = 0, acc_r = 0;
+    uint8_t fset = 0;
+    const uint8_t *v8 = s->gpu ? s->gpu->v : NULL;
+    for (int v = 0; v < 8; v++) {
+        uint8_t bit = (uint8_t)(1u << v);
+        if (!(s->on & bit))
+            continue;
+        if (s->st_p & bit) {            /* just started: its first buffer */
+            s->c_adr[v] = s->n_adr[v];
+            s->c_len[v] = s->n_len[v];
+            s->pos[v] = 0;
+            s->st_p &= (uint8_t)~bit;
+            fset |= bit;
+        }
+        uint32_t pa = (s->c_adr[v] + (uint32_t)(s->pos[v] >> 12)) & 0x1FFFFF;
+        int s0 = v8 ? sb8(v8[pa]) : 0;
+        int s1 = v8 ? sb8(v8[(pa + 1) & 0x1FFFFF]) : 0;
+        long dlt = (long)(s1 - s0) * (long)(s->pos[v] & 0xFFF);
+        int y = s0 + (int)(dlt >= 0 ? dlt >> 12 : -((-dlt + 4095) >> 12));
+        acc_l += (long)y * (s->vol[v] & 0xFF);
+        acc_r += (long)y * (s->vol[v] >> 8);
+        uint64_t pn = s->pos[v] + s->rate[v];
+        uint32_t pi = (uint32_t)(pn >> 12) & 0x1FFFFF;
+        if (pi >= s->c_len[v]) {        /* the end of the buffer */
+            s->pos[v] = ((uint64_t)(pi - s->c_len[v]) << 12) | (pn & 0xFFF);
+            fset |= bit;
+            if (s->one & bit)
+                s->on &= (uint8_t)~bit;
+            else {
+                s->c_adr[v] = s->n_adr[v];
+                s->c_len[v] = s->n_len[v];
+            }
+        } else
+            s->pos[v] = pn;
+    }
+    long sq = 0;
+    if (s->sq) {
+        sound_t *q = s->sq->st;
+        snd_advance(q, m->cycles);
+        sq = (q->wave ? 1 : -1) * (long)q->vol * 2048;
+    }
+    int nt = (s->ot + 1) % AUD_RING;
+    if (nt != s->oh) {
+        s->ring[s->ot][0] = aud_sat(acc_l + sq);
+        s->ring[s->ot][1] = aud_sat(acc_r + sq);
+        s->ot = nt;
+    }
+    s->flags |= fset;
+    if (fset & s->ie)
+        aud_irq(m, d, 1);
+}
+
+int audio_read(device_t *d, float *out, int max_frames)
+{
+    audio_t *s = d->st;
+    int n = 0;
+    while (n < max_frames && s->oh != s->ot) {
+        out[2 * n] = s->ring[s->oh][0] / 32768.0f;
+        out[2 * n + 1] = s->ring[s->oh][1] / 32768.0f;
+        s->oh = (s->oh + 1) % AUD_RING;
+        n++;
+    }
+    return n;
+}
+
+static uint16_t aud_rd(machine_t *m, device_t *d, uint32_t off)
+{
+    (void)m;
+    audio_t *s = d->st;
+    int v = s->vsel;
+    switch (off >> 1) {
+    case 0:  return s->flags;
+    case 1:  return s->on;
+    case 2:  return s->ie;
+    case 3:  return s->vsel;
+    case 4:  return (uint16_t)(s->n_adr[v] & 0xFFFF);
+    case 5:  return (uint16_t)(s->n_adr[v] >> 16);
+    case 6:  return (uint16_t)(s->n_len[v] & 0xFFFF);
+    case 7:  return (uint16_t)(s->n_len[v] >> 16);
+    case 8:  return s->rate[v];
+    case 9:  return s->vol[v];
+    case 10: return (uint16_t)((s->one >> v) & 1);
+    case 11: return (uint16_t)(s->pos[v] >> 12);
+    default: return 0;
+    }
+}
+
+static void aud_lanes21(uint32_t *r, int sel, uint16_t val)
+{
+    uint16_t lo = (uint16_t)(*r & 0xFFFF);
+    lanes(&lo, sel, val);
+    *r = (*r & 0x1F0000) | lo;
+}
+
+static void aud_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t val)
+{
+    audio_t *s = d->st;
+    int v = s->vsel;
+    uint8_t b = (uint8_t)val;
+    switch (off >> 1) {
+    case 0:
+        if (sel & 1)
+            s->flags &= (uint8_t)~b;
+        break;
+    case 1:
+        if (sel & 1) {
+            s->st_p = (uint8_t)((s->st_p | (b & ~s->on)) & b);
+            s->on = b;
+        }
+        break;
+    case 2:
+        if (sel & 1) {
+            int raise = (b & ~s->ie & s->flags) != 0;
+            s->ie = b;
+            if (raise)
+                aud_irq(m, d, 1);
+        }
+        break;
+    case 3:
+        if (sel & 1)
+            s->vsel = val & 7;
+        break;
+    case 4: aud_lanes21(&s->n_adr[v], sel, val); break;
+    case 5:
+        if (sel & 1)
+            s->n_adr[v] = (s->n_adr[v] & 0xFFFF) | ((uint32_t)(val & 0x1F) << 16);
+        break;
+    case 6: aud_lanes21(&s->n_len[v], sel, val); break;
+    case 7:
+        if (sel & 1)
+            s->n_len[v] = (s->n_len[v] & 0xFFFF) | ((uint32_t)(val & 0x1F) << 16);
+        break;
+    case 8: lanes(&s->rate[v], sel, val); break;
+    case 9: lanes(&s->vol[v], sel, val); break;
+    case 10:
+        if (sel & 1)
+            s->one = (uint8_t)((s->one & ~(1u << v)) | ((val & 1u) << v));
+        break;
+    default: break;
+    }
+    aud_irq(m, d, 0);
+}
+
+static void aud_init(machine_t *m, device_t *d)
+{
+    audio_t *s = d->st;
+    s->flags = s->on = s->ie = s->st_p = s->vsel = s->one = 0;
+    for (int v = 0; v < 8; v++) {
+        s->n_adr[v] = 0;
+        s->n_len[v] = 1;
+        s->pos[v] = 0;
+        s->rate[v] = 0x1000;
+        s->vol[v] = 0;
+    }
+    machine_irq(m, d->irq, 0);
+    if (!s->mix_at)
+        s->mix_at = m->cycles + s->div;
+    machine_schedule(m, d, s->mix_at);
+}
+
+static void aud_event(machine_t *m, device_t *d)
+{
+    audio_t *s = d->st;
+    aud_mix(m, d);
+    s->mix_at += s->div;
+    machine_schedule(m, d, s->mix_at);
+}
+
 /* ------------------------------------------------------------------ setup */
 static uint16_t zero_rd(machine_t *m, device_t *d, uint32_t off)
 {
@@ -939,6 +1138,25 @@ int periph_setup(machine_t *m, device_t *d, const cfg_item_t *it, char *err, int
         d->init = gpu_init;
         d->event = gpu_event;
         return machine_add_window(m, d, base, 16, err, errlen);
+    } else if (!strcmp(d->type, "audio")) {
+        audio_t *s = calloc(1, sizeof *s);
+        s->div = (uint64_t)((m->clock_hz + 24000) / 48000);
+        if (s->div < 1)
+            s->div = 1;
+        const char *sq = cfg_str(it, "square");
+        for (int i = 0; i < m->ndev; i++) {
+            device_t *o = &m->dev[i];
+            if (!strcmp(o->type, "gpu") && o->st)
+                s->gpu = o->st;
+            if (sq && !strcmp(o->type, "sound") && !strcmp(o->name, sq))
+                s->sq = o;
+        }
+        d->st = s;
+        d->rd = aud_rd;
+        d->wr = aud_wr;
+        d->init = aud_init;
+        d->event = aud_event;
+        return machine_add_window(m, d, base, 32, err, errlen);
     } else {                            /* unknown: reads 0 */
         d->rd = zero_rd;
         d->wr = ignore_wr;

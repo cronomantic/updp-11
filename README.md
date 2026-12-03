@@ -31,6 +31,7 @@ Documentation:
 - [docs/tang9k.md](docs/tang9k.md) — the Xyloni micro on the Tang Nano 9K: the PSRAM controller, picture and sound over HDMI, building with the Gowin IDE.
 - [docs/tang20k.md](docs/tang20k.md) — the micro on the Tang Nano 20K: the SDRAM controller, the sound to the speaker (I2S), what the bigger FPGA gives.
 - [docs/gpu.md](docs/gpu.md) — the 2D GPU of the Tang Nano 20K: the VRAM, the bitmap with the text over it, the palette, the blitter's commands.
+- [docs/audio.md](docs/audio.md) — the sound by samples of the Tang Nano 20K: 8 voices from the VRAM, stereo, buffers as the Amiga's Paula.
 
 ## Structure
 
@@ -90,17 +91,19 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `gpu` | The GPU's picture: the bitmap from the VRAM (SDRAM model) through the palette, with the text over it (transparency), three frames compared pixel by pixel ([docs/gpu.md](docs/gpu.md)) |
 | `blit`, `blit2` | The GPU's blitter: a random VRAM and 300 random commands (fills, blits with transparency and flips, lines, tilemaps, writes, clips...) written to its FIFO; the whole VRAM compared with the reference (sim/gpu_ref.py) ([docs/gpu.md](docs/gpu.md) §5) |
 | `blit_dma`, `gpu_dma` | The GPU's DMA: in the random streams, on a model of the CPU's RAM; and in the whole SoC, coherent with the cache (a program on the CPU) ([docs/gpu.md](docs/gpu.md) §6) |
+| `audio`, `audio2` | The sound by samples: 8 voices against the reference (sim/audio_ref.py), a random script over 700 output samples, saturation at the end ([docs/audio.md](docs/audio.md) §8) |
+| `audio_soc`, `emu_audio` | The sound by samples in the whole SoC (samples written by the GPU, played with interrupts; not the old words after new samples) and the same in the emulator |
 | `emu_gpu` | The emulator's GPU: random command streams (with DMA) through its CMD, the VRAM and the RAM compared with the reference ([docs/gpu.md](docs/gpu.md) §7) |
 | `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
 | `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
 | `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM models (both dies), the firmware at 0 in the flash |
 | `sdram`, `sdram_50`, `sdram_ref` | SDR SDRAM controller (the GW2AR-18's) on the system clock, against a model that checks the commands and the timing: line writes and reads over the 8 MB, at 25.2 and 50.4 MHz, and with requests meeting refreshes ([docs/tang20k.md](docs/tang20k.md) §3) |
-| `sdram_mp` | The SDRAM controller with its three clients at once (the cache, the video, the blitter with byte masks), every word read checked against a mirror |
-| `i2s` | The I2S output to the MAX98357A amplifier, against a modelled receiver ([docs/tang20k.md](docs/tang20k.md) §4) |
+| `sdram_mp` | The SDRAM controller with its four clients at once (the cache, the video, the sound, the blitter with byte masks), every word read checked against a mirror |
+| `i2s`, `i2s_mono` | The I2S output to the MAX98357A amplifier, against a modelled receiver: both channels, or `(L + R) / 2` in both ([docs/tang20k.md](docs/tang20k.md) §4) |
 | `mapping_sdram` | The 23-bit mapping on the SDRAM model, split as on the Tang Nano 20K: its 6144 KB, and a bus error past them |
 | `firmware_tang20k` | The firmware on the Tang Nano 20K SoC: the RAM in the SDRAM model, the firmware at 0x200000 in the flash |
-| `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples ([docs/tang9k.md](docs/tang9k.md) §4) |
+| `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples of both channels and their parity ([docs/tang9k.md](docs/tang9k.md) §4) |
 | `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
 | `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the Xyloni BASIC with its files, also `sdcard.py` through SERVE, from a file and over `--tcp` (needs a host C compiler) |

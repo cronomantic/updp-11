@@ -1,4 +1,4 @@
-// tb_updp11_sdram_mp.v - The SDRAM controller with its three clients at once,
+// tb_updp11_sdram_mp.v - The SDRAM controller with its four clients at once,
 // against the model of the GW2AR-18's SDRAM (sdram_gw2ar)
 //
 // At FC MHz (50.4 by default), the outputs DLY ns late. First the blitter
@@ -8,6 +8,8 @@
 //    line read back, as tb_updp11_sdram does;
 //  - the video: runs of 80 words (a 320-byte line) at random in that stretch,
 //    with 0 to 255 cycles between them (more often than the real one);
+//  - the sound: runs of 2 words (sometimes 1 to 20) at random in that stretch,
+//    with 0 to 63 cycles between them (far more often than updp11_audio);
 //  - the blitter: runs of 1 to 300 words at random in a stretch of the 7-8 MB
 //    (written whole first, so that the bytes a mask keeps are checked too),
 //    writes with random byte masks (DQM) and reads.
@@ -34,11 +36,11 @@ module tb_updp11_sdram_mp;
     reg  [22:0] addr = 0;
     wire [15:0] wdata, rdata;
     wire        ready, busy, wnext, rvalid;
-    reg         v_req = 0, b_req = 0, b_we = 0;
-    reg  [20:0] v_addr = 0, b_addr = 0;
-    reg  [9:0]  v_len = 0, b_len = 0;
-    wire        v_busy, b_busy, v_rvalid, b_rvalid, b_wnext;
-    wire [31:0] v_rdata, b_rdata;
+    reg         v_req = 0, a_req = 0, b_req = 0, b_we = 0;
+    reg  [20:0] v_addr = 0, a_addr = 0, b_addr = 0;
+    reg  [9:0]  v_len = 0, a_len = 0, b_len = 0;
+    wire        v_busy, a_busy, b_busy, v_rvalid, a_rvalid, b_rvalid, b_wnext;
+    wire [31:0] v_rdata, a_rdata, b_rdata;
     reg  [31:0] b_wdata;
     reg  [3:0]  b_wmask;
     wire        cke, cs_n, ras_n, cas_n, we_n, dq_oe;
@@ -53,6 +55,8 @@ module tb_updp11_sdram_mp;
         .rdata(rdata), .rvalid(rvalid),
         .v_req(v_req), .v_addr(v_addr), .v_len(v_len), .v_busy(v_busy), .v_rdata(v_rdata),
         .v_rvalid(v_rvalid),
+        .a_req(a_req), .a_addr(a_addr), .a_len(a_len), .a_busy(a_busy), .a_rdata(a_rdata),
+        .a_rvalid(a_rvalid),
         .b_req(b_req), .b_we(b_we), .b_addr(b_addr), .b_len(b_len), .b_busy(b_busy),
         .b_wdata(b_wdata), .b_wmask(b_wmask), .b_wnext(b_wnext), .b_rdata(b_rdata),
         .b_rvalid(b_rvalid),
@@ -161,8 +165,8 @@ module tb_updp11_sdram_mp;
         {b_wmask, b_wdata} = wgen(bw, seed);
         if (nomask) b_wmask = 4'h0;
     end
-    reg  [20:0] br, vr;                     // the next word read (blitter, video)
-    integer     nbr = 0, nvr = 0;
+    reg  [20:0] br, vr, ar;                 // the next word read (blitter, video, sound)
+    integer     nbr = 0, nvr = 0, nar = 0;
     always @(posedge clk) begin
         if (b_wnext) begin
             for (k = 0; k < 4; k = k + 1)
@@ -185,6 +189,13 @@ module tb_updp11_sdram_mp;
                     bad("video read", vr, v_rdata, gm[vr - VBASE]);
             vr <= vr + 21'd1;
             nvr = nvr + 1;
+        end
+        if (a_rvalid) begin
+            for (k = 0; k < 4; k = k + 1)
+                if (gk[ar - VBASE][k] && a_rdata[8 * k +: 8] !== gm[ar - VBASE][8 * k +: 8])
+                    bad("sound read", ar, a_rdata, gm[ar - VBASE]);
+            ar <= ar + 21'd1;
+            nar = nar + 1;
         end
     end
 
@@ -212,11 +223,23 @@ module tb_updp11_sdram_mp;
         end
     endtask
 
-    // ---- The three at once
-    reg     c_done = 0, v_stop = 0, b_stop = 0, go = 0;
-    integer nv = 0, nb = 0, n;
+    task a_run(input [20:0] a, input [9:0] n);
+        begin
+            @(negedge clk);
+            while (a_busy) @(negedge clk);
+            a_addr = a; a_len = n; a_req = 1; ar = a;
+            @(negedge clk);
+            a_req = 0;
+            @(negedge clk);
+            while (a_busy) @(negedge clk);
+        end
+    endtask
+
+    // ---- The four at once
+    reg     c_done = 0, v_stop = 0, a_stop = 0, b_stop = 0, go = 0;
+    integer nv = 0, na = 0, nb = 0, n;
     reg [18:0] ln;
-    reg [31:0] r, rv, rb;
+    reg [31:0] r, rv, ra, rb;
 
     initial begin : video
         @(posedge go);
@@ -225,6 +248,15 @@ module tb_updp11_sdram_mp;
             v_run(VBASE + (rv % (VSPAN - 80)), 10'd80);
             nv = nv + 1;
             repeat (rv[31:24]) @(negedge clk);     // (the real one: a line every ~3200 cycles)
+        end
+    end
+    initial begin : sound
+        @(posedge go);
+        while (!a_stop) begin
+            ra = $random;
+            a_run(VBASE + (ra[19:0] % (VSPAN - 20)), (ra[31:29] == 3'd0) ? 10'd1 + ra[28:24] % 20 : 10'd2);
+            na = na + 1;
+            repeat (ra[23:18]) @(negedge clk);
         end
     end
     initial begin : blitter
@@ -250,7 +282,7 @@ module tb_updp11_sdram_mp;
             b_run(1'b1, BBASE + n, (BSPAN - n < 1000) ? BSPAN - n : 1000);
         nomask = 0;
         seed = 32'hCAFEF00D;                // (other data than the known one)
-        // the three at once
+        // the four at once
         go = 1;
         for (n = 0; n < NC; n = n + 1) begin
             r = $random;
@@ -265,12 +297,19 @@ module tb_updp11_sdram_mp;
         c_done = 1;
         b_stop = 1;
         v_stop = 1;
+        a_stop = 1;
         @(negedge clk);
-        while (b_busy || v_busy) @(negedge clk);
+        while (b_busy || v_busy || a_busy) @(negedge clk);
         repeat (20) @(negedge clk);
         disable video;
+        disable sound;
         disable blitter;
-        $display("at once: %0d cache lines, %0d video runs, %0d blitter runs", NC, nv, nb);
+        $display("at once: %0d cache lines, %0d video runs, %0d sound runs, %0d blitter runs",
+                 NC, nv, na, nb);
+        if (na < 100 || nar < 200) begin
+            errors = errors + 1;
+            $display("ERROR: the sound got too little: %0d runs, %0d words", na, nar);
+        end
 
         // masks: 500 words written with them over the known stretch, read back
         seed = 32'h0BADBEEF;
@@ -299,9 +338,9 @@ module tb_updp11_sdram_mp;
         join
         $display("blitter, 1000 words: write %0.0f cycles, read %0.0f; write with 320 video words meanwhile %0.0f",
                  tw, trd, twv);
-        $display("words read: blitter %0d, video %0d", nbr, nvr);
+        $display("words read: blitter %0d, video %0d, sound %0d", nbr, nvr, nar);
         if (errors == 0 && mem.errors == 0)
-            $display("PASS: sdram with three clients");
+            $display("PASS: sdram with four clients");
         else
             $display("FAIL: %0d errors, %0d of the model", errors, mem.errors);
         $finish;

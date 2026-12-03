@@ -18,12 +18,13 @@ is [updp11_gpu.v](../rtl/periph/updp11_gpu.v) and [updp11_blit.v](../rtl/periph/
 ## 1. The VRAM
 
 The top 2 MB of the SDRAM (from `sram_top`, 6 MB: the CPU gets a bus error there, [soc.md](soc.md)
-§4.2), read and written by the GPU only. It is a **two-dimensional space of 2048 × 1024 bytes**,
+§4.2), read and written by the GPU only (and read by the sound by samples: its samples are
+bytes of it, [audio.md](audio.md)). It is a **two-dimensional space of 2048 × 1024 bytes**,
 one byte a pixel: pixel (x, y) is byte y × 2048 + x. The screens, the graphics, the fonts are
 rectangles in it, given by their (x, y); each fits a 16-bit word (x in 11 bits, y in 10).
 
 The SDRAM controller ([tang20k.md](tang20k.md) §3) has a port for the video and one for the
-blitter besides the cache: a run of words a cycle, 4 bytes a cycle.
+blitter besides the cache (and one for the sound): a run of words a cycle, 4 bytes a cycle.
 
 ## 2. The picture
 

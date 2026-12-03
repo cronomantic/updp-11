@@ -14,8 +14,8 @@
 //   clk_x5 126 MHz: the HDMI serializers' (OSER10, 10 bits in 5 cycles)
 // The SDRAM runs on the system clock: its CLK is clk inverted (an ODDR), so it
 // takes what leaves on a rising edge half a cycle later (updp11_sdram). The
-// sound's wave and volume cross to pclk through two flip-flops (a volume caught
-// halfway is one wrong sample at most).
+// sound (audio's stereo mix, with the square wave of sound) crosses to pclk
+// with its toggle: a new pair every 1050 cycles, taken when steady.
 //
 //   S1 (pin 88, high when pressed)   reset
 //   S2 (pin 87, high when pressed)   gpio0[4]: 1 = pressed (held at reset: the monitor)
@@ -142,6 +142,8 @@ module updp11_tang20k (
     wire [3:0] status, led;
     wire       tim_out, snd, snd_wave;
     wire [3:0] snd_vol;
+    wire [15:0] au_l, au_r;                 // the mix of audio (with the square wave)
+    wire        au_t;
     wire [1:0] vga_r, vga_g, vga_b;         // (the text alone: unused, the GPU mixes it)
     wire       vga_hs, vga_vs;
     wire [7:0] gpu_r, gpu_g, gpu_b;         // the picture: the GPU's bitmap and the text
@@ -178,7 +180,8 @@ module updp11_tang20k (
         .vga_pclk(pclk), .vga_prst(prst),
         .gpu_r(gpu_r), .gpu_g(gpu_g), .gpu_b(gpu_b), .gpu_hs(gpu_hs), .gpu_vs(gpu_vs),
         .kbd_clk(kbd_clk), .kbd_dat(kbd_dat),
-        .sound_out(snd), .sound_wave(snd_wave), .sound_vol(snd_vol)
+        .sound_out(snd), .sound_wave(snd_wave), .sound_vol(snd_vol),
+        .audio_l(au_l), .audio_r(au_r), .audio_t(au_t)
     );
 
     // The SDRAM's clock: clk inverted (low while clk is high)
@@ -190,24 +193,29 @@ module updp11_tang20k (
     assign O_sdram_clk = ~clk;
 `endif
 
-    // The sound, brought to pclk
-    reg [4:0] snd_s1, snd_s2;
+    // The sound (audio's mix: a new pair every 1050 cycles of clk, with au_t
+    // toggling), brought to pclk: taken once the toggle has crossed, when the
+    // pair has been steady for a while
+    reg [2:0]  au_s = 3'd0;
+    reg [15:0] p_l = 16'd0, p_r = 16'd0;
     always @(posedge pclk) begin
-        snd_s1 <= {snd_wave, snd_vol};
-        snd_s2 <= snd_s1;
+        au_s <= {au_s[1:0], au_t};
+        if (au_s[2] != au_s[1]) begin
+            p_l <= au_l;
+            p_r <= au_r;
+        end
     end
-    wire       p_wave = snd_s2[4];
-    wire [3:0] p_vol  = snd_s2[3:0];
 
     updp11_hdmi_out #(.CLK_HZ(PIX_HZ)) hdmi (
         .clk(pclk), .clk_x5(clk_x5), .rst(prst),
-        .r(gpu_r), .g(gpu_g), .b(gpu_b), .wave(p_wave), .vol(p_vol),
+        .r(gpu_r), .g(gpu_g), .b(gpu_b), .snd_l(p_l), .snd_r(p_r),
         .tmds_p(tmds_d_p), .tmds_n(tmds_d_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n)
     );
 
-    // The amplifier: always on (its SD_MODE high: the left word, the same as the right)
-    updp11_i2s_out #(.BDIV(8)) i2s (                   // on pclk: BCLK 1.575 MHz, 49.2 kHz
-        .clk(pclk), .rst(prst), .wave(p_wave), .vol(p_vol),
+    // The amplifier: always on (its SD_MODE high: it plays the left word; MONO puts
+    // (L + R) / 2 in both)
+    updp11_i2s_out #(.BDIV(8), .MONO(1)) i2s (        // on pclk: BCLK 1.575 MHz, 49.2 kHz
+        .clk(pclk), .rst(prst), .snd_l(p_l), .snd_r(p_r),
         .bclk(i2s_bclk), .lrclk(i2s_lrck), .din(i2s_din)
     );
     assign pa_en = 1'b1;

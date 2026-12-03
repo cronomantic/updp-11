@@ -46,8 +46,9 @@
  *                   leading 0, hex with 0x), after the reset
  *   --dump FILE@ADDR:LEN  at the end, LEN bytes of the RAM from ADDR to a file
  *   --vram FILE     at the end, the GPU's VRAM (2 MB) to a file
- *   --wav FILE      record the sound (48 kHz, 16 bits, mono WAV); then the
- *                   window does not play it
+ *   --wav FILE      record the sound (48 kHz, 16 bits, WAV: mono, or stereo
+ *                   with an audio device: its mix); then the window does not
+ *                   play it
  *   --exact         exact mode: the cycle model of the core, the cache and the
  *                   serial SRAM, translated from the RTL (slower)
  *   --cctrace FILE  (exact mode) "T pc cycle" per retired instruction
@@ -182,12 +183,15 @@ static int write_bmp(const char *path, const uint32_t *px)
 
 /* WAV recording: the header is completed at the end */
 static FILE *wav;
-static uint32_t wav_samples;
+static uint32_t wav_samples;            /* (values: frames x channels) */
+static int wav_ch = 1;
 
+/* n values (-1 to 1; an audio device's are exact x 32768) */
 static void wav_put(const float *s, int n)
 {
+    float k = wav_ch == 2 ? 32768.0f : 32767.0f;
     for (int i = 0; i < n; i++) {
-        float v = s[i] * 32767.0f;
+        float v = s[i] * k;
         int16_t x = (int16_t)(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v);
         uint8_t b[2] = { (uint8_t)x, (uint8_t)((uint16_t)x >> 8) };
         fwrite(b, 1, 2, wav);
@@ -201,13 +205,30 @@ static void wav_header(uint32_t samples)
     uint8_t h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
                       16, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 16, 0,
                       'd', 'a', 't', 'a', 0, 0, 0, 0 };
-    uint32_t v[4] = { 36 + data, rate, rate * 2, data };
+    uint32_t v[4] = { 36 + data, rate, rate * 2 * (uint32_t)wav_ch, data };
     int at[4] = { 4, 24, 28, 40 };
+    h[22] = (uint8_t)wav_ch;                    /* channels */
+    h[32] = (uint8_t)(2 * wav_ch);              /* bytes per frame */
     for (int k = 0; k < 4; k++)
         for (int j = 0; j < 4; j++)
             h[at[k] + j] = (uint8_t)(v[k] >> (8 * j));
     fseek(wav, 0, SEEK_SET);
     fwrite(h, 1, sizeof h, wav);
+}
+
+/* The samples made so far into the WAV: the audio device's (stereo), or the sound's */
+static void wav_take(machine_t *m, device_t *snd, device_t *aud)
+{
+    static float sb[4096];
+    int n;
+    if (aud) {
+        while ((n = audio_read(aud, sb, 2048)) > 0)
+            wav_put(sb, 2 * n);
+    } else {
+        sound_catch_up(m, snd);
+        while ((n = sound_read(snd, sb, 4096)) > 0)
+            wav_put(sb, n);
+    }
 }
 
 /* While the debugger waits for a key: the window keeps living */
@@ -444,15 +465,20 @@ int main(int argc, char **argv)
     if (sw && swr >= 0)
         swr_set(sw, (uint16_t)swr);
 
-    device_t *snd = NULL;
-    for (int i = 0; i < m->ndev; i++)
+    device_t *snd = NULL, *aud = NULL;
+    for (int i = 0; i < m->ndev; i++) {
         if (!strcmp(m->dev[i].type, "sound") && !snd)
             snd = &m->dev[i];
+        if (!strcmp(m->dev[i].type, "audio") && !aud)
+            aud = &m->dev[i];
+    }
     if (wav_path) {
-        if (!snd || !(wav = fopen(wav_path, "wb"))) {
-            fprintf(stderr, "%s: %s\n", wav_path, snd ? "cannot write" : "the machine has no sound");
+        if ((!snd && !aud) || !(wav = fopen(wav_path, "wb"))) {
+            fprintf(stderr, "%s: %s\n", wav_path,
+                    snd || aud ? "cannot write" : "the machine has no sound");
             return 1;
         }
+        wav_ch = aud ? 2 : 1;
         wav_header(0);
     }
 
@@ -521,13 +547,8 @@ int main(int argc, char **argv)
                 ps2_send(m, kbd, (uint8_t)kbbuf[kbpos]);
             kbpos++;
         }
-        if (wav) {                          /* before the window takes the samples */
-            static float sb[4096];
-            int n;
-            sound_catch_up(m, snd);
-            while ((n = sound_read(snd, sb, 4096)) > 0)
-                wav_put(sb, n);
-        }
+        if (wav)                            /* before the window takes the samples */
+            wav_take(m, snd, aud);
 #ifdef HAVE_SDL
         if (window) {
             int r = fe_poll(m);
@@ -560,6 +581,7 @@ int main(int argc, char **argv)
         netcon_close();
     board_save(m);
     if (wav) {
+        wav_take(m, snd, aud);              /* (what came after the last slice) */
         wav_header(wav_samples);
         fclose(wav);
     }

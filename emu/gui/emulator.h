@@ -50,7 +50,7 @@ public:
     long clockHz() const { return m_.clock_hz; }
     bool hasScreen() const { return vga_ != nullptr; }
     bool hasKeyboard() const { return kbd_ != nullptr; }
-    bool hasSound() const { return snd_ != nullptr; }
+    bool hasSound() const { return snd_ != nullptr || aud_ != nullptr; }
     bool hasConsole() const { return con_ != nullptr; }
     bool hasSwitches() const { return swr_ != nullptr; }
     bool hasButton() const { return buttons_ != 0; }
@@ -150,6 +150,7 @@ private:
     EmuOptions opt_;
 
     device_t *vga_ = nullptr, *kbd_ = nullptr, *snd_ = nullptr, *con_ = nullptr, *swr_ = nullptr;
+    device_t *aud_ = nullptr;               // sound by samples: its stereo mix replaces snd_'s
     struct Gpio { device_t *d; uint16_t led, button; };
     QList<Gpio> gpio_;
     uint16_t buttons_ = 0;

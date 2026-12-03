@@ -434,6 +434,54 @@ class GPU(NewDevice):
 """
 
 
+class Audio(NewDevice):
+    """Sound by samples (updp11_audio): 8 voices from the GPU's VRAM, mixed in stereo
+    at 48 kHz with the square wave of a sound with level = true. Needs the GPU."""
+    kind = "audio"
+    window = 32
+    regs = (("CSR", 0, "7-0: the voices' flags (a buffer taken; writing 1 clears it)"),
+            ("ON", 2, "7-0: voice playing (0 -> 1 starts it with its ADR and LEN)"),
+            ("IE", 4, "7-0: the flags that interrupt"),
+            ("VSEL", 6, "the voice (0-7) of the registers below"),
+            ("ADRL", 8, "next buffer: byte address in the VRAM, bits 15-0"),
+            ("ADRH", 10, "bits 4-0: address bits 20-16"),
+            ("LENL", 12, "next buffer: length in samples, bits 15-0"),
+            ("LENH", 14, "bits 4-0: length bits 20-16"),
+            ("RATE", 16, "samples per output sample, 4.12 (AUDIO_R48: 48 kHz)"),
+            ("VOL", 18, "7-0 left, 15-8 right (0-255)"),
+            ("CTL", 20, "0 ONE: stop at the end of the buffer"),
+            ("POS", 22, "(read) bits 15-0 of the sample being played in the buffer"))
+    bits = (("AUDIO_ONE", 1, "CTL: stop at the end of the buffer"),
+            ("AUDIO_R48", 0o10000, "RATE: the sample's own rate is 48 kHz"))
+    rtl = ("rtl/periph/updp11_audio.v",)
+    descr = "sound by samples"
+
+    def default_name(self, idx):
+        return "audio" if idx == 0 else f"audio{idx}"
+
+    def ports(self):
+        n = self.name
+        return [f"output wire [15:0] {n}_l", f"output wire [15:0] {n}_r", f"output wire {n}_t"]
+
+    def instance(self, k):
+        n = self.name
+        sq = (f".sq_wave({self.square}_wave), .sq_vol({self.square}_vol)" if self.square
+              else ".sq_wave(1'b0), .sq_vol(4'd0)")
+        return f"""    // 48 kHz: CLK_HZ / 48000 cycles per output sample
+    updp11_audio #(.DIV((CLK_HZ + 24000) / 48000), .VBASE(21'h{self.vbase:06X})) {n} (
+        .clk(clk), .rst(init),
+        .cyc_i(s_cyc), .stb_i(s_stb[{k}]), .we_i(s_we), .adr_i(s_adr[4:1]), .sel_i(s_sel),
+        .dat_i(s_wdat), .dat_o(s_rdat[{k}*16 +: 16]), .ack_o(s_ack[{k}]), .err_o(s_err[{k}]),
+        .stall_o(s_stall[{k}]),
+        .irq({self.irqs[0][0]}), .irq_ack({self.irqs[0][1]}),
+        .a_req(ga_req), .a_addr(ga_addr), .a_len(ga_len), .a_busy(ga_busy), .a_rdata(ga_rdata),
+        .a_rvalid(ga_rvalid),
+        {sq},
+        .out_l({n}_l), .out_r({n}_r), .out_t({n}_t)
+    );
+"""
+
+
 class PS2(NewDevice):
     kind = "ps2"
     regs = (("CSR", 0, "7 DONE (reading BUF clears it), 6 IE"),
@@ -538,7 +586,7 @@ def sound_pre(hz):
     return (hz + 12500000) // 25000000
 
 
-TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound, GPU)}
+TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound, GPU, Audio)}
 
 # Mapping registers (updp11_map), at the KT11 addresses
 MAP_PAR = 0o172340              # KISAR0-7
@@ -690,6 +738,16 @@ class Soc:
             self.gpu.vga = vg[0].name
             self.gpu.vbase = self.sram_top >> 2
             vg[0].layer = True
+        au = [d for d in self.devs if isinstance(d, Audio)]
+        self.audio = au[0] if au else None
+        if au:
+            if len(au) > 1:
+                raise SocError("there can only be one audio")
+            if not self.gpu:
+                raise SocError("audio: needs the GPU (its samples are in the VRAM)")
+            self.audio.vbase = self.gpu.vbase
+            sq = [d for d in self.devs if isinstance(d, Sound) and d.level()]
+            self.audio.square = sq[0].name if sq else None
         self.assign()
         self.emulator()
 
@@ -1219,6 +1277,14 @@ def gen_verilog(s):
     wire        {v}_t_ink, {v}_t_vis;
 
 """)
+    if s.audio:
+        a(f"""    // The sound by samples ({s.audio.name}): the SDRAM controller's sound port
+    wire        ga_req, ga_busy, ga_rvalid;
+    wire [20:0] ga_addr;
+    wire [9:0]  ga_len;
+    wire [31:0] ga_rdata;
+
+""")
     vport = ("""            .v_req(gv_req), .v_addr(gv_addr), .v_len(gv_len), .v_busy(gv_busy),
             .v_rdata(gv_rdata), .v_rvalid(gv_rvalid),
             .b_req(gb_req), .b_we(gb_we), .b_addr(gb_addr), .b_len(gb_len), .b_busy(gb_busy),
@@ -1227,9 +1293,15 @@ def gen_verilog(s):
              """            .v_req(1'b0), .v_addr(21'd0), .v_len(10'd0), .v_busy(), .v_rdata(), .v_rvalid(),
             .b_req(1'b0), .b_we(1'b0), .b_addr(21'd0), .b_len(10'd0), .b_busy(), .b_wdata(32'd0),
             .b_wmask(4'd0), .b_wnext(), .b_rdata(), .b_rvalid(),""")
+    vport += ("""
+            .a_req(ga_req), .a_addr(ga_addr), .a_len(ga_len), .a_busy(ga_busy),
+            .a_rdata(ga_rdata), .a_rvalid(ga_rvalid),""" if s.audio else """
+            .a_req(1'b0), .a_addr(21'd0), .a_len(10'd0), .a_busy(), .a_rdata(), .a_rvalid(),""")
     idle_gpu = ("\n        assign gv_busy = 1'b0, gv_rdata = 32'd0, gv_rvalid = 1'b0,"
                 "\n               gb_busy = 1'b0, gb_wnext = 1'b0, gb_rdata = 32'd0, gb_rvalid = 1'b0;"
                 if s.gpu else "")
+    if s.audio:
+        idle_gpu += "\n        assign ga_busy = 1'b0, ga_rdata = 32'd0, ga_rvalid = 1'b0;"
 
     # Cache and SRAM
     a("""    // ------------------------------------------------- @EXT@ cache
@@ -1615,6 +1687,8 @@ def gen_emu(s):
             extra = f" pre={sound_pre(s.clk_hz)}"
         elif isinstance(d, PSCal):
             extra = f" dies={d.dies}"
+        elif isinstance(d, Audio):
+            extra = f" vbase={o(d.vbase)}" + (f" square={d.square}" if d.square else "")
         if d.name in s.emu_attach:
             extra += f" attach={','.join(s.emu_attach[d.name])}"
         L.append(f"{d.kind} {d.name} base={o(d.base)}{irq(d)}{extra}\n")

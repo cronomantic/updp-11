@@ -25,7 +25,7 @@ static uint32_t pixels[640 * 480];
 static unsigned last_frame = ~0u;
 static char last_title[256];
 
-static device_t *vga, *kbd, *snd;
+static device_t *vga, *kbd, *snd, *aud;
 static struct {
     device_t *d;
     uint16_t led, button;               /* bits with a LED / a button */
@@ -126,7 +126,7 @@ int fe_wanted(machine_t *m)
 {
     for (int i = 0; i < m->ndev; i++) {
         const char *t = m->dev[i].type;
-        if (!strcmp(t, "vga") || !strcmp(t, "ps2") || !strcmp(t, "sound"))
+        if (!strcmp(t, "vga") || !strcmp(t, "ps2") || !strcmp(t, "sound") || !strcmp(t, "audio"))
             return 1;
     }
     return 0;
@@ -134,7 +134,7 @@ int fe_wanted(machine_t *m)
 
 int fe_init(machine_t *m, int scale)
 {
-    vga = kbd = snd = NULL;
+    vga = kbd = snd = aud = NULL;
     ngpio = 0;
     for (int i = 0; i < m->ndev; i++) {
         device_t *d = &m->dev[i];
@@ -144,6 +144,8 @@ int fe_init(machine_t *m, int scale)
             kbd = d;
         else if (!strcmp(d->type, "sound") && !snd)
             snd = d;
+        else if (!strcmp(d->type, "audio") && !aud)
+            aud = d;
         else if (!strcmp(d->type, "gpio") && ngpio < 4) {
             const cfg_item_t *it = NULL;
             for (int k = 0; k < m->cfg.nitems; k++)
@@ -175,8 +177,8 @@ int fe_init(machine_t *m, int scale)
     tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, 640, 480);
     SDL_SetTextureScaleMode(tex, SDL_SCALEMODE_NEAREST);
     SDL_SetRenderLogicalPresentation(ren, 640, 480, SDL_LOGICAL_PRESENTATION_LETTERBOX);
-    if (snd) {
-        SDL_AudioSpec spec = { SDL_AUDIO_F32, 1, ((sound_t *)snd->st)->rate };
+    if (snd || aud) {
+        SDL_AudioSpec spec = { SDL_AUDIO_F32, aud ? 2 : 1, 48000 };
         audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, NULL, NULL);
         if (audio)
             SDL_ResumeAudioStreamDevice(audio);
@@ -212,7 +214,13 @@ int fe_poll(machine_t *m)
 
 void fe_update(machine_t *m)
 {
-    if (snd) {
+    if (aud) {                          /* the stereo mix (with the square wave) */
+        static float buf[4096];
+        int n;
+        while ((n = audio_read(aud, buf, 2048)) > 0)
+            if (audio && SDL_GetAudioStreamQueued(audio) < (int)(2 * sizeof(float) * 48000 / 5))
+                SDL_PutAudioStreamData(audio, buf, 2 * n * (int)sizeof(float));
+    } else if (snd) {
         static float buf[4096];
         sound_catch_up(m, snd);
         int n;

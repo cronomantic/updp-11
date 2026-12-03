@@ -26,7 +26,7 @@ emulador de línea de órdenes (§2–§4) es el mismo núcleo, para las pruebas
 |---|---|---|
 | CPU | [cpu.c](../../emu/src/cpu.c) | funcional, traducción de [model/pdp11_isa.py](../../model/pdp11_isa.py) (con EIS) |
 | Máquina | [machine.c](../../emu/src/machine.c) | bus, registros de mapeo (18 bits), ROM, RAM, controlador de interrupciones, planificador por ciclos |
-| Dispositivos | [devices.c](../../emu/src/devices.c), [periph.c](../../emu/src/periph.c), [serial.c](../../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, temporizador, VGA, PS/2, sonido, SPI, I²C, cada uno según su RTL; la GPU 2D y su blitter ([gpu.md](gpu.md) §7) |
+| Dispositivos | [devices.c](../../emu/src/devices.c), [periph.c](../../emu/src/periph.c), [serial.c](../../emu/src/serial.c) | DL11, KW11-L, SWR, GPIO, temporizador, VGA, PS/2, sonido, SPI, I²C, cada uno según su RTL; la GPU 2D y su blitter ([gpu.md](gpu.md) §7); el sonido por muestras ([audio.md](audio.md) §7) |
 | Soportes | [storage.c](../../emu/src/storage.c) | flash de configuración (W25Q128JV) y tarjeta SD en modo SPI, en ficheros de imagen |
 | Placa | [board.c](../../emu/src/board.c) | lo que conecta la placa (sección `[emulator]`) y el banco de pruebas de periféricos |
 | Ventana | [frontend.c](../../emu/src/frontend.c) | SDL3: pantalla, teclado, sonido, LED |
@@ -93,7 +93,7 @@ C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) 
 | `--keys TEXTO` | teclear en el teclado PS/2 (distribución española, la del firmware); espera 0,9 s al arranque |
 | `--flash FICHERO`, `--sd FICHERO`, `--sdsc`, `--nosd` | otras imágenes; una tarjeta SDSC; sin tarjeta |
 | `--swr N` | registro de interruptores |
-| `--screen`, `--shot FICHERO.bmp`, `--wav FICHERO` | al final, la pantalla como texto o como imagen (con GPU, su mapa de bits bajo el texto); grabar el sonido |
+| `--screen`, `--shot FICHERO.bmp`, `--wav FICHERO` | al final, la pantalla como texto o como imagen (con GPU, su mapa de bits bajo el texto); grabar el sonido (en estéreo con un dispositivo `audio`: su mezcla) |
 | `--load FICHERO@DIR`, `--dump FICHERO@DIR:LONG`, `--vram FICHERO` | un fichero a la RAM en una dirección física (octal con un 0 delante, hexadecimal con 0x) tras el reset; al final, parte de la RAM o la VRAM de la GPU (2 MB) a un fichero |
 | `--exact`, `--cctrace FICHERO` | modo exacto (§1); el ciclo de cada instrucción retirada |
 | `--program FICHERO.bas` | un programa BASIC tecleado en el teclado PS/2 (NEW, sus líneas, RUN) |

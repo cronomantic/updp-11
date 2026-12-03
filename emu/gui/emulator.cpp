@@ -30,14 +30,17 @@ int rdWord(void *ctx, uint16_t a, uint16_t *v)
     return machine_peek(m, machine_translate(m, a), v);
 }
 
-void wavHeader(QFile *f, quint32 samples)
+// samples: values (frames x channels)
+void wavHeader(QFile *f, quint32 samples, int ch)
 {
     quint32 data = samples * 2, rate = 48000;
     uint8_t h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ',
                       16, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 16, 0,
                       'd', 'a', 't', 'a', 0, 0, 0, 0 };
-    quint32 v[4] = { 36 + data, rate, rate * 2, data };
+    quint32 v[4] = { 36 + data, rate, rate * 2 * quint32(ch), data };
     int at[4] = { 4, 24, 28, 40 };
+    h[22] = uint8_t(ch);                            // channels
+    h[32] = uint8_t(2 * ch);                        // bytes per frame
     for (int k = 0; k < 4; k++)
         for (int j = 0; j < 4; j++)
             h[at[k] + j] = uint8_t(v[k] >> (8 * j));
@@ -103,6 +106,8 @@ bool Emulator::open(const EmuOptions &o, QString *err)
             kbd_ = d;
         else if (!strcmp(d->type, "sound") && !snd_)
             snd_ = d;
+        else if (!strcmp(d->type, "audio") && !aud_)
+            aud_ = d;
         else if (!strcmp(d->type, "dl11") && !con_)
             con_ = d;
         else if (!strcmp(d->type, "swr") && !swr_)
@@ -154,8 +159,9 @@ bool Emulator::open(const EmuOptions &o, QString *err)
     bpMap_ = QByteArray(4096, 0);
     m_.bp = reinterpret_cast<uint8_t *>(bpMap_.data());
 
-    if (snd_ && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        SDL_AudioSpec spec{ SDL_AUDIO_F32, 1, static_cast<sound_t *>(snd_->st)->rate };
+    if ((snd_ || aud_) && SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+        // with an audio device, its stereo mix (the square wave of the sound inside)
+        SDL_AudioSpec spec{ SDL_AUDIO_F32, aud_ ? 2 : 1, 48000 };
         audio_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
         if (audio_)
             SDL_ResumeAudioStreamDevice(audio_);
@@ -321,16 +327,19 @@ void Emulator::feedTyping()
 
 void Emulator::takeSound()
 {
-    if (!snd_)
+    if (!snd_ && !aud_)
         return;
     static float buf[4096];
-    sound_catch_up(&m_, snd_);
     int n;
-    while ((n = sound_read(snd_, buf, 4096)) > 0) {
+    float k = aud_ ? 32768.0f : 32767.0f;
+    if (!aud_)
+        sound_catch_up(&m_, snd_);
+    // values: frames x channels
+    while ((n = aud_ ? 2 * audio_read(aud_, buf, 2048) : sound_read(snd_, buf, 4096)) > 0) {
         if (wav_) {
             QByteArray b(n * 2, Qt::Uninitialized);
             for (int i = 0; i < n; i++) {
-                float v = buf[i] * 32767.0f;
+                float v = buf[i] * k;
                 int16_t x = int16_t(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : v);
                 b[2 * i] = char(x & 0xFF);
                 b[2 * i + 1] = char((uint16_t(x) >> 8) & 0xFF);
@@ -338,7 +347,7 @@ void Emulator::takeSound()
             wav_->write(b);
             wavSamples_ += quint32(n);
         }
-        if (audio_ && SDL_GetAudioStreamQueued(audio_) < int(sizeof(float)) * 48000 / 5)
+        if (audio_ && SDL_GetAudioStreamQueued(audio_) < int(sizeof(float)) * 48000 / 5 * (aud_ ? 2 : 1))
             SDL_PutAudioStreamData(audio_, buf, n * int(sizeof(float)));
     }
 }
@@ -536,7 +545,7 @@ uint32_t Emulator::leds() const
 bool Emulator::startWav(const QString &path, QString *err)
 {
     QMutexLocker l(&mtx_);
-    if (!snd_) {
+    if (!snd_ && !aud_) {
         *err = tr("The machine has no sound.");
         return false;
     }
@@ -547,7 +556,7 @@ bool Emulator::startWav(const QString &path, QString *err)
         return false;
     }
     wavSamples_ = 0;
-    wavHeader(f, 0);
+    wavHeader(f, 0, aud_ ? 2 : 1);
     wav_ = f;
     return true;
 }
@@ -557,7 +566,7 @@ void Emulator::stopWav()
     QMutexLocker l(&mtx_);
     if (!wav_)
         return;
-    wavHeader(wav_, wavSamples_);
+    wavHeader(wav_, wavSamples_, aud_ ? 2 : 1);
     wav_->close();
     delete wav_;
     wav_ = nullptr;

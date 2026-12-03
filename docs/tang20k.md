@@ -84,7 +84,7 @@ columns, up to 166 MHz) on its own pins (`O_sdram_*`, `IO_sdram_dq`: no constrai
 pin report shows them as `pN`, inside the package). It is split: the **first 6 MB are the
 CPU's**, behind the 32 KB cache, with the 23-bit mapping of the Tang Nano 9K (`sram_top =
 0x600000`: `MAP_NFR` = 768 frames, 6144 KB; the RAM disk and `DIM BANK` have 6088 KB and `BANK`
-goes from 0 to 95), and the **top 2 MB are the GPU's** (the 2D graphics, to come), where the
+goes from 0 to 95), and the **top 2 MB are the GPU's** (the 2D graphics, [gpu.md](gpu.md), and the sound's samples, [audio.md](audio.md)), where the
 CPU gets a bus error ([soc.md](soc.md) §4.2).
 
 The controller ([rtl/periph/updp11_sdram.v](../rtl/periph/updp11_sdram.v)) has the same
@@ -108,11 +108,12 @@ about 19, counting the words the cache gives (0.3 and 0.4 µs; the PSRAM of the 
 µs, precharges, does two refreshes and loads the mode register; then one AUTO REFRESH every 15
 µs, between runs.
 
-**Three clients**, for the 2D graphics to come: the cache, the video (runs of words to read:
-the lines of the screen) and the blitter (runs to read or to write, with byte masks: DQM,
-for the transparent pixels). The video goes first, then the cache, then the blitter; a client
-keeps the SDRAM until its run ends or, for the video and the blitter, until the end of a group
-of 8 words when another one is waiting, and a cache line is never cut. Measured against the
+**Four clients**: the cache, the video (runs of words to read: the lines of the screen), the
+sound (runs of two words to read: the samples, [audio.md](audio.md)) and the blitter (runs to
+read or to write, with byte masks: DQM, for the transparent pixels). The video goes first,
+then the cache, then the sound, then the blitter; a client keeps the SDRAM until its run ends
+or, for the video, the sound and the blitter, until the end of a group of 8 words when
+another one is waiting, and a cache line is never cut. Measured against the
 model: 1000 words written in 1016 cycles and read in 1023; with the video reading a 320-word
 run meanwhile, the 1000 words take 1338 cycles (the 320 of the video in between).
 A cache request is kept from the moment it comes until it can begin: the cache asks two
@@ -124,22 +125,24 @@ commands, the banks and their rows, auto precharge, bursts and byte masks, read 
 5.4 ns after the clock edge (X before), and it reports with "FAIL" what a controller must not
 do: a command before the power-up wait, READ or WRITE without an open row, ACTIVE to an open
 bank, tRCD, tRP, tRC, tRAS, tRFC, tWR, too long without a refresh, set-up and hold of 1.5 and
-0.8 ns, contention on DQ. `sdram_mp` has the three clients at once over a mirror of the
-memory: cache lines over the first 6 MB, video runs and blitter runs (writes with random
-masks over a stretch written before, reads), every word read checked, plus single words to
+0.8 ns, contention on DQ. `sdram_mp` has the four clients at once over a mirror of the
+memory: cache lines over the first 6 MB, video runs, sound runs and blitter runs (writes
+with random masks over a stretch written before, reads), every word read checked, plus single words to
 other rows of one bank (tRAS, tRP) and reads followed by writes (the data bus turning round).
 It catches each of these faults put in on purpose: a WRITE a cycle early after a READ, a
 PRECHARGE before tRAS, a command before tRFC, the masks ignored, the blitter's write data
-taken on its reads.
+taken on its reads; and of the sound's port: its words given to another client, its runs
+never served, its busy without the reads in flight, its address not moving on.
 
 ## 4. Sound: HDMI and the speaker
 
-The sound goes, as on the Tang Nano 9K, in the HDMI audio ([tang9k.md](tang9k.md) §4), and
-also to the board's MAX98357A amplifier (the speaker connector), by I2S:
-[rtl/periph/updp11_i2s_out.v](../rtl/periph/updp11_i2s_out.v). The same sample as on HDMI
-(+ or − the volume × 2048, 16 bits, the same on both channels); BCLK = 25.2 MHz / 16 = 1.575
-MHz (on the pixel clock, §6), 32 bits a frame: 49.2 kHz, inside the 30.4–50.4 kHz the
-MAX98357A takes for 48 kHz. Every
+The sound is the mix of the sound by samples ([audio.md](audio.md): eight voices from the
+VRAM, stereo) with the square wave of the `sound` device as one more voice. It goes in the
+HDMI audio, in stereo ([tang9k.md](tang9k.md) §4), and to the board's MAX98357A amplifier
+(the speaker connector), by I2S: [rtl/periph/updp11_i2s_out.v](../rtl/periph/updp11_i2s_out.v).
+The amplifier plays one channel (the left word, its SD_MODE being high), so both words carry
+`(L + R) / 2` (`MONO`); BCLK = 25.2 MHz / 16 = 1.575 MHz (on the pixel clock, §6), 32 bits a
+frame: 49.2 kHz, inside the 30.4–50.4 kHz the MAX98357A takes for 48 kHz. Every
 edge comes from an exact division: the amplifier tolerates little slow jitter (0.5 ns), so a
 fractional divider for exactly 48 kHz would not do.
 
@@ -148,7 +151,8 @@ fractional divider for exactly 48 kHz would not do.
 | Test | What it checks |
 |---|---|
 | `sdram`, `sdram_50`, `sdram_ref` | the controller against the SDRAM model, at 25.2 and 50.4 MHz, and with a refresh every 23 cycles (requests meeting refreshes): line writes and reads over the 8 MB against a mirror, a quiet stretch, the cycles of a line (§3) |
-| `i2s` | the I2S output against a modelled receiver: the frame, its rate, the samples (§4) |
+| `i2s`, `i2s_mono` | the I2S output against a modelled receiver: the frame, its rate, the samples of each channel, and `(L + R) / 2` in both (§4) |
+| `audio`, `audio2`, `audio_soc`, `emu_audio` | the sound by samples, alone against its reference, in the whole SoC and in the emulator ([audio.md](audio.md) §8) |
 | `vga_2clk`, `sound_pre` | the screen on a pixel clock of its own (25.2 MHz, out of phase with the 50.4 MHz of the CPU), compared pixel by pixel; the sound in steps of two cycles (§6) |
 | `mapping_sdram` | the 23-bit mapping on the SDRAM, split as here: every frame up to 6144 KB, and a bus error past them ([soc.md](soc.md) §4.2) |
 | `firmware_tang20k` | the firmware booted from the flash at 0x200000 on the whole SoC, with the SDRAM model, at 50.4 MHz with the picture at 25.2: the BASIC typed on a modelled keyboard, the screen compared |
@@ -176,8 +180,9 @@ what goes from one to the other crosses through synchronizers:
 - VBL, which starts on `pclk`, reaches the CSR on `clk` as a toggle through two flip-flops; UCH
   goes the other way through two flip-flops (`updp11_vga` with `OWN_PCLK`; in the SoC's
   description, `pixel_hz` in the `vga` device: [socgen.md](socgen.md)).
-- The sound's wave and volume go to HDMI and I2S through two flip-flops (a volume caught
-  halfway changes is one wrong sample at most).
+- The sound (the stereo mix of `audio`, a new pair every 1050 cycles) crosses with a toggle
+  through three flip-flops, and the pair is taken when the toggle has crossed: it has been
+  steady for a while by then.
 - The VGA timing and HDMI start together from the same reset on `pclk` (the board's, brought
   over by two flip-flops).
 

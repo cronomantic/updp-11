@@ -1,5 +1,5 @@
-// updp11_hdmi_out.v - The picture of updp11_vga and the sound of updp11_sound
-// over HDMI: 640x480 at 60 Hz (CEA-861 code 1), 48 kHz L-PCM audio
+// updp11_hdmi_out.v - The picture of updp11_vga (or updp11_gpu) and the sound
+// over HDMI: 640x480 at 60 Hz (CEA-861 code 1), 48 kHz L-PCM stereo audio
 //
 // Our own, small HDMI transmitter (HDMI 1.4 section 5): it does what this
 // machine needs and nothing else.
@@ -16,10 +16,11 @@
 //   - The packets that never change (the ACR: N = 6144 and CTS = 25200 are
 //     exact, as the audio clock is the pixel clock / 525; the InfoFrames; the
 //     null packet) are constants with their ECC worked out when synthesized.
-//   - Audio sample packets with one sample each, the same one on both channels:
-//     + or - the volume x 2048 as the square wave is high or low, taken when the
-//     packet is made (a level, not a stream: at most a line late). Its channel
-//     status (IEC 60958) says L-PCM, 48 kHz, 16 bits.
+//   - Audio sample packets with one sample each: snd_l and snd_r (16 bits,
+//     signed), taken when the packet is made (a level, not a stream: at most a
+//     line late; the board makes them: from updp11_sound's square wave, + or -
+//     the volume x 2048, or from updp11_audio's mix). Its channel status (IEC
+//     60958) says L-PCM, 48 kHz, 16 bits.
 //
 // The clock is the pixel clock (25.2 MHz, the SoC's); clk_x5 is five times it,
 // in phase, for the serializers (OSER10 on Gowin). The colour of pixel (x, y)
@@ -41,8 +42,8 @@ module updp11_hdmi_out #(
     input  wire [7:0] r,
     input  wire [7:0] g,
     input  wire [7:0] b,
-    input  wire       wave,
-    input  wire [3:0] vol,
+    input  wire [15:0] snd_l,               // the sound: left and right samples (signed)
+    input  wire [15:0] snd_r,
 
     output wire [2:0] tmds_p,
     output wire [2:0] tmds_n,
@@ -182,9 +183,8 @@ module updp11_hdmi_out #(
         cs = (f == 8'd2) || (f == 8'd25) || (f == 8'd33) || (f == 8'd20 && ch == 2'd1) ||
              (f == 8'd21 && ch == 2'd2);
     endfunction
-    wire [15:0] lvl = wave ? {1'b0, vol, 11'd0} : -{1'b0, vol, 11'd0};
     wire        csl = cs(fc, 2'd1), csr = cs(fc, 2'd2);
-    wire        pl  = ^{csl, lvl}, pr = ^{csr, lvl};           // even parity (V, U = 0)
+    wire        pl  = ^{csl, snd_l}, pr = ^{csr, snd_r};       // even parity (V, U = 0)
 
     always @(posedge clk) begin
         if (rst) begin
@@ -214,7 +214,7 @@ module updp11_hdmi_out #(
                     acr_due <= 1'b0;
                 end else if (owed != 3'd0) begin
                     pk    <= P_AUD;
-                    as    <= {pr, csr, 2'b00, pl, csl, 2'b00, lvl, 8'd0, lvl, 8'd0};
+                    as    <= {pr, csr, 2'b00, pl, csl, 2'b00, snd_r, 8'd0, snd_l, 8'd0};
                     ae    <= 8'd0;
                     bflag <= (fc == 8'd0);
                     fc    <= (fc == 8'd191) ? 8'd0 : fc + 8'd1;

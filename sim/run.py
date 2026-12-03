@@ -260,6 +260,26 @@ def post_blit(seed, dma=False):
     return blit_check.check(BUILD, seed, dma)
 
 
+def prep_audio(seed):
+    import audio_check
+    return audio_check.gen(BUILD, seed)
+
+
+def post_audio(seed):
+    import audio_check
+    return audio_check.check(BUILD, seed)
+
+
+def prep_audio_soc():
+    import socgen_check
+    return socgen_check.audio_gen(BUILD)
+
+
+def post_audio_soc():
+    import socgen_check
+    return socgen_check.audio_check(BUILD)
+
+
 def prep_gpu_dma():
     import socgen_check
     return socgen_check.gpu_gen(BUILD)
@@ -268,6 +288,11 @@ def prep_gpu_dma():
 def post_gpu_dma():
     import socgen_check
     return socgen_check.gpu_check(BUILD)
+
+
+def post_emu_audio():
+    import emu_audio_check
+    return emu_audio_check.check(os.path.join(BUILD, "emu_audio"))
 
 
 def post_emu_gpu():
@@ -390,6 +415,8 @@ TESTS = {
                                         "sim/tb/tb_updp11_sdram_mp.v"], None, []),
     # I2S output to the MAX98357A, against a modelled receiver
     "i2s": ("tb_updp11_i2s", ["rtl/periph/updp11_i2s_out.v", "sim/tb/tb_updp11_i2s.v"], None, []),
+    "i2s_mono": ("tb_updp11_i2s", ["rtl/periph/updp11_i2s_out.v", "sim/tb/tb_updp11_i2s.v"], None,
+                 ["-Ptb_updp11_i2s.MONO=1"]),
     "psram": ("tb_updp11_psram", PSRAM, None, []),
     "psram_slow": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.TCKD=5.5"]),
     "psram_lat4": ("tb_updp11_psram", PSRAM, None, ["-Ptb_updp11_psram.CR0=16'h8FFF",
@@ -435,10 +462,19 @@ TESTS = {
     # ... with DMAIN and DMAOUT too, on a model of the CPU's RAM with random waits
     "blit_dma": ("tb_updp11_blit", BLIT, lambda: prep_blit(3, True), [],
                  lambda: post_blit(3, True)),
+    # The sound by samples: 8 voices from a memory, against the reference (sim/audio_ref.py)
+    "audio": ("tb_updp11_audio", ["rtl/periph/updp11_audio.v", "sim/tb/tb_updp11_audio.v"],
+              lambda: prep_audio(1), [], lambda: post_audio(1)),
+    "audio2": ("tb_updp11_audio", ["rtl/periph/updp11_audio.v", "sim/tb/tb_updp11_audio.v"],
+               lambda: prep_audio(2), [], lambda: post_audio(2)),
+    # The sound by samples in the whole SoC: samples the GPU wrote, played (sim/tests_soc/audio_soc.s)
+    "audio_soc": ("tb_soc_audio", "audio_soc", prep_audio_soc, [], post_audio_soc),
     # The GPU's DMA in the whole SoC: coherent with the cache (sim/tests_soc/gpu_dma.s)
     "gpu_dma": ("tb_soc_gpu", "gpu_dma", prep_gpu_dma, [], post_gpu_dma),
     # Python only: the emulator's GPU against the reference (random command streams)
     "emu_gpu": (None, [], None, [], post_emu_gpu),
+    # Python and the emulator: its sound by samples plays audio_soc.s as the RTL does
+    "emu_audio": (None, [], None, [], post_emu_audio),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
     "vga_2clk": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga,
                  ["-Ptb_updp11_vga.OWN=1"], post_vga),
@@ -572,6 +608,9 @@ def run(name):
     elif srcs == "firmware":
         import firmware_check
         srcs = firmware_check.sources()
+    elif srcs == "audio_soc":
+        import socgen_check
+        srcs = socgen_check.audio_sources()
     elif srcs == "gpu_dma":
         import socgen_check
         srcs = socgen_check.gpu_sources()

@@ -40,6 +40,7 @@ module tb_updp11_blit;
         .start(1'b0), .we(1'b0), .addr(23'd0), .wdata(16'd0), .wnext(), .rdata(), .rvalid(),
         .v_req(v_req), .v_addr(v_addr), .v_len(v_len), .v_busy(v_busy), .v_rdata(v_rdata),
         .v_rvalid(v_rvalid),
+        .a_req(1'b0), .a_addr(21'd0), .a_len(10'd0), .a_busy(), .a_rdata(), .a_rvalid(),
         .b_req(b_req), .b_we(b_we), .b_addr(b_addr), .b_len(b_len), .b_busy(b_busy),
         .b_wdata(b_wdata), .b_wmask(b_wmask), .b_wnext(b_wnext), .b_rdata(b_rdata),
         .b_rvalid(b_rvalid),

@@ -17,13 +17,15 @@ la GPU en el emulador (§7) y los gráficos del BASIC ([basic.md](basic.md) §8)
 ## 1. La VRAM
 
 Los 2 MB de arriba de la SDRAM (desde `sram_top`, 6 MB: la CPU recibe ahí un error de bus,
-[soc.md](soc.md) §4.2), que solo lee y escribe la GPU. Es un **espacio bidimensional de 2048 ×
+[soc.md](soc.md) §4.2), que solo lee y escribe la GPU (y lee el sonido por muestras: sus
+muestras son bytes de ella, [audio.md](audio.md)). Es un **espacio bidimensional de 2048 ×
 1024 bytes**, un byte por píxel: el píxel (x, y) es el byte y × 2048 + x. Las pantallas, los
 gráficos y las fuentes son rectángulos en él, dados por su (x, y); cada coordenada cabe en una
 palabra de 16 bits (x en 11 bits, y en 10).
 
 El controlador de la SDRAM ([tang20k.md](tang20k.md) §3) tiene, además del de la caché, un
-puerto para el vídeo y otro para el blitter: tandas de una palabra por ciclo, 4 bytes por ciclo.
+puerto para el vídeo y otro para el blitter (y otro para el sonido): tandas de una palabra por
+ciclo, 4 bytes por ciclo.
 
 ## 2. La imagen
 

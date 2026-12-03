@@ -78,6 +78,21 @@
 #define GPU_FENCE      UPDP11_REG(0176076)    /* the label of the last FENCE command */
 #define VEC_GPU        0324                   /* vector, BR4 */
 
+/* sound by samples 'audio' at 176100 (FC40) */
+#define AUDIO_CSR      UPDP11_REG(0176100)    /* 7-0: the voices' flags (a buffer taken; writing 1 clears it) */
+#define AUDIO_ON       UPDP11_REG(0176102)    /* 7-0: voice playing (0 -> 1 starts it with its ADR and LEN) */
+#define AUDIO_IE       UPDP11_REG(0176104)    /* 7-0: the flags that interrupt */
+#define AUDIO_VSEL     UPDP11_REG(0176106)    /* the voice (0-7) of the registers below */
+#define AUDIO_ADRL     UPDP11_REG(0176110)    /* next buffer: byte address in the VRAM, bits 15-0 */
+#define AUDIO_ADRH     UPDP11_REG(0176112)    /* bits 4-0: address bits 20-16 */
+#define AUDIO_LENL     UPDP11_REG(0176114)    /* next buffer: length in samples, bits 15-0 */
+#define AUDIO_LENH     UPDP11_REG(0176116)    /* bits 4-0: length bits 20-16 */
+#define AUDIO_RATE     UPDP11_REG(0176120)    /* samples per output sample, 4.12 (AUDIO_R48: 48 kHz) */
+#define AUDIO_VOL      UPDP11_REG(0176122)    /* 7-0 left, 15-8 right (0-255) */
+#define AUDIO_CTL      UPDP11_REG(0176124)    /* 0 ONE: stop at the end of the buffer */
+#define AUDIO_POS      UPDP11_REG(0176126)    /* (read) bits 15-0 of the sample being played in the buffer */
+#define VEC_AUDIO      0330                   /* vector, BR4 */
+
 /* Bits and values: GPIO */
 #define GPIO_CHG       0200                   /* some input has changed (writing 0 clears it) */
 #define GPIO_IE        0100                   /* interrupt on change */
@@ -145,6 +160,10 @@
 #define GPU_TXT        02                     /* DCTL: the text shows */
 #define GPU_TRN        04                     /* DCTL: the text's background TCOL is transparent */
 #define GPU_TCOL       020                    /* DCTL: TCOL (bits 7-4) is the colour x this */
+
+/* Bits and values: sound by samples */
+#define AUDIO_ONE      01                     /* CTL: stop at the end of the buffer */
+#define AUDIO_R48      010000                 /* RATE: the sample's own rate is 48 kHz */
 
 /* mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0) */
 #define KISAR0         UPDP11_REG(0172340)    /* page 0 (000000): 8 KB frame in bits 15-7 */

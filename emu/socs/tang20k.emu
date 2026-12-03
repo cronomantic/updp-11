@@ -17,3 +17,4 @@ vga vga base=0176030 vector=0314 priority=4 irq=6 screen=0160000 font=font.hex p
 ps2 kbd base=0176040 vector=0320 priority=4 irq=7
 sound sound base=0176050 pre=2
 gpu gpu base=0176060 vector=0324 priority=4 irq=8
+audio audio base=0176100 vector=0330 priority=4 irq=9 vbase=06000000 square=sound

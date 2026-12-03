@@ -30,6 +30,7 @@ Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, S
 | `176040`–`176047` | `FC20`–`FC27` | PS/2 keyboard 'kbd'  vector 320 (D0), BR4 |
 | `176050`–`176057` | `FC28`–`FC2F` | sound 'sound' |
 | `176060`–`176077` | `FC30`–`FC3F` | 2D GPU 'gpu'  vector 324 (D4), BR4 |
+| `176100`–`176137` | `FC40`–`FC5F` | sound by samples 'audio'  vector 330 (D8), BR4 |
 | `177776`–`177777` | `FFFE`–`FFFF` | PSW (inside the core) |
 
 ## Interrupts
@@ -45,6 +46,7 @@ Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, S
 | vga_irq | `000314 (00CC)` | BR4 |
 | kbd_irq | `000320 (00D0)` | BR4 |
 | gpu_irq | `000324 (00D4)` | BR4 |
+| audio_irq | `000330 (00D8)` | BR4 |
 
 At equal priority, the one earlier in the table wins.
 
@@ -143,6 +145,24 @@ At equal priority, the one earlier in the table wins.
 | `GPU_FENCE` | `176076 (FC3E)` | the label of the last FENCE command |
 | `VEC_GPU` | `000324 (00D4)` | vector, BR4 |
 
+**sound by samples 'audio' at 176100 (FC40)**
+
+| Symbol | Value | |
+|---|---|---|
+| `AUDIO_CSR` | `176100 (FC40)` | 7-0: the voices' flags (a buffer taken; writing 1 clears it) |
+| `AUDIO_ON` | `176102 (FC42)` | 7-0: voice playing (0 -> 1 starts it with its ADR and LEN) |
+| `AUDIO_IE` | `176104 (FC44)` | 7-0: the flags that interrupt |
+| `AUDIO_VSEL` | `176106 (FC46)` | the voice (0-7) of the registers below |
+| `AUDIO_ADRL` | `176110 (FC48)` | next buffer: byte address in the VRAM, bits 15-0 |
+| `AUDIO_ADRH` | `176112 (FC4A)` | bits 4-0: address bits 20-16 |
+| `AUDIO_LENL` | `176114 (FC4C)` | next buffer: length in samples, bits 15-0 |
+| `AUDIO_LENH` | `176116 (FC4E)` | bits 4-0: length bits 20-16 |
+| `AUDIO_RATE` | `176120 (FC50)` | samples per output sample, 4.12 (AUDIO_R48: 48 kHz) |
+| `AUDIO_VOL` | `176122 (FC52)` | 7-0 left, 15-8 right (0-255) |
+| `AUDIO_CTL` | `176124 (FC54)` | 0 ONE: stop at the end of the buffer |
+| `AUDIO_POS` | `176126 (FC56)` | (read) bits 15-0 of the sample being played in the buffer |
+| `VEC_AUDIO` | `000330 (00D8)` | vector, BR4 |
+
 **Bits and values: GPIO**
 
 | Symbol | Value | |
@@ -229,6 +249,13 @@ At equal priority, the one earlier in the table wins.
 | `GPU_TRN` | `000004 (0004)` | DCTL: the text's background TCOL is transparent |
 | `GPU_TCOL` | `000020 (0010)` | DCTL: TCOL (bits 7-4) is the colour x this |
 
+**Bits and values: sound by samples**
+
+| Symbol | Value | |
+|---|---|---|
+| `AUDIO_ONE` | `000001 (0001)` | CTL: stop at the end of the buffer |
+| `AUDIO_R48` | `010000 (1000)` | RATE: the sample's own rate is 48 kHz |
+
 **mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)**
 
 | Symbol | Value | |
@@ -290,4 +317,7 @@ At equal priority, the one earlier in the table wins.
 | gpu | `output wire [7:0] gpu_b` |
 | gpu | `output wire gpu_hs` |
 | gpu | `output wire gpu_vs` |
+| audio | `output wire [15:0] audio_l` |
+| audio | `output wire [15:0] audio_r` |
+| audio | `output wire audio_t` |
 

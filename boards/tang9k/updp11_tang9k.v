@@ -198,9 +198,12 @@ module updp11_tang9k (
     );
     assign O_psram_reset_n = {2{p_reset_n}};
 
+    // The sound's level: + or - the volume x 2048 as the square wave goes
+    wire [15:0] snd_lvl = snd_wave ? {1'b0, snd_vol, 11'd0} : -{1'b0, snd_vol, 11'd0};
+
     updp11_hdmi_out #(.CLK_HZ(CLK_HZ)) hdmi (
         .clk(clk), .clk_x5(clk_x5), .rst(rst),
-        .r({4{vga_r}}), .g({4{vga_g}}), .b({4{vga_b}}), .wave(snd_wave), .vol(snd_vol),
+        .r({4{vga_r}}), .g({4{vga_g}}), .b({4{vga_b}}), .snd_l(snd_lvl), .snd_r(snd_lvl),
         .tmds_p(tmds_d_p), .tmds_n(tmds_d_n), .tmds_clk_p(tmds_clk_p), .tmds_clk_n(tmds_clk_n)
     );
 

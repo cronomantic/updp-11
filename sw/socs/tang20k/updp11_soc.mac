@@ -66,6 +66,21 @@ GPU_PALDAT     = 176074         ; the entry: red 14-10, green 9-5, blue 4-0
 GPU_FENCE      = 176076         ; the label of the last FENCE command
 VEC_GPU        = 324            ; vector, BR4
 
+; sound by samples 'audio' at 176100 (FC40)
+AUDIO_CSR      = 176100         ; 7-0: the voices' flags (a buffer taken; writing 1 clears it)
+AUDIO_ON       = 176102         ; 7-0: voice playing (0 -> 1 starts it with its ADR and LEN)
+AUDIO_IE       = 176104         ; 7-0: the flags that interrupt
+AUDIO_VSEL     = 176106         ; the voice (0-7) of the registers below
+AUDIO_ADRL     = 176110         ; next buffer: byte address in the VRAM, bits 15-0
+AUDIO_ADRH     = 176112         ; bits 4-0: address bits 20-16
+AUDIO_LENL     = 176114         ; next buffer: length in samples, bits 15-0
+AUDIO_LENH     = 176116         ; bits 4-0: length bits 20-16
+AUDIO_RATE     = 176120         ; samples per output sample, 4.12 (AUDIO_R48: 48 kHz)
+AUDIO_VOL      = 176122         ; 7-0 left, 15-8 right (0-255)
+AUDIO_CTL      = 176124         ; 0 ONE: stop at the end of the buffer
+AUDIO_POS      = 176126         ; (read) bits 15-0 of the sample being played in the buffer
+VEC_AUDIO      = 330            ; vector, BR4
+
 ; Bits and values: GPIO
 GPIO_CHG       = 200            ; some input has changed (writing 0 clears it)
 GPIO_IE        = 100            ; interrupt on change
@@ -133,6 +148,10 @@ GPU_BMP        = 1              ; DCTL: the bitmap shows
 GPU_TXT        = 2              ; DCTL: the text shows
 GPU_TRN        = 4              ; DCTL: the text's background TCOL is transparent
 GPU_TCOL       = 20             ; DCTL: TCOL (bits 7-4) is the colour x this
+
+; Bits and values: sound by samples
+AUDIO_ONE      = 1              ; CTL: stop at the end of the buffer
+AUDIO_R48      = 10000          ; RATE: the sample's own rate is 48 kHz
 
 ; mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)
 KISAR0         = 172340         ; page 0 (000000): 8 KB frame in bits 15-7

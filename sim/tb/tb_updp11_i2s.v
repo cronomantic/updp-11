@@ -2,9 +2,9 @@
 // that reads as the MAX98357A does (on the rising edge of BCLK; LRCLK low: the
 // left word, MSB one BCLK after LRCLK changes)
 //
-// The wave and the volume change every few frames; every word received in a
-// frame well after a change must be + or - the volume x 2048, the same on both
-// channels. Also: 32 BCLKs a frame, the frame rate (49.2 kHz at 25.2 MHz), and
+// The two samples change every few frames (random, some at the extremes);
+// every word received in a frame well after a change must be that channel's
+// (with MONO, (L + R) / 2 on both). Also: 32 BCLKs a frame, the frame rate (49.2 kHz at 25.2 MHz), and
 // BCLK high and low at least 15 ns, data and LRCLK steady 10 ns around the
 // rising edge.
 `timescale 1ns/1ps
@@ -14,18 +14,19 @@ module tb_updp11_i2s;
     reg clk = 0, rst = 1;
     always #(PER / 2) clk = ~clk;
 
-    reg        wave = 0;
-    reg  [3:0] vol = 0;
-    wire       bclk, lrclk, din;
-    updp11_i2s_out #(.BDIV(8)) dut (.clk(clk), .rst(rst), .wave(wave), .vol(vol),
-                                    .bclk(bclk), .lrclk(lrclk), .din(din));
+    parameter MONO = 0;
+    reg  [15:0] snd_l = 0, snd_r = 0;
+    wire        bclk, lrclk, din;
+    updp11_i2s_out #(.BDIV(8), .MONO(MONO)) dut (.clk(clk), .rst(rst), .snd_l(snd_l),
+                                                 .snd_r(snd_r), .bclk(bclk), .lrclk(lrclk),
+                                                 .din(din));
 
     integer errors = 0, words = 0, frames = 0, nb = 0;
     reg  [15:0] sr = 0;
     reg         lp = 0;
     reg  [15:0] left;
     real        t_rise = 0.0, t_fall = 0.0, t_frame = -1.0, fs = 0.0, t_dchg = 0.0;
-    reg  [15:0] expect;
+    reg  [15:0] expect, expect_r;
     integer     settled = 0;                // frames since the last change
 
     always @(din or lrclk) t_dchg = $realtime;
@@ -45,11 +46,11 @@ module tb_updp11_i2s;
             else begin                      // the right word: the frame is complete
                 words = words + 2;
                 if (settled >= 2) begin
-                    if (left !== expect || {sr[14:0], din} !== expect) begin
+                    if (left !== expect || {sr[14:0], din} !== expect_r) begin
                         errors = errors + 1;
                         if (errors < 10)
-                            $display("ERROR: frame %0d: %04x %04x, expected %04x", frames,
-                                     left, {sr[14:0], din}, expect);
+                            $display("ERROR: frame %0d: %04x %04x, expected %04x %04x", frames,
+                                     left, {sr[14:0], din}, expect, expect_r);
                     end
                 end
                 settled = settled + 1;
@@ -78,15 +79,16 @@ module tb_updp11_i2s;
     // (data and LRCLK change on the falling edge: their hold after the rising one is half a BCLK)
 
     integer k;
-    reg [15:0] mag;
+    reg [16:0] sum;
     initial begin
         repeat (4) @(posedge clk);
         rst = 0;
         for (k = 0; k < 40; k = k + 1) begin
-            wave = $random;
-            vol = (k == 3) ? 4'd0 : (k == 5) ? 4'd15 : $random;
-            mag = {1'b0, vol, 11'd0};
-            expect = wave ? mag : -mag;
+            snd_l = (k == 3) ? 16'h7FFF : (k == 4) ? 16'h8000 : $random;
+            snd_r = (k == 3) ? 16'h7FFF : (k == 4) ? 16'h8000 : (k == 5) ? 16'h0000 : $random;
+            sum = {snd_l[15], snd_l} + {snd_r[15], snd_r};
+            expect   = MONO ? sum[16:1] : snd_l;
+            expect_r = MONO ? sum[16:1] : snd_r;
             settled = 0;
             #(1.0e9 / 49218.75 * 6);        // six frames
         end

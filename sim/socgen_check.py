@@ -144,6 +144,72 @@ def gpu_check(d):
     return False
 
 
+AUDIO_SOC = os.path.join(ROOT, "sim", "socs", "audio_soc.toml")
+AUDIO_PROG = os.path.join(ROOT, "sim", "tests_soc", "audio_soc.s")
+
+
+def audio_sources():
+    return socgen.Soc(AUDIO_SOC).rtl_files() + ["sim/tb/sdram_gw2ar.v", "sim/tb/tb_soc_audio.v"]
+
+
+def audio_gen(d):
+    os.makedirs(d, exist_ok=True)
+    if socgen.main([AUDIO_SOC]) != 0:
+        print("FAIL: sim/socs/audio_soc.toml is not generated")
+        return None
+    import font
+    data, _ = font.read()
+    font.write_hex(os.path.join(d, "font.hex"), data)
+    inc = os.path.dirname(socgen.Soc(AUDIO_SOC).outputs()["asm11"])
+    used, _ = mkrom.build(AUDIO_PROG, 0o174000, 512, os.path.join(d, "audio_soc"), [inc])
+    print(f"audio_soc.s: {used} of 512 words in the ROM")
+    return []
+
+
+def audio_expected():
+    """The output samples audio_soc.s plays: its 16 samples s1 at 48 kHz, then 12-14 of
+    s2 at 3/4 of that (positions 0, 0.75, 1.5, 2.25: interpolated), at left volume 255
+    and right 128 ([(left, right)], 16 bits)."""
+    src = open(AUDIO_PROG, encoding="utf-8").read()
+
+    def samples(lab):
+        line = next(ln for ln in src.splitlines() if ln.startswith(lab))
+        bs = []
+        for w in line.split(".word")[1].split(","):
+            v = int(w.strip(), 8)
+            bs += [v & 0xFF, v >> 8]
+        return [b - 256 if b & 0x80 else b for b in bs]
+
+    ys = samples("s1:")
+    s2 = samples("s2:")
+    for pos in (0, 3072, 6144, 9216):                   # x 4096
+        i, f = 12 + (pos >> 12), pos & 0xFFF
+        ys.append(s2[i] + (((s2[i + 1] - s2[i]) * f) >> 12))
+    return [(((y * 255) >> 3) & 0xFFFF, ((y * 128) >> 3) & 0xFFFF) for y in ys]
+
+
+def audio_check(d):
+    """The console says ok, and the output samples are those the program played: its 16
+    samples s1, then 12-15 of s2 (audio_soc.s), at left volume 255 and right 128."""
+    path = os.path.join(d, "soc_output.txt")
+    out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""
+    if out.strip() != "ok":
+        print(f"FAIL: the sound by samples in the SoC: {out.strip()!r}")
+        return False
+    want = audio_expected()
+    got = [tuple(int(x, 16) for x in ln.split())
+           for ln in open(os.path.join(d, "audio_soc.txt")).read().splitlines() if ln.strip()]
+    if got != want:
+        print(f"FAIL: the sound by samples in the SoC: {len(got)} samples out, {len(want)} expected")
+        for i, (g, w) in enumerate(zip(got, want)):
+            if g != w:
+                print(f"  sample {i}: {g[0]:04x} {g[1]:04x}, expected {w[0]:04x} {w[1]:04x}")
+                break
+        return False
+    print(f"PASS: the sound by samples in the SoC ({len(got)} samples, as written in the VRAM)")
+    return True
+
+
 def map_check(d):
     path = os.path.join(d, "soc_output.txt")
     out = open(path, encoding="latin-1").read() if os.path.isfile(path) else ""

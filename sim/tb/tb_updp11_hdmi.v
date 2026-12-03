@@ -12,9 +12,9 @@
 //   - 480 lines of 640 pixels a frame, the horizontal sync 16 pixels after the
 //     picture;
 //   - the audio: Audio Clock Regeneration packets with N = 6144 and CTS =
-//     25200 (48 kHz at 25.2 MHz), 800 samples a frame, each one +/- VOL x
-//     2048 (both channels the same), both signs seen; the AVI, SPD and audio
-//     InfoFrames.
+//     25200 (48 kHz at 25.2 MHz), 800 samples a frame, the left one +/-18432
+//     as a square wave goes, the right one minus half of it, both signs seen;
+//     the AVI, SPD and audio InfoFrames.
 `timescale 1ns/1ps
 
 module tb_updp11_hdmi;
@@ -32,7 +32,8 @@ module tb_updp11_hdmi;
     wire [1:0]  r, g, b;
     wire        hs, vs;
     reg         wave = 0;
-    reg  [3:0]  vol = 4'd9;
+    wire [15:0] snd_l = wave ? 16'd18432 : -16'd18432;
+    wire [15:0] snd_r = wave ? -16'd9216 : 16'd9216;
 
     updp11_vga #(.FONT(FONT)) vga (
         .clk(clk), .rst(rst), .pclk(clk), .rst_t(rst),
@@ -46,7 +47,7 @@ module tb_updp11_hdmi;
     wire       tcp, tcn;
     updp11_hdmi_out out (
         .clk(clk), .clk_x5(1'b0), .rst(rst),
-        .r({4{r}}), .g({4{g}}), .b({4{b}}), .wave(wave), .vol(vol),
+        .r({4{r}}), .g({4{g}}), .b({4{b}}), .snd_l(snd_l), .snd_r(snd_r),
         .tmds_p(tp), .tmds_n(tn), .tmds_clk_p(tcp), .tmds_clk_n(tcn)
     );
 
@@ -195,10 +196,16 @@ module tb_updp11_hdmi;
                 rgt = sub[i][47:32];
                 frame_samples++;
                 n_samples++;
-                if (lft != rgt || (lft != 16'sd18432 && lft != -16'sd18432)) begin
+                if (rgt != -(lft >>> 1) || (lft != 16'sd18432 && lft != -16'sd18432)) begin
                     bad_samples++;
                     if (bad_samples < 5)
                         $display("ERROR: sample %0d / %0d", lft, rgt);
+                end
+                if (sub[i][51] != ^{sub[i][50], sub[i][23:0]} ||
+                    sub[i][55] != ^{sub[i][54], sub[i][47:24]}) begin   // even parity (V, U 0)
+                    bad_samples++;
+                    if (bad_samples < 5)
+                        $display("ERROR: sample %0d / %0d: parity", lft, rgt);
                 end
                 if (lft > 0) n_pos++; else n_neg++;
             end

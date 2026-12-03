@@ -74,6 +74,21 @@ typedef struct gpu_s {
     device_t *vga;                  /* its text and its timing */
 } gpu_t;
 
+/* Sound by samples (updp11_audio, periph.c): 8 voices from the GPU's VRAM,
+ * mixed with the square wave of the sound into stereo 48 kHz */
+#define AUD_RING 16384
+typedef struct {
+    uint8_t flags, on, ie, st_p, vsel, one;
+    uint32_t n_adr[8], n_len[8], c_adr[8], c_len[8];
+    uint64_t pos[8];                /* sample x 4096 + fraction */
+    uint16_t rate[8], vol[8];
+    uint64_t div, mix_at;           /* cycles per output sample; the next mix */
+    gpu_t *gpu;                     /* the VRAM */
+    device_t *sq;                   /* the square wave (a sound), or NULL */
+    int16_t ring[AUD_RING][2];
+    int oh, ot;
+} audio_t;
+
 typedef struct {
     int ncs, cs, cpha, cpol, lsb, ie, done;
     uint8_t div, sr, rx;
@@ -103,5 +118,7 @@ void sound_catch_up(machine_t *m, device_t *d);    /* samples up to the current 
 int  sound_read(device_t *d, float *out, int max);
 /* PWM pulses on the pin up to cycle t (with track_pin) */
 uint64_t sound_pin_pulses(device_t *d, uint64_t t);
+/* audio's output samples so far: frames of left and right, -1 to 1 */
+int  audio_read(device_t *d, float *out, int max_frames);
 
 #endif

@@ -37,6 +37,7 @@ module tb_updp11_sdram;
         .start(start), .we(we), .addr(addr), .wdata(wdata), .wnext(wnext),
         .rdata(rdata), .rvalid(rvalid),
         .v_req(1'b0), .v_addr(21'd0), .v_len(10'd0), .v_busy(), .v_rdata(), .v_rvalid(),
+        .a_req(1'b0), .a_addr(21'd0), .a_len(10'd0), .a_busy(), .a_rdata(), .a_rvalid(),
         .b_req(1'b0), .b_we(1'b0), .b_addr(21'd0), .b_len(10'd0), .b_busy(), .b_wdata(32'd0),
         .b_wmask(4'd0), .b_wnext(), .b_rdata(), .b_rvalid(),
         .sd_cke(cke), .sd_cs_n(cs_n), .sd_ras_n(ras_n), .sd_cas_n(cas_n), .sd_we_n(we_n),

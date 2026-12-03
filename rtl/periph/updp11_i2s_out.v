@@ -1,9 +1,10 @@
 // updp11_i2s_out.v - The sound to an I2S DAC (the MAX98357A amplifier of the
-// Tang Nano 20K), from updp11_sound's wave and volume
+// Tang Nano 20K)
 //
-// The sample is the same as on HDMI (updp11_hdmi_out): + or - the volume x 2048
-// as the square wave is high or low, 16 bits, the same on both channels, taken
-// once a frame. Standard I2S, as the MAX98357A takes it: BCLK = clk / (2 x
+// The samples are the same as on HDMI (updp11_hdmi_out): snd_l and snd_r, 16
+// bits signed, taken once a frame. With MONO, both words carry their mean,
+// (L + R) / 2: the MAX98357A, with SD_MODE high, plays the left word only.
+// Standard I2S, as the MAX98357A takes it: BCLK = clk / (2 x
 // BDIV), 32 BCLKs a frame (16 bits a channel), LRCLK low for the left word,
 // the MSB one BCLK after LRCLK changes, data changing on the falling edge of
 // BCLK (read on the rising one). With clk = 25.2 MHz and BDIV = 8: BCLK 1.575
@@ -12,12 +13,13 @@
 // jitter).
 
 module updp11_i2s_out #(
-    parameter BDIV = 8                      // clk cycles per half BCLK
+    parameter BDIV = 8,                     // clk cycles per half BCLK
+    parameter MONO = 0                      // 1: (L + R) / 2 on both channels
 ) (
-    input  wire       clk,
-    input  wire       rst,
-    input  wire       wave,                 // updp11_sound: the square wave
-    input  wire [3:0] vol,                  // and the volume (0: silence)
+    input  wire        clk,
+    input  wire        rst,
+    input  wire [15:0] snd_l,               // left and right samples (signed)
+    input  wire [15:0] snd_r,
     output reg        bclk,
     output reg        lrclk,
     output reg        din
@@ -26,9 +28,11 @@ module updp11_i2s_out #(
 
     reg  [DW-1:0] dc;                       // half-BCLK divider
     reg  [4:0]    b;                        // the bit slot of the frame (changes as BCLK falls)
-    reg  [15:0]   s;                        // the sample of this frame
-    wire [15:0]   mag  = {1'b0, vol, 11'd0};
-    wire [15:0]   samp = wave ? mag : -mag;
+    reg  [15:0]   s;                        // the word being sent
+    reg  [15:0]   sr;                       // the right word of this frame
+    wire [16:0]   sum  = {snd_l[15], snd_l} + {snd_r[15], snd_r};
+    wire [15:0]   l_w  = MONO ? sum[16:1] : snd_l;
+    wire [15:0]   r_w  = MONO ? sum[16:1] : snd_r;
     wire [4:0]    bn   = b + 5'd1;          // the next slot
 
     always @(posedge clk) begin
@@ -39,15 +43,20 @@ module updp11_i2s_out #(
             din   <= 1'b0;
             b     <= 5'd0;
             s     <= 16'd0;
+            sr    <= 16'd0;
         end else if (dc == BDIV - 1) begin
             dc   <= {DW{1'b0}};
             bclk <= ~bclk;
             if (bclk) begin                 // BCLK falls: the next slot
                 b     <= bn;
                 lrclk <= bn[4];
-                if (bn == 5'd1) begin       // the left MSB: a new sample
-                    s   <= samp;
-                    din <= samp[15];
+                if (bn == 5'd1) begin       // the left MSB: a new frame
+                    s   <= l_w;
+                    sr  <= r_w;
+                    din <= l_w[15];
+                end else if (bn == 5'd17) begin // the right MSB
+                    s   <= sr;
+                    din <= sr[15];
                 end else
                     din <= s[(5'd16 - bn) & 5'd15];
             end

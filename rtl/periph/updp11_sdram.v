@@ -1,6 +1,6 @@
 // updp11_sdram.v - Controller for an SDR SDRAM of 32 bits (the one inside the
 // GW2AR-18 of the Tang Nano 20K: 4 banks x 2048 rows x 256 columns, 8 MB),
-// with three clients: the cache, the video and the blitter
+// with four clients: the cache, the video, the sound and the blitter
 //
 // Everything runs on the system's clock (clk): the SDRAM's own clock is clk
 // inverted (the board makes it), so it samples the commands, the addresses
@@ -30,18 +30,19 @@
 //    from the cycle after the first 32-bit word comes in. A request is kept
 //    from start until it can be served (the cache gives start two cycles
 //    after it saw busy low).
-//  - The video (v) and the blitter (b): runs of 1 to 1023 32-bit words at a
-//    word address, given with a pulse of *_req while *_busy is low. The video
-//    only reads; the blitter reads or writes (b_we). Read words come out in
+//  - The video (v), the sound (a) and the blitter (b): runs of 1 to 1023
+//    32-bit words at a word address, given with a pulse of *_req while *_busy
+//    is low. The video and the sound only read; the blitter reads or writes
+//    (b_we). Read words come out in
 //    order in *_rdata with *_rvalid. Write words are taken from b_wdata and
 //    b_wmask (a 1 keeps that byte: the SDRAM's DQM) in the cycle b_wnext is
 //    high (combinational): the next one must be there in the next cycle.
 //    *_busy stays high until the last word is written or has come out.
 //
-// Who goes: the video, then the cache, then the blitter. A client keeps the
-// SDRAM until its run ends or, for the video and the blitter, until the end of
-// a group of 8 words (aligned) when another one is waiting; a cache line is
-// never cut. A refresh (AUTO REFRESH every REF_CYC cycles, at most 15.6 us)
+// Who goes: the video, then the cache, then the sound, then the blitter. A
+// client keeps the SDRAM until its run ends or, for the video, the sound and
+// the blitter, until the end of a group of 8 words (aligned) when another one
+// is waiting; a cache line is never cut. A refresh (AUTO REFRESH every REF_CYC cycles, at most 15.6 us)
 // goes in between: PRECHARGE ALL, then REFRESH.
 //
 // Start-up: INIT_CYC cycles of NOP (at least 200 us), PRECHARGE ALL, two AUTO
@@ -84,6 +85,14 @@ module updp11_sdram #(
     output reg  [31:0]   v_rdata,
     output reg           v_rvalid,
 
+    // The sound: reads
+    input  wire          a_req,
+    input  wire [20:0]   a_addr,
+    input  wire [9:0]    a_len,
+    output wire          a_busy,
+    output reg  [31:0]   a_rdata,
+    output reg           a_rvalid,
+
     // The blitter: reads and writes
     input  wire          b_req,
     input  wire          b_we,
@@ -114,7 +123,7 @@ module updp11_sdram #(
     localparam [3:0] C_NOP = 4'b0111, C_ACT = 4'b0011, C_READ = 4'b0101, C_WRITE = 4'b0100,
                      C_PRE = 4'b0010, C_REF = 4'b0001, C_LMR = 4'b0000;
     // Clients
-    localparam [1:0] P_NONE = 2'd0, P_C = 2'd1, P_V = 2'd2, P_B = 2'd3;
+    localparam [2:0] P_NONE = 3'd0, P_C = 3'd1, P_V = 3'd2, P_B = 3'd3, P_A = 3'd4;
 
     // ------------------------------------------------------------ The cache
     wire [23:0] a_x = {{(24 - AW){1'b0}}, addr};
@@ -133,10 +142,10 @@ module updp11_sdram #(
     reg  [2:0]  c_in;                       // read words in
     reg  [3:0]  ro;                         // 16-bit words out (rvalid)
 
-    // ------------------------------------------------ The video and the blitter
-    reg         v_on, b_on, b_wr;
-    reg  [20:0] v_wa, b_wa;
-    reg  [9:0]  v_left, b_left;
+    // ------------------------------------- The video, the sound and the blitter
+    reg         v_on, a_on, b_on, b_wr;
+    reg  [20:0] v_wa, a_wa, b_wa;
+    reg  [9:0]  v_left, a_left, b_left;
 
     // ------------------------------------------------------- Banks and timers
     reg  [3:0]  open;
@@ -144,7 +153,7 @@ module updp11_sdram #(
     reg  [1:0]  ras [0:3];                  // cycles since ACTIVE (saturates at 3)
     reg  [1:0]  rdgap;                      // cycles since the last READ (saturates at 3)
     reg  [RD_LAT-1:0] t_v;                  // the reads in flight: valid, client, word
-    reg  [1:0]  t_p [0:RD_LAT-1];
+    reg  [2:0]  t_p [0:RD_LAT-1];
     reg  [1:0]  t_i [0:RD_LAT-1];
 
     // ----------------------------------------------------------------- Steps
@@ -155,23 +164,25 @@ module updp11_sdram #(
     reg  [10:0] rc;                         // refresh countdown (up to 2047: 130 MHz)
     reg         ref_due;
     reg         rdy;
-    reg  [1:0]  cur;                        // the client being served
+    reg  [2:0]  cur;                        // the client being served
     assign ready = rdy;
 
     // Reads in flight per client
-    reg         fl_c, fl_v, fl_b;
+    reg         fl_c, fl_v, fl_a, fl_b;
     integer     j;
     always @* begin
-        fl_c = 1'b0; fl_v = 1'b0; fl_b = 1'b0;
+        fl_c = 1'b0; fl_v = 1'b0; fl_a = 1'b0; fl_b = 1'b0;
         for (j = 0; j < RD_LAT; j = j + 1)
             if (t_v[j]) begin
                 if (t_p[j] == P_C) fl_c = 1'b1;
                 if (t_p[j] == P_V) fl_v = 1'b1;
+                if (t_p[j] == P_A) fl_a = 1'b1;
                 if (t_p[j] == P_B) fl_b = 1'b1;
             end
     end
     assign busy   = pend | c_fill | c_on | fl_c | (c_in != 3'd0) | (ro != 4'd0) | rvalid;
     assign v_busy = v_on | fl_v;
+    assign a_busy = a_on | fl_a;
     assign b_busy = b_on | fl_b;
 
     // ---- What the current client wants: its next word
@@ -183,6 +194,7 @@ module updp11_sdram #(
         case (cur)
         P_C:     begin t_wa = c_wa; t_we = c_we; t_last = (c_left == 3'd1); t_grp = 1'b0; end
         P_V:     begin t_wa = v_wa; t_we = 1'b0; t_last = (v_left == 10'd1); t_grp = (v_wa[2:0] == 3'd7); end
+        P_A:     begin t_wa = a_wa; t_we = 1'b0; t_last = (a_left == 10'd1); t_grp = (a_wa[2:0] == 3'd7); end
         P_B:     begin t_wa = b_wa; t_we = b_wr; t_last = (b_left == 10'd1); t_grp = (b_wa[2:0] == 3'd7); end
         default: begin t_wa = 21'd0; t_we = 1'b0; t_last = 1'b0; t_grp = 1'b0; end
         endcase
@@ -199,8 +211,9 @@ module updp11_sdram #(
     // Who goes next, once this word is done (the clients still on after it)
     wire v_more = v_on && !(do_col && cur == P_V && t_last);
     wire c_more = c_on && !(do_col && cur == P_C && t_last);
+    wire a_more = a_on && !(do_col && cur == P_A && t_last);
     wire b_more = b_on && !(do_col && cur == P_B && t_last);
-    wire [1:0] pick = v_more ? P_V : c_more ? P_C : b_more ? P_B : P_NONE;
+    wire [2:0] pick = v_more ? P_V : c_more ? P_C : a_more ? P_A : b_more ? P_B : P_NONE;
 
     // All the open banks can be precharged (for a refresh)
     wire pall_ok = (!open[0] || ras[0] >= T_RAS) && (!open[1] || ras[1] >= T_RAS) &&
@@ -215,6 +228,7 @@ module updp11_sdram #(
         wnext    <= 1'b0;
         rvalid   <= 1'b0;
         v_rvalid <= 1'b0;
+        a_rvalid <= 1'b0;
         b_rvalid <= 1'b0;
         cmd(C_NOP);
         sd_dq_oe <= 1'b0;
@@ -271,9 +285,12 @@ module updp11_sdram #(
             ro     <= ro - 4'd1;
         end
 
-        // ---- The video and the blitter: their runs
+        // ---- The video, the sound and the blitter: their runs
         if (v_req && !v_busy) begin
             v_on <= 1'b1; v_wa <= v_addr; v_left <= v_len;
+        end
+        if (a_req && !a_busy) begin
+            a_on <= 1'b1; a_wa <= a_addr; a_left <= a_len;
         end
         if (b_req && !b_busy) begin
             b_on <= 1'b1; b_wa <= b_addr; b_left <= b_len; b_wr <= b_we;
@@ -294,6 +311,7 @@ module updp11_sdram #(
                     ro <= 4'd8;             // the words go out from the next cycle
             end
             P_V: begin v_rdata <= sd_dq_i; v_rvalid <= 1'b1; end
+            P_A: begin a_rdata <= sd_dq_i; a_rvalid <= 1'b1; end
             default: begin b_rdata <= sd_dq_i; b_rvalid <= 1'b1; end
             endcase
 
@@ -308,6 +326,7 @@ module updp11_sdram #(
             c_in    <= 3'd0;
             ro      <= 4'd0;
             v_on    <= 1'b0;
+            a_on    <= 1'b0;
             b_on    <= 1'b0;
             t_v     <= {RD_LAT{1'b0}};
             open    <= 4'b0000;
@@ -399,6 +418,10 @@ module updp11_sdram #(
             P_V: begin
                 v_wa <= v_wa + 21'd1; v_left <= v_left - 10'd1;
                 if (t_last) v_on <= 1'b0;
+            end
+            P_A: begin
+                a_wa <= a_wa + 21'd1; a_left <= a_left - 10'd1;
+                if (t_last) a_on <= 1'b0;
             end
             default: begin
                 b_wa <= b_wa + 21'd1; b_left <= b_left - 10'd1;
