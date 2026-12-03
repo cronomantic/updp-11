@@ -40,7 +40,8 @@ Unix V6): there are already many projects that do that.
 **Pending**, in this order:
 
 1. What was put off of the GPU in the BASIC: `TILEMAP`, `GSAVE`, `PAINT`.
-2. Open decisions: the address of `MAPX` (`172360`) and the protocol of `SERVE`.
+2. `SERVE`, version 2: a faster speed while it runs (the mapping's open decision is closed:
+   MAPX0–7, one register a page, [soc.md](soc.md) §4.2).
 3. Phase 14, the toolchain, in the order of [toolchain.md](toolchain.md) §8 (the assembler,
    the linker, `libsys` and the BASIC as an executable, the loader, the C compiler). The
    6502 converter keeps giving assembler.

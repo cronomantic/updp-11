@@ -591,7 +591,7 @@ TYPES = {c.kind: c for c in (KW11L, SWR, GPIO, Timer, SPI, I2C, VGA, PS2, Sound,
 # Mapping registers (updp11_map), at the KT11 addresses
 MAP_PAR = 0o172340              # KISAR0-7
 MAP_SR0 = 0o177572              # SR0
-MAP_X   = 0o172360              # MAPX (23 bits, not DEC): where KDSAR0 would be
+MAP_X   = 0o172360              # MAPX0-7 (over 22 bits, not DEC): where KDSAR0-7 would be
 
 
 def high(paw):
@@ -836,7 +836,7 @@ class Soc:
         if self.mapping:
             wins += [(MAP_PAR, 16, "KISAR"), (MAP_SR0, 2, "SR0")]
         if self.mapx:
-            wins.append((MAP_X, 2, "MAPX"))
+            wins.append((MAP_X, 16, "MAPX"))
         # In the 16-bit space (with mapping off)
         ram_end = min(self.sram_top, 0o160000) if self.sram or self.mapping else self.ram_kb * 1024
         wins.append((0, ram_end, "RAM"))
@@ -908,7 +908,7 @@ class Soc:
             rows.append((MAP_PAR, MAP_PAR + 15, "mapping registers KISAR0-7"))
             rows.append((MAP_SR0, MAP_SR0 + 1, "SR0: enable mapping"))
         if self.mapx:
-            rows.append((MAP_X, MAP_X + 1, "MAPX: physical bit 22 of each page"))
+            rows.append((MAP_X, MAP_X + 15, "MAPX0-7: physical bits 22 and up of each page"))
         for d in [self.con] + self.devs:
             v = ", ".join(f"vector {o6(i[2])[3:]} ({i[2]:02X})" for i in d.irqs)
             pr = sorted({i[3] for i in d.irqs})
@@ -1122,7 +1122,7 @@ def gen_verilog(s):
         lp("KISAR", phys(MAP_PAR, P), physmask(0o177760, P), "mapping registers, 16 bytes")
         lp("SR0", phys(MAP_SR0, P), physmask(0o177776, P), "mapping enable, 2 bytes")
     if s.mapx:
-        lp("MAPX", phys(MAP_X, P), physmask(0o177776, P), "physical bit 22 of each page, 2 bytes")
+        lp("MAPX", phys(MAP_X, P), physmask(0o177760, P), "physical bits 22 and up of each page, 16 bytes")
     a("\n    // System reset: external or RESET instruction (Unibus INIT)\n"
       "    wire init = rst | bus_init;\n\n")
 
@@ -1540,16 +1540,16 @@ def symbols(s):
                 for n in range(8)]
         rows.append(("SR0", MAP_SR0, "bit 0: enable mapping"))
         if s.mapx:
-            rows.append(("MAPX", MAP_X, "bit n: physical address bit 22 of page n"))
+            rows.append(("MAPX", MAP_X, "MAPX0: the base of the eight"))
+            rows += [(f"MAPX{n}", MAP_X + 2 * n, f"physical address bits 22 and up of page {n}")
+                     for n in range(8)]
         groups.append((f"mapping registers at {oh(MAP_PAR)} and {oh(MAP_SR0)}"
                        + (f", {oh(MAP_X)}" if s.mapx else ""), rows, "reg"))
         bits = [("MAP_EN", 1, "SR0: mapping enabled"),
                 ("MAP_IO", (s.io_base >> 6) & 0o177777, f"KISAR of the I/O page ({s.io_base:o})"
-                 + (", with its MAPX bit" if s.mapx else "")),
+                 + (", with its MAPX at 0" if s.mapx else "")),
                 ("MAP_NFR", s.sram_top >> 13,
                  f"RAM frames: 0 to {(s.sram_top >> 13) - 1} ({s.sram_top // 1024} KB)")]
-        if s.mapx:
-            bits.append(("MAP_XIO", 0o200, "MAPX: page 7 in the I/O page, pages 0-6 below 4 MB"))
         groups.append(("Mapping bits and values", bits, "bit"))
     if s.flash:
         groups.append(("Flash on CS1 of the SPI (address bits 23-16: 64 KB units)",

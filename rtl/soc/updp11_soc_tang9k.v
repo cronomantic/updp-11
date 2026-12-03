@@ -8,7 +8,7 @@
 //   174000-175777 (F800-FBFF)  ROM (monitor), 1 KB
 //   172340-172357 (F4E0-F4EF)  mapping registers KISAR0-7
 //   177572        (FF7A)       SR0: enable mapping
-//   172360        (F4F0)       MAPX: physical bit 22 of each page
+//   172360-172377 (F4F0-F4FF)  MAPX0-7: physical bits 22 and up of each page
 //   177560-177567 (FF70-FF77)  DL11 console 'con'  vector 060 (30), vector 064 (34), BR4
 //   177546        (FF66)       KW11-L line clock 'lclk'  vector 100 (40), BR6
 //   177570        (FF78)       console switches / display 'swr'
@@ -118,7 +118,7 @@ module updp11_soc_tang9k #(
     localparam [22:0] PS_BASE = 23'o37776060, PS_MASK = 23'o37777770;   // 8 bytes
     localparam [22:0] KISAR_BASE = 23'o37772340, KISAR_MASK = 23'o37777760;   // mapping registers, 16 bytes
     localparam [22:0] SR0_BASE = 23'o37777572, SR0_MASK = 23'o37777776;   // mapping enable, 2 bytes
-    localparam [22:0] MAPX_BASE = 23'o37772360, MAPX_MASK = 23'o37777776;   // physical bit 22 of each page, 2 bytes
+    localparam [22:0] MAPX_BASE = 23'o37772360, MAPX_MASK = 23'o37777760;   // physical bits 22 and up of each page, 16 bytes
 
     // System reset: external or RESET instruction (Unibus INIT)
     wire init = rst | bus_init;

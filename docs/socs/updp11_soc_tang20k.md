@@ -18,7 +18,7 @@ Tang Nano 20K SoC: classic profile with mapping registers, SDRAM, GPIO, timer, S
 | `174000`–`175777` | `F800`–`FBFF` | ROM (monitor), 1 KB |
 | `172340`–`172357` | `F4E0`–`F4EF` | mapping registers KISAR0-7 |
 | `177572`–`177573` | `FF7A`–`FF7B` | SR0: enable mapping |
-| `172360`–`172361` | `F4F0`–`F4F1` | MAPX: physical bit 22 of each page |
+| `172360`–`172377` | `F4F0`–`F4FF` | MAPX0-7: physical bits 22 and up of each page |
 | `177560`–`177567` | `FF70`–`FF77` | DL11 console 'con'  vector 060 (30), vector 064 (34), BR4 |
 | `177546`–`177547` | `FF66`–`FF67` | KW11-L line clock 'lclk'  vector 100 (40), BR6 |
 | `177570`–`177571` | `FF78`–`FF79` | console switches / display 'swr' |
@@ -269,16 +269,23 @@ At equal priority, the one earlier in the table wins.
 | `KISAR6` | `172354 (F4EC)` | page 6 (140000): 8 KB frame in bits 15-7 |
 | `KISAR7` | `172356 (F4EE)` | page 7 (160000): 8 KB frame in bits 15-7 |
 | `SR0` | `177572 (FF7A)` | bit 0: enable mapping |
-| `MAPX` | `172360 (F4F0)` | bit n: physical address bit 22 of page n |
+| `MAPX` | `172360 (F4F0)` | MAPX0: the base of the eight |
+| `MAPX0` | `172360 (F4F0)` | physical address bits 22 and up of page 0 |
+| `MAPX1` | `172362 (F4F2)` | physical address bits 22 and up of page 1 |
+| `MAPX2` | `172364 (F4F4)` | physical address bits 22 and up of page 2 |
+| `MAPX3` | `172366 (F4F6)` | physical address bits 22 and up of page 3 |
+| `MAPX4` | `172370 (F4F8)` | physical address bits 22 and up of page 4 |
+| `MAPX5` | `172372 (F4FA)` | physical address bits 22 and up of page 5 |
+| `MAPX6` | `172374 (F4FC)` | physical address bits 22 and up of page 6 |
+| `MAPX7` | `172376 (F4FE)` | physical address bits 22 and up of page 7 |
 
 **Mapping bits and values**
 
 | Symbol | Value | |
 |---|---|---|
 | `MAP_EN` | `000001 (0001)` | SR0: mapping enabled |
-| `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (37760000), with its MAPX bit |
+| `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (37760000), with its MAPX at 0 |
 | `MAP_NFR` | `001400 (0300)` | RAM frames: 0 to 767 (6144 KB) |
-| `MAP_XIO` | `000200 (0080)` | MAPX: page 7 in the I/O page, pages 0-6 below 4 MB |
 
 **Flash on CS1 of the SPI (address bits 23-16: 64 KB units)**
 

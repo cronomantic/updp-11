@@ -761,7 +761,10 @@ xm_map: mov #KISAR0, r0
         sob r2, 1$
         mov #MAP_IO, (r0)
         .if df MAPX
-        mov #MAP_XIO, @#MAPX    ; (23 bits: bit 22 of the I/O page)
+        mov #MAPX0, r0          ; (over 22 bits: every page below 4 MB; page 7,
+        mov #8., r2             ; with MAPX7 0 and KISAR7 MAP_IO, the I/O page)
+2$:     clr (r0)+
+        sob r2, 2$
         .endc
         mov #MAP_EN, @#SR0
         rts pc
@@ -773,11 +776,7 @@ xm_win: mov r1, -(sp)
         bic #177, r1            ; the 8 KB frame
         mov r1, @#KISAR5
         .if df MAPX
-        bic #40, @#MAPX         ; bit 22 of page 5
-        ror r0
-        bcc 1$
-        bis #40, @#MAPX
-1$:
+        mov r0, @#MAPX5         ; (R0: the bits from 22 up)
         .endc
         mov #MAP_EN, @#SR0      ; (a RESET in SYS code turns it off)
         mov (sp)+, r1
@@ -787,7 +786,7 @@ xm_win: mov r1, -(sp)
 
 xm_off: mov #XM_ID5, @#KISAR5
         .if df MAPX
-        bic #40, @#MAPX
+        clr @#MAPX5
         .endc
         rts pc
 

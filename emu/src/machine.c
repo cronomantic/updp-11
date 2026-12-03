@@ -17,6 +17,16 @@ static uint32_t phys16(machine_t *m, uint32_t a)
 
 uint32_t machine_translate(machine_t *m, uint16_t a);
 
+/* Page p's frame: with over 22 bits, its MAPX above its KISAR, and on page 7 KISAR
+ * 177600 with MAPX 0 is the I/O page (as on a KT11) */
+uint32_t machine_pframe(machine_t *m, unsigned p)
+{
+    uint32_t f = m->frame[p];
+    if (m->paw > 22 && p == 7 && f == 0777)
+        return m->io_base >> 13;
+    return f;
+}
+
 static uint32_t translate(machine_t *m, uint16_t a)
 {
     if (!m->mapping)
@@ -24,7 +34,7 @@ static uint32_t translate(machine_t *m, uint16_t a)
     unsigned page = a >> 13;
     uint32_t off = a & 017777;
     if (m->map_en)
-        return ((uint32_t)m->frame[page] << 13) | off;
+        return (machine_pframe(m, page) << 13) | off;
     return page == 7 ? m->io_base | off : a;
 }
 
@@ -166,8 +176,8 @@ static uint16_t par_rd(machine_t *m, device_t *d, uint32_t off)
     return (uint16_t)((m->frame[off >> 1] & 0777) << 7);
 }
 
-/* The frame: bits 11-7 of the KISAR with 18-bit addresses, 15-7 with 22 or 23
- * (with 23, its top bit is in MAPX and stays) */
+/* The frame: bits 11-7 of the KISAR with 18-bit addresses, 15-7 with 22 or more
+ * (with more, the bits above are in MAPX and stay) */
 static void par_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
 {
     (void)d;
@@ -179,22 +189,19 @@ static void par_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
         *f = (uint16_t)((*f & ~(mask & ~1u)) | ((v >> 7) & mask & ~1u));
 }
 
-/* MAPX (23 bits): bit n is physical bit 22 of page n (frame bit 9) */
+/* MAPX0-7 (over 22 bits): the physical bits 22 and up of page n (frame bits 9 and up) */
 static uint16_t mapx_rd(machine_t *m, device_t *d, uint32_t off)
 {
-    (void)d; (void)off;
-    uint16_t v = 0;
-    for (int n = 0; n < 8; n++)
-        v |= (uint16_t)(((m->frame[n] >> 9) & 1) << n);
-    return v;
+    (void)d;
+    return (uint16_t)(m->frame[(off >> 1) & 7] >> 9);
 }
 
 static void mapx_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
 {
-    (void)d; (void)off;
+    (void)d;
+    uint16_t *f = &m->frame[(off >> 1) & 7];
     if (sel & 1)
-        for (int n = 0; n < 8; n++)
-            m->frame[n] = (uint16_t)((m->frame[n] & 0777) | (((v >> n) & 1) << 9));
+        *f = (uint16_t)((*f & 0777) | ((v & ((1u << (m->paw - 22)) - 1)) << 9));
 }
 
 static uint16_t sr0_rd(machine_t *m, device_t *d, uint32_t off)
@@ -345,7 +352,7 @@ int machine_init(machine_t *m, const char *emu_path, const char *rom_path,
             d = machine_add_dev(m, "mapx", "map", err, errlen);
             d->rd = mapx_rd;
             d->wr = mapx_wr;
-            if (add_window(m, d, (uint32_t)cfg_num(map, "mapx", 0172360), 2, err, errlen))
+            if (add_window(m, d, (uint32_t)cfg_num(map, "mapx", 0172360), 16, err, errlen))
                 return -1;
         }
     }

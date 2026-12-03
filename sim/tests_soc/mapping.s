@@ -2,13 +2,13 @@
 ;
 ; Goes in the ROM of the test SoCs sim/socs/mapping.toml (test "mapping": 18
 ; bits, the serial SRAM), sim/socs/mapping22.toml (test "mapping22": 22 bits,
-; the PSRAM) and sim/socs/mapping23.toml (test "mapping23": 23 bits with MAPX,
+; the PSRAM) and sim/socs/mapping23.toml (test "mapping23": 23 bits with MAPX0-7,
 ; the two PSRAM dies) and uses their generated map (updp11_soc.mac: MAP_IO, the
-; I/O frame, MAP_NFR, the RAM frames, and with 23 bits MAPX and MAP_XIO).
+; I/O frame, MAP_NFR, the RAM frames, and with 23 bits MAPX0-7).
 ; Writes "ok" or "bad N" (N = test) on the console and HALTs.
 ;
 ;   1  KISAR: written and read back; bits 6-0 read as 0, and every frame bit
-;      is kept (all ones: the I/O frame); MAPX: bits 7-0 kept, 15-8 read as 0
+;      is kept (all ones: the I/O frame); MAPX0-7: bit 0 kept, the others read as 0
 ;   2  SR0: bit 0 is written and read back
 ;   3  identity mapping (page 7 to the I/O page): RAM stays the same
 ;   4  page 1 walks frames 7 to MAP_NFR - 1 (from 56 KB to the I/O page: 248
@@ -23,6 +23,9 @@
 ;  10  with 23 bits and the RAM short of the I/O page (sram_top: the Tang Nano
 ;      20K, whose top 2 MB are the GPU's): the first and the last frame past
 ;      the RAM give a bus error (trap to 4), reading and writing
+;  11  with 23 bits: page 7 is the I/O page with KISAR7 177600 and MAPX7 at 0
+;      (as on a KT11) or 1 (the last frame); on page 1, KISAR 177600 with MAPX 0
+;      is RAM (the frame below 4 MB), with MAPX 1 the I/O page
 
         .include "updp11_soc.mac"
 
@@ -64,14 +67,18 @@ k1:     mov r1, (r0)+
         beq .+6
         jmp fail
         .if df MAPX
-        mov #177777, @#MAPX
-        cmp @#MAPX, #377
+        mov #177777, @#MAPX0            ; one bit each (23 bits)
+        mov #177776, @#MAPX7
+        cmp @#MAPX0, #1
         beq .+6
         jmp fail
-        mov #MAP_XIO, @#MAPX            ; page 7 on the I/O page
-        cmp @#MAPX, #MAP_XIO
+        tst @#MAPX7
         beq .+6
         jmp fail
+        mov #MAPX0, r0                  ; all 0: below 4 MB, page 7 on the I/O page
+k2:     clr (r0)+
+        cmp r0, #MAPX7+2
+        blo k2
         .endc
 
 ; ---- 2 SR0
@@ -98,7 +105,8 @@ k1:     mov r1, (r0)+
 ; ---- 4 frames 7 to MAP_NFR - 1 through page 1
         inc r5
         mov #7, r1                      ; frame
-m1:     jsr pc, kis1
+m1:
+        jsr pc, kis1
         mov r1, r3
         mul #3, r3                      ; odd register: the low part
         inc r3                          ; frame * 3 + 1
@@ -108,7 +116,8 @@ m1:     jsr pc, kis1
         cmp r1, #MAP_NFR
         blo m1
         mov #7, r1
-m2:     jsr pc, kis1
+m2:
+        jsr pc, kis1
         mov r1, r3
         mul #3, r3
         inc r3
@@ -200,6 +209,35 @@ m2:     jsr pc, kis1
         .endc
         .endc
 
+; ---- 11 KISAR 177600: page 7, the I/O page; page 1, RAM with MAPX 0
+        .if df MAPX
+        inc r5
+        mov #MAP_EN, @#SR0
+        mov #1, @#MAPX7                 ; page 7 on the last frame: still the I/O
+        tst @#nbad                      ; (and this code, in the ROM, still runs)
+        clr @#MAPX7
+        mov #777, r1                    ; page 1: KISAR 177600, MAPX 0: RAM
+        jsr pc, kis1
+        mov #MARK, @#KISAR0-140000      ; (where KISAR0 would be on the I/O page)
+        cmp @#KISAR0, #0                ; KISAR0 untouched
+        beq .+6
+        jmp fail
+        cmp @#KISAR0-140000, #MARK
+        beq .+6
+        jmp fail
+        mov #1777, r1                   ; KISAR 177600, MAPX 1: the last frame, the I/O
+        jsr pc, kis1
+        cmp @#KISAR0-140000, @#KISAR0
+        beq .+6
+        jmp fail
+        mov #1, r1                      ; identity
+        jsr pc, kis1
+        cmp @#20000, #MARK
+        beq .+6
+        jmp fail
+        clr @#SR0
+        .endc
+
         mov #msgok, r1
         jsr pc, puts
         clr r0
@@ -244,16 +282,14 @@ tr4:    inc r4
         rti
         .endc
 
-; Page 1 on frame R1 (KISAR1 = frame x 200; with MAPX, its bit 9 in MAPX bit 1)
+; Page 1 on frame R1 (KISAR1 = frame x 200; with MAPX, the bits from 9 up in MAPX1)
 kis1:   mov r1, r2
         ash #7, r2
         mov r2, @#KISAR1
         .if df MAPX
-        mov #MAP_XIO, r2
-        bit #1000, r1
-        beq 1$
-        bis #2, r2
-1$:     mov r2, @#MAPX
+        mov r1, r2
+        ash #-9., r2
+        mov r2, @#MAPX1
         .endc
         rts pc
 

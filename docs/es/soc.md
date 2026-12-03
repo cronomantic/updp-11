@@ -125,16 +125,17 @@ protección y con páginas de 8 KB alineadas:
 |---|---|---|
 | `172340`–`172356` (`F4E0`–`F4EE`) | KISAR0–7 | la página n (`n × 020000`) va al marco de 8 KB de los bits 11–7, o 15–7 con 22 bits (dirección física = registro × 64, como en la KT11; los bits 6–0 se ignoran y se leen a 0) |
 | `177572` (`FF7A`) | SR0 | bit 0: habilitar el mapeo; los demás, 0 |
-| `172360` (`F4F0`) | MAPX | solo con 23 bits (no es de DEC): el bit n es el bit 22 de la dirección física de la página n, encima de su KISAR; los bits 15–8 se leen a 0 |
+| `172360`–`172376` (`F4F0`–`F4FE`) | MAPX0–7 | solo con 23 bits (no es de DEC): MAPXn tiene los bits de la dirección física desde el 22 de la página n, encima de su KISAR (el bit 0 con 23 bits; los demás se leen a 0) |
 
 - **Sin habilitar** (tras el reset): las páginas 0–6 van a sí mismas y la 7 a la página de
   E/S, los últimos 8 KB del espacio físico (`760000`–`777777`, o `17760000`–`17777777` con
   22 bits), como en un PDP-11 con la MMU apagada. Se ven 56 KB de RAM.
 - **Habilitado**: cada página va a su marco: con 18 bits, 0–30 son los 248 KB de RAM y 31
   (`7600`, `MAP_IO`) la página de E/S; con 22, 0–510 son 4088 KB de RAM y 511 (`177600`) la
-  página de E/S; con 23, 0–1022 son 8184 KB de RAM y 1023 la página de E/S (KISAR `177600`
-  con su bit de MAPX puesto: `MAP_XIO`, `200`, pone ahí la página 7 y las páginas 0–6 por
-  debajo de 4 MB). La página 7 tiene que seguir en la página de E/S para ver la E/S y la
+  página de E/S; con 23, 0–1022 son 8184 KB de RAM y 1023 la página de E/S. **La página 7
+  con KISAR7 `177600` y MAPX7 a 0 es la página de E/S**, como en una KT11 (en las páginas
+  0–6 es el marco de RAM justo por debajo de 4 MB, como cualquier otro); con MAPX7 a 1 es el
+  marco 1023, también la página de E/S. La página 7 tiene que seguir en la página de E/S para ver la E/S y la
   ROM; dos páginas pueden ir al mismo marco. `MAP_NFR` es el número de marcos de RAM (31,
   511 o 1023).
 - **La RAM puede acabar antes de la página de E/S** (`sram_top` en la descripción, el
@@ -147,12 +148,12 @@ protección y con páginas de 8 KB alineadas:
   es RAM (un error de bus).
 - Con 22 bits no hay MMR3 para activarlos, como en un PDP-11 real: el SoC trabaja siempre
   con 22.
-- **MAPX** (23 bits) está en la dirección de KDSAR0, el primer registro del espacio de datos
-  de una KT11 con espacios I y D, que este SoC no tiene. Un programa de KT11 que no lo
-  conoce lo deja a 0 y ve los primeros 4 MB, salvo que la página 7 va entonces al marco de
-  RAM 511 del primer dado, no a la página de E/S: antes de habilitar el mapeo tiene que
-  cargar MAPX (`MAP_XIO`) además de los KISAR.
-- La instrucción RESET quita la habilitación; los KISAR (y MAPX) se conservan. Tras el
+- **MAPX0–7** (23 bits) están en las direcciones de KDSAR0–7, los registros del espacio de
+  datos de una KT11 con espacios I y D, que este SoC no tiene. Un programa de KT11 que no los
+  conoce los deja a 0 y ve los primeros 4 MB, con la página 7 en la página de E/S, como en una
+  KT11. Un registro por página deja sitio para más memoria (hasta 6 bits cada uno:
+  direcciones de 28 bits, 256 MB) sin cambiar lo que ve el software.
+- La instrucción RESET quita la habilitación; los KISAR (y MAPX0–7) se conservan. Tras el
   reset del sistema, todos a 0: **antes de habilitar hay que cargar los ocho**.
 - El depurador pasa por los mismos registros: con el mapeo habilitado ve lo mismo que la CPU.
 - Para no alargar el camino crítico, el mapeador da a la caché, ya calculado por página, si
@@ -167,8 +168,10 @@ recorre los marcos de 56 a 248 KB, dos páginas en el mismo marco y la vuelta si
 RESET lo apaga. Prueba `mapping22`: el mismo programa con 22 bits y el modelo de la PSRAM
 ([sim/socs/mapping22.toml](../../sim/socs/mapping22.toml)), recorriendo los marcos hasta 4088
 KB; la prueba `mapping23`, con 23 bits y dos modelos, uno por dado
-([sim/socs/mapping23.toml](../../sim/socs/mapping23.toml)): también MAPX, y los marcos hasta
-8184 KB (un marco por encima de 4 MB que fuera al primer dado pisaría el de 4 MB más abajo).
+([sim/socs/mapping23.toml](../../sim/socs/mapping23.toml)): también MAPX0–7, y los marcos hasta
+8184 KB (un marco por encima de 4 MB que fuera al primer dado pisaría el de 4 MB más abajo); la
+página 7 en el KISAR `177600` con MAPX7 a 0 o a 1 es la página de E/S, y la página 1 ahí con
+MAPX a 0 es RAM.
 La prueba `mapping_sdram`, con 23 bits y la SDRAM repartida como en la Tang Nano 20K
 ([sim/socs/mapping_sdram.toml](../../sim/socs/mapping_sdram.toml)): los marcos hasta 6144 KB, y
 el primer y el último marco del hueco dan error de bus, al leer y al escribir. En la placa, [sw/c/examples/mapping.c](../../sw/c/examples/mapping.c) escribe y

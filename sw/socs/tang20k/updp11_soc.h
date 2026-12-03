@@ -175,13 +175,20 @@
 #define KISAR6         UPDP11_REG(0172354)    /* page 6 (140000): 8 KB frame in bits 15-7 */
 #define KISAR7         UPDP11_REG(0172356)    /* page 7 (160000): 8 KB frame in bits 15-7 */
 #define SR0            UPDP11_REG(0177572)    /* bit 0: enable mapping */
-#define MAPX           UPDP11_REG(0172360)    /* bit n: physical address bit 22 of page n */
+#define MAPX           UPDP11_REG(0172360)    /* MAPX0: the base of the eight */
+#define MAPX0          UPDP11_REG(0172360)    /* physical address bits 22 and up of page 0 */
+#define MAPX1          UPDP11_REG(0172362)    /* physical address bits 22 and up of page 1 */
+#define MAPX2          UPDP11_REG(0172364)    /* physical address bits 22 and up of page 2 */
+#define MAPX3          UPDP11_REG(0172366)    /* physical address bits 22 and up of page 3 */
+#define MAPX4          UPDP11_REG(0172370)    /* physical address bits 22 and up of page 4 */
+#define MAPX5          UPDP11_REG(0172372)    /* physical address bits 22 and up of page 5 */
+#define MAPX6          UPDP11_REG(0172374)    /* physical address bits 22 and up of page 6 */
+#define MAPX7          UPDP11_REG(0172376)    /* physical address bits 22 and up of page 7 */
 
 /* Mapping bits and values */
 #define MAP_EN         01                     /* SR0: mapping enabled */
-#define MAP_IO         0177600                /* KISAR of the I/O page (37760000), with its MAPX bit */
+#define MAP_IO         0177600                /* KISAR of the I/O page (37760000), with its MAPX at 0 */
 #define MAP_NFR        01400                  /* RAM frames: 0 to 767 (6144 KB) */
-#define MAP_XIO        0200                   /* MAPX: page 7 in the I/O page, pages 0-6 below 4 MB */
 
 /* Flash on CS1 of the SPI (address bits 23-16: 64 KB units) */
 #define FLASH_FW       040                    /* the firmware (0x200000) */

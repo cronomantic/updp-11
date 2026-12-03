@@ -71,8 +71,9 @@ struct machine {
 
     /* Mapping registers (updp11_map) */
     int mapping, map_en;
-    uint16_t frame[8];          /* 8 KB frame of each page (5, 9 or 10 bits: the 10th
-                                   from MAPX) */
+    uint16_t frame[8];          /* 8 KB frame of each page (5, 9 or more bits: those
+                                   above the 9th from MAPX; machine_pframe gives the
+                                   one used, with the I/O page) */
 
     int board_reset;            /* 1 during machine_reset (the board's reset), 0 in a
                                    RESET instruction (the bus INIT only) */
@@ -140,6 +141,7 @@ int  machine_exact_peek(machine_t *m, uint32_t pa, uint16_t *v);
 
 /* Inside the emulator (machine.c) */
 uint32_t machine_translate(machine_t *m, uint16_t a);
+uint32_t machine_pframe(machine_t *m, unsigned p);   /* page p's frame (the I/O page rule) */
 device_t *machine_dev_at(machine_t *m, uint32_t pa);
 void machine_events(machine_t *m);
 void machine_bus_init(machine_t *m);

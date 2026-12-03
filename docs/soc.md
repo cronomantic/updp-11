@@ -127,16 +127,17 @@ protection and with aligned 8 KB pages:
 |---|---|---|
 | `172340`–`172356` (`F4E0`–`F4EE`) | KISAR0–7 | page n (`n × 020000`) goes to the 8 KB frame in bits 11–7, or 15–7 with 22 bits (physical address = register × 64, as in the KT11; bits 6–0 are ignored and read as 0) |
 | `177572` (`FF7A`) | SR0 | bit 0: enable mapping; the others, 0 |
-| `172360` (`F4F0`) | MAPX | only with 23 bits (not DEC): bit n is physical address bit 22 of page n, above its KISAR; bits 15–8 read as 0 |
+| `172360`–`172376` (`F4F0`–`F4FE`) | MAPX0–7 | only with 23 bits (not DEC): MAPXn holds the physical address bits from 22 up of page n, above its KISAR (bit 0 with 23 bits; the others read as 0) |
 
 - **Not enabled** (after reset): pages 0–6 map to themselves and page 7 to the I/O page,
   the last 8 KB of the physical space (`760000`–`777777`, or `17760000`–`17777777` with 22
   bits), as in a PDP-11 with the MMU off. 56 KB of RAM are visible.
 - **Enabled**: each page goes to its frame: with 18 bits, 0–30 are the 248 KB of RAM and 31
   (`7600`, `MAP_IO`) the I/O page; with 22, 0–510 are 4088 KB of RAM and 511 (`177600`)
-  the I/O page; with 23, 0–1022 are 8184 KB of RAM and 1023 the I/O page (KISAR `177600`
-  with its MAPX bit set: `MAP_XIO`, `200`, puts page 7 there and pages 0–6 below 4 MB).
-  Page 7 has to stay on the I/O page to see the I/O and the ROM; two pages may go to the
+  the I/O page; with 23, 0–1022 are 8184 KB of RAM and 1023 the I/O page. **Page 7 with
+  KISAR7 `177600` and MAPX7 at 0 is the I/O page**, as on a KT11 (on pages 0–6 that is the
+  RAM frame just below 4 MB, as any other); with MAPX7 at 1 it is frame 1023, the I/O page
+  too. Page 7 has to stay on the I/O page to see the I/O and the ROM; two pages may go to the
   same frame. `MAP_NFR` is the number of RAM frames (31, 511 or 1023).
 - **The RAM may stop short of the I/O page** (`sram_top` in the description, the parameter
   `NFR` of `updp11_map`): frames from `MAP_NFR` up to the I/O frame are then a gap where the
@@ -148,12 +149,12 @@ protection and with aligned 8 KB pages:
   it is not RAM either (a bus error).
 - With 22 bits there is no MMR3 to turn them on, as on a real PDP-11: the SoC always works
   with 22.
-- **MAPX** (23 bits) sits at the address of KDSAR0, the first data-space register of a KT11
-  with I and D space, which this SoC does not have. A KT11 program that does not know it
-  leaves it at 0 and sees the first 4 MB, except that page 7 then goes to the RAM frame 511
-  of the first die, not to the I/O page: before enabling mapping it has to load MAPX
-  (`MAP_XIO`) as well as the KISARs.
-- The RESET instruction clears the enable; the KISARs (and MAPX) are kept. After a system
+- **MAPX0–7** (23 bits) sit at the addresses of KDSAR0–7, the data-space registers of a KT11
+  with I and D space, which this SoC does not have. A KT11 program that does not know them
+  leaves them at 0 and sees the first 4 MB, with page 7 on the I/O page, as on a KT11. One
+  register a page leaves room for more memory (up to 6 bits each: 28-bit addresses, 256 MB)
+  without changing what software sees.
+- The RESET instruction clears the enable; the KISARs (and MAPX0–7) are kept. After a system
   reset, all are 0: **before enabling, all eight must be loaded**.
 - The debugger goes through the same registers: with mapping enabled it sees the same as
   the CPU.
@@ -169,8 +170,10 @@ registers, walks the frames from 56 to 248 KB, two pages in the same frame and t
 without mapping, and that RESET turns it off. Test `mapping22`: the same program with 22 bits
 and the PSRAM model ([sim/socs/mapping22.toml](../sim/socs/mapping22.toml)), walking the
 frames up to 4088 KB; test `mapping23`, with 23 bits and two models, one per die
-([sim/socs/mapping23.toml](../sim/socs/mapping23.toml)): MAPX too, and the frames up to 8184
-KB (a frame above 4 MB that went to the first die would overwrite the one 4 MB below). Test
+([sim/socs/mapping23.toml](../sim/socs/mapping23.toml)): MAPX0–7 too, and the frames up to 8184
+KB (a frame above 4 MB that went to the first die would overwrite the one 4 MB below); page 7
+on KISAR `177600` with MAPX7 at 0 or 1 is the I/O page, and page 1 there with MAPX at 0 is
+RAM. Test
 `mapping_sdram`, with 23 bits and the SDRAM split as on the Tang Nano 20K
 ([sim/socs/mapping_sdram.toml](../sim/socs/mapping_sdram.toml)): the frames up to 6144 KB,
 and the first and the last frame of the gap give a bus error, reading and writing. On the

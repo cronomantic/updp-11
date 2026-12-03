@@ -40,7 +40,8 @@ Unix V6): ya hay muchos proyectos que lo hacen.
 **Pendiente**, en este orden:
 
 1. Lo aplazado de la GPU en el BASIC: `TILEMAP`, `GSAVE`, `PAINT`.
-2. Decisiones abiertas: la dirección de `MAPX` (`172360`) y el protocolo de `SERVE`.
+2. `SERVE`, versión 2: más velocidad mientras funciona (la decisión abierta del mapeo está
+   cerrada: MAPX0–7, un registro por página, [soc.md](soc.md) §4.2).
 3. La fase 14, la cadena de herramientas, en el orden de [toolchain.md](toolchain.md) §8 (el
    ensamblador, el enlazador, `libsys` y el BASIC como ejecutable, el cargador, el compilador
    de C). El conversor 6502 sigue generando ensamblador.

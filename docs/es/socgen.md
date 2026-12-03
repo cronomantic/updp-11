@@ -108,8 +108,8 @@ la caché: el decodificador y la caché trabajan con direcciones físicas de 18 
 de E/S queda en `760000`–`777777` y la SRAM da 248 KB (`sram_top` es entonces `0o760000`,
 y no se puede cambiar). Con `phys_bits = 22`, direcciones físicas de 22 bits: la página de E/S
 en `17760000`–`17777777` y 4088 KB de RAM (`MAP_IO` = `177600`, `MAP_NFR` = 511). Con
-`phys_bits = 23`, también el registro MAPX (`172360`) y dos dados de PSRAM: la página de E/S
-en `37760000`–`37777777` y 8184 KB de RAM (`MAP_NFR` = 1023, `MAP_XIO` = `200`). Con mapeo,
+`phys_bits = 23`, también los registros MAPX0–7 (`172360`–`172376`) y dos dados de PSRAM: la
+página de E/S en `37760000`–`37777777` y 8184 KB de RAM (`MAP_NFR` = 1023). Con mapeo,
 `sram_top` puede acabar la RAM antes (un múltiplo de 8 KB, 56 KB como mínimo): de ahí a la
 página de E/S la CPU recibe un error de bus ([soc.md](soc.md) §4.2); la Tang Nano 20K tiene
 `sram_top = 0x600000`, 6 MB, y deja los 2 MB de arriba de su SDRAM a la GPU. Las

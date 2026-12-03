@@ -90,10 +90,10 @@ las sube a 5 V (las líneas PS/2 son de colector abierto).
 La GW1NR-9 lleva dos dados de PSRAM HyperBus de 32 Mbit (W955D8MBYA, x8 DDR) en pines
 propios (`O_psram_*`, `IO_psram_*`: sin restricciones), cada uno con su CK, CS#, DQ y RWDS.
 El SoC usa los dos, 8 MB, detrás de una caché de 32 KB, con **registros de mapeo de 23 bits**
-(`phys_bits = 23`, [soc.md](soc.md) §4.2: los KISAR de la KT11 y nuestro MAPX para el bit
+(`phys_bits = 23`, [soc.md](soc.md) §4.2: los KISAR de la KT11 y nuestros MAPX0–7 para el bit
 22): 8184 KB de RAM, la página de E/S en `37760000`. El bit físico 22 elige el dado: los
 primeros 4 MB son el dado 0 y el resto el dado 1. El firmware toma sus tamaños de los
-símbolos del SoC (`MAP_IO`, `MAP_NFR`, y MAPX si está), así que el disco RAM y `DIM BANK`
+símbolos del SoC (`MAP_IO`, `MAP_NFR`, y MAPX0–7 si están), así que el disco RAM y `DIM BANK`
 tienen 8128 KB y `BANK` va de 0 a 127.
 
 - **Su propio reloj**: el segundo rPLL de la GW1NR-9 da 63 MHz y lo mismo 90° más tarde

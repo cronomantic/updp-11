@@ -213,7 +213,7 @@ void machine_run_exact(machine_t *m, uint64_t until, volatile int *stop)
         int io = m->mapping ? (m->map_en ? (x->fio >> page) & 1 : page == 7) : pa >= m->io_base;
         uint8_t fio_n = 0;
         for (int p = 0; p < 8; p++)
-            if (((uint32_t)m->frame[p] << 13) == m->io_base)
+            if ((machine_pframe(m, p) << 13) == m->io_base)
                 fio_n |= (uint8_t)(1 << p);
 
         if (x->sram) {

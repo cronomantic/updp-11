@@ -44,7 +44,6 @@ k1:     mov r1, (r0)+
         mov #MAP_IO, @#KISAR7
         mov #31000, @#KISAR2            ; frame 100. (physical 3100000)
         mov #62000, @#KISAR3            ; frame 200. (physical 6200000)
-        mov #MAP_XIO, @#MAPX
         mov #MAP_EN, @#SR0
         mov #40000, r0
         mov #128., r1

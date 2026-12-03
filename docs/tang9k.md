@@ -88,10 +88,10 @@ up to 5 V (PS/2 lines are open collector).
 The GW1NR-9 carries two 32 Mbit HyperBus PSRAM dies (W955D8MBYA, x8 DDR) on its own
 pins (`O_psram_*`, `IO_psram_*`: no constraints), each with its own CK, CS#, DQ and RWDS.
 The SoC uses both, 8 MB, behind a 32 KB cache, with **23-bit mapping registers**
-(`phys_bits = 23`, [soc.md](soc.md) §4.2: the KT11's KISARs and our MAPX for bit 22): 8184
+(`phys_bits = 23`, [soc.md](soc.md) §4.2: the KT11's KISARs and our MAPX0–7 for bit 22): 8184
 KB of RAM, the I/O page at `37760000`. Physical bit 22 picks the die: the first 4 MB are
 die 0, the rest die 1. The firmware takes its sizes from the SoC's symbols (`MAP_IO`,
-`MAP_NFR`, and MAPX if it is there), so the RAM disk and `DIM BANK` have 8128 KB and `BANK`
+`MAP_NFR`, and MAPX0–7 if they are there), so the RAM disk and `DIM BANK` have 8128 KB and `BANK`
 goes from 0 to 127.
 
 - **Its own clock**: the second rPLL of the GW1NR-9 gives 63 MHz and the same 90° later
