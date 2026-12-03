@@ -310,6 +310,11 @@ def post_emu_sample():
     return emu_sample_check.check(os.path.join(BUILD, "emu_sample"))
 
 
+def post_assets():
+    import assets_check
+    return assets_check.check(os.path.join(BUILD, "assets"))
+
+
 def post_emu_gpu():
     import emu_gpu_check
     return emu_gpu_check.check(BUILD)
@@ -494,6 +499,7 @@ TESTS = {
     # Python and the emulator: its sound by samples plays audio_soc.s as the RTL does
     "emu_audio": (None, [], None, [], post_emu_audio),
     "emu_sample": (None, [], None, [], post_emu_sample),
+    "assets": (None, [], None, [], post_assets),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
     "vga_2clk": ("tb_updp11_vga", ["rtl/periph/updp11_vga.v", "sim/tb/tb_updp11_vga.v"], prep_vga,
                  ["-Ptb_updp11_vga.OWN=1"], post_vga),

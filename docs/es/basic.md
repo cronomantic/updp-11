@@ -332,6 +332,7 @@ paleta.
 | `SHOW x, y` | la pantalla muestra la VRAM desde (x, y), desde el siguiente cuadro: scroll sobre una imagen mayor que la pantalla |
 | `VSYNC` | espera al siguiente cuadro, con todo lo dibujado antes hecho (Esc sale) |
 | `GLOAD "nombre", x, y, w` | los bytes de un fichero (`sdcard.py ... put --data`: un byte por píxel) a la VRAM en (x, y), en filas de w píxeles |
+| `PLOAD "nombre"` | un fichero de paleta: su primer color (un byte), y después el rojo, el verde y el azul (0–255) de cada color desde él |
 | `PIXEL(x, y)` | (función) el color de un punto de la página de dibujo |
 
 ```
@@ -342,6 +343,19 @@ paleta.
 ```
 
 (Dibuja en la página oculta y la muestra al empezar el cuadro, alternando dos páginas.)
+
+**Imágenes desde el PC.** `tools/assets.py png` convierte una imagen (PNG, GIF, BMP...: lo que
+lea Pillow) en los ficheros de GLOAD y PLOAD, y los pone en la tarjeta (una imagen de ella, la
+propia tarjeta, o `serial:PUERTO` mientras la placa ejecuta SERVE) o en la flash (`--flash`):
+sus colores reducidos a 240 desde el color 16 (los 16 del texto se quedan; `--first`,
+`--colors`), los píxeles transparentes como el color 0 (el que BLIT se salta con la bandera 1),
+y las filas en tantos ficheros como hagan falta (un fichero tiene 65024 bytes: una imagen de
+320 × 240 son dos). Escribe el BASIC que la carga en (X, Y):
+
+```
+python tools/assets.py png titulo.png TITULO emu/build/tang20k/sd.img
+PLOAD "TITULO.PAL":GLOAD "TITULO",X,Y,320:GLOAD "TITULO.2",X,Y+203,320
+```
 
 ## 9. Sonido por muestras (la Tang Nano 20K)
 
@@ -365,6 +379,16 @@ llena). Una muestra tiene hasta 64 KB (un fichero).
 | `SVOL v, vol [, pan]` | el volumen y el paneo de una voz, al momento (también mientras suena) |
 | `SRATE v, hz` | la frecuencia de una voz, al momento: su tono (el doble de la de la muestra, una octava más) |
 | `SPLAY(v)` | (función) 1 mientras la voz v suena, 0 si no |
+
+`tools/assets.py wav` hace la muestra a partir de un WAV (de 8 a 32 bits, mono o estéreo): los
+canales mezclados, a su propia frecuencia si es de 32767 Hz o menos (si no, a la mitad hasta
+que lo sea; `--rate`, otra), `--normalize` para llevar la muestra más fuerte a 127; dice el
+SLOAD:
+
+```
+python tools/assets.py wav bombo.wav BOMBO emu/build/tang20k/sd.img --normalize
+SLOAD n,"BOMBO",22050
+```
 
 Las voces suenan solas mientras el programa sigue. RUN, NEW, Esc y un error las paran; un
 programa que acaba normalmente las deja sonando (como la música de PLAY). La frecuencia llega
@@ -395,4 +419,7 @@ Verilog y teclea por PS/2. Prueba `emu_sample`
 ([sim/emu_sample_check.py](../../sim/emu_sample_check.py)): el sonido por muestras en la Tang Nano
 20K del emulador, con una muestra en la tarjeta: SLOAD, SPLAY a 24000 Hz a la izquierda (el WAV
 que graba, comparado muestra a muestra con la interpolación del hardware), SPLAY(v), un bucle
-con SVOL, SRATE y SSTOP, los errores, y GLOAD debajo de las páginas.
+con SVOL, SRATE y SSTOP, los errores, y GLOAD debajo de las páginas. Prueba `assets`
+([sim/assets_check.py](../../sim/assets_check.py)): `tools/assets.py` (una imagen con colores
+conocidos y un píxel transparente, una de 320 × 240 en dos ficheros, WAV mezclados y a la mitad)
+y, en el emulador, PLOAD y GLOAD leídos con PIXEL y la paleta de la GPU, SLOAD y SPLAY.

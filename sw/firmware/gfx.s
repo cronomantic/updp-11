@@ -28,6 +28,8 @@
 ;                           before it done (Esc gets out)
 ;   GLOAD "name", x, y, w   a file's bytes (pixels) to the VRAM at (x, y), rows
 ;                           of w
+;   PLOAD "name"            a palette file (tools/assets.py): its first colour,
+;                           then red, green and blue of each one from it on
 ;   PIXEL(x, y)             the colour of a point of the drawing page
 
         .if df GPU_CMD
@@ -434,6 +436,47 @@ s_gload:
         jmp e_badfile
 8$:     jmp end_stmt
 
+; PLOAD "name": the first colour (a byte), then r, g, b of each (0-255)
+s_pload:
+        jsr pc, st_arg
+        jsr pc, st_ready
+        jsr pc, st_find
+        bcc 1$
+        jmp e_file
+1$:     mov r1, st_slot
+        mov hdbuf+20., st_len
+        mov hdbuf+22., g_sum
+        jsr pc, st_ropen
+        jsr pc, st_getc         ; the first colour
+        bcs 9$
+        bic #177400, r0
+        mov r0, @#GPU_PALIDX
+        mov r0, g_n             ; colours to go: up to 255
+        neg g_n
+        add #256., g_n
+2$:     tst g_n
+        beq 8$
+        clr g_ca                ; 5-5-5
+        mov #3, g_px
+3$:     jsr pc, st_getc
+        bcs 8$                  ; (the end of the file)
+        bic #177400, r0
+        ash #-3, r0
+        mov g_ca, r1
+        ash #5, r1
+        bis r0, r1
+        mov r1, g_ca
+        dec g_px
+        bne 3$
+        mov g_ca, @#GPU_PALDAT  ; (PALIDX goes on by itself)
+        dec g_n
+        br  2$
+8$:     jsr pc, st_rclose
+        cmp st_sum, g_sum
+        beq 10$
+9$:     jmp e_badfile
+10$:    jmp end_stmt
+
 ; PIXEL(x, y): a DMAOUT of one byte to g_pixb (low RAM: physical = virtual)
 f_pixel:
         inc r5
@@ -503,6 +546,7 @@ s_clip:
 s_show:
 s_vsync:
 s_gload:
+s_pload:
 f_pixel:
         jmp e_unavail
 
