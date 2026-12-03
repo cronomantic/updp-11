@@ -99,6 +99,19 @@ gcol:   jsr pc, skip_sp
 
 g_bad:  jmp e_value
 
+; CLIP to the whole VRAM (WRITE is clipped too: GLOAD and SLOAD write anywhere);
+; g_clip puts the statement's one back (g_reclip: after an error, which may
+; have come half way through a load)
+g_reclip:
+        jmp g_clip
+g_clipall:
+        mov #GC_CLIP, @#GPU_CMD
+        clr @#GPU_CMD
+        clr @#GPU_CMD
+        mov #2047., @#GPU_CMD
+        mov #1023., @#GPU_CMD
+        rts pc
+
 ; A FENCE and the wait for it (Esc gets out)
 g_fence:
         inc g_fen
@@ -299,10 +312,11 @@ c1:     mov #GC_PSET, @#GPU_CMD
 
 s_blit: mov #6, r1
         jsr pc, gargs
-        clr r0
-        jsr pc, g_more
-        beq 1$
-        jsr pc, comma
+        jsr pc, g_more          ; (it leaves the next character in R0)
+        bne 2$
+        clr r0                  ; no f
+        br  1$
+2$:     jsr pc, comma
         jsr pc, expr_int
         cmp r0, #7
         jhi g_bad
@@ -373,6 +387,7 @@ s_gload:
         mov hdbuf+20., st_len
         mov hdbuf+22., g_sum
         jsr pc, st_ropen
+        jsr pc, g_clipall
         mov st_len, r1          ; rows: length / w (1024 at most)
         clr r0
         div g_a+4, r0
@@ -412,7 +427,8 @@ s_gload:
 61$:    inc g_py
         dec g_n
         br  4$
-7$:     jsr pc, st_rclose
+7$:     jsr pc, g_clip
+        jsr pc, st_rclose
         cmp st_sum, g_sum
         beq 8$
         jmp e_badfile
@@ -470,7 +486,9 @@ g_pixb: .word 0                 ; PIXEL: the byte
         .iff
 
 ; Without a GPU: ?NOT AVAILABLE
-g_init: rts pc
+g_init:
+g_reclip:
+        rts pc
 s_screen:
 s_page:
 s_palette:

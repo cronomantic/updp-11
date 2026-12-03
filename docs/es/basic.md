@@ -343,7 +343,44 @@ paleta.
 
 (Dibuja en la página oculta y la muestra al empezar el cuadro, alternando dos páginas.)
 
-## 9. Pruebas
+## 9. Sonido por muestras (la Tang Nano 20K)
+
+Con las ocho voces de la Tang Nano 20K ([audio.md](audio.md)): muestras de 8 bits con signo,
+cada una a su frecuencia, volumen y paneo, mezcladas con la onda cuadrada de SOUND y PLAY. En
+las demás placas estas órdenes dan `?NOT AVAILABLE`.
+
+Una muestra es un fichero de bytes con signo, guardado como datos (`sdcard.py ... put --data`,
+como para GLOAD). SLOAD lo copia en una franja de la VRAM reservada a las muestras (filas
+960–1023, 128 KB, debajo de las cuatro páginas), detrás de las cargadas antes, y guarda en una
+tabla su sitio, su longitud y su frecuencia: el programa solo usa su número, 0–15. Volver a
+cargar un número reutiliza su sitio si el fichero nuevo cabe en él, así que un programa que
+carga sus muestras en cada RUN no agota la franja; NEW la vacía (`?OUT OF MEMORY` cuando está
+llena). Una muestra tiene hasta 64 KB (un fichero).
+
+| Orden | |
+|---|---|
+| `SLOAD n, "nombre" [, hz]` | el fichero como muestra n (0–15), grabada a hz Hz (11025 si no se da) |
+| `SPLAY v, n [, vol [, pan [, bucle]]]` | la muestra n en la voz v (0–7), desde el principio: volumen 0–15 (15), paneo −7 (todo a la izquierda) a 7 (todo a la derecha) (0, el centro), bucle 1 para repetirla sin fin (0: una vez) |
+| `SSTOP [v]` | para la voz v, o todas |
+| `SVOL v, vol [, pan]` | el volumen y el paneo de una voz, al momento (también mientras suena) |
+| `SRATE v, hz` | la frecuencia de una voz, al momento: su tono (el doble de la de la muestra, una octava más) |
+| `SPLAY(v)` | (función) 1 mientras la voz v suena, 0 si no |
+
+Las voces suenan solas mientras el programa sigue. RUN, NEW, Esc y un error las paran; un
+programa que acaba normalmente las deja sonando (como la música de PLAY). La frecuencia llega
+a 32767 Hz (la voz reproduce hasta casi 16 veces los 48 kHz de la salida).
+
+```
+10 SLOAD 0,"SD:KICK",22050:SLOAD 1,"SD:LOOP",11025
+20 SPLAY 7,1,8,0,1
+30 FOR I=1 TO 8:SPLAY 0,0,15,-3:FOR J=1 TO 300:NEXT:NEXT
+40 SSTOP
+```
+
+(Un bucle en la voz 7 a medio volumen, en el centro, y un bombo en la voz 0 algo a la
+izquierda, ocho veces.)
+
+## 10. Pruebas
 
 Prueba `basic` ([sim/basic_check.py](../../sim/basic_check.py)): el firmware en un modelo de la
 Xyloni en Python ([sim/xyloni_model.py](../../sim/xyloni_model.py): pantalla, teclado PS/2 con
@@ -354,4 +391,8 @@ varias), Esc y CONT, pantalla, PLOT, sonido, PLAY y memoria, y ficheros (SAVE, L
 flash y en la tarjeta; RAM: con KILL compactando, un reinicio, el disco lleno y una cadena
 rota; BANK; DIM BANK; un programa largo comparado byte a byte, un reinicio que conserva los
 datos, un fichero corrompido y la tarjeta ausente). La prueba `firmware` lo arranca en el SoC en
-Verilog y teclea por PS/2.
+Verilog y teclea por PS/2. Prueba `emu_sample`
+([sim/emu_sample_check.py](../../sim/emu_sample_check.py)): el sonido por muestras en la Tang Nano
+20K del emulador, con una muestra en la tarjeta: SLOAD, SPLAY a 24000 Hz a la izquierda (el WAV
+que graba, comparado muestra a muestra con la interpolación del hardware), SPLAY(v), un bucle
+con SVOL, SRATE y SSTOP, los errores, y GLOAD debajo de las páginas.

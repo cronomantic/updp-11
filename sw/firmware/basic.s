@@ -70,36 +70,41 @@ T_CLIP=263
 T_SHOW=264
 T_VSYNC=265
 T_GLOAD=266
-T_ELSE=267
-T_THEN=270
-T_TO=271
-T_STEP=272
-T_TAB=273
-T_SPC=274
-T_AND=275
-T_OR=276
-T_NOT=277
-T_XOR=300
-T_MOD=301
-T_ABS=302
-T_SGN=303
-T_RND=304
-T_PEEK=305
-T_DEEK=306
-T_LEN=307
-T_LEFT=310
-T_MID=311
-T_RIGHT=312
-T_CHR=313
-T_ASC=314
-T_STR=315
-T_VAL=316
-T_HEX=317
-T_OCT=320
-T_FRE=321
-T_TIME=322
-T_POINT=323
-T_PIXEL=324
+T_SLOAD=267
+T_SPLAY=270
+T_SSTOP=271
+T_SVOL=272
+T_SRATE=273
+T_ELSE=274
+T_THEN=275
+T_TO=276
+T_STEP=277
+T_TAB=300
+T_SPC=301
+T_AND=302
+T_OR=303
+T_NOT=304
+T_XOR=305
+T_MOD=306
+T_ABS=307
+T_SGN=310
+T_RND=311
+T_PEEK=312
+T_DEEK=313
+T_LEN=314
+T_LEFT=315
+T_MID=316
+T_RIGHT=317
+T_CHR=320
+T_ASC=321
+T_STR=322
+T_VAL=323
+T_HEX=324
+T_OCT=325
+T_FRE=326
+T_TIME=327
+T_POINT=330
+T_PIXEL=331
 
 kwtab:  .asciz /END/
         .asciz /FOR/
@@ -156,6 +161,11 @@ kwtab:  .asciz /END/
         .asciz /SHOW/
         .asciz /VSYNC/
         .asciz /GLOAD/
+        .asciz /SLOAD/
+        .asciz /SPLAY/
+        .asciz /SSTOP/
+        .asciz /SVOL/
+        .asciz /SRATE/
         .asciz /ELSE/
         .asciz /THEN/
         .asciz /TO/
@@ -196,6 +206,7 @@ stmtab: .word s_end, s_for, s_next, s_data, s_input, s_dim, s_read, s_let
         .word s_dir, s_kill, s_get, s_keyb, s_plot, s_unplot, s_play, s_bank, s_serve
         .word s_screen, s_page, s_palette, s_gcolor, s_gcls, s_pset, s_line, s_box
         .word s_circle, s_blit, s_clip, s_show, s_vsync, s_gload
+        .word s_sload, s_splay, s_sstop, s_svol, s_srate
         .word s_else
 
 ; ------------------------------------------------------------- startup
@@ -218,6 +229,7 @@ basic:  mov #STACK, sp
         mov #m_free, r0
         jsr pc, puts
         jsr pc, g_init          ; the GPU's drawing state (gfx.s)
+        jsr pc, sm_new          ; no samples, the voices stopped (sample.s)
         jmp autoboot            ; BOOT program (storage.s), then READY.
 
 ; ------------------------------------------------------------- "READY."
@@ -314,6 +326,10 @@ error:  mov #STACK, sp
         clr xdim
         clr xpend
         jsr pc, pl_stop         ; the music stops
+        jsr pc, sm_stop         ; and the samples' voices
+        mov r0, -(sp)           ; (the error's number)
+        jsr pc, g_reclip        ; (GLOAD, SLOAD: the GPU's CLIP back)
+        mov (sp)+, r0
         clr tmpsp
         clr cont_line
         mov r0, r1
@@ -346,6 +362,7 @@ stopped: mov curlin, cont_line
         mov r5, cont_txt
         clr kb_break
         jsr pc, pl_stop
+        jsr pc, sm_stop
         jsr pc, fresh_line
         mov #m_break, r0
         jsr pc, puts
@@ -743,6 +760,7 @@ s_else: jmp end_line
 s_new:  clr @#txtbeg
         mov #txtbeg, txtend
         jsr pc, clear_vars
+        jsr pc, sm_new
         clr cont_line
         jmp ready
 
@@ -755,6 +773,7 @@ s_cont: mov cont_line, r0
 
 ; RUN [n]
 s_run:  jsr pc, clear_vars
+        jsr pc, sm_stop
         clr cont_line
         mov #STACK, sp
         jsr pc, get_lnum

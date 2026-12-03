@@ -8,7 +8,8 @@ wave of the `sound` device (the one of `SOUND`, `PLAY` and `BEEP`). The mix goes
 and to the board's amplifier (I2S). The voices take their buffers as the Amiga's Paula does:
 while one plays, the program prepares the next one, and an interrupt says when it was taken.
 The RTL is [rtl/periph/updp11_audio.v](../rtl/periph/updp11_audio.v); `socgen` adds it as the
-`audio` device ([socgen.md](socgen.md) §3). Still to come: statements in the BASIC.
+`audio` device ([socgen.md](socgen.md) §3). The BASIC plays them with SLOAD and SPLAY
+([basic.md](basic.md) §9).
 
 ## 1. The samples
 

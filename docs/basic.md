@@ -337,7 +337,43 @@ palette.
 
 (Draws on the hidden page and shows it at the frame start, flipping two pages.)
 
-## 9. Tests
+## 9. Sound by samples (the Tang Nano 20K)
+
+With the Tang Nano 20K's eight voices ([audio.md](audio.md)): samples of 8 bits with sign,
+each played at its own rate, volume and pan, mixed with SOUND and PLAY's square wave. On the
+other boards these statements give `?NOT AVAILABLE`.
+
+A sample is a file of signed bytes, put as data (`sdcard.py ... put --data`, as for GLOAD).
+SLOAD copies it into a strip of the VRAM kept for the samples (rows 960–1023, 128 KB, below the
+four pages), after the ones loaded before, and keeps its place, length and rate in a table: the
+program only uses its number, 0–15. Loading a number again reuses its place if the new file
+fits there, so a program that loads its samples on each RUN does not use the strip up; NEW
+empties it (`?OUT OF MEMORY` when it is full). A sample has up to 64 KB (a file).
+
+| Statement | |
+|---|---|
+| `SLOAD n, "name" [, hz]` | the file as sample n (0–15), recorded at hz Hz (11025 if not given) |
+| `SPLAY v, n [, vol [, pan [, loop]]]` | sample n on voice v (0–7), from the start: volume 0–15 (15), pan −7 (all left) to 7 (all right) (0, the middle), loop 1 to play it again and again (0: once) |
+| `SSTOP [v]` | stops voice v, or all of them |
+| `SVOL v, vol [, pan]` | a voice's volume and pan, at once (also while it plays) |
+| `SRATE v, hz` | a voice's rate, at once: its pitch (twice the sample's rate, an octave up) |
+| `SPLAY(v)` | (function) 1 while voice v plays, 0 when it does not |
+
+The voices play by themselves while the program carries on. RUN, NEW, Esc and an error stop
+them; a program that ends normally leaves them playing (as PLAY's music). The rate goes up to
+32767 Hz (the voice plays up to almost 16 times the 48 kHz of the output).
+
+```
+10 SLOAD 0,"SD:KICK",22050:SLOAD 1,"SD:LOOP",11025
+20 SPLAY 7,1,8,0,1
+30 FOR I=1 TO 8:SPLAY 0,0,15,-3:FOR J=1 TO 300:NEXT:NEXT
+40 SSTOP
+```
+
+(A loop on voice 7 at half volume, in the middle, and a kick on voice 0 a bit to the left,
+eight times.)
+
+## 10. Tests
 
 Test `basic` ([sim/basic_check.py](../sim/basic_check.py)): the firmware on a Python model
 of the Xyloni ([sim/xyloni_model.py](../sim/xyloni_model.py): screen, PS/2 keyboard with
@@ -348,4 +384,8 @@ survive several of them), Esc and CONT, screen, PLOT, sound, PLAY and memory, an
 and KILL on the flash and the card; RAM: with KILL compacting, a reboot, a full disk and a
 broken chain; BANK; DIM BANK; a long program compared byte by byte, a reboot keeping
 the media, a corrupted file and a missing card). The `firmware` test
-boots it on the Verilog SoC and types over PS/2.
+boots it on the Verilog SoC and types over PS/2. Test `emu_sample`
+([sim/emu_sample_check.py](../sim/emu_sample_check.py)): the sound by samples on the emulator's
+Tang Nano 20K, with a sample on the card: SLOAD, SPLAY at 24000 Hz to the left (the WAV it
+records compared sample by sample with the hardware's interpolation), SPLAY(v), a loop with
+SVOL, SRATE and SSTOP, the errors, and GLOAD below the pages.

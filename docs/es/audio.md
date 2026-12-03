@@ -8,7 +8,8 @@ con la onda cuadrada del dispositivo `sound` (la de `SOUND`, `PLAY` y `BEEP`). L
 por HDMI y al amplificador de la placa (I2S). Las voces toman sus búferes como lo hace Paula, la
 del Amiga: mientras una toca, el programa prepara el siguiente, y una interrupción avisa de que
 lo ha tomado. El RTL es [rtl/periph/updp11_audio.v](../../rtl/periph/updp11_audio.v); `socgen` lo
-añade como el dispositivo `audio` ([socgen.md](socgen.md) §3). Por venir: órdenes en el BASIC.
+añade como el dispositivo `audio` ([socgen.md](socgen.md) §3). El BASIC las toca con SLOAD y
+SPLAY ([basic.md](basic.md) §9).
 
 ## 1. Las muestras
 

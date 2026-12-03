@@ -180,6 +180,7 @@ edline_from:
         .include "storage.s"
         .include "xmem.s"
         .include "gfx.s"
+        .include "sample.s"
 
 linbuf: .blkb 82.
 tokbuf: .blkb 84.

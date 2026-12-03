@@ -271,8 +271,11 @@ e_prim: jsr pc, peek_c
         mov (r0), r0
 51$:    rts pc
 6$:     cmp r1, #T_PLAY         ; PLAY(n)
-        bne 61$
+        bne 60$
         jmp f_playn
+60$:    cmp r1, #T_SPLAY        ; SPLAY(v)
+        bne 61$
+        jmp f_splayn
 61$:    cmp r1, #T_ABS          ; function
         blo 7$
         cmp r1, #T_PIXEL
