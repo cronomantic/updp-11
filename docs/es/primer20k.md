@@ -103,3 +103,75 @@ lo que el firmware hace con el mapeo funciona igual, solo que en pequeño (`MAP_
 | `i2s_lj` | la salida al DAC, justificada a la izquierda, contra un receptor modelado |
 
 El emulador tiene la máquina como `primer20k` (`python tools/emu.py primer20k`).
+
+## 5. La DDR3 por sí sola (la primera prueba del paso 2)
+
+Antes de que la use el SoC, la DDR3 se prueba con un diseño propio, como se hizo con la SRAM
+serie de la Xyloni: [boards/primer20k_ddr3test/ddr3test.v](../../boards/primer20k_ddr3test/ddr3test.v),
+el controlador ([rtl/periph/updp11_ddr3.v](../../rtl/periph/updp11_ddr3.v)) y su PHY
+([rtl/periph/updp11_ddr3_phy.v](../../rtl/periph/updp11_ddr3_phy.v)) como los tendrá el SoC, con
+un probador en el lugar de los clientes y sin CPU.
+
+```
+python tools/gowin_build.py primer20k_ddr3test   # boards/primer20k_ddr3test/impl/pnr/ddr3test.fs
+programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k_ddr3test/impl/pnr/ddr3test.fs
+```
+
+Los relojes: el rPLL da 405 MHz (los de la DDR3: tCK 2,469 ns, CL 7, CWL 6) y, directamente
+por su CLKOUTD, 101,25 MHz (el motor del controlador, la cuarta parte del reloj de la memoria:
+la lógica de E/S lo necesita del propio PLL; a través de un CLKDIV sus FIFO del DQS leen mal);
+un CLKDIV lo divide entre dos en 50,625 MHz (la parte delantera, el reloj de la CPU en el
+SoC), con unos ns de desfase, así que el controlador trata los dos como independientes
+(punteros en código Gray a través de dos registros). Después, en la consola (la UART del
+BL702, 115200 8N1):
+
+```
+ddr3test: Tang Primer 20K, DDR3 at 405 MHz
+CAL L0 aaaa bbbb cccc L1 aaaa bbbb cccc DLL ss
+P 0000 CW xxxxxxxx CR xxxxxxxx CE 00000000 BW xxxxxxxx BR xxxxxxxx BE 00000000
+P 0001 ...
+```
+
+- `CAL`: la calibración de cada carril (tres palabras, la cabecera de `updp11_ddr3.v`): A
+  tiene el bit 15 a 1 y un 7 en los bits 14–12 cuando ha ido bien, luego la posición de la
+  ventana de lectura y la longitud de su tramo bueno; B el WSTEP, LAT y OFF; C dónde
+  empieza el tramo bueno de WSTEP, su longitud y WR (el tiempo de bit en que empieza la
+  ráfaga: 8 cuando DQ y DQS salen a la vez). `DLL`: el paso del DLL.
+- `P`: una pasada. Primero el puerto de la caché: cada línea de 16 bytes de los 256 MB
+  escrita, luego leída y comparada (cada palabra de 16 bits lleva su propia dirección,
+  mezclada con la pasada: se ve una línea que cae sobre otra); luego el puerto del blitter,
+  los primeros 8 MB en tiradas de 256 palabras con una máscara de bytes que cambia de palabra
+  en palabra, leídos en tiradas por los puertos del vídeo y del sonido por turnos. `CW`,
+  `CR`, `BW`, `BR`: los ciclos de cada cosa (en hex, a 50,625 MHz); `CE`, `BE`: los errores.
+  Tras una pasada con errores, el primero de cada puerto: la dirección, lo leído y lo
+  esperado.
+- LEDs 2–5: latido, calibrada, la última pasada buena, se ha visto un error (hasta el reset).
+  S1: reset, y una calibración nueva.
+
+En simulación, `python sim/run.py ddr3_test` (16 KB, dos pasadas; con los modelos de Gowin de
+las primitivas del PHY, así que hace falta el IDE de Gowin instalado) y `ddr3_ctl` (el
+controlador con sus cuatro clientes a la vez); las dos tardan minutos y solo se ejecutan si se
+nombran.
+
+### Estado: aparcado (diciembre de 2026)
+
+En la placa la prueba calibra, pero no lo bastante bien para seguir, así que la Primer 20K se
+aparca aquí (rama `primer20k-ddr3`); el micro sigue en la Tang Nano 20K. Lo averiguado:
+
+- Con `DUMP` (activo por defecto) la prueba imprime cada palabra que leen los intentos de la
+  calibración (`p tt w` y los ocho tiempos de cada carril); así se encontró lo demás.
+- El PHY necesita pclk directamente del PLL (arriba). El controlador de nand2mario
+  (github.com/nand2mario/ddr3-tang-primer-20k), la referencia que funciona en esta placa,
+  también falla con pclk desde un CLKDIV. Compilado con el IDE de Gowin 1.9.12.04 una vez no
+  funcionó y con el 1.9.11.03 sí; este diseño calibra con los dos.
+- En la placa RCLKSEL 0 y 1 llegan un reloj antes que en los modelos de Gowin (`Q_HW`); cambiar
+  RCLKSEL o WSTEP en marcha descoloca el carril (cada intento lo aplica en reset, `TRY_RST`),
+  así que WSTEP se queda en 0 (`WS_N` 1). Los DQ necesitan `VREF=INTERNAL`; la DDR3 sale a
+  40 ohmios; HOLD dos ciclos con cada READ.
+- Pendiente: el hueco bueno de la compuerta de lectura es de una sola posición (una
+  recompilación que solo movió lógica ya no calibró); las pasadas fallan en todos los bits
+  (unas 9/16 de las palabras sobre 256 MB: la memoria puede ser de 128 MB, como dice Sipeed,
+  y no de los 256 MB de la referencia leída en el esquema). Más margen pediría un reloj de
+  DDR3 más lento, que por debajo de 400 MHz exige CWL 5 (el DQS de escritura un reloj antes).
+  Las pruebas con los modelos de Gowin (`ddr3_ctl`, `ddr3_test`) no se han pasado con los
+  ajustes de la placa (necesitan `Q_HW` 0, `TRY_RST` 1 y el barrido de WSTEP).

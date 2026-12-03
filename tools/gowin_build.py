@@ -1,7 +1,7 @@
 """Build a board's bitstream with the Gowin IDE (gw_sh, full flow).
 
 Usage:
-  python tools/gowin_build.py [tang9k | tang20k | primer20k] [--s2]
+  python tools/gowin_build.py [tang9k | tang20k | primer20k | primer20k_ddr3test] [--s2]
 
 Steps, in boards/<board>/:
   1. Assemble the ROM (monitor_lo.hex / monitor_hi.hex) with the SoC's symbols,
@@ -13,6 +13,8 @@ Steps, in boards/<board>/:
      now and then hangs in its inference step with this design: if the log
      stops growing for 5 minutes, it is stopped and run again (3 attempts).
   4. Summarise resources and timing.
+primer20k_ddr3test is the Tang Primer 20K's DDR3 test on its own
+(boards/primer20k_ddr3test): no SoC, so no ROM nor font.
 
 --s2 (Tang Nano 9K): button S2 (pin 4) as gpio0[4], the button the ROM looks at
 to stay in the monitor. The pin is JTAGSEL_N: as a regular IO (use_jtag_as_gpio),
@@ -59,6 +61,11 @@ BOARDS = {
                   "soc": "socs/primer20k.toml",
                   "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/primer20k"]),
                   "rtl": ["rtl/periph/updp11_hdmi_out.v", "rtl/periph/updp11_i2s_out.v"]},
+    # a test of the board's DDR3 on its own (no SoC, no ROM)
+    "primer20k_ddr3test": {"project": "ddr3test", "part": "GW2A-LV18PG256C8/I7",
+                           "device": "GW2A-18C",
+                           "rtl": ["rtl/periph/updp11_ddr3.v", "rtl/periph/updp11_ddr3_phy.v",
+                                   "rtl/periph/updp11_uart.v"]},
 }
 
 
@@ -163,15 +170,16 @@ def main():
     os.makedirs(build, exist_ok=True)
     home = gowin_home()
 
-    # 1. ROM and font
-    src, base, words, prefix, inc = cfg["rom"]
-    used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix),
-                          [os.path.join(ROOT, d) for d in inc])
-    print(f"ROM: {src}: {used} of {words} words")
-    import font
-    data, names = font.read()
-    font.write_hex(os.path.join(bdir, "font.hex"), data)
-    print(f"Font: {len(names)} characters")
+    # 1. ROM and font (a board with a SoC)
+    if "rom" in cfg:
+        src, base, words, prefix, inc = cfg["rom"]
+        used, _ = mkrom.build(os.path.join(ROOT, src), base, words, os.path.join(bdir, prefix),
+                              [os.path.join(ROOT, d) for d in inc])
+        print(f"ROM: {src}: {used} of {words} words")
+        import font
+        data, names = font.read()
+        font.write_hex(os.path.join(bdir, "font.hex"), data)
+        print(f"Font: {len(names)} characters")
 
     # 2. Macros, pins, sources, the script
     defines = os.path.join(build, "defines.v")
@@ -185,8 +193,8 @@ def main():
     cst = os.path.join(build, proj + ".cst")
     with open(cst, "w", newline="\n") as f:
         f.write(cst_src)
-    soc = socgen.Soc(os.path.join(ROOT, cfg["soc"]))
-    files = [defines] + [os.path.join(ROOT, x) for x in soc.rtl_files() + cfg["rtl"]]
+    soc_rtl = socgen.Soc(os.path.join(ROOT, cfg["soc"])).rtl_files() if "soc" in cfg else []
+    files = [defines] + [os.path.join(ROOT, x) for x in soc_rtl + cfg["rtl"]]
     files.append(os.path.join(bdir, proj + ".v"))
     tcl = [f"set_device -name {cfg['device']} {cfg['part']}"]
     tcl += [f"add_file {fwd(x)}" for x in files]

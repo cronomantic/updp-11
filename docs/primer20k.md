@@ -103,3 +103,70 @@ mapping works the same, only smaller (`MAP_NFR` = 8).
 | `i2s_lj` | the DAC's output, left-justified, against a modelled receiver |
 
 The emulator has the machine as `primer20k` (`python tools/emu.py primer20k`).
+
+## 5. The DDR3 on its own (step 2's first test)
+
+Before the SoC uses it, the DDR3 is tried with a design of its own, as the Xyloni's serial
+SRAM was: [boards/primer20k_ddr3test/ddr3test.v](../boards/primer20k_ddr3test/ddr3test.v), the
+controller ([rtl/periph/updp11_ddr3.v](../rtl/periph/updp11_ddr3.v)) and its PHY
+([rtl/periph/updp11_ddr3_phy.v](../rtl/periph/updp11_ddr3_phy.v)) as the SoC will have them,
+with a tester in the place of the clients and no CPU.
+
+```
+python tools/gowin_build.py primer20k_ddr3test   # boards/primer20k_ddr3test/impl/pnr/ddr3test.fs
+programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k_ddr3test/impl/pnr/ddr3test.fs
+```
+
+The clocks: the rPLL makes 405 MHz (the DDR3's: tCK 2.469 ns, CL 7, CWL 6) and, straight
+from its CLKOUTD, 101.25 MHz (the controller's engine, a quarter of the memory clock: the IO
+logic needs it from the PLL itself; through a CLKDIV its DQS FIFOs read wrong); a CLKDIV
+halves that into 50.625 MHz (the front end, the CPU's clock in the SoC), a few ns apart, so
+the controller takes the two as unrelated (Gray pointers through two registers). Then, on the
+console (the BL702's UART, 115200 8N1):
+
+```
+ddr3test: Tang Primer 20K, DDR3 at 405 MHz
+CAL L0 aaaa bbbb cccc L1 aaaa bbbb cccc DLL ss
+P 0000 CW xxxxxxxx CR xxxxxxxx CE 00000000 BW xxxxxxxx BR xxxxxxxx BE 00000000
+P 0001 ...
+```
+
+- `CAL`: each lane's calibration (three words, the header of `updp11_ddr3.v`): A has bit 15 set
+  and 7 in bits 14–12 when it went well, then the read gate's position and the length of its
+  good run; B the WSTEP, LAT and OFF; C where WSTEP's good run starts, its length and WR (the
+  beat the burst starts at: 8 when DQ and DQS leave together). `DLL`: the DLL's step.
+- `P`: a pass. First the cache's port: every 16-byte line of the 256 MB written, then read
+  back and compared (each 16-bit word holds its own address, mixed with the pass: a line that
+  lands on another is seen); then the blitter's port, the first 8 MB in runs of 256 words
+  with a byte mask that changes from word to word, read back in runs by the video's and the
+  sound's ports in turn. `CW`, `CR`, `BW`, `BR`: the cycles of each (hex, at 50.625 MHz);
+  `CE`, `BE`: the errors. After a pass with errors, the first of each: the address, what was
+  read and what was expected.
+- LEDs 2–5: heartbeat, calibrated, the last pass good, an error seen (until reset). S1: reset,
+  and a new calibration.
+
+In simulation, `python sim/run.py ddr3_test` (16 KB, two passes; with Gowin's models of the
+PHY's primitives, so it needs the Gowin IDE installed) and `ddr3_ctl` (the controller with its
+four clients at once); both take minutes, and run only when named.
+
+### Status: parked (December 2026)
+
+On the board the test calibrates, but not well enough to go on, so the Primer 20K is parked
+here (branch `primer20k-ddr3`); the micro stays on the Tang Nano 20K. What was found:
+
+- With `DUMP` (on by default) the test prints every word the calibration's tries read
+  (`p tt w` and the eight beats of each lane), which is how the rest was found.
+- The PHY must get pclk straight from the PLL (above). nand2mario's controller
+  (github.com/nand2mario/ddr3-tang-primer-20k), the reference that works on this board, also
+  fails with pclk from a CLKDIV. Built with the Gowin IDE 1.9.12.04 it did not work once and
+  with 1.9.11.03 it did; this design calibrates with both.
+- On the board RCLKSEL 0 and 1 come a clock earlier than in Gowin's models (`Q_HW`); a new
+  RCLKSEL or WSTEP on the fly upsets the lane (each try applies it in reset, `TRY_RST`), so
+  WSTEP stays 0 (`WS_N` 1). DQ need `VREF=INTERNAL`; the DDR3 drives at 40 ohm; HOLD for two
+  cycles with each READ.
+- Left: the read gate's good run is a single position (a rebuild that only moved logic no
+  longer calibrated); the passes fail on every bit (some 9/16 of the words over 256 MB: the
+  memory may be 128 MB, as Sipeed says, rather than the 256 MB of the part number read in the
+  schematic). More margin would need a slower DDR3 clock, which below 400 MHz needs CWL 5
+  (the write DQS a clock earlier). The Gowin-model tests (`ddr3_ctl`, `ddr3_test`) have not
+  been run with the board's settings (they need `Q_HW` 0, `TRY_RST` 1 and the WSTEP sweep).
