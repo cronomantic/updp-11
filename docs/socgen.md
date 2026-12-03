@@ -126,6 +126,10 @@ octal. For example, from [socs/xyloni.toml](../socs/xyloni.toml):
 spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 ```
 
+The `.emu` file does not name the sources: it names the profile's compiled images, which
+[tools/images.py](../tools/images.py) builds from them in `build/<profile>/` (the ROM, the
+font, the firmware and their symbols; [emu.md](emu.md) §2).
+
 **Always present** are the CPU (`updp11_core_unified`), the RAM, the ROM and the DL11 console
 at `177560 (FF70)`, with vectors `060 (30)` and `064 (34)`, BR4. With the debugger, it shares
 the console UART and is a second bus master. The SRAM pins are always in the interface; with

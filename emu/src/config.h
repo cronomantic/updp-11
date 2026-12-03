@@ -2,7 +2,7 @@
  *
  * One item per line: '<type> <name> key=value...'; '#' starts a comment.
  * Numbers with a leading 0 are octal, 0x hexadecimal, otherwise decimal.
- * The types: soc, cpu, memory, rom, map, firmware (for the launcher), and the devices (dl11, kw11l, swr,
+ * The types: soc, cpu, memory, rom, map, firmware (its image: profile.h), and the devices (dl11, kw11l, swr,
  * gpio, timer, spi, i2c, vga, ps2, sound). See docs/emu.md.
  */
 #ifndef UPDP11_CONFIG_H

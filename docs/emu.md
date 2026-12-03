@@ -8,17 +8,19 @@ comes from the same TOML description, so the emulated Xyloni boots the same ROM,
 firmware from its flash and the same BASIC.
 
 ```
-python tools/emu.py --gui               # the desktop application (§7): menus, debugger, console
-python tools/emu.py                     # the Xyloni: window, keyboard, sound, flash and SD
-python tools/emu.py pdp11_classic       # the classic profile: console in the terminal
-python tools/emu.py tang9k              # the same micro on the Tang Nano 9K (docs/tang9k.md)
-python tools/emu.py --program game.bas  # typed into the BASIC and run
+emu/build/gui/updp11gui                 # the desktop application (§7): the profile of the last time
+emu/build/updp11emu tang20k             # the command line one, on the Tang Nano 20K profile
+emu/build/updp11emu pdp11_classic       # the classic profile: console in the terminal
+python tools/emu.py --gui               # (development) build everything, then the application
+python tools/emu.py --program game.bas  # (development) the Xyloni, typed into the BASIC and run
 ```
 
-The **desktop application** (§7, Qt 6) is the one for people: the screen with menus, the SD
-card and the flash chosen from the menus or dropped on the window, BASIC programs loaded and
-run, the serial console in its own window and the debugger in panes. The command line
-emulator (§2–§4) is the same core, for the tests and the scripts.
+The machine is a **profile** (§2): the hardware of a SoC description and its compiled images
+(the ROM, the font, the firmware), which the emulator only reads; it assembles nothing. The
+**desktop application** (§7, Qt 6) is the one for people: the profile chosen from a menu, the
+screen with menus, the SD card and the flash chosen from the menus or dropped on the window,
+BASIC programs loaded and run, the serial console in its own window and the debugger in
+panes. The command line emulator (§2–§4) is the same core, for the tests and the scripts.
 
 ## 1. How it is built
 
@@ -31,7 +33,9 @@ emulator (§2–§4) is the same core, for the tests and the scripts.
 | Board | [board.c](../emu/src/board.c) | what the board connects (the `[emulator]` section), and the peripherals test bench |
 | Window | [frontend.c](../emu/src/frontend.c) | SDL3: screen, keyboard, sound, LEDs |
 | Debugger | [debug.c](../emu/src/debug.c), [dis.c](../emu/src/dis.c) | console, disassembler, profiler |
-| Launcher | [tools/emu.py](../tools/emu.py) | builds it, prepares the images and starts it |
+| Profiles | [profile.c](../emu/src/profile.c) | a profile by name, its images and its data directory (§2) |
+| Images | [tools/images.py](../tools/images.py) | builds the compiled images of the profiles (`build/<profile>/`) |
+| Launcher | [tools/emu.py](../tools/emu.py) | for development: builds the emulator and the images, and starts it |
 | Cycle model | [cc_fetch.c](../emu/src/cc_fetch.c), [cc_decode.c](../emu/src/cc_decode.c), [cc_core.c](../emu/src/cc_core.c), [cc_mem.c](../emu/src/cc_mem.c), [machine_exact.c](../emu/src/machine_exact.c) | exact mode: the RTL of the core, the cache and the serial SRAM translated to C |
 
 **The machine file.** socgen writes, next to the Verilog, a `.emu` file with everything
@@ -42,8 +46,9 @@ from the `[emulator]` section of the description ([socgen.md](socgen.md) §2):
 spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 ```
 
-The ones of the repository are in [emu/socs/](../emu/socs). `--set name.key=value` changes
-one value when starting (`--set soc.clock_hz=31250000`).
+and the paths of the profile's compiled images, relative to the file (§2). The ones of the
+repository are in [emu/socs/](../emu/socs). `--set name.key=value` changes one value when
+starting (`--set soc.clock_hz=31250000`).
 
 **Timing: two modes.** By default (fast mode, about 100 MHz of emulated clock, four times the
 board) the CPU is the functional one and each instruction costs what the exact mode measured
@@ -65,21 +70,53 @@ translated to C register by register; the devices see every access on the cycle 
 hardware does it. It takes the same number of cycles as the RTL (the `cc` test, §5), at
 about 4–5 MHz of emulated clock.
 
-## 2. The launcher
+## 2. Profiles and images
 
-`tools/emu.py [machine] [options]`: the machine is a `.emu` file or the name of one in
-`emu/socs/` (`xyloni` by default). It builds the emulator in `emu/build/` with the host C
-compiler (MSYS2 ucrt64 gcc on Windows; with SDL3 if it is there, otherwise without a window)
-and prepares:
+A **profile** is a SoC description, `socs/<profile>.toml` (`xyloni`, `tang9k`, `tang20k`,
+`primer20k`, `pdp11_classic`). Its machine file, `emu/socs/<profile>.emu`, says which
+hardware the emulator puts together and names the profile's **compiled images**, the same
+ones the board uses:
 
-- the ROM, assembled from its source with the SoC's symbols;
-- the VGA font ([sw/font/font8x8.txt](../sw/font/font8x8.txt));
-- the configuration flash, `emu/build/<machine>/flash.img` (16 MB, kept between runs),
-  with the firmware assembled again every time at `0x200000`; the BASIC programs saved there
-  stay;
-- the SD card, `emu/build/<machine>/sd.img` (32 MB, created the first time); `--nosd`
-  leaves the slot empty, `--sd FILE` uses another image;
-- the symbols of the ROM and the firmware, for the debugger.
+```
+soc updp11_soc_tang20k clock_hz=50400000 profile=tang20k toml=socs/tang20k.toml
+rom rom base=0174000 kb=1 file=monitor image=../../build/tang20k/rom.bin sym=../../build/tang20k/rom.sym
+firmware fw image=../../build/tang20k/firmware.img sym=../../build/tang20k/fw.sym address=0x200000 flash_size=0x800000
+vga vga ... font_image=../../build/tang20k/font.bin
+```
+
+[tools/images.py](../tools/images.py) builds them in `build/<profile>/` (all the profiles,
+or the ones named; again only when a source is newer):
+
+```
+python tools/images.py            # every profile
+python tools/images.py tang20k
+```
+
+| File | |
+|---|---|
+| `rom.bin` | the ROM, assembled from the source of the `[emulator]` section with the SoC's symbols |
+| `font.bin` | the VGA font ([sw/font/font8x8.txt](../sw/font/font8x8.txt)), 2,048 bytes |
+| `firmware.img` | the firmware with its header ([tools/firmware.py](../tools/firmware.py)), as it goes on the board's flash |
+| `rom.sym`, `fw.sym` | their symbols, for the debugger; `rom.lst`, `fw.lst`, the listings |
+
+The emulator only reads them; a missing one is an error that says how to build it. What
+changes while it runs lives in the profile's **data directory**, `emu/build/<profile>/`:
+
+- the configuration flash, `flash.img` (16 MB, kept between runs): the firmware image is
+  written into it at every start, at the address of the description (`0x200000`; its 256 KB
+  erased first), as [tools/flash.py](../tools/flash.py) does on the board; the BASIC
+  programs saved there stay;
+- the SD card, `sd.img` (32 MB, created the first time).
+
+**The command line**: `updp11emu [options] profile` (or a `.emu` path). The options change
+the profile's images: `--rom FILE`, `--font FILE`; `--flash FILE` uses that flash as it is
+(no firmware written into it); `--sd FILE` another card, `--nosd` the slot empty.
+
+**The launcher** [tools/emu.py](../tools/emu.py) is a shortcut for development:
+`tools/emu.py [profile] [options]` (`xyloni` by default) builds the emulator in `emu/build/`
+with the host C compiler (MSYS2 ucrt64 gcc on Windows; with SDL3 if it is there, otherwise
+without a window) and the profile's images, then starts it with the options; it also turns
+`--keys` and `--program` into PS/2 bytes.
 
 | Option | |
 |---|---|
@@ -90,13 +127,15 @@ and prepares:
 | `--input FILE`, `--type TEXT` | type on the console (DL11); `\n` is Enter |
 | `--serial-in FILE`, `--serial-out FILE` | the file on the console as it is (binary: a program talking to the machine, as `sdcard.py` to SERVE), and what the machine sends on it, to a file |
 | `--tcp PORT` | the console also on TCP port PORT of this machine (127.0.0.1 only), as through a serial cable: a program that connects types as it is and gets what the machine sends; one at a time. With `sdcard.py serial:socket://localhost:PORT`, the files of the emulated card through SERVE ([basic.md](basic.md) §7) |
-| `--keys TEXT` | type on the PS/2 keyboard (Spanish layout, the firmware's); waits 0.9 s for the boot |
+| `--ps2 BYTES` | bytes for the PS/2 keyboard, in hexadecimal (`P`: a 300 ms wait) |
+| `--keys TEXT` | (launcher) type on the PS/2 keyboard (Spanish layout, the firmware's); waits 0.9 s for the boot |
+| `--rom FILE`, `--font FILE` | instead of the profile's images |
 | `--flash FILE`, `--sd FILE`, `--sdsc`, `--nosd` | other images; an SDSC card; no card |
 | `--swr N` | switch register |
 | `--screen`, `--shot FILE.bmp`, `--wav FILE` | at the end, the screen as text or as a picture (with a GPU, its bitmap under the text); record the sound (in stereo with an `audio` device: its mix) |
 | `--load FILE@ADDR`, `--dump FILE@ADDR:LEN`, `--vram FILE` | a file into the RAM at a physical address (octal with a leading 0, hex with 0x) after the reset; at the end, part of the RAM or the GPU's VRAM (2 MB) to a file |
 | `--exact`, `--cctrace FILE` | exact mode (§1); the cycle of every retired instruction |
-| `--program FILE.bas` | a BASIC program typed on the PS/2 keyboard (NEW, its lines, RUN) |
+| `--program FILE.bas` | (launcher) a BASIC program typed on the PS/2 keyboard (NEW, its lines, RUN) |
 | `--debug`, `--sym FILE`, `--prof [N]` | the debugger (§4) |
 | `--set W.K=V` | change the machine file |
 | `--stats` | cycles, instructions, interrupts and speed at the end |
@@ -197,16 +236,19 @@ with `--program`.
 ## 7. The desktop application
 
 ```
-python tools/emu.py --gui [machine] [--program FILE.bas] [--sd FILE | --nosd] [--fast] [--debug]
+updp11gui [profile] [--program FILE.bas] [--sd FILE | --nosd] [--fast] [--debug]
+python tools/emu.py --gui [profile] [options]     (development: builds it and the images first)
 ```
 
 [emu/gui](../emu/gui) is a Qt 6 application (C++) around the same core (emu/src, C); the
 sound goes through SDL3. The launcher builds it with CMake (in `emu/build/gui`, again when a
-source changes; on Windows with MSYS2 ucrt64, and the Qt and SDL3 DLLs are put next to it),
-prepares the machine's images (§2: the ROM, the font, the flash with the firmware, the
-symbols) and starts it. Started again with no arguments (`emu/build/gui/updp11gui`), it opens
-the machine of the last time. It does not assemble anything: the ROM and the firmware come
-prepared, and programs are BASIC text or disk images.
+source changes; on Windows with MSYS2 ucrt64, and the DLLs it needs, Qt's, SDL3's and the
+compiler's, are put next to it, so it also starts by itself). It finds the profiles (§2) in
+`emu/socs/` next to it: with no profile it opens the one of the last time (`tang20k` the
+first time), and *Machine > Profile* changes it (the application starts again with that
+hardware and its images). It does not assemble anything: it reads the profile's compiled
+images, and programs are BASIC text or disk images. If an image is missing, it says which
+and how to build it, and offers to choose another.
 
 **The window**: the machine's screen (4:3, scaled with no smoothing; *Whole pixels* keeps
 it to multiples of 640 × 480), and below the status bar: running or paused (and why: HALT,
@@ -236,7 +278,9 @@ debugger, **F12** is the board's button.
   firmware from it at a reset); load a BASIC program and run it, or only type it; a
   screenshot (PNG); record the sound (WAV) until it is stopped. A card image or a BASIC
   program can also be dropped on the window.
-- *Machine*: pause, reset, the button, the switches (the switch register, bit by bit or in
+- *Machine*: the profile; the images (the ROM, the font and the firmware of this profile:
+  the profile's own or other files, kept in its settings; they are loaded when it starts
+  again); pause, reset, the button, the switches (the switch register, bit by bit or in
   octal, and the display register), the speed (25 % to 400 % of the board, or as fast as
   possible), stop typing.
 - *View*: the size (1× to 4×), whole pixels, full screen, the serial console, the debugger,
@@ -268,12 +312,14 @@ BPT whole) and run to the line chosen in the disassembly.
 Addresses are typed in octal, `0x` hexadecimal, with a final point decimal, as a register
 (`pc`, `sp`, `r0`...) or as a symbol; they are shown in octal with their hexadecimal.
 
-**The settings** of each machine are kept in `emu/build/<machine>/gui.ini` (text): the window
-and the panes, the size, the speed, the card in the slot and the recent ones, the console.
-The command line wins over them (`--sd`, `--nosd`); the flash is always the one prepared,
-with the firmware just assembled.
+**The settings** of each profile are kept in its data directory, `emu/build/<profile>/gui.ini`
+(text): the window and the panes, the size, the speed, the card in the slot and the recent
+ones, the console, the images chosen (`images/rom`, `images/font`, `images/firmware`). The
+command line wins over them (`--sd`, `--nosd`). The flash is `flash.img` there, with the
+firmware image written into it at every start (§2); *File > Flash image* puts another one in
+for this session.
 
-Other options (the launcher passes the first ones): `--rom`, `--font`, `--flash`, `--sym`,
-`--default-sd`, `--sdsc`, `--set`, `--dir`; and, for the tests, `--grab S FILE` (a picture of
-the window after S seconds, then it quits) and `--screen FILE` (the screen as text at the
-end).
+Other options: `--rom`, `--font`, `--firmware` (other images, this time only), `--flash` (as
+it is), `--sym`, `--default-sd`, `--sdsc`, `--set`, `--dir` (another data directory); and,
+for the tests, `--grab S FILE` (a picture of the window after S seconds, then it quits) and
+`--screen FILE` (the screen as text at the end).

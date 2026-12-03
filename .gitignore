@@ -35,5 +35,8 @@ private/
 # Emulator build (tools/emu.py)
 emu/build/
 
+# Compiled images of the machine profiles (tools/images.py)
+/build/
+
 # Assembler listings (asm11 -l, tools/flash.py program, tools/mkrom.py)
 *.lst

@@ -454,8 +454,8 @@ As in MACRO-11:
 
 ### 4.6 Listing
 
-With `-l` (and in the builds: `tools/emu.py` leaves `fw.lst` and `rom.lst` next to the `.sym`
-files in `emu/build/<machine>/`, `tools/flash.py program` leaves `prog.lst` next to the source
+With `-l` (and in the builds: `tools/images.py` leaves `fw.lst` and `rom.lst` next to the
+`.sym` files in `build/<profile>/`, `tools/flash.py program` leaves `prog.lst` next to the source
 and `tools/mkrom.py` the ROM's next to its `.hex`), each source line comes with its address
 and its code in octal and hexadecimal; at the end, the symbols:
 

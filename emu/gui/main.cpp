@@ -1,17 +1,24 @@
 // main.cpp - The uPDP-11 emulator's desktop application (Qt)
 //
-//   updp11gui [options] machine.emu
+//   updp11gui [options] [profile | machine.emu]
 //
-// tools/emu.py --gui prepares the machine's images (ROM, font, flash with the
-// firmware, symbols) in emu/build/<machine>/ and starts it with them. Without
-// arguments it opens the machine of the last time. Options:
-//   --rom FILE --font FILE --sym FILE   the prepared files (--sym, several)
-//   --flash FILE      the configuration flash (with the firmware)
+// The machine is a profile (profiles.h): a machine file of emu/socs, named
+// by its profile (xyloni, tang9k, tang20k...) or by its path. Without one it
+// opens the profile of the last time (tang20k the first time); Machine >
+// Profile changes it. The images are the profile's own compiled ones
+// (tools/images.py: build/<profile>/) or the ones chosen in Machine > Images;
+// the flash and the SD card are flash.img and sd.img in the profile's data
+// directory (emu/build/<profile>/), and the firmware image is written into
+// that flash at every start. Options:
+//   --rom FILE --font FILE  instead of the profile's images (this time only)
+//   --firmware FILE   the firmware image (this time only)
+//   --sym FILE        symbols for the debugger (several)
+//   --flash FILE      the configuration flash, as it is (no firmware written)
 //   --sd FILE         the SD card (instead of the last one); --nosd: empty
 //   --default-sd FILE the card when the settings have none
 //   --sdsc            an SDSC card
 //   --set W.K=V       change the machine file
-//   --dir DIR         where the settings go (gui.ini); the machine's build directory
+//   --dir DIR         the data directory (gui.ini, flash.img, sd.img)
 //   --program FILE    a BASIC program to type and run once the firmware is up
 //   --fast            as fast as it goes
 //   --debug           start paused, with the debugger
@@ -22,10 +29,12 @@
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QProxyStyle>
+#include <QPushButton>
 #include <QSettings>
 
 #include "emulator.h"
 #include "mainwindow.h"
+#include "profiles.h"
 
 namespace {
 
@@ -47,6 +56,22 @@ int fail(const QString &msg)
     return 1;
 }
 
+// The images in use are there, or the user chooses others (false: quit)
+bool imagesThere(const Profile &p, QSettings &s)
+{
+    for (;;) {
+        QString miss = profiles::missing(p, s);
+        if (miss.isEmpty())
+            return true;
+        QString note = QObject::tr("These images of the profile %1 are missing:\n%2\n\n"
+                                   "Build them with python tools/images.py %1, or choose others.")
+                           .arg(p.name, miss);
+        ImagesDialog d(p, &s, note);
+        if (d.exec() != QDialog::Accepted)
+            return false;
+    }
+}
+
 }  // namespace
 
 int main(int argc, char **argv)
@@ -59,34 +84,19 @@ int main(int argc, char **argv)
     QStringList args = app.arguments().mid(1);
     QSettings last(QSettings::IniFormat, QSettings::UserScope, QStringLiteral("uPDP-11"),
                    QStringLiteral("emulator"));
-    if (args.isEmpty())                             // the machine of the last time
-        args = last.value(QStringLiteral("args")).toStringList();
-    else {
-        QStringList keep;                           // (not the one-time ones)
-        for (int i = 0; i < args.size(); i++) {
-            const QString &a = args[i];
-            if (a == QLatin1String("--program") || a == QLatin1String("--grab") ||
-                a == QLatin1String("--screen")) {
-                i += a == QLatin1String("--grab") ? 2 : 1;
-                continue;
-            }
-            if (a == QLatin1String("--debug") || a == QLatin1String("--fast"))
-                continue;
-            keep << a;
-        }
-        last.setValue(QStringLiteral("args"), keep);
-    }
-
     EmuOptions eo;
     GuiOptions go;
-    QString dir;
+    QString dir, machine, rom, font, firmware;
+    bool test = false;
     for (int i = 0; i < args.size(); i++) {
         const QString &a = args[i];
         auto next = [&]() -> QString { return i + 1 < args.size() ? args[++i] : QString(); };
         if (a == QLatin1String("--rom"))
-            eo.rom = next();
+            rom = next();
         else if (a == QLatin1String("--font"))
-            eo.font = next();
+            font = next();
+        else if (a == QLatin1String("--firmware"))
+            firmware = next();
         else if (a == QLatin1String("--sym"))
             eo.syms << next();
         else if (a == QLatin1String("--flash"))
@@ -114,25 +124,70 @@ int main(int argc, char **argv)
         else if (a == QLatin1String("--grab")) {
             go.grabAfter = next().toDouble();
             go.grabFile = next();
-        } else if (a == QLatin1String("--screen"))
+            test = true;
+        } else if (a == QLatin1String("--screen")) {
             go.screenFile = next();
-        else if (a.startsWith(QLatin1String("--")))
+            test = true;
+        } else if (a.startsWith(QLatin1String("--")))
             return fail(QObject::tr("Unknown option: %1").arg(a));
         else
-            eo.emu = a;
+            machine = a;
     }
-    if (eo.emu.isEmpty())
-        return fail(QObject::tr("No machine: start it with tools/emu.py --gui [machine], "
-                                "which prepares its images."));
+
+    // the profile: the one given, the last one, tang20k or the first there is
+    QStringList all = profiles::names();
+    if (machine.isEmpty()) {                        // (if it is still there)
+        QString prev = last.value(QStringLiteral("profile")).toString();
+        if (all.contains(prev) || QFileInfo(prev).isFile())
+            machine = prev;
+    }
+    if (machine.isEmpty())
+        machine = all.contains(QStringLiteral("tang20k")) ? QStringLiteral("tang20k")
+                                                          : all.value(0);
+    if (machine.isEmpty())
+        return fail(QObject::tr("No machine profiles: the machine files (emu/socs/*.emu) are "
+                                "not next to the application."));
+    Profile p;
+    QString err;
+    QString emuPath;
+    if (!profiles::find(machine, &emuPath, &err) || !profiles::load(emuPath, &p, &err)) {
+        return fail(err + QStringLiteral("\n\n") +
+                    QObject::tr("Profiles: %1").arg(all.join(QStringLiteral(", "))));
+    }
+    if (!test)
+        last.setValue(QStringLiteral("profile"), all.contains(machine) ? machine : p.emu);
+
     if (dir.isEmpty())
-        dir = QFileInfo(eo.emu).absolutePath();
+        dir = p.data;
     QDir().mkpath(dir);
     go.settings = QDir(dir).filePath(QStringLiteral("gui.ini"));
+    go.profile = p;
+    QSettings set(go.settings, QSettings::IniFormat);
+
+    // the images: the command line's, the ones chosen, or the profile's
+    if (rom.isEmpty() && font.isEmpty() && firmware.isEmpty() && !imagesThere(p, set))
+        return 1;
+    eo.emu = p.emu;
+    eo.rom = rom.isEmpty() ? profiles::image(p, set, QStringLiteral("rom")) : rom;
+    eo.font = font.isEmpty() ? profiles::image(p, set, QStringLiteral("font")) : font;
+    if (rom.isEmpty() && !profiles::symbols(p, set, QStringLiteral("rom")).isEmpty())
+        eo.syms << profiles::symbols(p, set, QStringLiteral("rom"));
+    if (eo.flash.isEmpty() && p.hasFlash) {
+        eo.flash = QDir(dir).filePath(QStringLiteral("flash.img"));
+        QString fw = firmware.isEmpty() ? profiles::image(p, set, QStringLiteral("firmware")) : firmware;
+        if (!fw.isEmpty()) {
+            if (!profiles::writeFirmware(p, fw, eo.flash, &err))
+                return fail(err);
+            if (firmware.isEmpty() && !profiles::symbols(p, set, QStringLiteral("firmware")).isEmpty())
+                eo.syms << profiles::symbols(p, set, QStringLiteral("firmware"));
+        }
+    }
+    if (go.defaultSd.isEmpty() && p.hasSd)
+        go.defaultSd = QDir(dir).filePath(QStringLiteral("sd.img"));
     if (!go.sdGiven && !go.defaultSd.isEmpty())
         eo.sd = go.defaultSd;
 
     Emulator emu;
-    QString err;
     if (!emu.open(eo, &err))
         return fail(err);
     MainWindow w(&emu, go);

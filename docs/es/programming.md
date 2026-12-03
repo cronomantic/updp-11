@@ -452,8 +452,8 @@ Como en MACRO-11:
 
 ### 4.6 Listado
 
-Con `-l` (y en las builds: `tools/emu.py` deja `fw.lst` y `rom.lst` junto a los `.sym` en
-`emu/build/<máquina>/`, `tools/flash.py program` deja `prog.lst` junto al fuente y
+Con `-l` (y en las builds: `tools/images.py` deja `fw.lst` y `rom.lst` junto a los `.sym` en
+`build/<perfil>/`, `tools/flash.py program` deja `prog.lst` junto al fuente y
 `tools/mkrom.py` el de la ROM junto a su `.hex`), cada línea del fuente sale con su dirección
 y su código en octal y hexadecimal; al final, los símbolos:
 

@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QPainter>
+#include <QProcess>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -143,6 +144,23 @@ void MainWindow::createMenus()
 
     // ---- Machine
     QMenu *m = mb->addMenu(tr("Machine"));
+    QMenu *pm = m->addMenu(tr("Profile"));
+    pm->setStatusTip(tr("The machine: its hardware and its images (emu/socs)"));
+    QActionGroup *pg = new QActionGroup(this);
+    for (const QString &n : profiles::names()) {
+        QAction *x = pm->addAction(n);
+        x->setCheckable(true);
+        x->setChecked(n == opt_.profile.name);
+        pg->addAction(x);
+        connect(x, &QAction::triggered, this, [this, n] {
+            if (n != opt_.profile.name)
+                restart(n);
+        });
+    }
+    pm->setEnabled(!pm->isEmpty());
+    m->addAction(tr("Images..."), this, &MainWindow::chooseImages)
+        ->setStatusTip(tr("The ROM, the font and the firmware of this profile"));
+    m->addSeparator();
     aPause_ = m->addAction(host(tr("Pause"), QStringLiteral("P")), this, &MainWindow::togglePause);
     aPause_->setCheckable(true);
     m->addAction(host(tr("Reset"), QStringLiteral("R")), this, [this] { emu_->reset(); });
@@ -358,7 +376,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
 // ------------------------------------------------------------------ state
 void MainWindow::updateTitle()
 {
-    QString t = tr("uPDP-11 - %1").arg(emu_->name());
+    QString t = tr("uPDP-11 - %1").arg(opt_.profile.name.isEmpty() ? emu_->name() : opt_.profile.name);
     if (emu_->isPaused())
         t += QStringLiteral(" [") + state_ + QStringLiteral("]");
     setWindowTitle(t);
@@ -631,6 +649,27 @@ void MainWindow::chooseFlash()
                               tr("The ROM reads the firmware from the flash when it starts. Reset now?"))
         == QMessageBox::Yes)
         emu_->reset();
+}
+
+void MainWindow::chooseImages()
+{
+    ImagesDialog d(opt_.profile, &set_, QString(), this);
+    if (d.exec() != QDialog::Accepted)
+        return;
+    if (QMessageBox::question(this, tr("Images"),
+                              tr("The images are loaded when the machine starts. Restart it now?"))
+        == QMessageBox::Yes)
+        restart(opt_.profile.name);
+}
+
+void MainWindow::restart(const QString &profile)
+{
+    // the arguments: the profile (by name if it is one of emu/socs, else its file)
+    QString arg = profiles::names().contains(profile) ? profile : opt_.profile.emu;
+    if (!close())
+        return;
+    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), { arg }))
+        QMessageBox::warning(nullptr, tr("Profile"), tr("The application cannot start again."));
 }
 
 void MainWindow::loadBasic(bool run)

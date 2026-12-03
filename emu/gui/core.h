@@ -6,4 +6,5 @@ extern "C" {
 #include "dis.h"
 #include "machine.h"
 #include "periph.h"
+#include "profile.h"
 }

@@ -8,17 +8,20 @@ misma descripción TOML, así que la Xyloni emulada arranca la misma ROM, el mis
 desde su flash y el mismo BASIC.
 
 ```
-python tools/emu.py --gui               # la aplicación de escritorio (§7): menús, depurador, consola
-python tools/emu.py                     # la Xyloni: ventana, teclado, sonido, flash y SD
-python tools/emu.py pdp11_classic       # el perfil clásico: consola en el terminal
-python tools/emu.py tang9k              # el mismo micro en la Tang Nano 9K (docs/es/tang9k.md)
-python tools/emu.py --program juego.bas # tecleado en el BASIC y ejecutado
+emu/build/gui/updp11gui                 # la aplicación de escritorio (§7): el perfil de la última vez
+emu/build/updp11emu tang20k             # el de línea de órdenes, con el perfil de la Tang Nano 20K
+emu/build/updp11emu pdp11_classic       # el perfil clásico: consola en el terminal
+python tools/emu.py --gui               # (desarrollo) compilarlo todo y luego la aplicación
+python tools/emu.py --program juego.bas # (desarrollo) la Xyloni, tecleado en el BASIC y ejecutado
 ```
 
-La **aplicación de escritorio** (§7, Qt 6) es la que es para personas: la pantalla con menús,
-la tarjeta SD y la flash elegidas desde los menús o soltadas sobre la ventana, programas BASIC
-cargados y ejecutados, la consola serie en su propia ventana y el depurador en paneles. El
-emulador de línea de órdenes (§2–§4) es el mismo núcleo, para las pruebas y los scripts.
+La máquina es un **perfil** (§2): el hardware de una descripción de SoC y sus imágenes
+compiladas (la ROM, la fuente, el firmware), que el emulador solo lee; no ensambla nada. La
+**aplicación de escritorio** (§7, Qt 6) es la que es para personas: el perfil elegido en un
+menú, la pantalla con menús, la tarjeta SD y la flash elegidas desde los menús o soltadas
+sobre la ventana, programas BASIC cargados y ejecutados, la consola serie en su propia ventana
+y el depurador en paneles. El emulador de línea de órdenes (§2–§4) es el mismo núcleo, para
+las pruebas y los scripts.
 
 ## 1. Cómo está hecho
 
@@ -31,7 +34,9 @@ emulador de línea de órdenes (§2–§4) es el mismo núcleo, para las pruebas
 | Placa | [board.c](../../emu/src/board.c) | lo que conecta la placa (sección `[emulator]`) y el banco de pruebas de periféricos |
 | Ventana | [frontend.c](../../emu/src/frontend.c) | SDL3: pantalla, teclado, sonido, LED |
 | Depurador | [debug.c](../../emu/src/debug.c), [dis.c](../../emu/src/dis.c) | consola, desensamblador, perfilador |
-| Lanzador | [tools/emu.py](../../tools/emu.py) | lo compila, prepara las imágenes y lo arranca |
+| Perfiles | [profile.c](../../emu/src/profile.c) | un perfil por su nombre, sus imágenes y su directorio de datos (§2) |
+| Imágenes | [tools/images.py](../../tools/images.py) | construye las imágenes compiladas de los perfiles (`build/<perfil>/`) |
+| Lanzador | [tools/emu.py](../../tools/emu.py) | para el desarrollo: compila el emulador y las imágenes, y lo arranca |
 | Modelo de ciclos | [cc_fetch.c](../../emu/src/cc_fetch.c), [cc_decode.c](../../emu/src/cc_decode.c), [cc_core.c](../../emu/src/cc_core.c), [cc_mem.c](../../emu/src/cc_mem.c), [machine_exact.c](../../emu/src/machine_exact.c) | modo exacto: el RTL del core, la caché y la SRAM serie traducidos a C |
 
 **El fichero de máquina.** socgen escribe, junto al Verilog, un fichero `.emu` con todo
@@ -42,8 +47,9 @@ la placa, de la sección `[emulator]` de la descripción ([socgen.md](socgen.md)
 spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 ```
 
-Los del repositorio están en [emu/socs/](../../emu/socs). `--set nombre.clave=valor` cambia
-un valor al arrancar (`--set soc.clock_hz=31250000`).
+y las rutas de las imágenes compiladas del perfil, relativas al fichero (§2). Los del
+repositorio están en [emu/socs/](../../emu/socs). `--set nombre.clave=valor` cambia un valor
+al arrancar (`--set soc.clock_hz=31250000`).
 
 **Tiempos: dos modos.** Por defecto (modo rápido, unos 100 MHz de reloj emulado, cuatro veces
 la placa) la CPU es la funcional y cada instrucción cuesta lo que el modo exacto midió para su
@@ -66,20 +72,54 @@ SRAM serie, traducidos a C registro a registro; los dispositivos ven cada acceso
 en que lo hace el hardware. Tarda los mismos ciclos que el RTL (la prueba `cc`, §5), a unos
 4–5 MHz de reloj emulado.
 
-## 2. El lanzador
+## 2. Perfiles e imágenes
 
-`tools/emu.py [máquina] [opciones]`: la máquina es un fichero `.emu` o el nombre de uno de
-`emu/socs/` (`xyloni` por defecto). Compila el emulador en `emu/build/` con el compilador de
-C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) y prepara:
+Un **perfil** es una descripción de SoC, `socs/<perfil>.toml` (`xyloni`, `tang9k`, `tang20k`,
+`primer20k`, `pdp11_classic`). Su fichero de máquina, `emu/socs/<perfil>.emu`, dice qué
+hardware monta el emulador y nombra las **imágenes compiladas** del perfil, las mismas que usa
+la placa:
 
-- la ROM, ensamblada desde su fuente con los símbolos del SoC;
-- la fuente de la VGA ([sw/font/font8x8.txt](../../sw/font/font8x8.txt));
-- la flash de configuración, `emu/build/<máquina>/flash.img` (16 MB, se conserva entre
-  ejecuciones), con el firmware ensamblado de nuevo cada vez en `0x200000`; los programas de
-  BASIC guardados en ella se quedan;
-- la tarjeta SD, `emu/build/<máquina>/sd.img` (32 MB, se crea la primera vez); `--nosd` deja
-  la ranura vacía, `--sd FICHERO` usa otra imagen;
-- los símbolos de la ROM y del firmware, para el depurador.
+```
+soc updp11_soc_tang20k clock_hz=50400000 profile=tang20k toml=socs/tang20k.toml
+rom rom base=0174000 kb=1 file=monitor image=../../build/tang20k/rom.bin sym=../../build/tang20k/rom.sym
+firmware fw image=../../build/tang20k/firmware.img sym=../../build/tang20k/fw.sym address=0x200000 flash_size=0x800000
+vga vga ... font_image=../../build/tang20k/font.bin
+```
+
+[tools/images.py](../../tools/images.py) las construye en `build/<perfil>/` (todos los
+perfiles, o los que se nombren; de nuevo solo cuando un fuente es más reciente):
+
+```
+python tools/images.py            # todos los perfiles
+python tools/images.py tang20k
+```
+
+| Fichero | |
+|---|---|
+| `rom.bin` | la ROM, ensamblada desde el fuente de la sección `[emulator]` con los símbolos del SoC |
+| `font.bin` | la fuente de la VGA ([sw/font/font8x8.txt](../../sw/font/font8x8.txt)), 2.048 bytes |
+| `firmware.img` | el firmware con su cabecera ([tools/firmware.py](../../tools/firmware.py)), tal como va en la flash de la placa |
+| `rom.sym`, `fw.sym` | sus símbolos, para el depurador; `rom.lst`, `fw.lst`, los listados |
+
+El emulador solo las lee; si falta una, es un error que dice cómo construirla. Lo que cambia
+mientras corre vive en el **directorio de datos** del perfil, `emu/build/<perfil>/`:
+
+- la flash de configuración, `flash.img` (16 MB, se conserva entre ejecuciones): en cada
+  arranque se escribe en ella la imagen del firmware, en la dirección de la descripción
+  (`0x200000`; borrando antes sus 256 KB), como hace [tools/flash.py](../../tools/flash.py) en
+  la placa; los programas de BASIC guardados en ella se quedan;
+- la tarjeta SD, `sd.img` (32 MB, se crea la primera vez).
+
+**La línea de órdenes**: `updp11emu [opciones] perfil` (o la ruta de un `.emu`). Las opciones
+cambian las imágenes del perfil: `--rom FICHERO`, `--font FICHERO`; `--flash FICHERO` usa esa
+flash tal cual (sin escribir el firmware en ella); `--sd FICHERO` otra tarjeta, `--nosd` la
+ranura vacía.
+
+**El lanzador** [tools/emu.py](../../tools/emu.py) es un atajo para el desarrollo:
+`tools/emu.py [perfil] [opciones]` (`xyloni` por defecto) compila el emulador en `emu/build/`
+con el compilador de C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin
+ventana) y las imágenes del perfil, y lo arranca con las opciones; además convierte `--keys` y
+`--program` en bytes PS/2.
 
 | Opción | |
 |---|---|
@@ -90,13 +130,15 @@ C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin ventana) 
 | `--input FICHERO`, `--type TEXTO` | teclear en la consola (DL11); `\n` es Intro |
 | `--serial-in FICHERO`, `--serial-out FICHERO` | el fichero a la consola tal cual (binario: un programa que habla con la máquina, como `sdcard.py` con SERVE), y lo que la máquina envía por ella, a un fichero |
 | `--tcp PUERTO` | la consola también en el puerto TCP PUERTO de este ordenador (solo 127.0.0.1), como por un cable serie: un programa que se conecta teclea tal cual y recibe lo que envía la máquina; uno cada vez. Con `sdcard.py serial:socket://localhost:PUERTO`, los ficheros de la tarjeta emulada mediante SERVE ([basic.md](basic.md) §7) |
-| `--keys TEXTO` | teclear en el teclado PS/2 (distribución española, la del firmware); espera 0,9 s al arranque |
+| `--ps2 BYTES` | bytes para el teclado PS/2, en hexadecimal (`P`: una espera de 300 ms) |
+| `--keys TEXTO` | (lanzador) teclear en el teclado PS/2 (distribución española, la del firmware); espera 0,9 s al arranque |
+| `--rom FICHERO`, `--font FICHERO` | en lugar de las imágenes del perfil |
 | `--flash FICHERO`, `--sd FICHERO`, `--sdsc`, `--nosd` | otras imágenes; una tarjeta SDSC; sin tarjeta |
 | `--swr N` | registro de interruptores |
 | `--screen`, `--shot FICHERO.bmp`, `--wav FICHERO` | al final, la pantalla como texto o como imagen (con GPU, su mapa de bits bajo el texto); grabar el sonido (en estéreo con un dispositivo `audio`: su mezcla) |
 | `--load FICHERO@DIR`, `--dump FICHERO@DIR:LONG`, `--vram FICHERO` | un fichero a la RAM en una dirección física (octal con un 0 delante, hexadecimal con 0x) tras el reset; al final, parte de la RAM o la VRAM de la GPU (2 MB) a un fichero |
 | `--exact`, `--cctrace FICHERO` | modo exacto (§1); el ciclo de cada instrucción retirada |
-| `--program FICHERO.bas` | un programa BASIC tecleado en el teclado PS/2 (NEW, sus líneas, RUN) |
+| `--program FICHERO.bas` | (lanzador) un programa BASIC tecleado en el teclado PS/2 (NEW, sus líneas, RUN) |
 | `--debug`, `--sym FICHERO`, `--prof [N]` | el depurador (§4) |
 | `--set W.K=V` | cambiar el fichero de máquina |
 | `--stats` | ciclos, instrucciones, interrupciones y velocidad al final |
@@ -197,16 +239,19 @@ aplicación, fuera de pantalla, teclea y ejecuta un programa dado con `--program
 ## 7. La aplicación de escritorio
 
 ```
-python tools/emu.py --gui [máquina] [--program FICHERO.bas] [--sd FICHERO | --nosd] [--fast] [--debug]
+updp11gui [perfil] [--program FICHERO.bas] [--sd FICHERO | --nosd] [--fast] [--debug]
+python tools/emu.py --gui [perfil] [opciones]     (desarrollo: la compila antes, y las imágenes)
 ```
 
 [emu/gui](../../emu/gui) es una aplicación Qt 6 (C++) alrededor del mismo núcleo (emu/src, C);
 el sonido va por SDL3. El lanzador la compila con CMake (en `emu/build/gui`, otra vez cuando
-cambia un fuente; en Windows con MSYS2 ucrt64, y pone a su lado las DLL de Qt y SDL3), prepara
-las imágenes de la máquina (§2: la ROM, la fuente, la flash con el firmware, los símbolos) y la
-arranca. Arrancada de nuevo sin argumentos (`emu/build/gui/updp11gui`), abre la máquina de la
-última vez. No ensambla nada: la ROM y el firmware llegan preparados, y los programas son texto
-BASIC o imágenes de disco.
+cambia un fuente; en Windows con MSYS2 ucrt64, y pone a su lado las DLL que necesita, las de
+Qt, SDL3 y el compilador, así que también arranca sola). Encuentra los perfiles (§2) en
+`emu/socs/` junto a ella: sin perfil abre el de la última vez (`tang20k` la primera), y
+*Machine > Profile* lo cambia (la aplicación arranca de nuevo con ese hardware y sus
+imágenes). No ensambla nada: lee las imágenes compiladas del perfil, y los programas son texto
+BASIC o imágenes de disco. Si falta una imagen, dice cuál y cómo construirla, y ofrece elegir
+otra.
 
 **La ventana**: la pantalla de la máquina (4:3, escalada sin suavizar; *Píxeles enteros* la
 deja en múltiplos de 640 × 480), y debajo la barra de estado: en marcha o en pausa (y por qué:
@@ -237,7 +282,9 @@ las muestran). **F11** muestra el depurador, **F12** es el botón de la placa.
   (la ROM lee el firmware de ella al reiniciar); cargar un programa BASIC y ejecutarlo, o solo
   teclearlo; una captura (PNG); grabar el sonido (WAV) hasta pararlo. Una imagen de tarjeta o
   un programa BASIC también se pueden soltar sobre la ventana.
-- *Machine*: pausa, reinicio, el botón, los interruptores (el registro de interruptores, bit
+- *Machine*: el perfil; las imágenes (la ROM, la fuente y el firmware de este perfil: las
+  suyas u otros ficheros, guardados en sus ajustes; se cargan cuando arranca de nuevo);
+  pausa, reinicio, el botón, los interruptores (el registro de interruptores, bit
   a bit o en octal, y el registro de visualización), la velocidad (del 25 % al 400 % de la
   placa, o lo más rápido posible), dejar de teclear.
 - *View*: el tamaño (1× a 4×), píxeles enteros, pantalla completa, la consola serie, el
@@ -271,12 +318,15 @@ Las direcciones se escriben en octal, en hexadecimal con `0x`, en decimal con un
 como un registro (`pc`, `sp`, `r0`...) o como un símbolo; se muestran en octal con su
 hexadecimal.
 
-**Los ajustes** de cada máquina se guardan en `emu/build/<máquina>/gui.ini` (texto): la
-ventana y los paneles, el tamaño, la velocidad, la tarjeta de la ranura y las recientes, la
-consola. La línea de órdenes manda sobre ellos (`--sd`, `--nosd`); la flash es siempre la
-preparada, con el firmware recién ensamblado.
+**Los ajustes** de cada perfil se guardan en su directorio de datos,
+`emu/build/<perfil>/gui.ini` (texto): la ventana y los paneles, el tamaño, la velocidad, la
+tarjeta de la ranura y las recientes, la consola, las imágenes elegidas (`images/rom`,
+`images/font`, `images/firmware`). La línea de órdenes manda sobre ellos (`--sd`, `--nosd`).
+La flash es la `flash.img` de allí, con la imagen del firmware escrita en ella en cada arranque
+(§2); *File > Flash image* pone otra durante esta sesión.
 
-Otras opciones (el lanzador pasa las primeras): `--rom`, `--font`, `--flash`, `--sym`,
-`--default-sd`, `--sdsc`, `--set`, `--dir`; y, para las pruebas, `--grab S FICHERO` (una
+Otras opciones: `--rom`, `--font`, `--firmware` (otras imágenes, solo esta vez), `--flash`
+(tal cual), `--sym`, `--default-sd`, `--sdsc`, `--set`, `--dir` (otro directorio de datos); y,
+para las pruebas, `--grab S FICHERO` (una
 imagen de la ventana a los S segundos, y sale) y `--screen FICHERO` (la pantalla como texto al
 final).

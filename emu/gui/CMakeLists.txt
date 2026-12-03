@@ -20,10 +20,11 @@ set(CORE
     ${SRC}/cpu.c ${SRC}/config.c ${SRC}/machine.c ${SRC}/devices.c ${SRC}/periph.c
     ${SRC}/serial.c ${SRC}/storage.c ${SRC}/board.c ${SRC}/dis.c ${SRC}/machine_exact.c
     ${SRC}/cc_fetch.c ${SRC}/cc_decode.c ${SRC}/cc_core.c ${SRC}/cc_mem.c ${SRC}/ctime.c
-    ${SRC}/ct_table.c)
+    ${SRC}/ct_table.c ${SRC}/profile.c)
 
 add_executable(updp11gui WIN32
     main.cpp emulator.cpp keymap.cpp screen.cpp console.cpp debugger.cpp mainwindow.cpp
+    profiles.cpp
     ${CORE})
 target_include_directories(updp11gui PRIVATE ${SRC})
 target_link_libraries(updp11gui PRIVATE Qt6::Widgets SDL3::SDL3)

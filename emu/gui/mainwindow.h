@@ -13,6 +13,8 @@
 #include <QStringList>
 #include <QTimer>
 
+#include "profiles.h"
+
 class ConsoleView;
 class ConsoleWindow;
 class Debugger;
@@ -20,7 +22,8 @@ class Emulator;
 class ScreenWidget;
 
 struct GuiOptions {
-    QString settings;           // the machine's .ini
+    Profile profile;            // the machine's profile
+    QString settings;           // the profile's .ini
     QString defaultSd;          // the card when the settings have none
     bool sdGiven = false;       // --sd / --nosd: they win over the settings
     QString program;            // --program: a BASIC program to type and run
@@ -71,6 +74,8 @@ private:
     void ejectSd();
     bool useSd(const QString &path);
     void chooseFlash();
+    void chooseImages();
+    void restart(const QString &profile);   // the application again, with a profile
     void loadBasic(bool run);
     bool typeBasic(const QString &path, bool run);
     void screenshot();
