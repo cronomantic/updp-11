@@ -15,9 +15,11 @@ module tb_updp11_i2s;
     always #(PER / 2) clk = ~clk;
 
     parameter MONO = 0;
+    parameter LJ   = 0;                     // left-justified (the PT8211): the word ends
+                                            // with the bit before LRCLK changes
     reg  [15:0] snd_l = 0, snd_r = 0;
     wire        bclk, lrclk, din;
-    updp11_i2s_out #(.BDIV(8), .MONO(MONO)) dut (.clk(clk), .rst(rst), .snd_l(snd_l),
+    updp11_i2s_out #(.BDIV(8), .MONO(MONO), .LJ(LJ)) dut (.clk(clk), .rst(rst), .snd_l(snd_l),
                                                  .snd_r(snd_r), .bclk(bclk), .lrclk(lrclk),
                                                  .din(din));
 
@@ -42,15 +44,15 @@ module tb_updp11_i2s;
         nb = nb + 1;
         if (lrclk != lp) begin              // the word of the other channel ends with this bit
             if (lp == 1'b0)
-                left = {sr[14:0], din};
+                left = LJ ? sr : {sr[14:0], din};
             else begin                      // the right word: the frame is complete
                 words = words + 2;
                 if (settled >= 2) begin
-                    if (left !== expect || {sr[14:0], din} !== expect_r) begin
+                    if (left !== expect || (LJ ? sr : {sr[14:0], din}) !== expect_r) begin
                         errors = errors + 1;
                         if (errors < 10)
                             $display("ERROR: frame %0d: %04x %04x, expected %04x %04x", frames,
-                                     left, {sr[14:0], din}, expect, expect_r);
+                                     left, LJ ? sr : {sr[14:0], din}, expect, expect_r);
                     end
                 end
                 settled = settled + 1;

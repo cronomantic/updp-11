@@ -378,7 +378,7 @@ def main(argv=None):
     ap.add_argument("command", nargs="?", default="dir")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--flash", action="store_true", help="the target is a flash image")
-    ap.add_argument("--board", default="xyloni", choices=("xyloni", "tang9k", "tang20k"),
+    ap.add_argument("--board", default="xyloni", choices=("xyloni", "tang9k", "tang20k", "primer20k"),
                     help="--flash: the board whose flash it is (its slots)")
     ap.add_argument("--force", action="store_true", help="write even if it does not look like ours")
     ap.add_argument("--yes", action="store_true", help="format a device")

@@ -28,6 +28,7 @@ Documentación:
 - [docs/es/conv6502.md](docs/es/conv6502.md) — el conversor de fuentes de 6502 a PDP-11 (fuentes de ca65, DASM y beebasm, para programas del PET y del BBC Micro).
 - [docs/es/tang9k.md](docs/es/tang9k.md) — el micro de la Xyloni en la Tang Nano 9K: el controlador de la PSRAM, imagen y sonido por HDMI, compilación con el IDE de Gowin.
 - [docs/es/tang20k.md](docs/es/tang20k.md) — el micro en la Tang Nano 20K: el controlador de la SDRAM, el sonido al altavoz (I2S), lo que da la FPGA mayor.
+- [docs/es/primer20k.md](docs/es/primer20k.md) — el micro en la Tang Primer 20K con su Dock: primer paso, la RAM en RAM de bloques (la DDR3, por venir).
 - [docs/es/gpu.md](docs/es/gpu.md) — la GPU 2D de la Tang Nano 20K: la VRAM, el mapa de bits con el texto encima, la paleta, las órdenes del blitter.
 - [docs/es/audio.md](docs/es/audio.md) — el sonido por muestras de la Tang Nano 20K: 8 voces de la VRAM, estéreo, búferes como los de Paula, la del Amiga.
 
@@ -98,7 +99,8 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `firmware_tang9k` | Lo mismo en el SoC de la Tang Nano 9K: la RAM en los modelos de la PSRAM (los dos dados), el firmware en 0 en la flash |
 | `sdram`, `sdram_50`, `sdram_ref` | Controlador de la SDRAM SDR (la de la GW2AR-18) con el reloj del sistema, contra un modelo que comprueba las órdenes y los tiempos: escrituras y lecturas de líneas por los 8 MB, a 25,2 y 50,4 MHz, y con peticiones que coinciden con refrescos ([docs/es/tang20k.md](docs/es/tang20k.md) §3) |
 | `sdram_mp` | El controlador de la SDRAM con sus cuatro clientes a la vez (la caché, el vídeo, el sonido, el blitter con máscaras de byte), cada palabra leída comprobada contra un espejo |
-| `i2s`, `i2s_mono` | La salida I2S al amplificador MAX98357A, contra un receptor modelado: los dos canales, o `(L + R) / 2` en los dos ([docs/es/tang20k.md](docs/es/tang20k.md) §4) |
+| `i2s`, `i2s_mono`, `i2s_lj` | La salida I2S al amplificador MAX98357A, contra un receptor modelado: los dos canales, o `(L + R) / 2` en los dos ([docs/es/tang20k.md](docs/es/tang20k.md) §4); justificada a la izquierda, para el PT8211 del Dock de la Tang Primer 20K |
+| `firmware_primer20k` | El firmware en el SoC de la Tang Primer 20K: la RAM en 64 KB de RAM de bloques, el firmware en 0x200000 en la flash ([docs/es/primer20k.md](docs/es/primer20k.md)) |
 | `mapping_sdram` | El mapeo de 23 bits sobre el modelo de la SDRAM, repartida como en la Tang Nano 20K: sus 6144 KB, y error de bus más allá |
 | `firmware_tang20k` | El firmware en el SoC de la Tang Nano 20K: la RAM en el modelo de la SDRAM, el firmware en 0x200000 en la flash |
 | `hdmi` | La salida HDMI: nuestro propio transmisor; el flujo TMDS decodificado como un receptor: cada píxel de tres cuadros, los paquetes y su ECC, las muestras de audio de los dos canales y su paridad ([docs/es/tang9k.md](docs/es/tang9k.md) §4) |

@@ -18,7 +18,7 @@ from collections import namedtuple
 
 FL_FW = 0x200000                # the Xyloni's
 FW_MAG = 0o050165
-BOARDS = ("xyloni", "tang9k", "tang20k")   # the boards with a flash ([flash] in their description)
+BOARDS = ("xyloni", "tang9k", "tang20k", "primer20k")   # the boards with a flash ([flash] in their description)
 
 Layout = namedtuple("Layout", "size fw slots nslots")
 

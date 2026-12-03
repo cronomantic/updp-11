@@ -657,7 +657,15 @@ class Soc:
         # except the I/O page (248 KB with 18 bits; 4088 KB with 22) or, with
         # sram_top, less: from there to the I/O page the CPU finds nothing (a bus
         # error), as the top 2 MB of the Tang Nano 20K's SDRAM, the GPU's
-        self.sram_top = m.get("sram_top", self.io_base if self.mapping else 0o160000)
+        # Without SRAM, with mapping: the block RAM is the whole RAM, at physical 0 (64
+        # KB or more: the BASIC's 56 KB and the rest through the mapping registers, as
+        # on the Tang Primer 20K before its DDR3)
+        if not self.sram and self.mapping:
+            self.sram_top = m.get("sram_top", self.ram_kb * 1024)
+            if self.sram_top != self.ram_kb * 1024:
+                raise SocError("without SRAM, sram_top is the block RAM's size")
+        else:
+            self.sram_top = m.get("sram_top", self.io_base if self.mapping else 0o160000)
         self.sqi_half = m.get("sqi_half", 1)
         log2(self.ram_kb)
         if self.sram_top > self.io_base:
@@ -830,7 +838,7 @@ class Soc:
         if self.mapx:
             wins.append((MAP_X, 2, "MAPX"))
         # In the 16-bit space (with mapping off)
-        ram_end = min(self.sram_top, 0o160000) if self.sram else self.ram_kb * 1024
+        ram_end = min(self.sram_top, 0o160000) if self.sram or self.mapping else self.ram_kb * 1024
         wins.append((0, ram_end, "RAM"))
         if self.sram and self.ram_kb * 1024 > min(self.sram_top, 0o160000):
             raise SocError("the block RAM does not fit below sram_top")

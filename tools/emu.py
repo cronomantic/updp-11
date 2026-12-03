@@ -5,7 +5,7 @@ Usage:
   python tools/emu.py --gui [machine] [options]     the desktop application
 
 machine: a machine file (.emu), or the name of one in emu/socs/ (xyloni, tang9k,
-tang20k, pdp11_classic); xyloni by default. The launcher:
+tang20k, primer20k, pdp11_classic); xyloni by default. The launcher:
   1. builds the emulator (emu/build/) with the host C compiler, if a source
      is newer than the executable;
   2. prepares the images the machine file names: the ROM, assembled from its

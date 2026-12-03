@@ -55,7 +55,7 @@ reset_pc = 0o174000             # inside the ROM
 [memory]
 sram       = true               # HAS_SRAM: RAM in the serial SRAM with cache
 sram_type  = "sqi"              # "sqi": a 23AA02M (updp11_sqi); "psram": a HyperBus PSRAM (updp11_psram); "sdram": a 32-bit SDR SDRAM (updp11_sdram)
-ram_kb     = 8                  # block RAM (without SRAM)
+ram_kb     = 8                  # block RAM (without SRAM): up to 32 KB; with mapping, 64 KB or more (the whole RAM, from physical 0)
 cache_kb   = 8                  # SRAM cache: 1 to 32 KB
 sram_top   = 0o160000           # end of the RAM with SRAM (the rest, I/O and ROM)
 sqi_half   = 1

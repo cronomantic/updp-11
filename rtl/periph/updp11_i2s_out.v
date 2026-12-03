@@ -4,6 +4,9 @@
 // The samples are the same as on HDMI (updp11_hdmi_out): snd_l and snd_r, 16
 // bits signed, taken once a frame. With MONO, both words carry their mean,
 // (L + R) / 2: the MAX98357A, with SD_MODE high, plays the left word only.
+// With LJ, left-justified instead, as the PT8211 of the Tang Primer 20K's Dock
+// takes it: the MSB in the first BCLK of its channel (the one where LRCLK
+// changes), not one BCLK after; the rest the same.
 // Standard I2S, as the MAX98357A takes it: BCLK = clk / (2 x
 // BDIV), 32 BCLKs a frame (16 bits a channel), LRCLK low for the left word,
 // the MSB one BCLK after LRCLK changes, data changing on the falling edge of
@@ -14,7 +17,8 @@
 
 module updp11_i2s_out #(
     parameter BDIV = 8,                     // clk cycles per half BCLK
-    parameter MONO = 0                      // 1: (L + R) / 2 on both channels
+    parameter MONO = 0,                     // 1: (L + R) / 2 on both channels
+    parameter LJ   = 0                      // 1: left-justified (PT8211), 0: I2S
 ) (
     input  wire        clk,
     input  wire        rst,
@@ -34,6 +38,7 @@ module updp11_i2s_out #(
     wire [15:0]   l_w  = MONO ? sum[16:1] : snd_l;
     wire [15:0]   r_w  = MONO ? sum[16:1] : snd_r;
     wire [4:0]    bn   = b + 5'd1;          // the next slot
+    localparam [4:0] OFF = LJ ? 5'd0 : 5'd1;   // the slot of the left MSB
 
     always @(posedge clk) begin
         if (rst) begin
@@ -50,15 +55,15 @@ module updp11_i2s_out #(
             if (bclk) begin                 // BCLK falls: the next slot
                 b     <= bn;
                 lrclk <= bn[4];
-                if (bn == 5'd1) begin       // the left MSB: a new frame
+                if (bn == OFF) begin        // the left MSB: a new frame
                     s   <= l_w;
                     sr  <= r_w;
                     din <= l_w[15];
-                end else if (bn == 5'd17) begin // the right MSB
+                end else if (bn == OFF + 5'd16) begin   // the right MSB
                     s   <= sr;
                     din <= sr[15];
                 end else
-                    din <= s[(5'd16 - bn) & 5'd15];
+                    din <= s[(5'd15 + OFF - bn) & 5'd15];
             end
         end else
             dc <= dc + 1'b1;

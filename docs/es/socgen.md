@@ -56,7 +56,7 @@ reset_pc = 0o174000             # dentro de la ROM
 [memory]
 sram       = true               # HAS_SRAM: RAM en la SRAM serie con caché
 sram_type  = "sqi"              # "sqi": una 23AA02M (updp11_sqi); "psram": una PSRAM HyperBus (updp11_psram); "sdram": una SDRAM SDR de 32 bits (updp11_sdram)
-ram_kb     = 8                  # RAM de bloques (sin SRAM)
+ram_kb     = 8                  # RAM de bloques (sin SRAM): hasta 32 KB; con mapeo, 64 KB o más (toda la RAM, desde la física 0)
 cache_kb   = 8                  # caché de la SRAM: 1 a 32 KB
 sram_top   = 0o160000           # fin de la RAM con SRAM (el resto, E/S y ROM)
 sqi_half   = 1

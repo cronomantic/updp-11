@@ -39,7 +39,8 @@ LEFT, RIGHT, DELETE, INSERT = 0x6B, 0x74, 0x71, 0x70      # with E0
 def sources(board="xyloni"):
     mem = {"xyloni": ["sim/tb/sram_23aa02m.v"],
            "tang9k": ["rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v"],
-           "tang20k": ["sim/tb/sdram_gw2ar.v"]}[board]
+           "tang20k": ["sim/tb/sdram_gw2ar.v"],
+           "primer20k": []}[board]
     return socgen.Soc(soc(board)).rtl_files() + mem + ["sim/tb/spi_flash_model.v",
                                                        "sim/tb/tb_firmware.v"]
 
