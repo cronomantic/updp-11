@@ -66,3 +66,27 @@ Step 6b:
   to the alignments of 2, the PDP-11's order and the 16-bit `wchar_t`, with GCC pdp11 where
   it agrees (it lays out `U""` low word first, unlike its own `long`: there cc11 keeps its
   order); a new one, `longmath.c`, of 32- and 64-bit arithmetic at run time.
+
+Step 6c:
+
+- `codegen.c`: float (R0:R1) and double (R0-R3) as their bits; the negation and the test
+  against 0 inline, the rest through libgcc's routines (libcc11's `fp.s`); the routines
+  called get their `.globl` at the end; [GNU] weak and aliased symbols, assembler names,
+  `asm` outside functions.
+- `tokenize.c`, `parse.c`: floating constants rounded once to their type (`strtof`,
+  `strtod`), constant folding rounded to the type of each value, floating initializers in
+  the PDP-11's order (`long double` is `double`); a decimal constant too large for every
+  type is a `long long`, as in GCC.
+- The GNU C that picolibc uses: GCC's predefined macros (the integer types, the IEEE
+  limits), `__has_attribute` and `__has_builtin` (`preprocess.c`), the attributes `weak`
+  and `alias`, `extern inline` with `gnu_inline` (a declaration: cc11 does not inline),
+  `__attribute` and attributes after the pointers of a declarator, assembler names,
+  `asm` with operands only with an empty template, `_Static_assert`, `__typeof`,
+  `__extension__`, the builtins `clz`, `ctz`, `ffs` (libcc11's `bits.s`), `expect`,
+  `unreachable`, `trap`, `nan`, `nans`, `inf`, `huge_val`; `include/stddef.h` with
+  GCC's `__need_*`. A fix of chibicc: several declarators after a function's
+  (`static float f(float), g(float);`) were taken as a definition.
+- The tests: `rt.c` with what `common` has of floating point and a `%f`; the tests of
+  floating point adapted to 16 bits with GCC where it agrees (it has DEC's floating point:
+  no NaNs nor infinities); the conversions out of range in C rewritten in range; a new
+  one, `gnuc.c`; they are compiled as `test/x.c` from cc11's directory (`__FILE__`).

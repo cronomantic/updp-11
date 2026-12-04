@@ -13,9 +13,9 @@ sim/c_check.py generates, each to end with exit(0) on the ISA model.
 
   python sim/cc11_check.py [NAME...]     (all by default; swc: the library only)
 
-The tests that need float or double (refused by cc11 until step 6c), alloca or
-variable-length arrays are counted apart, as "later"; those of threads (atomic,
-tls) are not run.
+The tests that need alloca or variable-length arrays are counted apart, as
+"later"; those of threads (atomic, tls) are not run. libcc11 is built from
+sw/cc11/libcc11 (its assembler, and its C if any) as libcc11.a.
 """
 import os
 import subprocess
@@ -47,9 +47,11 @@ SKIP = {"atomic": "threads (pthread)", "tls": "thread-local variables and thread
 
 def cc11(src, out, d):
     import asm11
+    # (from cc11's directory, the source as test/x.c: __FILE__ as chibicc's tests expect it)
+    rel = os.path.relpath(src, SRC).replace(os.sep, "/")
     r = subprocess.run([asm11.tool("cc11"), "-S", "-I", os.path.join(SRC, "include"), "-I", TESTS,
-                        "-I", SRC, "-o", out, src], capture_output=True, text=True, cwd=d,
-                       encoding="utf-8", errors="replace")
+                        "-I", SRC, "-o", os.path.abspath(out), rel], capture_output=True, text=True,
+                       cwd=SRC, encoding="utf-8", errors="replace")
     return r.returncode, (r.stderr or r.stdout).strip()
 
 
@@ -60,8 +62,35 @@ def assemble(src, d):
     return o if r.returncode == 0 else None, r.stderr.strip()
 
 
+def build_libcc11(d):
+    """sw/cc11/libcc11 as d/libcc11.a: its assembler by as11, its C by cc11."""
+    import asm11
+    os.makedirs(d, exist_ok=True)
+    objs = []
+    for f in sorted(os.listdir(LIBCC11)):
+        src = os.path.join(LIBCC11, f)
+        if f.endswith(".c"):
+            s = os.path.join(d, f[:-2] + ".s")
+            r = subprocess.run([asm11.tool("cc11"), "-S", "-I", os.path.join(SRC, "include"), "-o", s, src],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+            if r.returncode:
+                raise SystemExit(f"FAIL: cc11: libcc11 {f}:\n{r.stderr.strip()}")
+            src = s
+        elif not f.endswith(".s"):
+            continue
+        o, err = assemble(src, d)
+        if not o:
+            raise SystemExit(f"FAIL: cc11: as11 libcc11 {f}:\n{err}")
+        objs.append(o)
+    lib = os.path.join(d, "libcc11.a")
+    ok, err = archive(lib, objs)
+    if not ok:
+        raise SystemExit(f"FAIL: ar11 libcc11.a: {err}")
+    return lib
+
+
 def runtime(d):
-    """crt0, rt.c and libcc11 as objects, built once into d."""
+    """crt0 and rt.c as objects, and libcc11.a, built once into d."""
     os.makedirs(d, exist_ok=True)
     crt0 = os.path.join(d, "crt0.s")
     open(crt0, "w", newline="\n").write(CRT0)
@@ -69,13 +98,12 @@ def runtime(d):
     rc, err = cc11(os.path.join(TESTS, "rt.c"), os.path.join(d, "rt.s"), d)
     if rc:
         raise SystemExit(f"FAIL: cc11: test/rt.c does not compile:\n{err}")
-    for s in [crt0, os.path.join(d, "rt.s")] + [os.path.join(LIBCC11, f) for f in sorted(os.listdir(LIBCC11))
-                                                 if f.endswith(".s")]:
+    for s in [crt0, os.path.join(d, "rt.s")]:
         o, err = assemble(s, d)
         if not o:
             raise SystemExit(f"FAIL: cc11: as11 {os.path.basename(s)}:\n{err}")
         objs.append(o)
-    return objs
+    return objs + [build_libcc11(os.path.join(d, "libcc11"))]
 
 
 def one(name, rt, d):
@@ -158,20 +186,12 @@ def swc(d):
             print(f"FAIL  sw/c/lib/{name}.c: {err2}")
             return False
         objs.append(o)
-    lobjs = []
-    for f in sorted(os.listdir(LIBCC11)):
-        if f.endswith(".s"):
-            o, err = assemble(os.path.join(LIBCC11, f), d)
-            if not o:
-                print(f"FAIL  libcc11 {f}: {err}")
-                return False
-            lobjs.append(o)
-    libc, libcc11 = os.path.join(d, "libc.a"), os.path.join(d, "libcc11.a")
-    for lib, o in ((libc, objs), (libcc11, lobjs)):
-        ok, err = archive(lib, o)
-        if not ok:
-            print(f"FAIL  ar11 {os.path.basename(lib)}: {err}")
-            return False
+    libcc11 = build_libcc11(os.path.join(d, "libcc11"))
+    libc = os.path.join(d, "libc.a")
+    ok, err = archive(libc, objs)
+    if not ok:
+        print(f"FAIL  ar11 libc.a: {err}")
+        return False
     crt0 = os.path.join(d, "crt0.s")
     open(crt0, "w", newline="\n").write(SWC_CRT0)
     crt0, err = assemble(crt0, d)

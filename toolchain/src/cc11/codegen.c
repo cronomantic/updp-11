@@ -10,8 +10,10 @@
 // to the word); a long in R0:R1, a long long in R0-R3 (the highest word in
 // R0, as in memory); a structure or an array by its address in R0. On the
 // stack, a value has the order of memory (the highest word lowest).
-// float and double come with step 6c; alloca and variable-length arrays are
-// refused.
+// A float is in R0:R1 and a double in R0-R3, as their bits (IEEE 754, the
+// high word first); their arithmetic and conversions call libcc11's routines
+// (sw/cc11/libcc11/fp.s, libgcc's names, with this convention). alloca and
+// variable-length arrays are refused.
 //
 // The calling convention (docs/cc11.md section 3): arguments on the stack,
 // the last pushed first (each a word or more); the caller removes them. The
@@ -39,6 +41,20 @@ static bool wide;                   // the function needs R2-R4
 static void gen_expr(Node *node);
 static void gen_stmt(Node *node);
 static void set_bool(char *br);
+static void println(char *fmt, ...);
+
+// The routines of libcc11 this file calls: their .globl at its end
+static char *used_lib[128];
+static int nused_lib;
+
+static void call_lib(char *name) {
+  int i = 0;
+  while (i < nused_lib && strcmp(used_lib[i], name))
+    i++;
+  if (i == nused_lib && nused_lib < 128)
+    used_lib[nused_lib++] = name;
+  println("\tjsr\tpc,%s", name);
+}
 
 __attribute__((format(printf, 1, 2)))
 static void println(char *fmt, ...) {
@@ -66,8 +82,13 @@ static char *num(int64_t v) {
 }
 
 // The symbol of a global name: _x (a byte past ASCII, of a UTF-8 name, as
-// $ and two hexadecimal digits: as11's symbols are ASCII)
+// $ and two hexadecimal digits: as11's symbols are ASCII). The names of the
+// parser, L.N (string literals, labels), stay as they are.
 static char *sym(char *name) {
+  if (!strncmp(name, "L.", 2))
+    return name;
+  if (name[0] == '\1')                  // ([GNU] an assembler name)
+    return name + 1;
   char *buf = calloc(1, strlen(name) * 3 + 2), *p = buf;
   *p++ = '_';
   for (unsigned char *s = (unsigned char *)name; *s; s++)
@@ -83,11 +104,14 @@ static bool is_aggregate(Type *ty) {
 // integer by its size; a pointer, an array, a function or a structure: its
 // address, a word)
 static int words(Type *ty, Token *tok) {
-  if (is_flonum(ty))
-    error_tok(tok, "cc11: float and double come with step 6c");
-  if (!is_integer(ty))
+  if (!is_integer(ty) && !is_flonum(ty))
     return 1;
   return ty->size == 8 ? 4 : ty->size == 4 ? 2 : 1;
+}
+
+// "sf" for a float, "df" for a double (and a long double, the same)
+static char *fp_suffix(Type *ty) {
+  return ty->kind == TY_FLOAT ? "sf" : "df";
 }
 
 static void push_word(void) {
@@ -100,9 +124,8 @@ static void pop(char *reg) {
   depth--;
 }
 
-// The value of R0... on the stack, as in memory
-static void push(Type *ty, Token *tok) {
-  int n = words(ty, tok);
+// The value of R0... (n words) on the stack, as in memory
+static void push_words(int n) {
   if (n == 4) {
     wide = true;
     println("\tmov\tr3,-(sp)");
@@ -112,6 +135,21 @@ static void push(Type *ty, Token *tok) {
     println("\tmov\tr1,-(sp)");
   println("\tmov\tr0,-(sp)");
   depth += n;
+}
+
+static void push(Type *ty, Token *tok) {
+  push_words(words(ty, tok));
+}
+
+// Remove n words from the stack
+static void drop(int n) {
+  if (n == 1)
+    println("\ttst\t(sp)+");
+  else if (n == 2)
+    println("\tcmp\t(sp)+,(sp)+");
+  else if (n)
+    println("\tadd\t#%s,sp", num(2 * n));
+  depth -= n;
 }
 
 // R0 = R5 + offset
@@ -260,8 +298,11 @@ static void store(Type *ty, Token *tok) {
     println("\tmov\tr0,(r1)");
 }
 
-// The flags of the value against 0 (Z), for jeq/jne; R0 may change
+// The flags of the value against 0 (Z), for jeq/jne; R0 may change (-0.0 is
+// 0: the sign bit out)
 static void cmp_zero(Type *ty, Token *tok) {
+  if (is_flonum(ty))
+    println("\tbic\t#100000,r0");
   switch (words(ty, tok)) {
   case 4:
     println("\tbis\tr3,r0");
@@ -296,6 +337,47 @@ static void extend_long(bool is_unsigned) {
   println("\tmov\tr1,r0");
 }
 
+// A conversion to, from or between float and double: libcc11's routines,
+// the value as their argument on the stack
+static void cast_float(Type *from, Type *to, Token *tok) {
+  int fw = words(from, tok), tw = words(to, tok);
+  if (tw == 4)
+    wide = true;
+  if (is_flonum(from) && is_flonum(to)) {
+    if (fw != tw) {
+      push_words(fw);
+      call_lib(sym(fw == 2 ? "__extendsfdf2" : "__truncdfsf2"));
+      drop(fw);
+    }
+    return;
+  }
+  if (is_flonum(to)) {                      // from an integer: a word as a long
+    bool uns = from->is_unsigned;
+    if (fw == 1) {
+      extend_word(uns);
+      fw = 2;
+      uns = false;
+    }
+    push_words(fw);
+    call_lib(sym(format("__float%s%s%s", uns ? "un" : "", fw == 2 ? "si" : "di", fp_suffix(to))));
+    drop(fw);
+    return;
+  }
+  // to an integer: a word through a long (an unsigned int fits one)
+  bool uns = to->is_unsigned;
+  push_words(fw);
+  if (tw <= 2)
+    call_lib(sym(format("__fix%s%ssi", uns && tw == 2 ? "uns" : "", fp_suffix(from))));
+  else
+    call_lib(sym(format("__fix%s%sdi", uns ? "uns" : "", fp_suffix(from))));
+  drop(fw);
+  if (tw == 1) {
+    println("\tmov\tr1,r0");
+    if (to->size == 1)
+      println(uns ? "\tbic\t#177400,r0" : "\tmovb\tr0,r0");
+  }
+}
+
 // Convert the value in R0... from one type to another
 static void cast(Type *from, Type *to, Token *tok) {
   if (to->kind == TY_VOID)
@@ -304,6 +386,11 @@ static void cast(Type *from, Type *to, Token *tok) {
   if (to->kind == TY_BOOL) {
     cmp_zero(from, tok);
     set_bool("jne");
+    return;
+  }
+
+  if (is_flonum(from) || is_flonum(to)) {
+    cast_float(from, to, tok);
     return;
   }
 
@@ -400,7 +487,7 @@ static void gen_binary16(Node *node) {
   case ND_DIV:
   case ND_MOD:
     if (node->ty->is_unsigned) {
-      println("\tjsr\tpc,__udiv");          // R0 / R1: quotient R0, remainder R1
+      call_lib("__udiv");                   // R0 / R1: quotient R0, remainder R1
     } else {
       println("\tmov\tr1,-(sp)");           // the divisor
       println("\tmov\tr0,r1");              // R0:R1 = the dividend, its sign extended
@@ -465,13 +552,13 @@ static void gen_binary32(Node *node) {
     println("\tsub\tr2,r0");
     return;
   case ND_MUL:
-    println("\tjsr\tpc,__mul32");
+    call_lib("__mul32");
     return;
   case ND_DIV:
-    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__udiv32" : "__div32");
+    call_lib(node->ty->is_unsigned ? "__udiv32" : "__div32");
     return;
   case ND_MOD:
-    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__umod32" : "__mod32");
+    call_lib(node->ty->is_unsigned ? "__umod32" : "__mod32");
     return;
   case ND_BITAND:
     println("\tcom\tr2");
@@ -543,13 +630,13 @@ static void gen_binary64(Node *node) {
     return;
   }
   case ND_MUL:
-    println("\tjsr\tpc,__mul64");
+    call_lib("__mul64");
     return;
   case ND_DIV:
-    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__udiv64" : "__div64");
+    call_lib(node->ty->is_unsigned ? "__udiv64" : "__div64");
     return;
   case ND_MOD:
-    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__umod64" : "__mod64");
+    call_lib(node->ty->is_unsigned ? "__umod64" : "__mod64");
     return;
   case ND_BITAND:
   case ND_BITXOR:
@@ -602,6 +689,35 @@ static void gen_binary64(Node *node) {
   }
 
   error_tok(node->tok, "invalid expression");
+}
+
+// R0... = R0... (lhs) op the value on the stack (rhs), for float and double:
+// libcc11's routines (fp.s), both values as their arguments
+static void gen_binary_float(Node *node) {
+  Type *ty = node->lhs->ty;
+  int n = words(ty, node->tok);
+  char *op, *br = NULL;
+  switch (node->kind) {
+  case ND_ADD: op = "add"; break;
+  case ND_SUB: op = "sub"; break;
+  case ND_MUL: op = "mul"; break;
+  case ND_DIV: op = "div"; break;
+  case ND_EQ: op = "eq"; br = "jeq"; break;
+  case ND_NE: op = "ne"; br = "jne"; break;
+  case ND_LT: op = "lt"; br = "jlt"; break;
+  case ND_LE: op = "le"; br = "jle"; break;
+  default:
+    error_tok(node->tok, "invalid expression");
+  }
+  push(ty, node->tok);                      // (the lhs, the first argument)
+  call_lib(sym(format("__%s%s%s", op, fp_suffix(ty), br ? "2" : "3")));
+  drop(2 * n);
+  if (br) {
+    println("\ttst\tr0");
+    set_bool(br);
+  } else if (n == 4) {
+    wide = true;
+  }
 }
 
 // A shift of R0... (lhs) by the count on the stack (rhs), any widths
@@ -759,8 +875,18 @@ static void gen_expr(Node *node) {
     int n = words(node->ty, node->tok);
     if (n == 4)
       wide = true;
+    uint64_t v = node->val;
+    if (node->ty->kind == TY_FLOAT) {       // (the bits, IEEE 754)
+      float f = node->fval;
+      uint32_t u;
+      memcpy(&u, &f, 4);
+      v = u;
+    } else if (is_flonum(node->ty)) {
+      double d = node->fval;
+      memcpy(&v, &d, 8);
+    }
     for (int i = 0; i < n; i++) {
-      int64_t w = (int64_t)((uint64_t)node->val >> (16 * (n - 1 - i)));
+      int64_t w = (int64_t)(v >> (16 * (n - 1 - i)));
       if ((int16_t)w == 0)
         println("\tclr\tr%d", i);
       else
@@ -770,6 +896,10 @@ static void gen_expr(Node *node) {
   }
   case ND_NEG:
     gen_expr(node->lhs);
+    if (is_flonum(node->ty)) {              // the sign bit
+      println("\tadd\t#100000,r0");
+      return;
+    }
     switch (words(node->ty, node->tok)) {
     case 1:
       println("\tneg\tr0");
@@ -902,7 +1032,9 @@ static void gen_expr(Node *node) {
       error_tok(node->tok, "cc11: alloca is not supported yet");
 
     int bytes = push_args(node);
-    if (node->lhs->kind == ND_VAR && node->lhs->var->ty->kind == TY_FUNC) {
+    if (node->lhs->kind == ND_VAR && node->lhs->var->is_lib) {
+      call_lib(sym(node->lhs->var->name));  // ([GNU] a builtin: its .globl at the end)
+    } else if (node->lhs->kind == ND_VAR && node->lhs->var->ty->kind == TY_FUNC) {
       println("\tjsr\tpc,%s", sym(node->lhs->var->name));
     } else {
       gen_expr(node->lhs);
@@ -953,6 +1085,11 @@ static void gen_expr(Node *node) {
 
   if (node->kind == ND_SHL || node->kind == ND_SHR) {
     gen_shift(node);
+    return;
+  }
+
+  if (is_flonum(node->lhs->ty)) {
+    gen_binary_float(node);
     return;
   }
 
@@ -1129,7 +1266,7 @@ static void emit_data(Obj *prog) {
       continue;
 
     if (!var->is_static)
-      println("\t.globl\t%s", sym(var->name));
+      println("\t%s\t%s", var->is_weak ? ".weak" : ".globl", sym(var->name));
 
     // (no common symbols: a tentative definition is one in .bss)
     if (var->init_data) {
@@ -1222,7 +1359,7 @@ static void emit_text(Obj *prog) {
     // Prologue
     println("\t.text");
     if (!fn->is_static)
-      println("\t.globl\t%s", sym(fn->name));
+      println("\t%s\t%s", fn->is_weak ? ".weak" : ".globl", sym(fn->name));
     println("%s:", sym(fn->name));
     println("\tmov\tr5,-(sp)");
     println("\tmov\tsp,r5");
@@ -1253,16 +1390,33 @@ void codegen(Obj *prog, FILE *out) {
   // C names are case-sensitive: so are as11's symbols from here on
   println("\t.case");
 
-  // The externals: what is declared and not defined here, and libcc11's
-  // routines (as11 takes an undefined .globl as external; one that no
-  // instruction uses costs nothing)
-  println("\t.globl\t__udiv, __mul32, __udiv32, __umod32, __div32, __mod32");
-  println("\t.globl\t__mul64, __udiv64, __umod64, __div64, __mod64");
+  // The externals: what is declared and not defined here (as11 takes an
+  // undefined .globl as external; one that no instruction uses costs
+  // nothing; [GNU] a weak one may stay undefined)
   for (Obj *var = prog; var; var = var->next)
-    if (!var->is_definition && !var->is_static)
-      println("\t.globl\t%s", sym(var->name));
+    if (!var->is_definition && !var->is_static && !var->alias && !var->is_lib)
+      println("\t%s\t%s", var->is_weak ? ".weak" : ".globl", sym(var->name));
 
   assign_lvar_offsets(prog);
   emit_data(prog);
   emit_text(prog);
+
+  // [GNU] asm outside functions, as it is
+  if (toplevel_asm.len)
+    println("\t.text");
+  for (int i = 0; i < toplevel_asm.len; i++)
+    println("%s", toplevel_asm.data[i]);
+
+  // [GNU] aliases: another name of a symbol of this file
+  for (Obj *var = prog; var; var = var->next) {
+    if (!var->alias)
+      continue;
+    if (!var->is_static)
+      println("\t%s\t%s", var->is_weak ? ".weak" : ".globl", sym(var->name));
+    println("%s = %s", sym(var->name), sym(var->alias));
+  }
+
+  // and libcc11's routines called
+  for (int i = 0; i < nused_lib; i++)
+    println("\t.globl\t%s", used_lib[i]);
 }

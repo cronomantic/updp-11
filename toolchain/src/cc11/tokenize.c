@@ -402,10 +402,11 @@ static bool convert_pp_int(Token *tok) {
 
   // Infer a type: the first of C11's list (6.4.4.1) that holds the value,
   // with int 16 bits, long 32 and long long 64. A decimal constant without u
-  // only takes the signed types.
+  // only takes the signed types (and one too large for them is a long long
+  // that wraps, as in GCC and chibicc).
   Type *list[] = {ty_int, ty_uint, ty_long, ty_ulong, ty_llong, ty_ullong};
   uint64_t max[] = {0x7FFF, 0xFFFF, 0x7FFFFFFF, 0xFFFFFFFF, INT64_MAX, UINT64_MAX};
-  Type *ty = ty_ullong;
+  Type *ty = base == 10 && !u ? ty_llong : ty_ullong;
   for (int i = nl * 2; i < 6; i++) {
     if (u && !list[i]->is_unsigned)
       continue;
@@ -436,12 +437,14 @@ static void convert_pp_number(Token *tok) {
     return;
 
   // If it's not an integer, it must be a floating point constant.
+  // (cc11: rounded once to its type, float or double; long double is double)
   char *end;
-  long double val = strtold(tok->loc, &end);
+  long double val = strtod(tok->loc, &end);
 
   Type *ty;
   if (*end == 'f' || *end == 'F') {
     ty = ty_float;
+    val = strtof(tok->loc, &end);
     end++;
   } else if (*end == 'l' || *end == 'L') {
     ty = ty_ldouble;

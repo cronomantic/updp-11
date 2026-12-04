@@ -17,6 +17,7 @@
 // parser.
 
 #include "chibicc.h"
+#include <math.h>
 
 // Scope for local variables, global variables, typedefs
 // or enum constants
@@ -87,6 +88,9 @@ static Obj *locals;
 // Likewise, global variables are accumulated to this list.
 static Obj *globals;
 
+// (cc11) [GNU] the asm statements outside functions
+StringArray toplevel_asm;
+
 static Scope *scope = &(Scope){};
 
 // Points to the function object the parser is currently parsing.
@@ -155,6 +159,7 @@ static Token *parse_typedef(Token *tok, Type *basety);
 static bool is_function(Token *tok);
 static Token *function(Token *tok, Type *basety, VarAttr *attr);
 static Token *global_variable(Token *tok, Type *basety, VarAttr *attr);
+static void take_gnu_attributes(Obj *var);
 
 static int align_down(int n, int align) {
   return align_to(n - align + 1, align);
@@ -372,27 +377,65 @@ static void push_tag_scope(Token *tok, Type *ty) {
 // while keeping the "current" type object that the typenames up
 // until that point represent. When we reach a non-typename token,
 // we returns the current type object.
-// (cc11: the GNU attributes of a declaration that change nothing in cc11's
-// code, skipped; any other is an error, for now)
+// (cc11) The GNU attributes of a declaration: those that change nothing in
+// cc11's code are skipped; weak and alias are kept for the declaration
+// (gnu_weak, gnu_alias: function and global_variable take them); packed and
+// aligned are the struct's (attribute_list); any other is an error, for now
+static char *gnu_ignored[] = {
+  "noreturn", "unused", "used", "const", "pure", "nothrow", "leaf", "cold", "hot",
+  "noinline", "always_inline", "gnu_inline", "artificial", "format", "format_arg",
+  "nonnull", "returns_nonnull", "warn_unused_result", "malloc", "deprecated",
+  "may_alias", "visibility", "sentinel", "noclone", "no_instrument_function", "optimize",
+};
+static bool gnu_weak;
+static char *gnu_alias;
+static bool gnu_inline;                 // (extern inline: only for inlining)
+
+// name, or __name__, as the attribute's name
+static char *attribute_name(char *loc, int len) {
+  int skip2 = len > 4 && !strncmp(loc, "__", 2) && !strncmp(loc + len - 2, "__", 2);
+  return format("%.*s", len - 4 * skip2, loc + 2 * skip2);
+}
+
+bool cc11_has_attribute(char *loc, int len) {
+  char *name = attribute_name(loc, len);
+  for (int i = 0; i < sizeof(gnu_ignored) / sizeof(*gnu_ignored); i++)
+    if (!strcmp(name, gnu_ignored[i]))
+      return true;
+  return !strcmp(name, "weak") || !strcmp(name, "alias") || !strcmp(name, "packed") ||
+         !strcmp(name, "aligned");
+}
+
 static Token *gnu_attributes(Token *tok) {
-  static char *ignored[] = {
-    "noreturn", "unused", "used", "const", "pure", "nothrow", "leaf", "cold", "hot",
-    "noinline", "always_inline", "gnu_inline", "artificial", "format", "format_arg",
-    "nonnull", "returns_nonnull", "warn_unused_result", "malloc", "deprecated",
-    "may_alias", "visibility", "sentinel", "noclone", "no_instrument_function",
-  };
   while (equal(tok, "__attribute__")) {
     tok = skip(tok->next, "(");
     tok = skip(tok, "(");
     while (!equal(tok, ")")) {
       if (tok->kind != TK_IDENT && tok->kind != TK_KEYWORD)
         error_tok(tok, "expected an attribute");
-      // (__name__ is name)
-      int skip2 = tok->len > 4 && !strncmp(tok->loc, "__", 2) && !strncmp(tok->loc + tok->len - 2, "__", 2);
-      char *name = format("%.*s", tok->len - 4 * skip2, tok->loc + 2 * skip2);
+      char *name = attribute_name(tok->loc, tok->len);
+      if (!strcmp(name, "gnu_inline"))
+        gnu_inline = true;
+      if (!strcmp(name, "weak")) {
+        gnu_weak = true;
+        tok = tok->next;
+        if (!equal(tok, ")"))
+          tok = skip(tok, ",");
+        continue;
+      }
+      if (!strcmp(name, "alias")) {
+        tok = skip(tok->next, "(");
+        if (tok->kind != TK_STR)
+          error_tok(tok, "expected string literal");
+        gnu_alias = tok->str;
+        tok = skip(tok->next, ")");
+        if (!equal(tok, ")"))
+          tok = skip(tok, ",");
+        continue;
+      }
       bool known = false;
-      for (int i = 0; i < sizeof(ignored) / sizeof(*ignored); i++)
-        known |= !strcmp(name, ignored[i]);
+      for (int i = 0; i < sizeof(gnu_ignored) / sizeof(*gnu_ignored); i++)
+        known |= !strcmp(name, gnu_ignored[i]);
       if (!known)
         error_tok(tok, "cc11: the attribute %s is not supported yet", name);
       tok = tok->next;
@@ -729,6 +772,7 @@ static Type *pointers(Token **rest, Token *tok, Type *ty) {
 // declarator = pointers ("(" ident ")" | "(" declarator ")" | ident) type-suffix
 static Type *declarator(Token **rest, Token *tok, Type *ty) {
   ty = pointers(&tok, tok, ty);
+  tok = gnu_attributes(tok);              // (cc11: [GNU] "void *__attribute__((x)) f")
 
   if (equal(tok, "(")) {
     Token *start = tok;
@@ -750,6 +794,16 @@ static Type *declarator(Token **rest, Token *tok, Type *ty) {
 
   ty = type_suffix(rest, tok, ty);
   *rest = gnu_attributes(*rest);
+
+  // (cc11) [GNU] an assembler name: the symbol, as it is
+  if (equal(*rest, "asm")) {
+    Token *t = skip((*rest)->next, "(");
+    if (t->kind != TK_STR)
+      error_tok(t, "expected string literal");
+    if (name)
+      name->asm_label = t->str;
+    *rest = gnu_attributes(skip(t->next, ")"));
+  }
   ty->name = name;
   ty->name_pos = name_pos;
   return ty;
@@ -1495,13 +1549,20 @@ write_gvar_data(Relocation *cur, Initializer *init, Type *ty, char *buf, int off
   if (!init->expr)
     return cur;
 
+  // (cc11: the bits of IEEE 754 in the PDP-11's order; long double is double)
   if (ty->kind == TY_FLOAT) {
-    *(float *)(buf + offset) = eval_double(init->expr);
+    float f = eval_double(init->expr);
+    uint32_t u;
+    memcpy(&u, &f, 4);
+    write_buf(buf + offset, u, 4);
     return cur;
   }
 
-  if (ty->kind == TY_DOUBLE) {
-    *(double *)(buf + offset) = eval_double(init->expr);
+  if (ty->kind == TY_DOUBLE || ty->kind == TY_LDOUBLE) {
+    double d = eval_double(init->expr);
+    uint64_t u;
+    memcpy(&u, &d, 8);
+    write_buf(buf + offset, u, 8);
     return cur;
   }
 
@@ -1571,8 +1632,41 @@ static Node *asm_stmt(Token **rest, Token *tok) {
   if (tok->kind != TK_STR || tok->ty->base->kind != TY_CHAR)
     error_tok(tok, "expected string literal");
   node->asm_str = tok->str;
-  *rest = skip(tok->next, ")");
+  tok = tok->next;
+
+  // (cc11) [GNU] operands and clobbers, only with an empty template: a
+  // barrier for an optimizer, nothing to do here
+  if (equal(tok, ":")) {
+    if (*node->asm_str)
+      error_tok(tok, "cc11: asm with operands is not supported yet");
+    int depth = 0;
+    while (depth || !equal(tok, ")")) {
+      if (tok->kind == TK_EOF)
+        error_tok(tok, "unclosed asm");
+      depth += equal(tok, "(") - equal(tok, ")");
+      tok = tok->next;
+    }
+  }
+  *rest = skip(tok, ")");
   return node;
+}
+
+// (cc11) static-assert = "_Static_assert" "(" const-expr ("," string)? ")" ";"
+static Token *static_assertion(Token *tok) {
+  Token *start = tok;
+  char *msg = NULL;
+  tok = skip(tok->next, "(");
+  int64_t v = const_expr(&tok, tok);
+  if (consume(&tok, tok, ",")) {
+    if (tok->kind != TK_STR)
+      error_tok(tok, "expected string literal");
+    msg = tok->str;
+    tok = tok->next;
+  }
+  tok = skip(skip(tok, ")"), ";");
+  if (!v)
+    error_tok(start, "static assertion failed%s%s", msg ? ": " : "", msg ? msg : "");
+  return tok;
 }
 
 // stmt = "return" expr? ";"
@@ -1814,6 +1908,11 @@ static Node *compound_stmt(Token **rest, Token *tok) {
   enter_scope();
 
   while (!equal(tok, "}")) {
+    if (equal(tok, "_Static_assert")) {
+      tok = static_assertion(tok);
+      continue;
+    }
+
     if (is_typename(tok) && !equal(tok->next, ":")) {
       VarAttr attr = {};
       Type *basety = declspec(&tok, tok, &attr);
@@ -2059,9 +2158,24 @@ int64_t const_expr(Token **rest, Token *tok) {
   return eval(node);
 }
 
+// (cc11: each value rounded to its type, as at run time: a float operation
+// in double and then to float is exact for + - * /)
+static double eval_double2(Node *node);
+
 static double eval_double(Node *node) {
   add_type(node);
+  if (node->ty->kind == TY_FLOAT) {
+    if (node->kind == ND_CAST && is_integer(node->lhs->ty)) {   // (rounded once)
+      if (node->lhs->ty->is_unsigned)
+        return (float)(uint64_t)eval(node->lhs);
+      return (float)eval(node->lhs);
+    }
+    return (float)eval_double2(node);
+  }
+  return eval_double2(node);
+}
 
+static double eval_double2(Node *node) {
   if (is_integer(node->ty)) {
     if (node->ty->is_unsigned)
       return (uint64_t)eval(node);
@@ -3118,6 +3232,45 @@ static Node *primary(Token **rest, Token *tok) {
     return new_num(is_compatible(t1, t2), start);
   }
 
+  // (cc11) [GNU] __builtin_expect(x, c): x; __builtin_unreachable(): nothing
+  if (equal(tok, "__builtin_expect")) {
+    tok = skip(tok->next, "(");
+    Node *node = assign(&tok, tok);
+    tok = skip(tok, ",");
+    assign(&tok, tok);
+    *rest = skip(tok, ")");
+    return node;
+  }
+
+  if (equal(tok, "__builtin_unreachable")) {
+    *rest = skip(skip(tok->next, "("), ")");
+    return new_cast(new_num(0, tok), ty_void);
+  }
+
+  // (cc11) [GNU] the constants: __builtin_nan("") (a quiet NaN; nans too:
+  // no signaling here), __builtin_inf(), __builtin_huge_val(); f a float,
+  // l a long double
+  {
+    static char *names[] = {"__builtin_nan", "__builtin_nans", "__builtin_inf", "__builtin_huge_val"};
+    for (int i = 0; i < 4; i++) {
+      int n = strlen(names[i]);
+      if (tok->kind != TK_IDENT || strncmp(tok->loc, names[i], n) ||
+          (tok->len != n && !(tok->len == n + 1 && (tok->loc[n] == 'f' || tok->loc[n] == 'l'))))
+        continue;
+      Node *node = new_node(ND_NUM, tok);
+      node->ty = tok->len == n ? ty_double : tok->loc[n] == 'f' ? ty_float : ty_ldouble;
+      node->fval = i < 2 ? NAN : INFINITY;
+      tok = skip(tok->next, "(");
+      if (i < 2) {
+        if (tok->kind != TK_STR)
+          error_tok(tok, "expected string literal");
+        tok = tok->next;
+      }
+      *rest = skip(tok, ")");
+      return node;
+    }
+  }
+
   if (equal(tok, "__builtin_reg_class")) {
     tok = skip(tok->next, "(");
     Type *ty = typename(&tok, tok);
@@ -3292,11 +3445,24 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
     fn->is_static = attr->is_static || (attr->is_inline && !attr->is_extern);
     fn->is_inline = attr->is_inline;
   }
+  if (ty->name->asm_label)                // (cc11: \1, the symbol as it is)
+    fn->name = format("\1%s", ty->name->asm_label);
+  // ([GNU] extern inline with gnu_inline: a body only to inline, and cc11
+  // does not inline: a declaration)
+  bool only_inline = attr->is_extern && attr->is_inline && gnu_inline;
+  take_gnu_attributes(fn);
 
   fn->is_root = !(fn->is_static && fn->is_inline);
 
   if (consume(&tok, tok, ";"))
     return tok;
+
+  // (cc11: more declarators after a function's, "f(void), g(int);")
+  if (consume(&tok, tok, ",")) {
+    if (is_function(tok))
+      return function(tok, basety, attr);
+    return global_variable(tok, basety, attr);
+  }
 
   current_fn = fn;
   locals = NULL;
@@ -3331,7 +3497,22 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
   fn->locals = locals;
   leave_scope();
   resolve_goto_labels();
+  if (only_inline)
+    fn->is_definition = false;
   return tok;
+}
+
+// (cc11) [GNU] weak and alias, for the declaration just read
+static void take_gnu_attributes(Obj *var) {
+  if (gnu_weak)
+    var->is_weak = true;
+  if (gnu_alias) {
+    var->alias = gnu_alias;
+    var->is_definition = false;
+  }
+  gnu_weak = false;
+  gnu_alias = NULL;
+  gnu_inline = false;
 }
 
 static Token *global_variable(Token *tok, Type *basety, VarAttr *attr) {
@@ -3342,12 +3523,18 @@ static Token *global_variable(Token *tok, Type *basety, VarAttr *attr) {
       tok = skip(tok, ",");
     first = false;
 
+    if (is_function(tok))                 // (cc11: "int a, f(void);")
+      return function(tok, basety, attr);
+
     Type *ty = declarator(&tok, tok, basety);
     if (!ty->name)
       error_tok(ty->name_pos, "variable name omitted");
 
     Obj *var = new_gvar(get_ident(ty->name), ty);
-    var->is_definition = !attr->is_extern;
+    if (ty->name->asm_label)
+      var->name = format("\1%s", ty->name->asm_label);
+    take_gnu_attributes(var);
+    var->is_definition = !attr->is_extern && !var->alias;
     var->is_static = attr->is_static;
     var->is_tls = attr->is_tls;
     if (attr->align)
@@ -3399,11 +3586,53 @@ static void scan_globals(void) {
   globals = head.next;
 }
 
+// (cc11) [GNU] a builtin that is a call of a library routine: its C name,
+// the routine's symbol, its type
+static void declare_lib_builtin(char *name, char *symbol, Type *ret, Type *param) {
+  Type *ty = func_type(ret);
+  if (param)
+    ty->params = copy_type(param);
+  Obj *fn = new_gvar(name, ty);
+  fn->name = format("\1%s", symbol);
+  fn->is_function = true;
+  fn->is_definition = false;
+  fn->is_lib = true;
+}
+
+// (cc11) [GNU] the builtins that cc11 takes (__has_builtin)
+static char *builtins[] = {
+  "__builtin_expect", "__builtin_unreachable", "__builtin_trap", "__builtin_clz",
+  "__builtin_clzl", "__builtin_clzll", "__builtin_ctz", "__builtin_ctzl", "__builtin_ctzll",
+  "__builtin_ffs", "__builtin_ffsl", "__builtin_ffsll", "__builtin_nan", "__builtin_nanf",
+  "__builtin_nanl", "__builtin_nans", "__builtin_nansf", "__builtin_nansl", "__builtin_inf",
+  "__builtin_inff", "__builtin_infl", "__builtin_huge_val", "__builtin_huge_valf",
+  "__builtin_huge_vall", "__builtin_types_compatible_p", "__builtin_reg_class",
+};
+
+bool cc11_has_builtin(char *loc, int len) {
+  for (int i = 0; i < sizeof(builtins) / sizeof(*builtins); i++)
+    if (strlen(builtins[i]) == len && !strncmp(builtins[i], loc, len))
+      return true;
+  return false;
+}
+
 static void declare_builtin_functions(void) {
   Type *ty = func_type(pointer_to(ty_void));
   ty->params = copy_type(ty_int);
   builtin_alloca = new_gvar("alloca", ty);
   builtin_alloca->is_definition = false;
+
+  // (cc11) libcc11's (bits.s), and abort for __builtin_trap
+  declare_lib_builtin("__builtin_clz", "___clzhi2", ty_int, ty_uint);
+  declare_lib_builtin("__builtin_clzl", "___clzsi2", ty_int, ty_ulong);
+  declare_lib_builtin("__builtin_clzll", "___clzdi2", ty_int, ty_ullong);
+  declare_lib_builtin("__builtin_ctz", "___ctzhi2", ty_int, ty_uint);
+  declare_lib_builtin("__builtin_ctzl", "___ctzsi2", ty_int, ty_ulong);
+  declare_lib_builtin("__builtin_ctzll", "___ctzdi2", ty_int, ty_ullong);
+  declare_lib_builtin("__builtin_ffs", "___ffshi2", ty_int, ty_int);
+  declare_lib_builtin("__builtin_ffsl", "___ffssi2", ty_int, ty_long);
+  declare_lib_builtin("__builtin_ffsll", "___ffsdi2", ty_int, ty_llong);
+  declare_lib_builtin("__builtin_trap", "_abort", ty_void, NULL);
 }
 
 // program = (typedef | function-definition | global-variable)*
@@ -3412,7 +3641,22 @@ Obj *parse(Token *tok) {
   globals = NULL;
 
   while (tok->kind != TK_EOF) {
+    // (cc11) _Static_assert; [GNU] asm outside functions, kept as it is
+    if (equal(tok, "_Static_assert")) {
+      tok = static_assertion(tok);
+      continue;
+    }
+    if (equal(tok, "asm")) {
+      Node *node = asm_stmt(&tok, tok);
+      strarray_push(&toplevel_asm, node->asm_str);
+      tok = skip(tok, ";");
+      continue;
+    }
+
     VarAttr attr = {};
+    gnu_weak = false;
+    gnu_alias = NULL;
+    gnu_inline = false;
     Type *basety = declspec(&tok, tok, &attr);
 
     // Typedef

@@ -68,8 +68,8 @@ int main() {
   ASSERT(1, !0);
   ASSERT(1, !(char)0);
   ASSERT(0, !(long)3);
-  ASSERT(4, sizeof(!(char)0));
-  ASSERT(4, sizeof(!(long)0));
+  ASSERT(2, sizeof(!(char)0));
+  ASSERT(2, sizeof(!(long)0));
 
   ASSERT(-1, ~0);
   ASSERT(0, ~-1);
@@ -112,8 +112,8 @@ int main() {
   ASSERT(1, 1?1:2);
   ASSERT(-1, 0?-2:-1);
   ASSERT(-2, 1?-2:-1);
-  ASSERT(4, sizeof(0?1:2));
-  ASSERT(8, sizeof(0?(long)1:(long)2));
+  ASSERT(2, sizeof(0?1:2));
+  ASSERT(4, sizeof(0?(long)1:(long)2));
   ASSERT(-1, 0?(long)-2:-1);
   ASSERT(-1, 0?-2:(long)-1);
   ASSERT(-2, 1?(long)-2:-1);

@@ -310,6 +310,11 @@ def post_cc11():
     return cc11_check.check(os.path.join(BUILD, "cc11"))
 
 
+def post_softfp():
+    import softfp_check
+    return softfp_check.check()
+
+
 def post_assets():
     import assets_check
     return assets_check.check(os.path.join(BUILD, "assets"))
@@ -513,6 +518,8 @@ TESTS = {
     "emu_sample": (None, [], None, [], post_emu_sample),
     "exec": (None, [], None, [], post_exec),
     "cc11": (None, [], None, [], post_cc11),
+    # libcc11's float and double: its C model against the PC's FPU, fp.s against the PC on the model
+    "softfp": (None, [], None, [], post_softfp),
     "assets": (None, [], None, [], post_assets),
     "emu_gfx": (None, [], None, [], post_emu_gfx),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4

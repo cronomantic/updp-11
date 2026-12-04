@@ -90,7 +90,15 @@ struct Token {
   bool has_space;   // True if this token follows a space character
   Hideset *hideset; // For macro expansion
   Token *origin;    // If this is expanded from a macro, the original token
+  char *asm_label;  // (cc11) [GNU] __asm__("name") after this name's declarator
 };
+
+// (cc11) [GNU] the asm statements outside functions, in order
+extern StringArray toplevel_asm;
+
+// (cc11) [GNU] __has_attribute and __has_builtin: what cc11 takes
+bool cc11_has_attribute(char *name, int len);
+bool cc11_has_builtin(char *name, int len);
 
 noreturn void error(char *fmt, ...) __attribute__((format(printf, 1, 2)));
 noreturn void error_at(char *loc, char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -128,6 +136,9 @@ typedef struct Obj Obj;
 struct Obj {
   Obj *next;
   char *name;    // Variable name
+  bool is_weak;  // (cc11) [GNU] __attribute__((weak))
+  bool is_lib;   // (cc11) a builtin that calls a library routine: its .globl only if called
+  char *alias;   // (cc11) [GNU] __attribute__((alias("x"))): x
   Type *ty;      // Type
   Token *tok;    // representative token
   bool is_local; // local or global/function

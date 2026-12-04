@@ -277,12 +277,26 @@ static Token *read_const_expr(Token **rest, Token *tok) {
       if (tok->kind != TK_IDENT)
         error_tok(start, "macro name must be an identifier");
       Macro *m = find_macro(tok);
+      bool special = equal(tok, "__has_attribute") || equal(tok, "__has_builtin");
       tok = tok->next;
 
       if (has_paren)
         tok = skip(tok, ")");
 
-      cur = cur->next = new_num_token(m ? 1 : 0, start);
+      cur = cur->next = new_num_token(m || special ? 1 : 0, start);
+      continue;
+    }
+
+    // (cc11) [GNU] __has_attribute(x), __has_builtin(x): 1 for what cc11 takes
+    if (equal(tok, "__has_attribute") || equal(tok, "__has_builtin")) {
+      Token *start = tok;
+      bool attr = equal(tok, "__has_attribute");
+      tok = skip(tok->next, "(");
+      if (tok->kind != TK_IDENT && tok->kind != TK_KEYWORD)
+        error_tok(tok, "expected a name");
+      bool has = attr ? cc11_has_attribute(tok->loc, tok->len) : cc11_has_builtin(tok->loc, tok->len);
+      tok = skip(tok->next, ")");
+      cur = cur->next = new_num_token(has, start);
       continue;
     }
 
@@ -1091,15 +1105,95 @@ void init_macros(void) {
     {"__SIZE_TYPE__", "unsigned int"}, {"__PTRDIFF_TYPE__", "int"}, {"__WCHAR_TYPE__", "int"},
     {"__SCHAR_MAX__", "127"}, {"__SHRT_MAX__", "32767"}, {"__INT_MAX__", "32767"},
     {"__LONG_MAX__", "2147483647L"}, {"__LONG_LONG_MAX__", "9223372036854775807LL"},
+    // (GCC's, which the libraries' headers use: the integer types, as GCC pdp11's)
+    {"__SIZEOF_WINT_T__", "2"}, {"__BIGGEST_ALIGNMENT__", "2"},
+    {"__CHAR16_TYPE__", "unsigned short"}, {"__CHAR32_TYPE__", "unsigned long"},
+    {"__WINT_TYPE__", "unsigned int"}, {"__INTPTR_TYPE__", "int"},
+    {"__UINTPTR_TYPE__", "unsigned int"}, {"__INTMAX_TYPE__", "long long"},
+    {"__UINTMAX_TYPE__", "unsigned long long"},
+    {"__INT8_TYPE__", "signed char"}, {"__INT16_TYPE__", "short"}, {"__INT32_TYPE__", "long"},
+    {"__INT64_TYPE__", "long long"}, {"__UINT8_TYPE__", "unsigned char"},
+    {"__UINT16_TYPE__", "unsigned short"}, {"__UINT32_TYPE__", "unsigned long"},
+    {"__UINT64_TYPE__", "unsigned long long"},
+    {"__INT_LEAST8_TYPE__", "signed char"}, {"__INT_LEAST16_TYPE__", "short"},
+    {"__INT_LEAST32_TYPE__", "long"}, {"__INT_LEAST64_TYPE__", "long long"},
+    {"__UINT_LEAST8_TYPE__", "unsigned char"}, {"__UINT_LEAST16_TYPE__", "unsigned short"},
+    {"__UINT_LEAST32_TYPE__", "unsigned long"}, {"__UINT_LEAST64_TYPE__", "unsigned long long"},
+    {"__INT_FAST8_TYPE__", "int"}, {"__INT_FAST16_TYPE__", "int"},
+    {"__INT_FAST32_TYPE__", "long"}, {"__INT_FAST64_TYPE__", "long long"},
+    {"__UINT_FAST8_TYPE__", "unsigned int"}, {"__UINT_FAST16_TYPE__", "unsigned int"},
+    {"__UINT_FAST32_TYPE__", "unsigned long"}, {"__UINT_FAST64_TYPE__", "unsigned long long"},
+    {"__INT8_MAX__", "0x7f"}, {"__INT16_MAX__", "0x7fff"}, {"__INT32_MAX__", "0x7fffffffL"},
+    {"__INT64_MAX__", "0x7fffffffffffffffLL"}, {"__UINT8_MAX__", "0xff"},
+    {"__UINT16_MAX__", "0xffffU"}, {"__UINT32_MAX__", "0xffffffffUL"},
+    {"__UINT64_MAX__", "0xffffffffffffffffULL"},
+    {"__INT_LEAST8_MAX__", "0x7f"}, {"__INT_LEAST16_MAX__", "0x7fff"},
+    {"__INT_LEAST32_MAX__", "0x7fffffffL"}, {"__INT_LEAST64_MAX__", "0x7fffffffffffffffLL"},
+    {"__UINT_LEAST8_MAX__", "0xff"}, {"__UINT_LEAST16_MAX__", "0xffffU"},
+    {"__UINT_LEAST32_MAX__", "0xffffffffUL"}, {"__UINT_LEAST64_MAX__", "0xffffffffffffffffULL"},
+    {"__INT_FAST8_MAX__", "0x7fff"}, {"__INT_FAST16_MAX__", "0x7fff"},
+    {"__INT_FAST32_MAX__", "0x7fffffffL"}, {"__INT_FAST64_MAX__", "0x7fffffffffffffffLL"},
+    {"__UINT_FAST8_MAX__", "0xffffU"}, {"__UINT_FAST16_MAX__", "0xffffU"},
+    {"__UINT_FAST32_MAX__", "0xffffffffUL"}, {"__UINT_FAST64_MAX__", "0xffffffffffffffffULL"},
+    {"__INTPTR_MAX__", "0x7fff"}, {"__UINTPTR_MAX__", "0xffffU"},
+    {"__INTMAX_MAX__", "0x7fffffffffffffffLL"}, {"__UINTMAX_MAX__", "0xffffffffffffffffULL"},
+    {"__SIZE_MAX__", "0xffffU"}, {"__PTRDIFF_MAX__", "0x7fff"},
+    {"__WCHAR_MAX__", "0x7fff"}, {"__WCHAR_MIN__", "(-__WCHAR_MAX__ - 1)"},
+    {"__WINT_MAX__", "0xffffU"}, {"__WINT_MIN__", "0U"},
+    {"__INT8_C(c)", "c"}, {"__INT16_C(c)", "c"}, {"__INT32_C(c)", "c ## L"},
+    {"__INT64_C(c)", "c ## LL"}, {"__UINT8_C(c)", "c"}, {"__UINT16_C(c)", "c ## U"},
+    {"__UINT32_C(c)", "c ## UL"}, {"__UINT64_C(c)", "c ## ULL"},
+    {"__INTMAX_C(c)", "c ## LL"}, {"__UINTMAX_C(c)", "c ## ULL"},
+    {"__SCHAR_WIDTH__", "8"}, {"__SHRT_WIDTH__", "16"}, {"__INT_WIDTH__", "16"},
+    {"__LONG_WIDTH__", "32"}, {"__LONG_LONG_WIDTH__", "64"}, {"__PTRDIFF_WIDTH__", "16"},
+    {"__SIZE_WIDTH__", "16"}, {"__WCHAR_WIDTH__", "16"}, {"__WINT_WIDTH__", "16"},
+    {"__INTPTR_WIDTH__", "16"}, {"__INTMAX_WIDTH__", "64"},
+    // (IEEE 754 binary32 and binary64; long double is double)
+    {"__FLT_RADIX__", "2"}, {"__FLT_EVAL_METHOD__", "0"}, {"__DECIMAL_DIG__", "17"},
+    {"__FLOAT_WORD_ORDER__", "__ORDER_BIG_ENDIAN__"},
+    {"__FLT_MANT_DIG__", "24"}, {"__FLT_DIG__", "6"}, {"__FLT_DECIMAL_DIG__", "9"},
+    {"__FLT_MIN_EXP__", "(-125)"}, {"__FLT_MIN_10_EXP__", "(-37)"},
+    {"__FLT_MAX_EXP__", "128"}, {"__FLT_MAX_10_EXP__", "38"},
+    {"__FLT_MAX__", "3.40282346638528859811704183484516925e+38F"},
+    {"__FLT_NORM_MAX__", "3.40282346638528859811704183484516925e+38F"},
+    {"__FLT_MIN__", "1.17549435082228750796873653722224568e-38F"},
+    {"__FLT_EPSILON__", "1.19209289550781250000000000000000000e-7F"},
+    {"__FLT_DENORM_MIN__", "1.40129846432481707092372958328991613e-45F"},
+    {"__FLT_HAS_DENORM__", "1"}, {"__FLT_HAS_INFINITY__", "1"}, {"__FLT_HAS_QUIET_NAN__", "1"},
+    {"__FLT_IS_IEC_60559__", "1"},
+    {"__DBL_MANT_DIG__", "53"}, {"__DBL_DIG__", "15"}, {"__DBL_DECIMAL_DIG__", "17"},
+    {"__DBL_MIN_EXP__", "(-1021)"}, {"__DBL_MIN_10_EXP__", "(-307)"},
+    {"__DBL_MAX_EXP__", "1024"}, {"__DBL_MAX_10_EXP__", "308"},
+    {"__DBL_MAX__", "((double)1.79769313486231570814527423731704357e+308L)"},
+    {"__DBL_NORM_MAX__", "((double)1.79769313486231570814527423731704357e+308L)"},
+    {"__DBL_MIN__", "((double)2.22507385850720138309023271733240406e-308L)"},
+    {"__DBL_EPSILON__", "((double)2.22044604925031308084726333618164062e-16L)"},
+    {"__DBL_DENORM_MIN__", "((double)4.94065645841246544176568792868221372e-324L)"},
+    {"__DBL_HAS_DENORM__", "1"}, {"__DBL_HAS_INFINITY__", "1"}, {"__DBL_HAS_QUIET_NAN__", "1"},
+    {"__DBL_IS_IEC_60559__", "1"},
+    {"__LDBL_MANT_DIG__", "53"}, {"__LDBL_DIG__", "15"}, {"__LDBL_DECIMAL_DIG__", "17"},
+    {"__LDBL_MIN_EXP__", "(-1021)"}, {"__LDBL_MIN_10_EXP__", "(-307)"},
+    {"__LDBL_MAX_EXP__", "1024"}, {"__LDBL_MAX_10_EXP__", "308"},
+    {"__LDBL_MAX__", "1.79769313486231570814527423731704357e+308L"},
+    {"__LDBL_NORM_MAX__", "1.79769313486231570814527423731704357e+308L"},
+    {"__LDBL_MIN__", "2.22507385850720138309023271733240406e-308L"},
+    {"__LDBL_EPSILON__", "2.22044604925031308084726333618164062e-16L"},
+    {"__LDBL_DENORM_MIN__", "4.94065645841246544176568792868221372e-324L"},
+    {"__LDBL_HAS_DENORM__", "1"}, {"__LDBL_HAS_INFINITY__", "1"},
+    {"__LDBL_HAS_QUIET_NAN__", "1"}, {"__LDBL_IS_IEC_60559__", "1"},
     {"__ORDER_LITTLE_ENDIAN__", "1234"}, {"__ORDER_BIG_ENDIAN__", "4321"},
     {"__ORDER_PDP_ENDIAN__", "3412"}, {"__BYTE_ORDER__", "__ORDER_PDP_ENDIAN__"},
     {"__USER_LABEL_PREFIX__", "_"},
     {"__alignof__", "_Alignof"}, {"__const__", "const"}, {"__inline__", "inline"},
     {"__signed__", "signed"}, {"__typeof__", "typeof"}, {"__volatile__", "volatile"},
     {"__asm__", "asm"}, {"__asm", "asm"}, {"__inline", "inline"}, {"__volatile", "volatile"},
+    {"__typeof", "typeof"}, {"__extension__", ""}, {"__attribute", "__attribute__"},
   };
   for (int i = 0; i < sizeof(defs) / sizeof(*defs); i++)
-    define_macro(defs[i][0], defs[i][1]);
+    if (strchr(defs[i][0], '('))      // (a function-like one: through #define)
+      preprocess(tokenize(new_file("<built-in>", 1, format("#define %s %s\n", defs[i][0], defs[i][1]))));
+    else
+      define_macro(defs[i][0], defs[i][1]);
 
   add_builtin("__FILE__", file_macro);
   add_builtin("__LINE__", line_macro);

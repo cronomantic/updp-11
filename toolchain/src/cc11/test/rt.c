@@ -114,7 +114,43 @@ int vsprintf(char *buf, char *fmt, va_list ap) {
       zero = 1, fmt++;
     while (*fmt >= '0' && *fmt <= '9')
       width = width * 10 + *fmt++ - '0';
+    int prec = 6;
+    if (*fmt == '.') {
+      prec = 0;
+      for (fmt++; *fmt >= '0' && *fmt <= '9'; fmt++)
+        prec = prec * 10 + *fmt - '0';
+    }
+    if (*fmt == 'L' || *fmt == 'l')
+      fmt++;
     switch (*fmt) {
+    case 'f': {                         // (cc11: a double, as the tests print them)
+      double v = va_arg(ap, double), r = 0.5;
+      if (v < 0) {
+        out('-');
+        v = -v;
+      }
+      for (int i = 0; i < prec; i++)
+        r /= 10;
+      v += r;
+      unsigned long n = v;
+      double f = v - n;
+      char d[12];
+      int k = 0;
+      do
+        d[k++] = '0' + n % 10;
+      while (n /= 10);
+      while (k)
+        out(d[--k]);
+      if (prec)
+        out('.');
+      for (int i = 0; i < prec; i++) {
+        f *= 10;
+        int digit = f;
+        out('0' + digit);
+        f -= digit;
+      }
+      break;
+    }
     case 'd':
     case 'i': {
       int v = va_arg(ap, int);
@@ -214,11 +250,28 @@ int add_all(int n, ...) {
   return sum;
 }
 
+float add_float(float x, float y) {
+  return x + y;
+}
+
+double add_double(double x, double y) {
+  return x + y;
+}
+
 int add10_int(int x1, int x2, int x3, int x4, int x5, int x6, int x7, int x8, int x9, int x10) {
   return x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10;
 }
 
+float add10_float(float x1, float x2, float x3, float x4, float x5, float x6, float x7, float x8, float x9, float x10) {
+  return x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10;
+}
+
+double add10_double(double x1, double x2, double x3, double x4, double x5, double x6, double x7, double x8, double x9, double x10) {
+  return x1 + x2 + x3 + x4 + x5 + x6 + x7 + x8 + x9 + x10;
+}
+
 typedef struct { int a,b; short c; char d; } Ty4;
+typedef struct { int a; float b; double c; } Ty5;
 typedef struct { unsigned char a[3]; } Ty6;
 
 int struct_test4(Ty4 x, int n) {
@@ -230,12 +283,34 @@ int struct_test4(Ty4 x, int n) {
   }
 }
 
+int struct_test5(Ty5 x, int n) {
+  switch (n) {
+  case 0: return x.a;
+  case 1: return x.b;
+  default: return x.c;
+  }
+}
+
 int struct_test6(Ty6 x, int n) {
   return x.a[n];
 }
 
+typedef struct { long a, b, c; } Ty7;
+
+int struct_test7(Ty7 x, int n) {
+  switch (n) {
+  case 0: return x.a;
+  case 1: return x.b;
+  default: return x.c;
+  }
+}
+
 Ty4 struct_test24(void) {
   return (Ty4){10, 20, 30, 40};
+}
+
+Ty5 struct_test25(void) {
+  return (Ty5){10, 20, 30};
 }
 
 Ty6 struct_test26(void) {
