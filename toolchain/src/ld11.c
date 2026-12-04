@@ -1,0 +1,535 @@
+/* ld11.c - The linker of the uPDP-11 toolchain (docs/toolchain.md)
+ *
+ *   ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map] [--sym file]
+ *        file.o... lib.a...
+ *   ld11 --bin -o image.bin [--base ADDR] [--size N] ... (an absolute image)
+ *
+ * It links objects (as11 -o) and the members of libraries (ar11) that define
+ * something still undefined, into an executable (.px, obj.h) or a binary image.
+ * The sections of the same name are put together, each object's piece on a
+ * word, in the order they first appear: the code ones first, then the data,
+ * then the BSS (zero-filled: not in the file). Everything is one block from
+ * --base (001000 by default; 000400-000777 is the system area); a .px must end
+ * below 160000 (page 7 is the I/O page). The relocations are those of obj.h:
+ * symbol +- constant, absolute or PC relative.
+ *   --entry NAME   the entry (else the .end of the one object that has one, else
+ *                  the base)
+ *   --stack ADDR   the initial SP of the .px (160000)
+ *   --bin          the image as it goes in memory, from the base to the end of
+ *                  the data (no BSS); --size N pads it to N bytes (more is an error)
+ *   -M FILE        the map: where each piece went, and the globals by address
+ *   --sym FILE     every named symbol, "NAME octal" by value (for the debugger)
+ * The numbers are octal with a leading 0, hex with 0x, else decimal ... or plain
+ * octal: 1000, 174000. Errors go to stderr; the exit status is 1 (2: usage).
+ */
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "objread.h"
+
+#define MAX_INPUTS 4096
+
+typedef struct {                    /* an output section */
+    const char *name;
+    int flags;
+    long addr, size;
+} osec_t;
+
+typedef struct {                    /* a loaded object */
+    obj_t *o;
+    long *base;                     /* the address of each of its sections */
+} lobj_t;
+
+typedef struct {                    /* a library */
+    const char *path;
+    uint8_t *b;
+    size_t n;
+    int nmember, nindex;
+    char *loaded;                   /* members already in */
+} lib_t;
+
+static lobj_t objs[MAX_INPUTS];
+static int nobjs;
+static lib_t libs[MAX_INPUTS];
+static int nlibs;
+static osec_t osecs[256];
+static int nosecs;
+static int errors;
+
+static void error(const char *f, ...)
+{
+    va_list a;
+    va_start(a, f);
+    fputs("ld11: ", stderr);
+    vfprintf(stderr, f, a);
+    fputc('\n', stderr);
+    va_end(a);
+    errors++;
+}
+
+/* ---- the global symbols */
+typedef struct {
+    const char *name;
+    int obj, sym;                   /* where it is defined (obj -1: not yet) */
+    int referenced;
+} glob_t;
+
+static glob_t *globs;
+static int nglobs, cglobs;
+
+static int glob_find(const char *name)
+{
+    for (int i = 0; i < nglobs; i++)            /* (a few thousand at most) */
+        if (!strcmp(globs[i].name, name))
+            return i;
+    return -1;
+}
+
+static int glob_add(const char *name)
+{
+    int i = glob_find(name);
+    if (i >= 0)
+        return i;
+    if (nglobs >= cglobs) {
+        cglobs = cglobs ? 2 * cglobs : 256;
+        globs = realloc(globs, (size_t)cglobs * sizeof *globs);
+    }
+    globs[nglobs].name = name;
+    globs[nglobs].obj = -1;
+    globs[nglobs].sym = -1;
+    globs[nglobs].referenced = 0;
+    return nglobs++;
+}
+
+static void add_object(obj_t *o)
+{
+    if (nobjs >= MAX_INPUTS) {
+        error("too many objects");
+        return;
+    }
+    int k = nobjs++;
+    objs[k].o = o;
+    objs[k].base = calloc((size_t)o->nsect + 1, sizeof(long));
+    for (int i = 0; i < o->nsym; i++) {
+        const osym_t *s = &o->sym[i];
+        if (!(s->flags & SYM_GLOBAL))
+            continue;
+        int g = glob_add(s->name);
+        if (s->sect == OBJ_NONE)
+            globs[g].referenced = 1;
+        else if (globs[g].obj >= 0)
+            error("%s: defined in %s and in %s", s->name, objs[globs[g].obj].o->name, o->name);
+        else {
+            globs[g].obj = k;
+            globs[g].sym = i;
+        }
+    }
+}
+
+/* The members of the libraries that define something undefined, until none */
+static void pull_members(void)
+{
+    char err[512];
+    for (int more = 1; more && !errors;) {
+        more = 0;
+        for (int l = 0; l < nlibs; l++) {
+            lib_t *L = &libs[l];
+            const uint8_t *b = L->b;
+            unsigned long strsize = get32(b + 12);
+            unsigned long idx = 16 + 12ul * (unsigned)L->nmember, str = idx + 8ul * (unsigned)L->nindex;
+            for (int i = 0; i < L->nindex; i++) {
+                const char *name = str_at(b + str, strsize, get32(b + idx + 8ul * (unsigned)i));
+                int m = (int)get16(b + idx + 8ul * (unsigned)i + 4);
+                int g = name ? glob_find(name) : -1;
+                if (g < 0 || globs[g].obj >= 0 || !globs[g].referenced || m >= L->nmember ||
+                    L->loaded[m])
+                    continue;
+                unsigned long ent = 16 + 12ul * (unsigned)m;
+                const char *mname = str_at(b + str, strsize, get32(b + ent));
+                unsigned long off = get32(b + ent + 4), size = get32(b + ent + 8);
+                if (!mname || off + size > L->n) {
+                    error("%s: a broken library", L->path);
+                    return;
+                }
+                size_t ln = strlen(L->path) + strlen(mname) + 3;
+                char *full = malloc(ln);
+                snprintf(full, ln, "%s(%s)", L->path, mname);
+                obj_t *o = obj_parse(full, b + off, size, err, sizeof err);
+                if (!o) {
+                    error("%s", err);
+                    return;
+                }
+                L->loaded[m] = 1;
+                add_object(o);
+                more = 1;
+            }
+        }
+    }
+}
+
+/* ---- the layout */
+static int osec_find(const char *name, int flags)
+{
+    for (int i = 0; i < nosecs; i++)
+        if (!strcmp(osecs[i].name, name)) {
+            if (osecs[i].flags != flags)
+                error("section %s: code, data or bss in different objects", name);
+            return i;
+        }
+    if (nosecs >= 256) {
+        error("too many sections");
+        return 0;
+    }
+    osecs[nosecs].name = name;
+    osecs[nosecs].flags = flags;
+    osecs[nosecs].size = 0;
+    return nosecs++;
+}
+
+static int kind_order(int flags)
+{
+    return (flags & SECT_CODE) ? 0 : (flags & SECT_BSS) ? 2 : 1;
+}
+
+/* Addresses for every piece: returns the end (one past the last byte), and in
+   *data_end the end of what is not BSS */
+static long layout(long base, long *data_end)
+{
+    for (int k = 0; k < nobjs; k++)                 /* the sections, by first appearance */
+        for (int i = 0; i < objs[k].o->nsect; i++)
+            osec_find(objs[k].o->sect[i].name, objs[k].o->sect[i].flags);
+    long at = base;
+    *data_end = base;
+    for (int kind = 0; kind < 3; kind++)
+        for (int s = 0; s < nosecs; s++) {
+            if (kind_order(osecs[s].flags) != kind)
+                continue;
+            at = (at + 1) & ~1L;
+            osecs[s].addr = at;
+            for (int k = 0; k < nobjs; k++)
+                for (int i = 0; i < objs[k].o->nsect; i++) {
+                    const osect_t *p = &objs[k].o->sect[i];
+                    if (strcmp(p->name, osecs[s].name))
+                        continue;
+                    at = (at + 1) & ~1L;
+                    objs[k].base[i] = at;
+                    at += p->size;
+                }
+            osecs[s].size = at - osecs[s].addr;
+            if (kind < 2)
+                *data_end = at;
+        }
+    return at;
+}
+
+/* The final value of a symbol of an object (-1: undefined) */
+static long sym_value(int k, int i)
+{
+    const osym_t *s = &objs[k].o->sym[i];
+    if (s->sect == OBJ_ABS)
+        return s->value;
+    if (s->sect != OBJ_NONE)
+        return (objs[k].base[s->sect] + s->value) & 0xFFFF;
+    int g = glob_find(s->name);
+    if (g < 0 || globs[g].obj < 0)
+        return -1;
+    return sym_value(globs[g].obj, globs[g].sym);
+}
+
+/* ---- output */
+static uint8_t image[65536 + 2];
+
+static void relocate_all(void)
+{
+    for (int k = 0; k < nobjs; k++) {
+        const obj_t *o = objs[k].o;
+        for (int i = 0; i < o->nsect; i++)          /* the data first */
+            if (o->sect[i].data)
+                memcpy(image + objs[k].base[i], o->sect[i].data, (size_t)o->sect[i].size);
+        for (int r = 0; r < o->nreloc; r++) {
+            const oreloc_t *x = &o->reloc[r];
+            long p = objs[k].base[x->sect] + x->offset, s = 0;
+            if (x->kind & REL_SECT)
+                s = objs[k].base[x->target];
+            else if (!(x->kind & REL_NOTARG)) {
+                s = sym_value(k, x->target);
+                if (s < 0) {
+                    error("%s: undefined: %s", o->name, o->sym[x->target].name);
+                    continue;
+                }
+            }
+            if (p & 1) {
+                error("%s: a relocation at an odd address", o->name);
+                continue;
+            }
+            long a = image[p] | image[p + 1] << 8, v;
+            if ((x->kind & REL_KIND) == REL_ABS16)
+                v = s + a;
+            else
+                v = s + a - (p + 2);
+            image[p] = (uint8_t)(v & 0xFF);
+            image[p + 1] = (uint8_t)((v >> 8) & 0xFF);
+        }
+    }
+}
+
+static void put16(FILE *f, unsigned v)
+{
+    fputc((int)(v & 0xFF), f);
+    fputc((int)((v >> 8) & 0xFF), f);
+}
+
+typedef struct {
+    const char *name;
+    long value;
+    int global;
+} out_sym_t;
+
+static int by_value(const void *a, const void *b)
+{
+    const out_sym_t *x = a, *y = b;
+    if (x->value != y->value)
+        return x->value < y->value ? -1 : 1;
+    return strcmp(x->name, y->name);
+}
+
+static out_sym_t *all_symbols(int *n, int globals_only)
+{
+    int cap = 64;
+    out_sym_t *v = malloc((size_t)cap * sizeof *v);
+    *n = 0;
+    for (int k = 0; k < nobjs; k++)
+        for (int i = 0; i < objs[k].o->nsym; i++) {
+            const osym_t *s = &objs[k].o->sym[i];
+            if (s->sect == OBJ_NONE || (globals_only && !(s->flags & SYM_GLOBAL)))
+                continue;
+            if (*n >= cap)
+                v = realloc(v, (size_t)(cap *= 2) * sizeof *v);
+            v[*n].name = s->name;
+            v[*n].value = sym_value(k, i);
+            v[*n].global = s->flags & SYM_GLOBAL;
+            (*n)++;
+        }
+    qsort(v, (size_t)*n, sizeof *v, by_value);
+    return v;
+}
+
+static int write_map(const char *path, long base, long end, long entry)
+{
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return -1;
+    fprintf(f, "Base %06lo (%04lX), end %06lo (%04lX), entry %06lo (%04lX)\n\nSections\n",
+            base, base, end & 0xFFFF, end & 0xFFFF, entry, entry);
+    for (int s = 0; s < nosecs; s++) {
+        fprintf(f, "  %-16s %06lo (%04lX)  %06lo (%04lX) bytes  %s\n", osecs[s].name,
+                osecs[s].addr, osecs[s].addr, osecs[s].size, osecs[s].size,
+                (osecs[s].flags & SECT_BSS) ? "bss" :
+                (osecs[s].flags & SECT_CODE) ? "code" : "data");
+        for (int k = 0; k < nobjs; k++)
+            for (int i = 0; i < objs[k].o->nsect; i++)
+                if (!strcmp(objs[k].o->sect[i].name, osecs[s].name))
+                    fprintf(f, "    %06lo (%04lX)  %06o (%04X)  %s\n", objs[k].base[i],
+                            objs[k].base[i], objs[k].o->sect[i].size, objs[k].o->sect[i].size,
+                            objs[k].o->name);
+    }
+    int n;
+    out_sym_t *v = all_symbols(&n, 1);
+    fputs("\nGlobals\n", f);
+    for (int i = 0; i < n; i++)
+        fprintf(f, "  %06lo (%04lX)  %s\n", v[i].value, v[i].value, v[i].name);
+    return fclose(f);
+}
+
+static int write_syms(const char *path)
+{
+    FILE *f = fopen(path, "w");
+    if (!f)
+        return -1;
+    int n;
+    out_sym_t *v = all_symbols(&n, 0);
+    for (int i = 0; i < n; i++)
+        fprintf(f, "%s %lo\n", v[i].name, v[i].value);
+    return fclose(f);
+}
+
+static void usage(void)
+{
+    fputs("usage: ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map]\n"
+          "            [--sym file] file.o... lib.a...\n"
+          "       ld11 --bin -o image.bin [--base ADDR] [--size N] ...\n", stderr);
+    exit(2);
+}
+
+/* 174000, 0174000 (octal), 0x1F00, 64. (decimal) */
+static int number(const char *s, long *v)
+{
+    char *end;
+    size_t n = strlen(s);
+    if (n && s[n - 1] == '.')
+        *v = strtol(s, &end, 10), end += *end == '.';
+    else if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+        *v = strtol(s, &end, 16);
+    else
+        *v = strtol(s, &end, 8);
+    return n && !*end && *v >= 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *out = "a.px", *map = NULL, *symf = NULL, *entry_name = NULL;
+    long base = 01000, stack = 0160000, size = -1;
+    int bin = 0, ninputs = 0;
+    char err[512];
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (!strcmp(a, "-o") && i + 1 < argc)
+            out = argv[++i];
+        else if (!strcmp(a, "-M") && i + 1 < argc)
+            map = argv[++i];
+        else if (!strcmp(a, "--sym") && i + 1 < argc)
+            symf = argv[++i];
+        else if (!strcmp(a, "--entry") && i + 1 < argc)
+            entry_name = argv[++i];
+        else if (!strcmp(a, "--base") && i + 1 < argc) {
+            if (!number(argv[++i], &base) || base > 0xFFFF)
+                usage();
+        } else if (!strcmp(a, "--stack") && i + 1 < argc) {
+            if (!number(argv[++i], &stack) || stack > 0xFFFF)
+                usage();
+        } else if (!strcmp(a, "--size") && i + 1 < argc) {
+            if (!number(argv[++i], &size) || size > 0x10000)
+                usage();
+        } else if (!strcmp(a, "--bin"))
+            bin = 1;
+        else if (a[0] == '-')
+            usage();
+        else {
+            size_t n;
+            uint8_t *b = read_all(a, &n);
+            ninputs++;
+            if (!b) {
+                error("%s: cannot read", a);
+                continue;
+            }
+            if (is_library(b, n)) {
+                lib_t *L = &libs[nlibs++];
+                L->path = a;
+                L->b = b;
+                L->n = n;
+                L->nmember = (int)get16(b + 6);
+                L->nindex = (int)get16(b + 8);
+                L->loaded = calloc((size_t)L->nmember + 1, 1);
+                if (get16(b + 4) != AR_VERSION ||
+                    16 + 12ul * (unsigned)L->nmember + 8ul * (unsigned)L->nindex + get32(b + 12) > n)
+                    error("%s: a broken library", a);
+            } else {
+                obj_t *o = obj_parse(a, b, n, err, sizeof err);
+                if (!o)
+                    error("%s", err);
+                else
+                    add_object(o);
+            }
+        }
+    }
+    if (!ninputs || (size >= 0 && !bin))
+        usage();
+    if (errors)
+        return 1;
+    pull_members();
+    if (errors)
+        return 1;
+    for (int g = 0; g < nglobs; g++)
+        if (globs[g].referenced && globs[g].obj < 0) {
+            for (int k = 0; k < nobjs; k++)         /* (who wants it) */
+                for (int i = 0; i < objs[k].o->nsym; i++)
+                    if (objs[k].o->sym[i].sect == OBJ_NONE &&
+                        !strcmp(objs[k].o->sym[i].name, globs[g].name)) {
+                        error("%s: undefined: %s", objs[k].o->name, globs[g].name);
+                        break;
+                    }
+        }
+    if (errors)
+        return 1;
+    long data_end, end = layout(base, &data_end);
+    if (errors)
+        return 1;
+    if (end > 0x10000) {
+        error("the program goes past 177777 (from %06lo, %ld bytes)", base, end - base);
+        return 1;
+    }
+    if (!bin && end > 0160000) {
+        error("the program goes past 157777 (page 7 is the I/O page): it ends at %06lo", end);
+        return 1;
+    }
+    if (bin && size >= 0 && data_end - base > size) {
+        error("the image (%ld bytes) is bigger than --size %ld", data_end - base, size);
+        return 1;
+    }
+    relocate_all();
+    if (errors)
+        return 1;
+    /* the entry */
+    long entry = base;
+    int nentry = 0;
+    for (int k = 0; k < nobjs; k++) {
+        const obj_t *o = objs[k].o;
+        if (o->entry_sect == OBJ_NONE)
+            continue;
+        entry = o->entry_sect == OBJ_ABS ? o->entry : (objs[k].base[o->entry_sect] + o->entry) & 0xFFFF;
+        if (nentry++ && !entry_name)
+            error("%s: another .end with an entry (only one object can have it)", o->name);
+    }
+    if (entry_name) {
+        int g = glob_find(entry_name);
+        if (g < 0 || globs[g].obj < 0) {
+            error("--entry %s: no such global", entry_name);
+            return 1;
+        }
+        entry = sym_value(globs[g].obj, globs[g].sym);
+    }
+    if (errors)
+        return 1;
+    FILE *f = fopen(out, "wb");
+    if (!f) {
+        error("%s: cannot write", out);
+        return 1;
+    }
+    if (bin) {
+        long n = size >= 0 ? size : data_end - base;
+        fwrite(image + base, 1, (size_t)(data_end - base), f);
+        for (long k = data_end - base; k < n; k++)
+            fputc(0, f);
+    } else {
+        long fsize = data_end - base, msize = end - base;
+        unsigned sum = 0;
+        for (long a = base; a < data_end; a += 2)
+            sum += image[a] | (a + 1 < data_end ? image[a + 1] << 8 : 0);
+        fwrite(PX_MAGIC, 1, 4, f);
+        put16(f, PX_VERSION);
+        put16(f, 0);                                /* flags: what it needs (later) */
+        put16(f, (unsigned)entry);
+        put16(f, (unsigned)stack);
+        put16(f, 1);
+        put16(f, sum & 0xFFFF);
+        put16(f, (unsigned)base);                   /* one resident segment */
+        put16(f, (unsigned)fsize);
+        put16(f, (unsigned)msize);
+        put16(f, 0);
+        put16(f, 16 + 12);
+        put16(f, 0);
+        fwrite(image + base, 1, (size_t)fsize, f);
+    }
+    if (fclose(f)) {
+        error("%s: cannot write", out);
+        return 1;
+    }
+    if (map && write_map(map, base, end, entry))
+        error("%s: cannot write", map);
+    if (symf && write_syms(symf))
+        error("%s: cannot write", symf);
+    return errors ? 1 : 0;
+}

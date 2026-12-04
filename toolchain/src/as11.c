@@ -12,7 +12,10 @@
  * assembly. The source is UTF-8; characters count as Python counts them (a
  * character literal 'c is its code point).
  *
- * Absolute sources only, for now: the image is the bytes from address 0 to 177777.
+ * A source that uses .text, .data, .bss, .psect or .globl anywhere is an object
+ * one: -o writes an object (obj.h) for ld11, with sections, globals and
+ * relocations (symbol +- constant; docs/toolchain.md §4). Any other is absolute,
+ * as with asm11: the image is the bytes from address 0 to 177777.
  *   -I dir         a directory for .include (looked up first next to the file
  *                  that includes; as many as needed, in order)
  *   -o FILE        the image, binary: from the lowest address written to the
@@ -36,6 +39,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+
+#include "obj.h"
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -519,6 +524,7 @@ static void lines_add(lines_t *L, const char *where, const char *raw)
 
 typedef struct {
     char kind;                      /* 'w' or 'b' */
+    char rel;                       /* relocated (marked ' in the listing) */
     uint16_t adr, v;
 } code_t;
 
@@ -555,9 +561,41 @@ static macro_t *macv;
 static int nmac, cmac;
 static char *jlong;                 /* Jxx number -> the long form */
 static int njlong;
-static uint8_t mem[65536], written[65536];
+static uint8_t abs_mem[65536], abs_written[65536];
+static uint8_t *mem = abs_mem, *written = abs_written;    /* the current section's */
 static int has_entry;
 static uint16_t entry;
+
+/* ---- object mode: sections, the section of each value, globals, relocations.
+   A source is an object one if it uses .text, .data, .bss, .psect or .globl
+   anywhere (objmode); otherwise everything is absolute, as in asm11. */
+#define SEG_ABS (-1)                /* the segment of a value: absolute, */
+#define SEG_EXT 0x10000             /* SEG_EXT + n: the external n (in globls), or a section */
+typedef struct {
+    char *name;
+    int flags;                      /* SECT_* of obj.h */
+    uint8_t *mem, *written;
+    uint16_t pc;                    /* where it is */
+    int hw;                         /* its size: as far as anything has gone */
+} sect_t;
+static int objmode;
+static sect_t *sects;
+static int nsects, csects;
+static int cursect = SEG_ABS;       /* the section being assembled into */
+static int *symseg, csymseg;        /* the segment of each symbol (by its index in sym) */
+static int *locseg, clocseg;        /* and of each local label */
+static map_t globls;                /* .globl names (every pass) */
+static int entry_seg;
+typedef struct {
+    int sect;
+    uint16_t offset;
+    int kind;                       /* REL_ABS16 or REL_PCREL16 */
+    int seg;                        /* the target: SEG_ABS (none), a section, SEG_EXT + n */
+} reloc_t;
+static reloc_t *relocs;
+static int nrelocs, crelocs;
+static int term_seg, last_seg;      /* the segment of the last term, and expression */
+static int passes_done;             /* passes before this one */
 static uint16_t pc;
 static int final_, ended, undef, changed, depth_, nexp, jcount, block;
 static const char *scope = "";
@@ -581,6 +619,108 @@ static NORETURN void fail(const char *f, ...)
     errtext = vfmt(f, a);
     va_end(a);
     longjmp(*jb, J_ERR);
+}
+
+/* ------------------------------------------------------------------ symbols and sections */
+static int split_args(const char *s, char ***out);
+
+static void sym_set(const char *u, uint16_t v, int seg)
+{
+    int i = map_put(&sym, u, v);
+    if (i >= csymseg) {
+        csymseg = 2 * (i + 1);
+        symseg = xrealloc(symseg, (size_t)csymseg * sizeof *symseg);
+    }
+    symseg[i] = seg;
+}
+
+static void loc_set(const char *key, uint16_t v, int seg)
+{
+    int i = map_put(&locals_, key, v);
+    if (i >= clocseg) {
+        clocseg = 2 * (i + 1);
+        locseg = xrealloc(locseg, (size_t)clocseg * sizeof *locseg);
+    }
+    locseg[i] = seg;
+}
+
+static int in_bss(void)
+{
+    return cursect != SEG_ABS && (sects[cursect].flags & SECT_BSS);
+}
+
+static int find_sect(const char *name, int flags)
+{
+    for (int i = 0; i < nsects; i++)
+        if (!strcmp(sects[i].name, name))
+            return i;
+    GROW(sects, nsects, csects);
+    sect_t *s = &sects[nsects];
+    memset(s, 0, sizeof *s);
+    s->name = xstrdup(name);
+    s->flags = flags;
+    s->mem = calloc(65536, 1);
+    s->written = calloc(65536, 1);
+    if (!s->mem || !s->written) {
+        fputs("as11: out of memory\n", stderr);
+        exit(3);
+    }
+    return nsects++;
+}
+
+static void switch_section(const char *name, int flags)
+{
+    int i = find_sect(name, flags);
+    if (sects[i].flags != flags && final_)
+        fail("section %s: it was %s", name, (sects[i].flags & SECT_BSS) ? "bss" :
+             (sects[i].flags & SECT_CODE) ? "code" : "data");
+    if (cursect != SEG_ABS)
+        sects[cursect].pc = pc;
+    cursect = i;
+    mem = sects[i].mem;
+    written = sects[i].written;
+    pc = sects[i].pc;
+}
+
+/* .text, .data, .bss, .psect name [, code | data | bss], .globl a, b...:
+   1 if op is one of them */
+static int section_directive(const char *op, const char *rest)
+{
+    if (!strcmp(op, ".TEXT"))
+        switch_section("text", SECT_CODE);
+    else if (!strcmp(op, ".DATA"))
+        switch_section("data", SECT_DATA);
+    else if (!strcmp(op, ".BSS"))
+        switch_section("bss", SECT_BSS);
+    else if (!strcmp(op, ".PSECT")) {
+        char **a;
+        int n = split_args(rest, &a);
+        char *name = strip(a[0]);
+        if (!full_name(name))
+            fail(".psect needs a name");
+        int flags = SECT_CODE;
+        if (n > 1) {
+            char *k = lower(strip(a[1]));
+            if (!strcmp(k, "data"))
+                flags = SECT_DATA;
+            else if (!strcmp(k, "bss"))
+                flags = SECT_BSS;
+            else if (strcmp(k, "code") || n > 2)
+                fail(".psect name [, code | data | bss]");
+        }
+        switch_section(name, flags);
+    } else if (!strcmp(op, ".GLOBL")) {
+        char **a;
+        int n = split_args(rest, &a);
+        for (int k = 0; k < n; k++) {
+            char *name = strip(a[k]);
+            if (!full_name(name))
+                fail(".globl needs names: %s", name);
+            map_put(&globls, upper(name), 0);
+        }
+    } else
+        return 0;
+    return 1;
 }
 
 /* ------------------------------------------------------------------ expressions */
@@ -636,34 +776,66 @@ static uint32_t local_value(const char *t)
     char *key = fmt("%s@%s%d", t, scope, block);
     int i = map_find(&locals_, key);
     free(key);
-    if (i >= 0)
+    if (i >= 0) {
+        term_seg = locseg[i];
         return (uint32_t)locals_.val[i];
+    }
     if (final_)
         fail("local label not defined in this block: %s", t);
     undef = 1;
     return 0;
 }
 
+/* A term's value; its segment in term_seg */
 static uint32_t term(const tok_t *k)
 {
+    term_seg = SEG_ABS;
     if (k->type == T_QUOTE)
         return k->cp;
     char *t = xstrndup(k->s, (size_t)k->n);
-    if (!strcmp(t, "."))
+    if (!strcmp(t, ".")) {
+        term_seg = objmode ? cursect : SEG_ABS;
         return pc;
+    }
     if (k->type == T_LOCAL)
         return local_value(t);
     if (ISDIGIT((unsigned char)t[0]))
         return parse_number(t);
     char *u = upper(t);
     int i = map_find(&sym, u);
-    free(u);
-    if (i >= 0)
+    if (i >= 0) {
+        free(u);
+        term_seg = symseg[i];
         return (uint32_t)sym.val[i];
+    }
+    /* an external: a .globl not defined in the source. In the first pass it may still
+       be a label further on (not known yet, as any other forward reference) */
+    if (objmode && passes_done > 0 && (i = map_find(&globls, u)) >= 0) {
+        free(u);
+        term_seg = SEG_EXT + i;
+        return 0;
+    }
+    free(u);
     if (final_)
         fail("undefined symbol: %s", t);
     undef = 1;
     return 0;
+}
+
+/* The segment of a + or - of two values (symbol +- constant, or the difference of
+   two of the same section); a wrong one is an error in the final pass, absolute
+   before */
+static int seg_add(int a, int b, int minus, const char *s)
+{
+    if (b == SEG_ABS)
+        return a;
+    if (!minus && a == SEG_ABS)
+        return b;
+    if (minus && a == b)
+        return SEG_ABS;
+    if (final_)
+        fail("not relocatable (only symbol +- constant): %s", s);
+    return SEG_ABS;
 }
 
 static int is_op(const tok_t *k, char c)
@@ -671,11 +843,11 @@ static int is_op(const tok_t *k, char c)
     return k->type == T_OP && k->s[0] == c;
 }
 
-static uint32_t expr_(const tok_t *t, int n, int *ip, const char *s)
+static uint32_t expr_(const tok_t *t, int n, int *ip, const char *s, int *segp)
 {
     uint32_t total = 0;
     char op = '+';
-    int neg = 0, expect = 1, i = *ip;
+    int neg = 0, expect = 1, i = *ip, tseg = SEG_ABS, vseg;
     while (i < n) {
         const tok_t *k = &t[i];
         if (is_op(k, '>'))
@@ -697,15 +869,26 @@ static uint32_t expr_(const tok_t *t, int n, int *ip, const char *s)
             fail("invalid expression: %s", s);
         uint32_t v;
         if (is_op(k, '<')) {
-            v = expr_(t, n, &i, s);
+            v = expr_(t, n, &i, s, &vseg);
             if (i >= n || !is_op(&t[i], '>'))
                 fail("unbalanced <>: %s", s);
             i++;
-        } else
+        } else {
             v = term(k);
+            vseg = term_seg;
+        }
         v &= 0xFFFF;
-        if (neg)
+        if (neg) {
             v = (0x10000 - v) & 0xFFFF;
+            vseg = seg_add(SEG_ABS, vseg, 1, s);
+        }
+        if (op == '+' || op == '-')
+            tseg = seg_add(tseg, vseg, op == '-', s);
+        else if (tseg != SEG_ABS || vseg != SEG_ABS) {     /* * / & ! of an address */
+            if (final_)
+                fail("not relocatable (only symbol +- constant): %s", s);
+            tseg = SEG_ABS;
+        }
         switch (op) {
         case '+': total += v; break;
         case '-': total -= v; break;
@@ -728,6 +911,7 @@ static uint32_t expr_(const tok_t *t, int n, int *ip, const char *s)
     if (expect)
         fail("invalid expression: %s", s);
     *ip = i;
+    *segp = tseg;
     return total;
 }
 
@@ -793,17 +977,31 @@ static uint16_t expr(const char *s0)
     }
     if (bad || n == 0)
         fail("invalid expression: %s", s);
-    int i = 0;
-    uint32_t v = expr_(t, n, &i, s);
+    int i = 0, seg;
+    uint32_t v = expr_(t, n, &i, s, &seg);
     if (i != n)
         fail("invalid expression: %s", s);
     free(t);
+    last_seg = seg;
     return (uint16_t)(v & 0xFFFF);
 }
 
+/* An expression that must be a number (a count, a vector...): not an address */
+static uint16_t nexpr(const char *s)
+{
+    uint16_t v = expr(s);
+    if (last_seg != SEG_ABS && final_)
+        fail("an address where a number goes: %s", strip(s));
+    return v;
+}
+
 /* ------------------------------------------------------------------ output */
+static int pending_rel;             /* the next word of the listing is relocated */
+
 static void code_add(char kind, uint16_t adr, uint16_t v)
 {
+    int rel = pending_rel;
+    pending_rel = 0;
     if (cur < 0)
         return;
     lst_t *e = &lst[cur];
@@ -811,39 +1009,108 @@ static void code_add(char kind, uint16_t adr, uint16_t v)
     e->code[e->ncode].kind = kind;
     e->code[e->ncode].adr = adr;
     e->code[e->ncode].v = v;
+    e->code[e->ncode].rel = (char)rel;
     e->ncode++;
+}
+
+/* The size of the current section: as far as anything has gone */
+static void high_water(void)
+{
+    if (cursect != SEG_ABS && pc > sects[cursect].hw)
+        sects[cursect].hw = pc;
+}
+
+static void grown(int end)
+{
+    if (cursect != SEG_ABS && end > sects[cursect].hw)
+        sects[cursect].hw = end;
 }
 
 static void emit(uint32_t w)
 {
+    if (in_bss())
+        fail("a bss section holds only .blkw, .blkb and . = .+n");
     if (pc & 1)
         fail("word at odd address %06o", pc);
     mem[pc] = (uint8_t)(w & 0xFF);
     mem[pc + 1] = (uint8_t)((w >> 8) & 0xFF);
     written[pc] = written[pc + 1] = 1;
     code_add('w', pc, (uint16_t)(w & 0xFFFF));
+    grown(pc + 2);
     pc = (uint16_t)(pc + 2);
 }
 
 static void emitb(uint32_t b)
 {
+    if (in_bss())
+        fail("a bss section holds only .blkw, .blkb and . = .+n");
     mem[pc] = (uint8_t)(b & 0xFF);
     written[pc] = 1;
     code_add('b', pc, (uint16_t)(b & 0xFF));
+    grown(pc + 1);
     pc = (uint16_t)(pc + 1);
+}
+
+/* A relocation for the word about to be emitted at pc (in the final pass) */
+static void relocate(int kind, int seg)
+{
+    if (!final_)
+        return;
+    GROW(relocs, nrelocs, crelocs);
+    relocs[nrelocs].sect = cursect;
+    relocs[nrelocs].offset = pc;
+    relocs[nrelocs].kind = kind;
+    relocs[nrelocs].seg = seg;
+    nrelocs++;
+    pending_rel = 1;                /* (the listing marks the word) */
+}
+
+/* A word that may be an address (seg): S + A when linked */
+static void emitw(uint16_t w, int seg)
+{
+    if (seg != SEG_ABS && !(pc & 1))
+        relocate(REL_ABS16, seg);
+    emit(w);
+}
+
+/* A PC-relative word to target (seg): target - (P + 2), P being where it goes. In
+   the same section (or an absolute source) the assembler knows it; otherwise the
+   word keeps the target's offset (or address) and the linker subtracts */
+static void emitpc(uint16_t target, int seg)
+{
+    if (!objmode || seg == cursect) {
+        emit((uint16_t)(target - (pc + 2)));
+        return;
+    }
+    if (!(pc & 1))
+        relocate(REL_PCREL16, seg);
+    emit(target);
 }
 
 /* ------------------------------------------------------------------ operands */
 typedef struct {
     int field;                      /* the 6-bit mode and register */
     int n;                          /* extension words: 0 or 1 */
-    uint16_t w;
+    uint16_t w;                     /* the word, or (pcrel) the target */
+    int seg;                        /* its segment */
+    int pcrel;                      /* modes 67 and 77: relative to the PC */
 } opd_t;
 
-static opd_t operand(const char *s0, uint16_t ext_addr)
+/* The extension word of an operand, if it has one (where it goes: the pc) */
+static void emit_ext(const opd_t *o)
+{
+    if (!o->n)
+        return;
+    if (o->pcrel)
+        emitpc(o->w, o->seg);
+    else
+        emitw(o->w, o->seg);
+}
+
+static opd_t operand(const char *s0)
 {
     char *s = strip(s0), *u = upper(s);
-    opd_t o = { 0, 0, 0 };
+    opd_t o = { 0, 0, 0, SEG_ABS, 0 };
     int r = reg_index(u);
     if (r >= 0) {
         o.field = r;
@@ -883,12 +1150,14 @@ static opd_t operand(const char *s0, uint16_t ext_addr)
         o.field = 037;
         o.n = 1;
         o.w = expr(s + 2);
+        o.seg = last_seg;
         return o;
     }
     if (u[0] == '#') {
         o.field = 027;
         o.n = 1;
         o.w = expr(s + 1);
+        o.seg = last_seg;
         return o;
     }
     /* (@?)(.+)\((\w+)\): the last ( ... ) at the end */
@@ -907,16 +1176,18 @@ static opd_t operand(const char *s0, uint16_t ext_addr)
                     o.field = ((def ? 7 : 6) << 3) | r;
                     o.n = 1;
                     o.w = expr(xstrndup(s + def, plen - (size_t)def));
+                    o.seg = last_seg;
                     return o;
                 }
             }
         }
     }
     int deferred = s[0] == '@';
-    uint16_t target = expr(deferred ? s + 1 : s);
+    o.w = expr(deferred ? s + 1 : s);
+    o.seg = last_seg;
     o.field = deferred ? 077 : 067;
     o.n = 1;
-    o.w = (uint16_t)(target - (ext_addr + 2));
+    o.pcrel = 1;
     return o;
 }
 
@@ -937,8 +1208,17 @@ static const char *arg(char **args, int nargs, int k)
     return args[k];
 }
 
+/* A branch (or SOB) reaches only its own section */
+static void same_section(int seg, const char *what)
+{
+    if (objmode && seg != cursect && final_)
+        fail("%s to another section or an external: use %s", what,
+             !strcmp(what, "SOB") ? "DEC and JNE" : "a Jxx (JBR, JNE...)");
+}
+
 static void branch(const char *op, uint16_t target, uint16_t pc0)
 {
+    same_section(last_seg, "a branch");
     int off = (uint16_t)(target - (pc0 + 2));
     if (off & 0x8000)
         off -= 0x10000;
@@ -952,6 +1232,7 @@ static void branch(const char *op, uint16_t target, uint16_t pc0)
 
 static void jump(const char *op, uint16_t target, uint16_t pc0)
 {
+    int seg = last_seg;
     jcount++;
     int k = jcount;
     const char *b = jump_branch(op);
@@ -967,20 +1248,21 @@ static void jump(const char *op, uint16_t target, uint16_t pc0)
         int off = (uint16_t)(target - (pc0 + 2));
         if (off & 0x8000)
             off -= 0x10000;
-        if ((off & 1) || off < -256 || off > 254) {
-            jlong[k] = 1;
+        if ((off & 1) || off < -256 || off > 254 || (objmode && seg != cursect)) {
+            jlong[k] = 1;           /* (out of reach, or in another section) */
             changed = 1;
         }
     }
-    if (!jlong[k])
+    if (!jlong[k]) {
+        last_seg = seg;
         branch(b, target, pc0);
-    else if (!strcmp(b, "BR")) {
+    } else if (!strcmp(b, "BR")) {
         emit(JMP_REL);
-        emit((uint16_t)(target - (pc0 + 4)));
+        emitpc(target, seg);
     } else {
         emit(find_op(BRANCH, opposite(b))->code | 2);   /* over the JMP */
         emit(JMP_REL);
-        emit((uint16_t)(target - (pc0 + 6)));
+        emitpc(target, seg);
     }
 }
 
@@ -995,20 +1277,17 @@ static void instr(const char *op, char **args, int nargs)
     if ((t = find_op(DOUBLE, op)) != NULL) {
         if (nargs != 2)
             fail("%s needs 2 operands", op);
-        opd_t s = operand(args[0], (uint16_t)(pc0 + 2));
-        opd_t d = operand(args[1], (uint16_t)(pc0 + 2 + 2 * s.n));
+        opd_t s = operand(args[0]);
+        opd_t d = operand(args[1]);
         emit((t->code << 12) | ((unsigned)s.field << 6) | (unsigned)d.field);
-        if (s.n)
-            emit(s.w);
-        if (d.n)
-            emit(d.w);
+        emit_ext(&s);
+        emit_ext(&d);
         return;
     }
     if ((t = find_op(SINGLE, op)) != NULL) {
-        opd_t d = operand(arg(args, nargs, 0), (uint16_t)(pc0 + 2));
+        opd_t d = operand(arg(args, nargs, 0));
         emit((t->code << 6) | (unsigned)d.field);
-        if (d.n)
-            emit(d.w);
+        emit_ext(&d);
         return;
     }
     if (find_op(BRANCH, op)) {
@@ -1024,6 +1303,7 @@ static void instr(const char *op, char **args, int nargs)
     if (!strcmp(op, "SOB")) {
         int r = reg_arg(arg(args, nargs, 0));
         uint16_t off = (uint16_t)((pc0 + 2) - expr(arg(args, nargs, 1)));
+        same_section(last_seg, "SOB");
         if (final_ && ((off & 1) || off > 126))
             fail("SOB out of range");
         emit(0077000u | ((unsigned)r << 6) | ((off >> 1) & 077));
@@ -1031,20 +1311,18 @@ static void instr(const char *op, char **args, int nargs)
     }
     if (!strcmp(op, "JSR") || !strcmp(op, "XOR")) {
         int r = reg_arg(arg(args, nargs, 0));
-        opd_t d = operand(arg(args, nargs, 1), (uint16_t)(pc0 + 2));
+        opd_t d = operand(arg(args, nargs, 1));
         emit((op[0] == 'J' ? 0004000u : 0074000u) | ((unsigned)r << 6) | (unsigned)d.field);
-        if (d.n)
-            emit(d.w);
+        emit_ext(&d);
         return;
     }
     if ((t = find_op(EIS, op)) != NULL) {             /* MUL src,R  (register second) */
         if (nargs != 2)
             fail("%s needs 2 operands", op);
-        opd_t s = operand(args[0], (uint16_t)(pc0 + 2));
+        opd_t s = operand(args[0]);
         int r = reg_arg(args[1]);
         emit(0070000u | (t->code << 9) | ((unsigned)r << 6) | (unsigned)s.field);
-        if (s.n)
-            emit(s.w);
+        emit_ext(&s);
         return;
     }
     if (!strcmp(op, "RTS")) {
@@ -1052,17 +1330,17 @@ static void instr(const char *op, char **args, int nargs)
         return;
     }
     if (!strcmp(op, "MARK")) {
-        emit(0006400u | (expr(arg(args, nargs, 0)) & 077));
+        emit(0006400u | (nexpr(arg(args, nargs, 0)) & 077));
         return;
     }
     if (!strcmp(op, "SPL")) {
-        emit(0000230u | (expr(arg(args, nargs, 0)) & 7));
+        emit(0000230u | (nexpr(arg(args, nargs, 0)) & 7));
         return;
     }
     if (!strcmp(op, "EMT") || !strcmp(op, "TRAP")) {
         unsigned n = 0;
         if (nargs && *strip(args[0]))
-            n = expr(args[0]);
+            n = nexpr(args[0]);
         emit((op[0] == 'E' ? 0104000u : 0104400u) | (n & 0377));
         return;
     }
@@ -1339,7 +1617,7 @@ static int condition(const char *cond, const char *args)
     if (!strcmp(c, "EQ") || !strcmp(c, "Z") || !strcmp(c, "NE") || !strcmp(c, "NZ") ||
         !strcmp(c, "GT") || !strcmp(c, "G") || !strcmp(c, "LT") || !strcmp(c, "L") ||
         !strcmp(c, "GE") || !strcmp(c, "LE")) {
-        int v = expr(args);
+        int v = nexpr(args);
         if (v & 0x8000)
             v -= 0x10000;
         if (!strcmp(c, "EQ") || !strcmp(c, "Z"))
@@ -1597,7 +1875,7 @@ static void call(const char *name, const char *rest)
 static void repeat(const char *word, const char *rest, const lines_t *body)
 {
     if (!strcmp(word, ".rept")) {
-        uint16_t n = expr(rest);
+        uint16_t n = nexpr(rest);
         for (unsigned k = 0; k < (n < 0x8000 ? n : 0u); k++)
             expansion(body, ".rept");
         return;
@@ -1699,7 +1977,7 @@ static void line(const char *L)
             if (map_find(&seen, key) >= 0)
                 fail("local label defined twice in this block: %s", name);
             map_put(&seen, key, 0);
-            map_put(&locals_, key, pc);
+            loc_set(key, pc, objmode ? cursect : SEG_ABS);
         } else {
             char *u = upper(name);
             if (map_find(&labels, u) >= 0)
@@ -1707,7 +1985,7 @@ static void line(const char *L)
             map_put(&labels, u, 0);
             map_put(&all_labels, u, 0);
             block++;
-            map_put(&sym, u, pc);
+            sym_set(u, pc, objmode ? cursect : SEG_ABS);
         }
         L = r;
     }
@@ -1716,7 +1994,11 @@ static void line(const char *L)
     if (L[0] == '.') {              /* .= expression */
         const char *r = skip_space(L + 1);
         if (*r == '=' && *skip_space(r + 1)) {
-            pc = expr(skip_space(r + 1));
+            uint16_t v = expr(skip_space(r + 1));
+            if (objmode && last_seg != cursect && final_)
+                fail("in a section, . takes an address of the same section (. = .+n)");
+            pc = v;
+            high_water();
             return;
         }
     }
@@ -1730,7 +2012,7 @@ static void line(const char *L)
             if (map_find(&all_labels, u) >= 0)  /* (case does not count) */
                 fail("assignment to a label: %s", name);
             uint16_t v = expr(skip_space(r + 1));
-            map_put(&sym, u, v);
+            sym_set(u, v, last_seg);
             return;
         }
     }
@@ -1740,6 +2022,8 @@ static void line(const char *L)
         call(op, rest);
         return;
     }
+    if (objmode && section_directive(op, rest))
+        return;
     if (!strcmp(op, ".ASCII") || !strcmp(op, ".ASCIZ")) {
         text(rest);
         if (!strcmp(op, ".ASCIZ"))
@@ -1763,31 +2047,47 @@ static void line(const char *L)
         ended = 1;
         if (nargs && *strip(args[0])) {
             entry = expr(args[0]);
+            entry_seg = last_seg;
             has_entry = 1;
         }
         return;
     }
     if (!strcmp(op, ".BYTE")) {
         for (int k = 0; k < nargs; k++)
-            emitb(expr(args[k]));
+            emitb(nexpr(args[k]));
         return;
     }
     if (!strcmp(op, ".BLKB")) {
-        uint16_t n = expr(arg(args, nargs, 0));
+        uint16_t n = nexpr(arg(args, nargs, 0));
+        if (in_bss()) {
+            grown(pc + n);
+            pc = (uint16_t)(pc + n);
+            return;
+        }
         for (unsigned k = 0; k < n; k++)
             emitb(0);
         return;
     }
     if (!strcmp(op, ".WORD")) {
-        for (int k = 0; k < nargs; k++)
-            emit(expr(args[k]));
+        for (int k = 0; k < nargs; k++) {
+            uint16_t v = expr(args[k]);
+            emitw(v, last_seg);
+        }
     } else if (!strcmp(op, ".BLKW")) {
-        uint16_t n = expr(arg(args, nargs, 0));
+        uint16_t n = nexpr(arg(args, nargs, 0));
+        if (in_bss()) {
+            if (pc & 1)
+                fail("word at odd address %06o", pc);
+            grown(pc + 2 * n);
+            pc = (uint16_t)(pc + 2 * n);
+            return;
+        }
         for (unsigned k = 0; k < n; k++)
             emit(0);
-    } else if (!strcmp(op, ".EVEN"))
+    } else if (!strcmp(op, ".EVEN")) {
         pc = (uint16_t)((pc + 1) & 0xFFFE);
-    else
+        high_water();
+    } else
         instr(op, args, nargs);
 }
 
@@ -2014,8 +2314,22 @@ static void one_pass(lines_t *L, int fin)
 {
     final_ = fin;
     pc = 0;
-    memset(mem, 0, sizeof mem);
-    memset(written, 0, sizeof written);
+    memset(abs_mem, 0, sizeof abs_mem);
+    memset(abs_written, 0, sizeof abs_written);
+    mem = abs_mem;
+    written = abs_written;
+    cursect = SEG_ABS;
+    for (int i = 0; i < nsects; i++) {
+        sects[i].pc = 0;
+        sects[i].hw = 0;
+        memset(sects[i].mem, 0, 65536);
+        memset(sects[i].written, 0, 65536);
+    }
+    if (objmode)                    /* (an object starts in .text) */
+        switch_section("text", SECT_CODE);
+    nrelocs = 0;
+    pending_rel = 0;
+    entry_seg = SEG_ABS;
     has_entry = 0;
     ended = 0;
     scope = "";
@@ -2037,6 +2351,7 @@ static void one_pass(lines_t *L, int fin)
         process(L);
     if (ncond && fin)
         add_error(fmt(".if without .endc (%d)", ncond));
+    passes_done++;
 }
 
 /* The state after a pass, to know when the sizes have settled */
@@ -2047,19 +2362,45 @@ typedef struct {
 
 static snap_t snapshot(void)
 {
-    snap_t s = { sym.n, locals_.n, NULL, NULL };
-    s.sym = xmalloc((size_t)(sym.n + 1) * sizeof *s.sym);
-    s.loc = xmalloc((size_t)(locals_.n + 1) * sizeof *s.loc);
-    memcpy(s.sym, sym.val, (size_t)sym.n * sizeof *s.sym);
-    memcpy(s.loc, locals_.val, (size_t)locals_.n * sizeof *s.loc);
+    snap_t s = { sym.n, locals_.n, NULL, NULL };   /* (values and segments) */
+    s.sym = xmalloc((size_t)(2 * sym.n + 1) * sizeof *s.sym);
+    s.loc = xmalloc((size_t)(2 * locals_.n + 1) * sizeof *s.loc);
+    for (int i = 0; i < sym.n; i++) {
+        s.sym[2 * i] = sym.val[i];
+        s.sym[2 * i + 1] = symseg[i];
+    }
+    for (int i = 0; i < locals_.n; i++) {
+        s.loc[2 * i] = locals_.val[i];
+        s.loc[2 * i + 1] = locseg[i];
+    }
     return s;
 }
 
 static int snap_eq(const snap_t *a, const snap_t *b)
 {
     return a->nsym == b->nsym && a->nloc == b->nloc &&
-           !memcmp(a->sym, b->sym, (size_t)a->nsym * sizeof *a->sym) &&
-           !memcmp(a->loc, b->loc, (size_t)a->nloc * sizeof *a->loc);
+           !memcmp(a->sym, b->sym, (size_t)(2 * a->nsym) * sizeof *a->sym) &&
+           !memcmp(a->loc, b->loc, (size_t)(2 * a->nloc) * sizeof *a->loc);
+}
+
+/* An object source: one that uses .text, .data, .bss, .psect or .globl anywhere */
+static int is_object(const lines_t *L)
+{
+    static const char *const DIRS[] = { ".TEXT", ".DATA", ".BSS", ".PSECT", ".GLOBL", NULL };
+    for (int i = 0; i < L->n; i++) {
+        const char *p = skip_space(strip_comment(L->v[i].raw)), *q;
+        while ((q = label_at(p)) != NULL)
+            p = q;
+        const char *rest;
+        char *w = split1(p, &rest);
+        if (!w)
+            continue;
+        char *u = upper(w);
+        for (int k = 0; DIRS[k]; k++)
+            if (!strcmp(u, DIRS[k]))
+                return 1;
+    }
+    return 0;
 }
 
 /* Assembles; returns the message of the errors, or NULL */
@@ -2068,6 +2409,7 @@ static char *assemble(const char *text_, const char *path)
     lines_t L = { 0 };
     if (expand(&L, text_, path, 0))
         return early_error;
+    objmode = is_object(&L);
     snap_t prev = { -1, -1, NULL, NULL };
     int settled = 0;
     for (int k = 0; k < MAX_PASSES; k++) {
@@ -2128,7 +2470,7 @@ static char *expandtabs(const char *s)
 static void item(char *buf, const code_t *c)
 {
     if (c->kind == 'w')
-        sprintf(buf, "%06o (%04X)", c->v, c->v);
+        sprintf(buf, "%06o (%04X)%s", c->v, c->v, c->rel ? "'" : "");
     else
         sprintf(buf, "   %03o (%02X)", c->v, c->v);
 }
@@ -2192,9 +2534,159 @@ static char *listing(void)
         int v = sym.val[ord[i]];
         sb_puts(&out, "  ");
         pad(&out, name, 20);
-        sb_printf(&out, "%06o (%04X)\n", v, v);
+        sb_printf(&out, "%06o (%04X)", v, v);
+        if (objmode) {              /* its section, and whether it is global */
+            int seg = symseg[ord[i]];
+            sb_printf(&out, "  %s%s", seg == SEG_ABS ? "abs" : sects[seg].name,
+                      map_find(&globls, name) >= 0 ? " global" : "");
+        }
+        sb_putc(&out, '\n');
+    }
+    if (objmode) {
+        int first = 1;
+        for (int i = 0; i < globls.n; i++)
+            if (map_find(&sym, globls.key[i]) < 0) {
+                if (first)
+                    sb_puts(&out, "\nExternal\n");
+                first = 0;
+                sb_printf(&out, "  %s\n", globls.key[i]);
+            }
+        sb_puts(&out, "\nSections\n");
+        for (int i = 0; i < nsects; i++)
+            sb_printf(&out, "  %-20s%06o (%04X) bytes, %s\n", sects[i].name, sects[i].hw,
+                      sects[i].hw, (sects[i].flags & SECT_BSS) ? "bss" :
+                      (sects[i].flags & SECT_CODE) ? "code" : "data");
     }
     return sb_take(&out);
+}
+
+/* ------------------------------------------------------------------ the object file */
+static void put16(sb_t *b, unsigned v)
+{
+    char c[2] = { (char)(v & 0xFF), (char)((v >> 8) & 0xFF) };
+    sb_putn(b, c, 2);
+}
+
+static void put32(sb_t *b, unsigned long v)
+{
+    put16(b, (unsigned)(v & 0xFFFF));
+    put16(b, (unsigned)((v >> 16) & 0xFFFF));
+}
+
+/* The .o (obj.h); returns 0, or -1 with a message on stderr */
+static int write_object(const char *path)
+{
+    sb_t str = { 0 };
+    sb_putc(&str, 0);               /* (offset 0: no name) */
+    int *ext = xmalloc((size_t)(globls.n + 1) * sizeof *ext);   /* external -> its symbol */
+    int nsym = sym.n;
+    for (int i = 0; i < globls.n; i++)
+        ext[i] = map_find(&sym, globls.key[i]) >= 0 ? -1 : nsym++;
+    if (has_entry && entry_seg >= SEG_EXT) {
+        fprintf(stderr, "as11: .end: the entry must be in this source\n");
+        return -1;
+    }
+    sb_t secs = { 0 }, syms = { 0 }, rels = { 0 }, data = { 0 };
+    unsigned long head = 32, base = head + 16ul * (unsigned)nsects + 12ul * (unsigned)nsym +
+                                    8ul * (unsigned)nrelocs;
+    /* the strings first (their size fixes where the data starts) */
+    unsigned long *sname = xmalloc((size_t)(nsects + 1) * sizeof *sname);
+    unsigned long *yname = xmalloc((size_t)(nsym + 1) * sizeof *yname);
+    for (int i = 0; i < nsects; i++) {
+        sname[i] = str.n;
+        sb_putn(&str, sects[i].name, strlen(sects[i].name) + 1);
+    }
+    for (int i = 0; i < sym.n; i++) {
+        yname[i] = str.n;
+        sb_putn(&str, sym.key[i], strlen(sym.key[i]) + 1);
+    }
+    for (int i = 0; i < globls.n; i++)
+        if (ext[i] >= 0) {
+            yname[ext[i]] = str.n;
+            sb_putn(&str, globls.key[i], strlen(globls.key[i]) + 1);
+        }
+    unsigned long at = base + str.n;
+    for (int i = 0; i < nsects; i++) {
+        int bss = sects[i].flags & SECT_BSS;
+        if (sects[i].hw > 0xFFFF) {
+            fprintf(stderr, "as11: section %s: more than 177777 bytes\n", sects[i].name);
+            return -1;
+        }
+        put32(&secs, sname[i]);
+        put16(&secs, (unsigned)sects[i].hw);
+        put16(&secs, 2);
+        put16(&secs, (unsigned)sects[i].flags);
+        put16(&secs, 0);
+        put32(&secs, bss ? 0 : at);
+        if (!bss) {
+            sb_putn(&data, (const char *)sects[i].mem, (size_t)sects[i].hw);
+            at += (unsigned long)sects[i].hw;
+        }
+    }
+    for (int i = 0; i < sym.n; i++) {
+        int seg = symseg[i], global = map_find(&globls, sym.key[i]) >= 0;
+        if (seg >= SEG_EXT && global) {     /* (x = ext+2: a local name for it only) */
+            fprintf(stderr, "as11: %s: a global is defined here (a label or a value), "
+                            "or external\n", sym.key[i]);
+            return -1;
+        }
+        put32(&syms, yname[i]);
+        put16(&syms, seg == SEG_ABS ? OBJ_ABS : seg >= SEG_EXT ? OBJ_NONE : (unsigned)seg);
+        put16(&syms, (unsigned)sym.val[i]);
+        put16(&syms, global ? SYM_GLOBAL : 0);
+        put16(&syms, 0);
+    }
+    for (int i = 0; i < globls.n; i++)
+        if (ext[i] >= 0) {
+            put32(&syms, yname[ext[i]]);
+            put16(&syms, OBJ_NONE);
+            put16(&syms, 0);
+            put16(&syms, SYM_GLOBAL);
+            put16(&syms, 0);
+        }
+    for (int i = 0; i < nrelocs; i++) {
+        const reloc_t *r = &relocs[i];
+        unsigned kind = (unsigned)r->kind, target = 0;
+        if (r->seg == SEG_ABS)
+            kind |= REL_NOTARG;
+        else if (r->seg < SEG_EXT) {
+            kind |= REL_SECT;
+            target = (unsigned)r->seg;
+        } else
+            target = (unsigned)ext[r->seg - SEG_EXT];
+        put16(&rels, (unsigned)r->sect);
+        put16(&rels, r->offset);
+        put16(&rels, kind);
+        put16(&rels, target);
+    }
+    sb_t f = { 0 };
+    sb_putn(&f, OBJ_MAGIC, 4);
+    put16(&f, OBJ_VERSION);
+    put16(&f, 0);
+    put16(&f, (unsigned)nsects);
+    put16(&f, (unsigned)nsym);
+    put16(&f, (unsigned)nrelocs);
+    put16(&f, !has_entry ? OBJ_NONE : entry_seg == SEG_ABS ? OBJ_ABS : (unsigned)entry_seg);
+    put16(&f, entry);
+    put16(&f, 0);
+    put32(&f, str.n);
+    put32(&f, 0);
+    put32(&f, 0);
+    if (secs.n)
+        sb_putn(&f, secs.s, secs.n);
+    if (syms.n)
+        sb_putn(&f, syms.s, syms.n);
+    if (rels.n)
+        sb_putn(&f, rels.s, rels.n);
+    sb_putn(&f, str.s, str.n);
+    if (data.n)
+        sb_putn(&f, data.s, data.n);
+    FILE *o = fopen(path, "wb");
+    if (!o || fwrite(f.s, 1, f.n, o) != f.n || fclose(o)) {
+        fprintf(stderr, "as11: %s: cannot write\n", path);
+        return -1;
+    }
+    return 0;
 }
 
 /* ------------------------------------------------------------------ the command line */
@@ -2278,6 +2770,16 @@ int main(int argc, char **argv)
             fprintf(stderr, "%s:\n%s\n", path ? path : "-", err);
         return 1;
     }
+    if (objmode) {                  /* an object: -o writes the .o */
+        if (dump || ranged || (!out && !lstf && !symf)) {
+            fprintf(stderr, "as11: %s: an object source (sections, .globl): -o file.o%s\n",
+                    path ? path : "-", dump || ranged ? " (not --dump, --base or --size)" : "");
+            return 1;
+        }
+        if (out && write_object(out))
+            return 1;
+        out = NULL;
+    }
     if (dump) {
         sb_t b = { 0 };
         if (has_entry)
@@ -2346,14 +2848,14 @@ int main(int argc, char **argv)
             return 1;
         }
     }
-    if (!dump && !out && !lstf && !symf) {
+    if (!dump && !out && !lstf && !symf && !objmode) {
         for (long a = 0; a < 65536; a += 2)
             if (written[a] || written[a + 1]) {
                 unsigned w = mem[a] | (unsigned)mem[a + 1] << 8;
                 printf("%06lo (%04lX): %06o (%04X)\n", a, a, w, w);
             }
     }
-    if (lstf && !dump) {
+    if (lstf && !dump && !objmode) {
         long words = 0;
         for (long a = 0; a < 65536; a += 2)
             words += written[a] || written[a + 1];

@@ -86,40 +86,95 @@ las llamadas entre funciones de C.
 
 ## 4. Objetos: `.o`
 
-Palabras con el byte bajo primero. Una cabecera, las secciones, los símbolos, las
-reubicaciones, los nombres.
+La disposición exacta de los tres formatos está en
+[toolchain/src/obj.h](../../toolchain/src/obj.h), común a las herramientas. Con el byte bajo
+primero, como los guarda el PDP-11; los nombres van en una tabla de cadenas.
 
 ```
-cabecera   'uP' 'O1', versión, número de secciones, de símbolos, de reubicaciones,
-           tamaño de la tabla de nombres
-sección    nombre, tamaño, alineación, indicadores (código, datos, a cero; banco n)
-símbolo    nombre, sección (o absoluto, o sin definir), valor, indicadores (global, local)
-reubic.    sección, desplazamiento, tipo, símbolo, sumando
+cabecera      32 bytes: "uPO1", versión 1, indicadores, el número de secciones, símbolos y
+              reubicaciones, la entrada (.end: su sección y desplazamiento), el tamaño de
+              las cadenas
+secciones     16 bytes cada una: nombre, tamaño, alineación (2), indicadores (código, datos,
+              bss), dónde están sus datos en el fichero (ninguno para bss)
+símbolos      12 bytes cada uno: nombre, sección (o absoluto, o sin definir: externo), valor
+              (su desplazamiento en la sección), indicadores (global)
+reubicaciones 8 bytes cada una: sección, desplazamiento, tipo, destino (un símbolo, una
+              sección, o ninguno)
+las cadenas, y después los datos de cada sección
 ```
 
-Tipos de reubicación:
+Las reubicaciones (decidido: solo símbolo ± constante; se añade otro tipo cuando un caso real
+lo pida, p. ej. el byte bajo o alto de una dirección). La constante (el sumando) se guarda en
+la propia palabra:
 
 | Tipo | La palabra en el desplazamiento pasa a ser |
 |---|---|
-| `ABS16` | S + A (una dirección: `.word x`, `#x`, `@#x`, `jmp x`) |
-| `PCREL16` | S + A − (P + 2) (los modos relativos 67 y 77: `x`, `@x`) |
+| `ABS16` | S + palabra (una dirección: `.word x`, `#x`, `@#x`, `x(R)`) |
+| `PCREL16` | S + palabra − (P + 2) (los modos relativos al PC 67 y 77: `x`, `@x`, y el `jmp` de un salto largo; P es la dirección de la palabra) |
 
-Los saltos condicionales y `SOB` (8 y 6 bits) los resuelve el ensamblador dentro de una
-sección; hacia otra sección o un símbolo sin definir, `jbr`/`jXX` pasan a ser `jmp`/el salto
-contrario sobre un `jmp` (como hace `asm11` cuando no llegan).
+S es la dirección final del destino: un símbolo externo, una sección del mismo objeto (la
+palabra guarda el desplazamiento en ella más la constante), o ninguno (una dirección
+absoluta a la que se llega relativa al PC desde una sección reubicable).
 
-Sintaxis añadida a la de `asm11`: `.text`, `.data`, `.bss`, `.psect nombre` (secciones),
-`.globl a, b` (global, o externo si no se define), `.bank n` (la sección va al banco n). Sin
-ninguna de ellas el fuente es absoluto, como hoy (`.=`, `.end`), y `as11` da una imagen.
+**El ensamblador con objetos.** Un fuente que usa `.text`, `.data`, `.bss`, `.psect` o
+`.globl` en cualquier sitio es de objeto (`as11 -o fichero.o`); sin ellos es absoluto, como
+antes, y `as11` da una imagen.
+
+| | |
+|---|---|
+| `.text`, `.data`, `.bss` | las secciones de código, de datos y de datos a cero (se empieza en `.text`); cada una con su propio contador de posición |
+| `.psect nombre [, code \| data \| bss]` | una sección de otro nombre (de código por defecto) |
+| `.globl a, b` | esos nombres son globales: definidos aquí, los ven los otros objetos; sin definir aquí, son externos |
+| `x`, `x+4`, `x-2` | un símbolo de otra sección o externo, más o menos una constante: una reubicación |
+| `y-x` | dos símbolos de la misma sección: un número |
+| `br`, `bne`..., `sob` | solo dentro de su sección (si no, un error); `jbr`, `jne`... hacia otra sección o un externo toman la forma larga (el `jmp` va relativo al PC) |
+| `.byte`, `.blkw`, `.rept`, `.if`, `mark`, `emt`... | llevan números: una dirección ahí es un error |
+| `.bss` | solo `.blkw`, `.blkb`, `. = .+n` y etiquetas |
+| `. = .+n` | en una sección, `.` se mueve dentro de ella |
+| `.end x` | la entrada, en este objeto |
+
+El listado marca las palabras reubicadas con `'` y da la sección de cada símbolo, los
+externos y los tamaños de las secciones. Los bancos (`.bank n` y los cabos de llamada del
+enlazador) no están hechos todavía: llegan con el cargador (§6).
+
+**El enlazador**, [ld11](../../toolchain/src/ld11.c):
+
+```
+ld11 [-o prog.px] [--base DIR] [--stack DIR] [--entry NOMBRE] [-M mapa] [--sym fichero] fichero.o... lib.a...
+ld11 --bin -o imagen.bin [--base DIR] [--size N] fichero.o...
+```
+
+Las secciones del mismo nombre se juntan (el trozo de cada objeto en una palabra) en el orden
+en que aparecen por primera vez: primero las de código, luego las de datos y luego las bss,
+en un bloque desde `--base` (001000 por defecto). De las bibliotecas se toman los miembros
+que definen algo aún sin definir, otra vez hasta que no haga falta nada más. Un `.px` tiene
+que acabar por debajo de 160000. `--bin` escribe la imagen tal como va en memoria (sin la
+bss), rellena hasta `--size` si se da: una ROM o un firmware a partir de objetos. `-M` el
+mapa (dónde fue cada trozo, los globales por dirección), `--sym` todos los símbolos para el
+depurador. Errores: un símbolo sin definir o definido dos veces, dos entradas, un programa que
+no cabe.
+
+**El bibliotecario**, [ar11](../../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (crear),
+`ar11 t lib.a` (los miembros y sus globales), `ar11 x lib.a [miembro...]` (extraer). La
+biblioteca guarda los objetos enteros y un índice de los globales que definen.
+
+`tools/asm11.py` compila los tres (`asm11.tool("ld11")`); la prueba `ld`
+([sim/ld_check.py](../../sim/ld_check.py)) enlaza programas aleatorios repartidos en 2 a 4
+módulos y los compara con el mismo programa en una pieza, byte a byte, y ejecuta llamadas y
+saltos largos entre módulos en el modelo ISA.
 
 ## 5. Ejecutables: `.px`
 
 ```
-cabecera   'uP' 'X1', versión, indicadores, entrada, cima de la pila, número de segmentos,
-           suma de las palabras
-segmento   dirección virtual, tamaño en el fichero, tamaño en memoria (el resto a cero),
-           banco (0: residente; n: banco n), desplazamiento en el fichero
+cabecera   16 bytes: "uPX1", versión 1, indicadores (lo que necesita), entrada, SP inicial,
+           el número de segmentos, la suma de las palabras de sus datos
+segmentos  12 bytes cada uno: dirección virtual, tamaño en el fichero, tamaño en memoria (el
+           resto a cero), banco (0: residente), dónde están sus datos en el fichero
 ```
+
+`ld11` escribe hoy un segmento residente (la bss es la parte de él que no está en el
+fichero); los indicadores son 0 hasta que haya una forma de decir lo que necesita un
+programa.
 
 Indicadores: lo que necesita (EIS, la GPU, el dispositivo de audio, mapeo de 23 bits): el
 cargador rechaza un programa que la máquina no puede ejecutar. Los segmentos residentes van a
@@ -158,7 +213,8 @@ el firmware residente **(a confirmar: o se quedan como módulo de compatibilidad
    herramientas).
 2. `as11`: la sintaxis de `asm11` e imágenes absolutas, byte a byte como `asm11`, y el
    relevo (**hecho**).
-3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`.
+3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`
+   (**hecho**, salvo los bancos, que llegan con el paso 5).
 4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él.
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el
    emulador.

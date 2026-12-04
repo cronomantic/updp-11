@@ -80,38 +80,90 @@ come later as an optimization of calls between C functions only.
 
 ## 4. Objects: `.o`
 
-Little endian words. A header, the sections, the symbols, the relocations, the names.
+The exact layout of the three formats is in [toolchain/src/obj.h](../toolchain/src/obj.h),
+shared by the tools. Little endian, as the PDP-11 keeps them; the names go in a string table.
 
 ```
-header   'uP' 'O1', version, number of sections, of symbols, of relocations,
-         size of the name table
-section  name, size, alignment, flags (code, data, zero-filled; bank n)
-symbol   name, section (or absolute, or undefined), value, flags (global, local)
-reloc    section, offset, kind, symbol, addend
+header       32 bytes: "uPO1", version 1, flags, the number of sections, symbols and
+             relocations, the entry (.end: its section and offset), the strings' size
+sections     16 bytes each: name, size, alignment (2), flags (code, data, bss), where its
+             data is in the file (none for bss)
+symbols      12 bytes each: name, section (or absolute, or undefined: external), value
+             (its offset in the section), flags (global)
+relocations  8 bytes each: section, offset, kind, target (a symbol, a section, or none)
+strings, then the data of each section
 ```
 
-Relocation kinds:
+The relocations (decided: symbol ± constant only; another kind is added when a real case
+needs it, e.g. the low or high byte of an address). The constant (the addend) is kept in the
+word itself:
 
 | Kind | The word at the offset becomes |
 |---|---|
-| `ABS16` | S + A (an address: `.word x`, `#x`, `@#x`, `jmp x`) |
-| `PCREL16` | S + A − (P + 2) (the relative modes 67 and 77: `x`, `@x`) |
+| `ABS16` | S + word (an address: `.word x`, `#x`, `@#x`, `x(R)`) |
+| `PCREL16` | S + word − (P + 2) (the PC-relative modes 67 and 77: `x`, `@x`, and the `jmp` of a long jump; P is the word's address) |
 
-Branches and `SOB` (8 and 6 bits) are resolved by the assembler inside a section; to
-another section or an undefined symbol, `jbr`/`jXX` become `jmp`/the opposite branch over a
-`jmp` (as `asm11` does past their reach).
+S is the final address of the target: an external symbol, a section of the same object (the
+word holds the offset in it plus the constant), or none (an absolute address reached
+PC-relative from a relocatable section).
 
-Assembler syntax added to `asm11`'s: `.text`, `.data`, `.bss`, `.psect name` (sections),
-`.globl a, b` (global, or external if not defined), `.bank n` (the section goes to bank n).
-Without any of them the source is absolute, as today (`.=`, `.end`), and `as11` gives an image.
+**The assembler with objects.** A source that uses `.text`, `.data`, `.bss`, `.psect` or
+`.globl` anywhere is an object one (`as11 -o file.o`); without them it is absolute, as
+before, and `as11` gives an image.
+
+| | |
+|---|---|
+| `.text`, `.data`, `.bss` | the sections of code, data and zero-filled data (it starts in `.text`); each has its own location counter |
+| `.psect name [, code \| data \| bss]` | a section of another name (code by default) |
+| `.globl a, b` | these names are global: defined here, the other objects see them; not defined here, they are external |
+| `x`, `x+4`, `x-2` | a symbol of another section or external, plus or minus a constant: a relocation |
+| `y-x` | two symbols of the same section: a number |
+| `br`, `bne`..., `sob` | only inside their section (an error otherwise); `jbr`, `jne`... to another section or an external take the long form (the `jmp` goes PC-relative) |
+| `.byte`, `.blkw`, `.rept`, `.if`, `mark`, `emt`... | they take numbers: an address there is an error |
+| `.bss` | only `.blkw`, `.blkb`, `. = .+n` and labels |
+| `. = .+n` | in a section, `.` moves within it |
+| `.end x` | the entry, in this object |
+
+The listing marks the relocated words with `'` and gives the section of each symbol, the
+externals and the sizes of the sections. The banks (`.bank n` and the linker's call stubs)
+are not done yet: they come with the loader (§6).
+
+**The linker**, [ld11](../toolchain/src/ld11.c):
+
+```
+ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map] [--sym file] file.o... lib.a...
+ld11 --bin -o image.bin [--base ADDR] [--size N] file.o...
+```
+
+The sections of the same name are put together (each object's piece on a word) in the order
+they first appear: code first, then data, then bss, one block from `--base` (001000 by
+default). The members of the libraries are taken if they define something still undefined,
+again until nothing more is needed. A `.px` must end below 160000. `--bin` writes the image
+as it goes in memory (without the bss), padded to `--size` if given: a ROM or a firmware
+from objects. `-M` the map (where each piece went, the globals by address), `--sym` every
+symbol for the debugger. Errors: a symbol undefined or defined twice, two entries, a program
+that does not fit.
+
+**The librarian**, [ar11](../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (create),
+`ar11 t lib.a` (the members and their globals), `ar11 x lib.a [member...]` (extract). The
+library keeps whole objects and an index of the globals they define.
+
+`tools/asm11.py` builds the three (`asm11.tool("ld11")`); the test `ld`
+([sim/ld_check.py](../sim/ld_check.py)) links random programs split into 2 to 4 modules and
+compares them with the same program in one piece, byte for byte, and runs calls and long
+jumps between modules on the ISA model.
 
 ## 5. Executables: `.px`
 
 ```
-header   'uP' 'X1', version, flags, entry, stack top, number of segments, sum of the words
-segment  virtual address, size in the file, size in memory (the rest zero-filled),
-         bank (0: resident; n: bank n), offset in the file
+header    16 bytes: "uPX1", version 1, flags (what it needs), entry, initial SP, the number
+          of segments, the sum of the words of their data
+segments  12 bytes each: virtual address, size in the file, size in memory (the rest
+          zero-filled), bank (0: resident), where its data is in the file
 ```
+
+`ld11` writes one resident segment today (the bss is the part of it not in the file); the
+flags are 0 until there is a way to say what a program needs.
 
 Flags: what it needs (EIS, the GPU, the audio device, 23-bit mapping): the loader refuses
 a program the machine cannot run. Resident segments go to pages 0–6; banked ones are loaded
@@ -148,7 +200,8 @@ confirm: or kept as a compatibility module)**.
 1. The formats (this document, then their exact layout in a header shared by the tools).
 2. `as11`: the `asm11` syntax and absolute images, byte for byte as `asm11`, and the
    switch-over (**done**).
-3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11`.
+3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11` (**done**,
+   but the banks, which come with step 5).
 4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it.
 5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`.
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),

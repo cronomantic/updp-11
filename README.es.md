@@ -116,6 +116,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `gcc` | Programas en C (aritmética de 8, 16 y 32 bits al azar, `long` por puntero, libc), con y sin EIS, en el modelo y en el core en lockstep (necesita la toolchain: [docs/es/c.md](docs/es/c.md)) |
 | `load` | `tools/load.py` contra el monitor real ejecutándose en el modelo ISA |
 | `asm` | Lo que sabe el ensamblador: saltos largos (ejecutados en el modelo), macros, `.rept`/`.irp`, condicionales, expresiones, todos los errores a la vez y el listado |
+| `ld` | Objetos, enlazador y bibliotecario (`as11 -o`, `ld11`, `ar11`; [docs/es/toolchain.md](docs/es/toolchain.md)): programas aleatorios repartidos en módulos dan los mismos bytes que en una pieza; llamadas y saltos largos entre módulos en el modelo; bibliotecas; los errores; el `.px` |
 | `m6502`, `conv6502` | Nuestro emulador de 6502 (163 casos), y el conversor de 6502 a PDP-11 contra él: programas escritos a mano y 100 aleatorios, comparando memoria, registros y flags ([docs/es/conv6502.md](docs/es/conv6502.md)) |
 | `core_dbg` | Puerto de depuración del core: parar, registros, paso, rupturas, HALT, interrupciones |
 | `soc_dbg` | Interfaz de depuración por la UART en el SoC, con el protocolo de `tools/updp11dbg.py` |

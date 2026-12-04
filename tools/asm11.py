@@ -47,11 +47,18 @@ def parse_number(tok):
     raise AsmError(f"invalid number: {tok}")
 
 
-def build(quiet=True):
-    """Builds toolchain/build/as11 if a source is newer; returns its path."""
+def tool(name):
+    """The path of a tool of the toolchain (as11, ld11, ar11), built if needed."""
+    return build(tool=name)
+
+
+def build(quiet=True, tool="as11"):
+    """Builds toolchain/build/<tool> (as11 by default) if a source is newer; returns
+    its path."""
+    exe = os.path.join(BUILD, tool + (".exe" if os.name == "nt" else ""))
     srcs = glob.glob(os.path.join(SRC, "*.c")) + glob.glob(os.path.join(SRC, "*.h"))
-    if os.path.isfile(EXE) and os.path.getmtime(EXE) >= max(os.path.getmtime(f) for f in srcs):
-        return EXE
+    if os.path.isfile(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(f) for f in srcs):
+        return exe
     import emu
     cc = emu.compiler()
     if cc is None:
@@ -59,15 +66,15 @@ def build(quiet=True):
     os.makedirs(BUILD, exist_ok=True)
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cc) + os.pathsep + env.get("PATH", "")
-    cmd = [cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-o", EXE, os.path.join(SRC, "as11.c")]
+    cmd = [cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-o", exe, os.path.join(SRC, tool + ".c")]
     if os.name == "nt":
         cmd.insert(1, "-static")                # (no DLLs of the compiler next to it)
     r = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if r.returncode != 0:
-        raise SystemExit("as11 does not build:\n" + r.stdout + r.stderr)
+        raise SystemExit(f"{tool} does not build:\n" + r.stdout + r.stderr)
     if not quiet:
-        print(f"built {os.path.relpath(EXE, ROOT)}", file=sys.stderr)
-    return EXE
+        print(f"built {os.path.relpath(exe, ROOT)}", file=sys.stderr)
+    return exe
 
 
 class Assembler:

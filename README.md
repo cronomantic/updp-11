@@ -118,6 +118,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `gcc` | C programs (random 8-, 16- and 32-bit arithmetic, `long` through a pointer, libc), with and without EIS, on the model and on the core in lockstep (needs the toolchain: [docs/c.md](docs/c.md)) |
 | `load` | `tools/load.py` against the real monitor running on the ISA model |
 | `asm` | The assembler's features: long jumps (run on the model), macros, `.rept`/`.irp`, conditionals, expressions, every error at once and the listing |
+| `ld` | Objects, the linker and the librarian (`as11 -o`, `ld11`, `ar11`; [docs/toolchain.md](docs/toolchain.md)): random programs split into modules give the same bytes as in one piece; calls and long jumps between modules on the model; libraries; the errors; the `.px` |
 | `m6502`, `conv6502` | Our 6502 emulator (163 cases), and the 6502 to PDP-11 converter against it: hand-written and 100 random programs, memory, registers and flags compared ([docs/conv6502.md](docs/conv6502.md)) |
 | `core_dbg` | Core debug port: halt, registers, step, breakpoints, HALT, interrupts |
 | `soc_dbg` | Debug interface through the UART in the SoC, with the `tools/updp11dbg.py` protocol |
