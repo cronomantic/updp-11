@@ -3131,6 +3131,15 @@ static void emit_text(Obj *prog) {
 
     copy_body(body);
     fclose(body);
+
+    // [GNU] a constructor or a destructor: its address in the table that
+    // crt0 (picolibc's __libc_init_array) or exit (__libc_fini_array) walks;
+    // crt0 and crtend mark the start and the end of each
+    if (fn->is_ctor || fn->is_dtor) {
+      println("\t.psect\t%s, data", fn->is_ctor ? "initarr" : "finiarr");
+      println("\t.word\t%s", sym(fn->name));
+      println("\t.text");
+    }
   }
 }
 
@@ -3141,8 +3150,10 @@ void codegen(Obj *prog, FILE *out) {
   for (int i = 0; files[i]; i++)
     println("; cc11: %s", files[i]->name);
 
-  // C names are case-sensitive: so are as11's symbols from here on
+  // C names are case-sensitive: so are as11's symbols from here on (and an
+  // object always, even of a source without code)
   println("\t.case");
+  println("\t.text");
 
   // The externals: what is declared and not defined here (as11 takes an
   // undefined .globl as external; one that no instruction uses costs

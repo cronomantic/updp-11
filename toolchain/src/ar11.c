@@ -1,6 +1,7 @@
 /* ar11.c - The librarian of the uPDP-11 toolchain (docs/toolchain.md)
  *
  *   ar11 c lib.a file.o...      create the library (replacing it) with the objects
+ *                               (@list: the names in the file list)
  *   ar11 t lib.a                list its members and the globals each one defines
  *   ar11 x lib.a [member...]    extract the members (all by default) here
  *
@@ -187,8 +188,40 @@ static int list_or_extract(const char *lib, int extract, int n, char **names)
     return 0;
 }
 
+/* @file in the arguments: the names in the file (separated by blanks or
+   lines), for lists longer than a command line takes (Windows: 32 KB) */
+static char **expand_args(int *argc, char **argv)
+{
+    int n = 0, cap = *argc + 16;
+    char **out = malloc(sizeof(char *) * (size_t)cap);
+    for (int i = 0; i < *argc; i++) {
+        if (argv[i][0] != '@' || i < 2) {
+            if (n + 1 >= cap)
+                out = realloc(out, sizeof(char *) * (size_t)(cap *= 2));
+            out[n++] = argv[i];
+            continue;
+        }
+        FILE *f = fopen(argv[i] + 1, "r");
+        if (!f) {
+            fprintf(stderr, "ar11: %s: cannot open\n", argv[i] + 1);
+            exit(1);
+        }
+        char word[1024];
+        while (fscanf(f, "%1023s", word) == 1) {
+            if (n + 1 >= cap)
+                out = realloc(out, sizeof(char *) * (size_t)(cap *= 2));
+            out[n++] = strdup(word);
+        }
+        fclose(f);
+    }
+    out[n] = NULL;
+    *argc = n;
+    return out;
+}
+
 int main(int argc, char **argv)
 {
+    argv = expand_args(&argc, argv);
     if (argc >= 4 && !strcmp(argv[1], "c"))
         return create(argv[2], argc - 3, argv + 3);
     if (argc == 3 && !strcmp(argv[1], "t"))

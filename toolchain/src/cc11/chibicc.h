@@ -137,6 +137,8 @@ struct Obj {
   Obj *next;
   char *name;    // Variable name
   bool is_weak;  // (cc11) [GNU] __attribute__((weak))
+  bool is_ctor;  // (cc11) [GNU] constructor: called before main (init_array)
+  bool is_dtor;  // (cc11) [GNU] destructor: called by exit (fini_array)
   bool is_lib;   // (cc11) a builtin that calls a library routine: its .globl only if called
   char *alias;   // (cc11) [GNU] __attribute__((alias("x"))): x
   Type *ty;      // Type

@@ -388,6 +388,7 @@ static char *gnu_ignored[] = {
   "may_alias", "visibility", "sentinel", "noclone", "no_instrument_function", "optimize",
 };
 static bool gnu_weak;
+static bool gnu_ctor, gnu_dtor;         // constructor, destructor (their priority ignored)
 static char *gnu_alias;
 static bool gnu_inline;                 // (extern inline: only for inlining)
 
@@ -403,7 +404,7 @@ bool cc11_has_attribute(char *loc, int len) {
     if (!strcmp(name, gnu_ignored[i]))
       return true;
   return !strcmp(name, "weak") || !strcmp(name, "alias") || !strcmp(name, "packed") ||
-         !strcmp(name, "aligned");
+         !strcmp(name, "aligned") || !strcmp(name, "constructor") || !strcmp(name, "destructor");
 }
 
 static Token *gnu_attributes(Token *tok) {
@@ -433,7 +434,11 @@ static Token *gnu_attributes(Token *tok) {
           tok = skip(tok, ",");
         continue;
       }
-      bool known = false;
+      if (!strcmp(name, "constructor"))
+        gnu_ctor = true;
+      if (!strcmp(name, "destructor"))
+        gnu_dtor = true;
+      bool known = gnu_ctor || gnu_dtor;
       for (int i = 0; i < sizeof(gnu_ignored) / sizeof(*gnu_ignored); i++)
         known |= !strcmp(name, gnu_ignored[i]);
       if (!known)
@@ -3530,11 +3535,15 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
 static void take_gnu_attributes(Obj *var) {
   if (gnu_weak)
     var->is_weak = true;
+  if (gnu_ctor)
+    var->is_ctor = true;
+  if (gnu_dtor)
+    var->is_dtor = true;
   if (gnu_alias) {
     var->alias = gnu_alias;
     var->is_definition = false;
   }
-  gnu_weak = false;
+  gnu_weak = gnu_ctor = gnu_dtor = false;
   gnu_alias = NULL;
   gnu_inline = false;
 }
@@ -3553,6 +3562,27 @@ static Token *global_variable(Token *tok, Type *basety, VarAttr *attr) {
     Type *ty = declarator(&tok, tok, basety);
     if (!ty->name)
       error_tok(ty->name_pos, "variable name omitted");
+
+    // (cc11) a function declared through a typedef of its type ("f_t f;"):
+    // a function, not a variable
+    if (ty->kind == TY_FUNC) {
+      char *name_str = get_ident(ty->name);
+      Obj *fn = find_func(name_str);
+      if (!fn) {
+        fn = new_gvar(name_str, ty);
+        fn->is_function = true;
+        fn->is_definition = false;
+        fn->is_static = attr->is_static || (attr->is_inline && !attr->is_extern);
+        fn->is_inline = attr->is_inline;
+        fn->is_root = !(fn->is_static && fn->is_inline);
+      } else if (!fn->is_function) {
+        error_tok(ty->name, "redeclared as a different kind of symbol");
+      }
+      if (ty->name->asm_label)
+        fn->name = format("\1%s", ty->name->asm_label);
+      take_gnu_attributes(fn);
+      continue;
+    }
 
     Obj *var = new_gvar(get_ident(ty->name), ty);
     if (ty->name->asm_label)
@@ -3678,7 +3708,7 @@ Obj *parse(Token *tok) {
     }
 
     VarAttr attr = {};
-    gnu_weak = false;
+    gnu_weak = gnu_ctor = gnu_dtor = false;
     gnu_alias = NULL;
     gnu_inline = false;
     Type *basety = declspec(&tok, tok, &attr);
