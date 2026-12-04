@@ -9,18 +9,21 @@
 //   - Control periods with the syncs (both active low, the vertical one moving
 //     with the horizontal one's leading edge, as CEA-861 has it), the video
 //     preamble and guard band before each line of picture.
-//   - A data island in every line's blanking, with two packets (TERC4 code,
+//   - A data island in every line's blanking, with four packets (TERC4 code,
 //     guard bands, BCH ECC). Per slot, in this order: Audio Clock Regeneration
-//     (every 25200 cycles, 1 ms), an audio sample when one is owed (48 kHz),
-//     the Audio, AVI and SPD InfoFrames (once a frame), a null packet.
+//     (every 25200 cycles, 1 ms), four audio samples when they are ready, the
+//     Audio, AVI and SPD InfoFrames (once a frame), a null packet.
 //   - The packets that never change (the ACR: N = 6144 and CTS = 25200 are
 //     exact, as the audio clock is the pixel clock / 525; the InfoFrames; the
-//     null packet) are constants with their ECC worked out when synthesized.
-//   - Audio sample packets with one sample each: snd_l and snd_r (16 bits,
-//     signed), taken when the packet is made (a level, not a stream: at most a
-//     line late; the board makes them: from updp11_sound's square wave, + or -
-//     the volume x 2048, or from updp11_audio's mix). Its channel status (IEC
-//     60958) says L-PCM, 48 kHz, 16 bits.
+//     null packet) are constants. A packet is loaded into shift registers when
+//     it starts and sent from them, the ECC worked out as it goes (no variable
+//     part-selects: GowinSynthesis got those wrong here, so the sink got bad
+//     ACR, InfoFrames and samples, and stayed silent).
+//   - Audio sample packets with four samples each: snd_l and snd_r (16 bits,
+//     signed), taken at 48 kHz (a level, not a stream; the board makes them:
+//     from updp11_sound's square wave, + or - the volume x 2048, or from
+//     updp11_audio's mix). Their channel status (IEC 60958) says L-PCM, 48 kHz,
+//     16 bits.
 //
 // The clock is the pixel clock (25.2 MHz, the SoC's); clk_x5 is five times it,
 // in phase, for the serializers (OSER10 on Gowin). The colour of pixel (x, y)
@@ -56,26 +59,6 @@ module updp11_hdmi_out #(
     function [7:0] ecc_bit(input [7:0] e, input b);
         ecc_bit = (e >> 1) ^ ((e[0] ^ b) ? 8'b10000011 : 8'd0);
     endfunction
-    function [31:0] hdr(input [23:0] h);    // header + its ECC
-        integer i;
-        reg [7:0] e;
-        begin
-            e = 8'd0;
-            for (i = 0; i < 24; i = i + 1)
-                e = ecc_bit(e, h[i]);
-            hdr = {e, h};
-        end
-    endfunction
-    function [63:0] sub(input [55:0] s);    // subpacket + its ECC
-        integer i;
-        reg [7:0] e;
-        begin
-            e = 8'd0;
-            for (i = 0; i < 56; i = i + 1)
-                e = ecc_bit(e, s[i]);
-            sub = {e, s};
-        end
-    endfunction
     // An InfoFrame: the checksum in PB0, then PB1-PB27 (bytes p, PB1 first)
     function [223:0] infoframe(input [23:0] h, input [215:0] p);
         integer i;
@@ -101,46 +84,37 @@ module updp11_hdmi_out #(
         8'd0, 8'h09,                                                        // PB26, PB25
         8'd0, 8'd0, 8'd0, "orcim 11-PDPu",                                  // PB24-PB9
         8'd0, "11-PDPu"});                                                  // PB8-PB1
-    // Audio sample packet: one sample (layout 0), B (start of a block) or not
-    localparam [31:0] AH0 = hdr(24'h000102), AH1 = hdr(24'h100102);
+    // Audio sample packet: four samples (layout 0), B (start of a block) or not
+    localparam [23:0] H_AUD0 = 24'h000F02, H_AUD1 = 24'h100F02;
 
     // Packet kinds
     localparam P_NULL = 3'd0, P_ACR = 3'd1, P_AUD = 3'd2, P_AIF = 3'd3, P_AVI = 3'd4, P_SPD = 3'd5;
 
-    // The constant packets with their ECC (worked out when elaborated)
-    localparam [31:0] HC_ACR = hdr(24'h000001), HC_AIF = hdr(H_AIF), HC_AVI = hdr(H_AVI),
-                      HC_SPD = hdr(H_SPD);
-    localparam [63:0] SC_ACR = sub(S_ACR),
-                      SC_AIF0 = sub(D_AIF[55:0]),    SC_AIF1 = sub(D_AIF[111:56]),
-                      SC_AIF2 = sub(D_AIF[167:112]), SC_AIF3 = sub(D_AIF[223:168]),
-                      SC_AVI0 = sub(D_AVI[55:0]),    SC_AVI1 = sub(D_AVI[111:56]),
-                      SC_AVI2 = sub(D_AVI[167:112]), SC_AVI3 = sub(D_AVI[223:168]),
-                      SC_SPD0 = sub(D_SPD[55:0]),    SC_SPD1 = sub(D_SPD[111:56]),
-                      SC_SPD2 = sub(D_SPD[167:112]), SC_SPD3 = sub(D_SPD[223:168]);
-
-    function [31:0] c_hdr(input [2:0] k);
+    // The packets that never change: header, and the four subpackets {3, 2, 1, 0}
+    // (no ECC: it is worked out as they go)
+    function [23:0] c_hdr(input [2:0] k);
         case (k)
-        P_ACR:   c_hdr = HC_ACR;
-        P_AIF:   c_hdr = HC_AIF;
-        P_AVI:   c_hdr = HC_AVI;
-        P_SPD:   c_hdr = HC_SPD;
-        default: c_hdr = 32'd0;             // null (P_AUD: its own)
+        P_ACR:   c_hdr = 24'h000001;
+        P_AIF:   c_hdr = H_AIF;
+        P_AVI:   c_hdr = H_AVI;
+        P_SPD:   c_hdr = H_SPD;
+        default: c_hdr = 24'd0;             // null (P_AUD: its own)
         endcase
     endfunction
-    function [255:0] c_sub(input [2:0] k);  // the four subpackets: {3, 2, 1, 0}
+    function [223:0] c_sub(input [2:0] k);
         case (k)
-        P_ACR:   c_sub = {4{SC_ACR}};
-        P_AIF:   c_sub = {SC_AIF3, SC_AIF2, SC_AIF1, SC_AIF0};
-        P_AVI:   c_sub = {SC_AVI3, SC_AVI2, SC_AVI1, SC_AVI0};
-        P_SPD:   c_sub = {SC_SPD3, SC_SPD2, SC_SPD1, SC_SPD0};
-        default: c_sub = 256'd0;
+        P_ACR:   c_sub = {4{S_ACR}};
+        P_AIF:   c_sub = D_AIF;
+        P_AVI:   c_sub = D_AVI;
+        P_SPD:   c_sub = D_SPD;
+        default: c_sub = 224'd0;
         endcase
     endfunction
 
     // ------------------------------------------------------------ timing
     // x: 0-639 picture, 656-751 hsync; y: 0-479 picture, vsync from (489, 656)
-    // to (491, 656). Data island: preamble 644-651, guard 652-653, two packets
-    // 654-717, guard 718-719. Video preamble 790-797, guard 798-799 (before a
+    // to (491, 656). Data island: preamble 644-651, guard 652-653, four packets
+    // 654-781, guard 782-783. Video preamble 790-797, guard 798-799 (before a
     // line of picture).
     reg  [9:0] x, y;
     always @(posedge clk)
@@ -160,42 +134,60 @@ module updp11_hdmi_out #(
     wire vpre = pic_next && x >= 10'd790 && x < 10'd798;
     wire vgd  = pic_next && x >= 10'd798;
     wire ipre = x >= 10'd644 && x < 10'd652;
-    wire igd  = (x >= 10'd652 && x < 10'd654) || (x >= 10'd718 && x < 10'd720);
-    wire isl  = x >= 10'd654 && x < 10'd718;
+    wire igd  = (x >= 10'd652 && x < 10'd654) || (x >= 10'd782 && x < 10'd784);
+    wire isl  = x >= 10'd654 && x < 10'd782;
     wire [4:0] k = x[4:0] - 5'd14;          // character of the packet (654 and 686: 0)
 
     // ------------------------------------------------------------ the packets to send
     reg  [9:0] acnt;                        // 48 kHz: 525 cycles
-    reg  [2:0] owed;                        // audio samples owed
+    reg  [1:0] an;                          // samples gathered for the next packet (0-3)
+    reg  [95:0] ab;                         // the first three: {right, left} each
+    reg  [127:0] ap;                        // a packet's four samples, ready to send
+    reg        aready;
     reg  [14:0] rcnt;                       // ACR: 25200 cycles
     reg        acr_due, aif_due, avi_due, spd_due;
-    reg  [2:0] pk;                          // the packet being sent
-    reg  [7:0] fc;                          // IEC 60958 frame (0-191)
-    reg  [55:0] as;                         // audio subpacket 0, shifted as it goes
-    reg  [7:0] ae;                          // its ECC
-    reg  [15:0] smp;
-    reg        bflag;
-    wire       slot = (x == 10'd653 || x == 10'd685);       // a packet starts next cycle
-    wire       took = slot && !acr_due && owed != 3'd0;     // (this slot: an audio sample)
+    reg  [7:0] fc;                          // IEC 60958 frame of the packet's first sample (0-188)
+    // The packet being sent, shifted out as it goes (no indexing by the character:
+    // GowinSynthesis got the variable part-selects of the constants wrong), and
+    // the ECC of each part, worked out on the way: the header (24 bits, one a
+    // character, then its ECC) and the four subpackets (56 bits, two a character)
+    reg  [23:0] hsr;
+    reg  [7:0]  he;
+    reg  [55:0] sr0, sr1, sr2, sr3;
+    reg  [7:0]  se0, se1, se2, se3;
+    wire       slot = (x == 10'd653 || x == 10'd685 || x == 10'd717 || x == 10'd749);   // a packet starts next cycle
+    wire       a4   = (acnt == 10'd524 && an == 2'd3);      // a packet's fourth sample comes
+    // the next packet: Audio Clock Regeneration, audio samples, the InfoFrames, null
+    wire [2:0] nk   = acr_due ? P_ACR : aready ? P_AUD : aif_due ? P_AIF :
+                      avi_due ? P_AVI : spd_due ? P_SPD : P_NULL;
+    wire [223:0] cs4 = c_sub(nk);
     // channel status bit f of the left (ch = 1) or right (ch = 2) channel: copyright
     // not asserted (2), the channel number (20-23), 48 kHz (25), 16 bits (33)
     function cs(input [7:0] f, input [1:0] ch);
         cs = (f == 8'd2) || (f == 8'd25) || (f == 8'd33) || (f == 8'd20 && ch == 2'd1) ||
              (f == 8'd21 && ch == 2'd2);
     endfunction
-    wire        csl = cs(fc, 2'd1), csr = cs(fc, 2'd2);
-    wire        pl  = ^{csl, snd_l}, pr = ^{csr, snd_r};       // even parity (V, U = 0)
+    // The subpacket of sample s ({right, left}) in frame f: with its channel
+    // status bits and even parity (V, U = 0)
+    function [55:0] asub(input [31:0] s, input [7:0] f);
+        reg cl, cr;
+        begin
+            cl = cs(f, 2'd1);
+            cr = cs(f, 2'd2);
+            asub = {^{cr, s[31:16]}, cr, 2'b00, ^{cl, s[15:0]}, cl, 2'b00, s[31:16], 8'd0, s[15:0], 8'd0};
+        end
+    endfunction
 
     always @(posedge clk) begin
         if (rst) begin
             acnt <= 10'd0;
-            owed <= 3'd0;
+            an <= 2'd0;
+            aready <= 1'b0;
             rcnt <= 15'd0;
             acr_due <= 1'b0;
             aif_due <= 1'b1;
             avi_due <= 1'b1;
             spd_due <= 1'b1;
-            pk <= P_NULL;
             fc <= 8'd0;
         end else begin
             acnt <= (acnt == 10'd524) ? 10'd0 : acnt + 10'd1;
@@ -207,45 +199,75 @@ module updp11_hdmi_out #(
                 avi_due <= 1'b1;
                 spd_due <= 1'b1;
             end
-            owed <= owed + ((acnt == 10'd524 && owed != 3'd7) ? 3'd1 : 3'd0) - (took ? 3'd1 : 3'd0);
             if (slot) begin
-                if (acr_due) begin
-                    pk <= P_ACR;
-                    acr_due <= 1'b0;
-                end else if (owed != 3'd0) begin
-                    pk    <= P_AUD;
-                    as    <= {pr, csr, 2'b00, pl, csl, 2'b00, snd_r, 8'd0, snd_l, 8'd0};
-                    ae    <= 8'd0;
-                    bflag <= (fc == 8'd0);
-                    fc    <= (fc == 8'd191) ? 8'd0 : fc + 8'd1;
-                end else if (aif_due) begin
-                    pk <= P_AIF;
-                    aif_due <= 1'b0;
-                end else if (avi_due) begin
-                    pk <= P_AVI;
-                    avi_due <= 1'b0;
-                end else if (spd_due) begin
-                    pk <= P_SPD;
-                    spd_due <= 1'b0;
+                case (nk)
+                P_ACR: acr_due <= 1'b0;
+                P_AUD: begin
+                    aready <= 1'b0;
+                    fc     <= (fc == 8'd188) ? 8'd0 : fc + 8'd4;
+                end
+                P_AIF: aif_due <= 1'b0;
+                P_AVI: avi_due <= 1'b0;
+                P_SPD: spd_due <= 1'b0;
+                default: ;
+                endcase
+                if (nk == P_AUD) begin
+                    hsr <= (fc == 8'd0) ? H_AUD1 : H_AUD0;
+                    sr0 <= asub(ap[31:0],   fc);
+                    sr1 <= asub(ap[63:32],  fc + 8'd1);
+                    sr2 <= asub(ap[95:64],  fc + 8'd2);
+                    sr3 <= asub(ap[127:96], fc + 8'd3);
+                end else begin
+                    hsr <= c_hdr(nk);
+                    {sr3, sr2, sr1, sr0} <= cs4;
+                end
+                he <= 8'd0;
+                {se3, se2, se1, se0} <= 32'd0;
+            end else if (isl) begin
+                if (k < 5'd24) begin            // the header, then its ECC
+                    he  <= ecc_bit(he, hsr[0]);
+                    hsr <= hsr >> 1;
                 end else
-                    pk <= P_NULL;
-            end else if (isl && pk == P_AUD && k < 5'd28) begin    // the audio subpacket's ECC
-                ae <= ecc_bit(ecc_bit(ae, as[0]), as[1]);
-                as <= as >> 2;
+                    he  <= he >> 1;
+                if (k < 5'd28) begin            // the subpackets, then their ECC
+                    se0 <= ecc_bit(ecc_bit(se0, sr0[0]), sr0[1]);
+                    se1 <= ecc_bit(ecc_bit(se1, sr1[0]), sr1[1]);
+                    se2 <= ecc_bit(ecc_bit(se2, sr2[0]), sr2[1]);
+                    se3 <= ecc_bit(ecc_bit(se3, sr3[0]), sr3[1]);
+                    sr0 <= sr0 >> 2;
+                    sr1 <= sr1 >> 2;
+                    sr2 <= sr2 >> 2;
+                    sr3 <= sr3 >> 2;
+                end else begin
+                    se0 <= se0 >> 2;
+                    se1 <= se1 >> 2;
+                    se2 <= se2 >> 2;
+                    se3 <= se3 >> 2;
+                end
             end
+            // the samples, four to a packet (a packet sent in time: four samples
+            // take 2100 cycles, two and a half lines)
+            if (acnt == 10'd524) begin
+                an <= an + 2'd1;
+                case (an)
+                2'd0: ab[31:0]  <= {snd_r, snd_l};
+                2'd1: ab[63:32] <= {snd_r, snd_l};
+                2'd2: ab[95:64] <= {snd_r, snd_l};
+                default: ap <= {snd_r, snd_l, ab};
+                endcase
+            end
+            if (a4)
+                aready <= 1'b1;
         end
     end
 
     // This character of the packet: header bit, subpacket bits 2k and 2k + 1
-    wire [31:0] h_c = (pk == P_AUD) ? (bflag ? AH1 : AH0) : c_hdr(pk);
-    wire        hb  = h_c[k];
-    wire [1:0]  a2  = (k < 5'd28) ? as[1:0] : ae[2 * (k - 5'd28) +: 2];
-    wire [255:0] sc = c_sub(pk);
-    wire [63:0] s0  = sc[63:0], s1 = sc[127:64], s2 = sc[191:128], s3 = sc[255:192];
-    wire [1:0]  b0  = (pk == P_AUD) ? a2 : s0[2 * k +: 2];
-    wire [1:0]  b1  = (pk == P_AUD) ? 2'b00 : s1[2 * k +: 2];
-    wire [1:0]  b2  = (pk == P_AUD) ? 2'b00 : s2[2 * k +: 2];
-    wire [1:0]  b3  = (pk == P_AUD) ? 2'b00 : s3[2 * k +: 2];
+    wire        hb  = (k < 5'd24) ? hsr[0] : he[0];
+    wire        sk  = (k < 5'd28);
+    wire [1:0]  b0  = sk ? sr0[1:0] : se0[1:0];
+    wire [1:0]  b1  = sk ? sr1[1:0] : se1[1:0];
+    wire [1:0]  b2  = sk ? sr2[1:0] : se2[1:0];
+    wire [1:0]  b3  = sk ? sr3[1:0] : se3[1:0];
 
     // ------------------------------------------------------------ stage 1: what each channel sends
     localparam M_CTL = 3'd0, M_VID = 3'd1, M_VGD = 3'd2, M_ISL = 3'd3, M_IGD = 3'd4;

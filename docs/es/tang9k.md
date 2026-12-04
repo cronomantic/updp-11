@@ -168,7 +168,7 @@ el modelo.
 [rtl/periph/updp11_hdmi_out.v](../../rtl/periph/updp11_hdmi_out.v), nuestro propio
 transmisor HDMI pequeño (HDMI 1.4 §5), lleva el color de la VGA y la onda y el volumen del
 sonido a los tres canales TMDS (serializadores OSER10 a 126 MHz). Hace lo que esta máquina
-necesita y nada más, en unas 430 celdas de lógica (el módulo `hdmi` general al que
+necesita y nada más, en unas 820 celdas de lógica (el módulo `hdmi` general al que
 sustituyó ocupaba unas 970):
 
 - **Imagen**: 640×480 a 60 Hz (código 1 de CEA-861), la pantalla de texto de 40×30 como en
@@ -178,17 +178,21 @@ sustituyó ocupaba unas 970):
   detrás de los de la VGA, con el mismo reset, así que el color llega justo cuando hace
   falta. Por eso la temporización de la VGA solo vuelve a empezar con el reset de la
   placa, no con la instrucción RESET (que la ROM ejecuta en cada arranque).
-- **Islas de datos**: una en el borrado de cada línea, con dos paquetes. En cada hueco, en
-  este orden: la regeneración del reloj de audio (cada milisegundo), una muestra de audio
-  si se debe alguna, las InfoFrames de audio, AVI y SPD (una vez por cuadro), un paquete
-  nulo.
-- **Los paquetes que nunca cambian** son constantes con su ECC calculado al sintetizar: la
-  regeneración del reloj (N = 6144 y CTS = 25200 son exactos, porque el reloj de audio es
-  el de píxel / 525), las InfoFrames y el paquete nulo. Solo el paquete de muestra de audio
-  se construye sobre la marcha, con su ECC.
-- **Sonido**: L-PCM, 16 bits, 48 kHz, una muestra por paquete, la misma en los dos canales:
-  + o − el volumen × 2048 según la onda cuadrada esté arriba o abajo, tomada cuando se
-  hace el paquete (un nivel, no un flujo: como mucho una línea tarde).
+- **Islas de datos**: una en el borrado de cada línea, con cuatro paquetes. En cada hueco,
+  en este orden: la regeneración del reloj de audio (cada milisegundo), cuatro muestras de
+  audio cuando están listas, las InfoFrames de audio, AVI y SPD (una vez por cuadro), un
+  paquete nulo.
+- **Los paquetes que nunca cambian** son constantes: la regeneración del reloj (N = 6144 y
+  CTS = 25200 son exactos, porque el reloj de audio es el de píxel / 525), las InfoFrames
+  y el paquete nulo. Cada paquete se carga en registros de desplazamiento al empezar y sale
+  de ellos, con su ECC calculado sobre la marcha. (Una versión anterior tomaba los bits de
+  cada carácter de las constantes con selecciones de bits de índice variable:
+  GowinSynthesis las sintetizaba mal, y el receptor recibía CTS = 0, sumas de control de
+  las InfoFrames erróneas y ECC de muestras erróneos. La imagen salía bien y el sonido no
+  se oía; la simulación del RTL no podía verlo.)
+- **Sonido**: L-PCM, 16 bits, 48 kHz, cuatro muestras por paquete, la misma en los dos
+  canales: + o − el volumen × 2048 según la onda cuadrada esté arriba o abajo, tomada a
+  48 kHz (un nivel, no un flujo).
 
 La prueba `hdmi` (Icarus, [sim/tb/tb_updp11_hdmi.v](../../sim/tb/tb_updp11_hdmi.v))
 decodifica los caracteres TMDS como un receptor: cada píxel de tres cuadros contra la

@@ -230,7 +230,7 @@ module tb_updp11_hdmi;
                 errors++;
                 $display("ERROR: frame with %0d lines", lines);
             end
-            if (active && frames >= 0 && (frame_samples < 798 || frame_samples > 802)) begin
+            if (active && frames >= 0 && (frame_samples < 796 || frame_samples > 804)) begin
                 errors++;
                 $display("ERROR: %0d samples in a frame", frame_samples);
             end
