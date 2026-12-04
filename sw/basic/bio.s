@@ -6,11 +6,11 @@
         .include "basic.mac"
         .globl  assign_str, ccol, color, comma, crow, edline_from, end_stmt, etype
         .globl  expr, expr_int, expr_str, e_syntax, e_value, f_point, item_str
-        .globl  kb_break, kb_layout, k_key, linbuf, lparen, pl_stop, pnum, puts
+        .globl  kb_break, kb_layout, k_key, linbuf, lparen, snd_tone, pnum, puts
         .globl  p_putc, rowlink, rparen, skip_sp, s_beep, s_char, s_cls, s_color
         .globl  s_doke, s_get, s_input, s_keyb, s_locate, s_plot, s_poke, s_print
         .globl  s_sound, s_sys, s_unplot, tmp_free, tmp_new, unchar, val_num, var_make
-        .globl  xa_wback, xm_wb, xm_ww
+        .globl  xa_wback, xm_poke, xm_doke
         .text
 
 s_print:
@@ -346,14 +346,12 @@ pt_cell:
         rts pc
 
 ; SOUND frequency, volume [, frames]: f in Hz (48 or more; 0 silences), volume
-; 0-15; with frames (1/60 s), waits and then silences
+; 0-15; with frames (1/60 s), waits and then silences (libsys's snd_tone)
 s_sound:
         jsr pc, expr_int
         mov r0, r2
         jsr pc, comma
         jsr pc, expr_int
-        cmp r0, #15.
-        bhi 8$
         mov r0, r3
         clr r4
         jsr pc, skip_sp
@@ -361,38 +359,21 @@ s_sound:
         bne 1$
         inc r5
         jsr pc, expr_int
-        tst r0
-        bmi 8$
         mov r0, r4
-1$:     jsr pc, pl_stop         ; the same voice as PLAY: the music stops
-        tst r2
-        beq 3$
-        bmi 8$
-        mov #27, r0             ; 25 MHz / 16 = 1562500 = 27:153604
-        mov #153604, r1
-        div r2, r0
-        bvs 8$
-        dec r0
-        mov r0, @#SOUND_FRQ
-        mov r3, @#SOUND_VOL
-        tst r4
-        beq 9$
-2$:     mov @#VGA_FRM, r0       ; wait R4 frames (Esc cuts it short)
-21$:    tst kb_break
-        bne 3$
-        cmp r0, @#VGA_FRM
-        beq 21$
-        sob r4, 2$
-3$:     clr @#SOUND_VOL
-9$:     jmp end_stmt
-8$:     jmp e_value
+1$:     mov r2, r0
+        mov r3, r1
+        mov r4, r2
+        jsr pc, snd_tone        ; (ER_VALUE: ILLEGAL QUANTITY)
+        jmp end_stmt
 
 ; POKE address, byte
 s_poke: jsr pc, expr_int
         mov r0, r2
         jsr pc, comma
         jsr pc, expr_int
-        jsr pc, xm_wb           ; (in the BANK, if there is one)
+        mov r0, r1
+        mov r2, r0
+        jsr pc, xm_poke         ; (in the BANK, if there is one)
         jmp end_stmt
 
 ; DOKE address, word
@@ -402,7 +383,9 @@ s_doke: jsr pc, expr_int
         jsr pc, expr_int
         bit #1, r2
         bne 8$
-        jsr pc, xm_ww
+        mov r0, r1
+        mov r2, r0
+        jsr pc, xm_doke
         jmp end_stmt
 8$:     jmp e_value
 

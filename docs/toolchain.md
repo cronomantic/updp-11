@@ -194,22 +194,24 @@ the extra memory, the sound (SOUND, PLAY), the GPU's graphics, the samples, and 
 `exit`. Each one is the one the BASIC uses: a single copy of each driver.
 
 Decided (2026-12-04): the entries keep the register convention of today (arguments and
-results in `r0`/`r1`, C = 1 for an error), the one the BASIC uses; the entries for C (§3)
+results in `r0`/`r1`), the one the BASIC uses, and report their errors with a code through a
+vector, `sys_err`, which the program sets ([libsys.md](libsys.md) §1); the entries for C (§3)
 come as thin wrappers with `cc11` (step 6). The EMT services stay as a compatibility module,
 `emt.s`, which the BASIC links: machine code called with `SYS` can still use them.
 
-**Done so far (step 4a).** The firmware is split along its files, in
-[sw/libsys/](../sw/libsys/) (the console, the keyboard, the files, the EMT services) and
-[sw/basic/](../sw/basic/) (the interpreter and, for now, its statements of sound, extra memory,
-graphics and samples with their drivers inside). Linked in the old order, the image was
-byte-identical to the old firmware on the three boards; the boot image is now the BASIC's
-objects with `libsys.a` ([firmware.md](firmware.md)). A libsys module keeps its code in
-`<module>.s`, which absolute programs can still `.include` (the 6502 converter's support
-does), and its object in `obj/<module>.s`, whose `.globl` are its interface.
+**Step 4a.** The firmware is split along its files, in [sw/libsys/](../sw/libsys/) and
+[sw/basic/](../sw/basic/). Linked in the old order, the image was byte-identical to the old
+firmware on the three boards; the boot image is now the BASIC's objects with `libsys.a`
+([firmware.md](firmware.md)). A libsys module keeps its code in `<module>.s`, which absolute
+programs can still `.include` (the 6502 converter's support does), and its object in
+`obj/<module>.s`, whose `.globl` are its interface.
 
-**Next (step 4b).** Out of `play.s`, `xmem.s`, `gfx.s` and `sample.s`, the drivers go to libsys
-and the statements stay in the BASIC; `stcore.s` reports its errors with codes instead of
-jumping to the BASIC's (`e_device`...).
+**Step 4b.** The drivers that were inside the BASIC's statements of sound, extra memory,
+graphics and samples are libsys's `sound.s`, `xmem.s`, `gfx.s` and `samples.s`; the BASIC's
+`bplay.s`, `bxmem.s`, `bgfx.s` and `bsample.s` only read the statements' arguments.
+`stcore.s` and the new modules report their errors through `sys_err` instead of jumping to the
+BASIC's (`e_device`...); no libsys module refers to the BASIC any more. The entries, their
+registers and their errors: [libsys.md](libsys.md).
 
 ## 8. The order of the work
 
@@ -219,8 +221,8 @@ jumping to the BASIC's (`e_device`...).
 3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11` (**done**,
    but the banks, which come with step 5).
 4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it
-   (**4a done**: the split along the files, the boot image linked; 4b: the drivers of the
-   mixed files to libsys, §7).
+   (**4a and 4b done**: the split along the files, the boot image linked; the drivers of the
+   mixed files to libsys, §7. Next: the BASIC as an executable).
 5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`.
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on

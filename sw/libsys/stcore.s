@@ -21,9 +21,9 @@
 ; with the 23-bit mapping of the Tang Nano 9K), files packed in 512-byte blocks as
 ; on the SD; its "slot" is the block of the header.
 ;
-; Who includes it defines the errors it jumps to: e_device (no card, or it
-; does not answer), e_full, e_long (a file over 65024 bytes) and e_value (a bad
-; name). docs/basic.md section 7 and docs/firmware.md.
+; Errors go through libsys's vector (sys.s, docs/libsys.md): ER_DEVICE (no card,
+; or it does not answer), ER_FULL, ER_LONG (a file over 65024 bytes) and ER_NAME
+; (a bad name). docs/basic.md section 7 and docs/firmware.md.
 
         .include "libsys.mac"
 
@@ -37,6 +37,17 @@ SD_CS    = 400                  ; CS0: the card
 XM_PAGE = 120000                ; page 5: the window
 XM_ID5 = 1200                   ; page 5 on its own frame
 RD_BASE = 160000                ; physical address of block 0 (frame 7)
+
+; ------------------------------------------------------------------ errors
+; Through libsys's vector (each jump to these is as long as a jmp to an error)
+st_edev: mov #ER_DEVICE, r0
+        jmp @sys_err
+st_efull: mov #ER_FULL, r0
+        jmp @sys_err
+st_elong: mov #ER_LONG, r0
+        jmp @sys_err
+st_ename: mov #ER_NAME, r0
+        jmp @sys_err
 
 ; ------------------------------------------------------------------ SPI
 ; Transfer the low byte of R0; R0 = the byte received
@@ -372,7 +383,7 @@ st_ready:
         jsr pc, sd_init
         bcs 2$
 3$:     rts pc
-2$:     jmp e_device
+2$:     jmp st_edev
 
 ; Read the header of slot R1 into hdbuf (HDR_LEN bytes; on the SD, the whole
 ; block into sdbuf, which hdbuf is the start of)
@@ -398,7 +409,7 @@ st_hdr: mov r2, -(sp)
         mov #sdbuf, r4
         jsr pc, bk_read
         bcc 9$
-        jmp e_device
+        jmp st_edev
 9$:     mov (sp)+, r4
         mov (sp)+, r3
         mov (sp)+, r2
@@ -496,7 +507,7 @@ st_find:
 
 ; The slot to write the file stname in -> R1 (and st_slot): its own if it
 ; exists (RAM: the old one goes, the new one at the end of the chain), or a free
-; one; e_full if there is none
+; one; ER_FULL if there is none
 st_create:
         jsr pc, st_find
         bcc 4$
@@ -504,14 +515,14 @@ st_create:
         beq 5$
         tst r1
         bpl 1$
-        jmp e_full
+        jmp st_efull
 4$:     cmp st_dev, #2
         bne 1$
         jsr pc, rd_del
         jsr pc, rd_end
 5$:     cmp r1, rd_top
         blo 1$
-        jmp e_full
+        jmp st_efull
 1$:     mov r1, st_slot
         rts pc
 
@@ -540,7 +551,7 @@ st_kill:
         mov #sdbuf, r4
         jsr pc, sd_write
         bcc 9$
-        jmp e_device
+        jmp st_edev
 9$:     mov (sp)+, r4
         mov (sp)+, r3
         mov (sp)+, r2
@@ -596,7 +607,7 @@ st_getc:
         mov (sp)+, r4
         mov (sp)+, r3
         bcc 21$
-        jmp e_device
+        jmp st_edev
 21$:    clr st_bix
 3$:     mov st_bix, r0
         inc st_bix
@@ -664,7 +675,7 @@ st_putc:
         jsr pc, st_flush
 9$:     mov (sp)+, r0
         rts pc
-8$:     jmp e_long              ; more than TXT_MAX bytes: STRING TOO LONG
+8$:     jmp st_elong              ; more than TXT_MAX bytes: STRING TOO LONG
 
 ; Write what is in sdbuf (st_bix bytes) at the current position of the file
 st_flush:
@@ -697,11 +708,11 @@ st_flush:
         bne 4$
         cmp r3, rd_top
         blo 4$
-        jmp e_full
+        jmp st_efull
 4$:     mov #sdbuf, r4
         jsr pc, bk_write
         bcc 8$
-        jmp e_device
+        jmp st_edev
 8$:     clr st_bix
 9$:     mov (sp)+, r4
         mov (sp)+, r3
@@ -743,7 +754,7 @@ st_wclose:
         mov #sdbuf, r4
         jsr pc, bk_write
         bcc 4$
-        jmp e_device
+        jmp st_edev
 4$:     cmp st_dev, #2          ; RAM: the chain ends after it
         bne 5$
         mov st_blk, r3
@@ -941,7 +952,7 @@ rd_del: mov r1, r2              ; R2 = destination
 ; ---------------------------------------------------------------- names
 ; The file name of R1 characters at R2 -> st_dev and stname. "SD:" at the
 ; front selects the card, "RAM:" the RAM disk; the rest (1-16 characters, no
-; spaces or control characters) goes to upper case; e_value otherwise. An
+; spaces or control characters) goes to upper case; ER_NAME otherwise. An
 ; empty name (only allowed by DIR) leaves stname empty.
 st_sname:
         mov r1, -(sp)
@@ -1006,7 +1017,7 @@ st_sname:
         mov (sp)+, r2
         mov (sp)+, r1
         rts pc
-8$:     jmp e_value
+8$:     jmp st_ename
 
 ; ---------------------------------------------------------------- data
 magic:  .ascii /uPB1/                   ; (st_wtype 0)

@@ -1,49 +1,32 @@
-; xmem.s - The RAM through the mapping registers: BANK and the RAM: disk
+; bxmem.s - The BASIC's statements on the extra memory: BANK, DIR "RAM:", DIM BANK
 ;
-; The BASIC sees pages 0-6 (the first 56 KB) and page 7 is the I/O page. The
-; rest (frames 7 to MAP_NFR - 1: 192 KB on the Xyloni, 8128 KB with the 23-bit
-; mapping of the Tang Nano 9K, 6088 KB on the 20K) is reached by mapping a frame into page 5
-; (120000-137777) for a moment: the firmware, its buffers and everything the
-; interrupts touch are below it, and an error puts the page back (basic.s).
+; The extra memory itself is libsys's (xmem.s: banks, PEEK/POKE through them, the
+; free blocks; stcore.s: the window on page 5 and the RAM: disk). Here:
 ;
-; BANK n (0-XM_BANK: 3 on the Xyloni, 127 on the Tang Nano 9K, 95 on the 20K):
-; PEEK, POKE, DEEK and DOKE go to physical address n x 64 KB + address (the last
-; bank ends with the I/O page, or with the RAM where it stops short of it);
-; BANK alone, back to the normal view.
+; BANK n (0-XM_LAST: 3 on the Xyloni, 127 on the Tang Nano 9K, 95 on the 20K):
+; PEEK, POKE, DEEK and DOKE go to physical address n x 64 KB + address; BANK
+; alone, back to the normal view.
 ;
-; RAM: disk (stcore.s, with the window xm_win): RD_BLKS blocks of 512 bytes from
-; physical 160000 (frame 7), with the files packed one after the other from
-; block 0, each as on the SD card (a header block and the file blocks). The
-; first block without a magic ends the chain. KILL moves the files behind
-; down. The big arrays grow from the top (rd_top, DIM BANK, below). At power-up
-; the chain is kept if it looks right: the disk survives the reset button.
+; DIR "RAM:" lists the RAM: disk; DIM BANK puts integer arrays in the extra
+; memory from the top down (rd_top), above the disk.
 
-; Mapping on, every page on its own frame (page 7 on the I/O page); the RAM:
-; chain checked
         .include "updp11_soc.mac"
         .include "libsys.mac"
         .include "basic.mac"
-        .globl  t_bus
         .globl  aryend, dims, dir_entry, end_stmt, etype, expr_int, e_mem, e_subscr
         .globl  e_type, e_value, idx, kb_break, mkflag, pnum_u, puts, rd_addr
-        .globl  rd_check, rd_dir, rd_end, rd_next, rd_top, room, skip_sp, st_dev
-        .globl  st_hdr, st_used, s_bank, vname, xa_free, xa_make, xa_ref, xa_wback
-        .globl  xdim, xm_init, xm_map, xm_off, xm_rb, xm_rw, xm_wb, xm_win, xm_ww
+        .globl  rd_dir, rd_next, rd_top, room, skip_sp
+        .globl  st_hdr, st_used, s_bank, vname, xa_make, xa_ref, xa_wback
+        .globl  xdim, xm_off, xm_win, xm_bank, xm_free
         .globl  xpend, xwcell
         .text
 
-XM_BANK = <MAP_NFR + 1> / 8. - 1 ; the last BANK (the one with the I/O page, or the RAM's end)
 XA_HI   = <MAP_NFR + 15.> / 16. ; DIM BANK: elements / 65536 must stay below
-
-xm_init:
-        jsr pc, xm_map
-        mov #-1, bank
-        mov #RD_BLKS, rd_top
-        jmp rd_check
 
 ; ----------------------------------------------------------------- BANK
 ; BANK [n]
-s_bank: mov #-1, bank
+s_bank: mov #-1, r0
+        jsr pc, xm_bank
         jsr pc, skip_sp
         beq 9$
         cmp r0, #':
@@ -51,65 +34,8 @@ s_bank: mov #-1, bank
         cmp r0, #T_ELSE
         beq 9$
         jsr pc, expr_int
-        cmp r0, #XM_BANK
-        bhi 8$
-        mov r0, bank
+        jsr pc, xm_bank         ; (ER_VALUE past XM_LAST: ILLEGAL QUANTITY)
 9$:     jmp end_stmt
-8$:     jmp e_value
-
-; PEEK, DEEK: R0 = address -> R0 = the byte or the word, in the BANK
-xm_rb:  tst bank
-        bmi 1$
-        mov r1, -(sp)
-        mov r0, r1
-        mov bank, r0
-        jsr pc, xm_win
-        movb (r1), r0
-        jsr pc, xm_off
-        mov (sp)+, r1
-        br  2$
-1$:     movb (r0), r0
-2$:     bic #177400, r0
-        rts pc
-
-xm_rw:  tst bank
-        bmi 1$
-        bit #1, r0
-        bne 8$
-        mov r1, -(sp)
-        mov r0, r1
-        mov bank, r0
-        jsr pc, xm_win
-        mov (r1), r0
-        jsr pc, xm_off
-        mov (sp)+, r1
-        rts pc
-1$:     mov (r0), r0
-        rts pc
-8$:     jmp t_bus
-
-; POKE, DOKE: the byte or the word R0 at the address R2, in the BANK
-xm_wb:  tst bank
-        bmi 1$
-        mov r0, -(sp)
-        mov r2, r1
-        mov bank, r0
-        jsr pc, xm_win
-        movb (sp)+, (r1)
-        jmp xm_off
-1$:     movb r0, (r2)
-        rts pc
-
-xm_ww:  tst bank
-        bmi 1$
-        mov r0, -(sp)
-        mov r2, r1
-        mov bank, r0
-        jsr pc, xm_win
-        mov (sp)+, (r1)
-        jmp xm_off
-1$:     mov r0, (r2)
-        rts pc
 
 ; ------------------------------------------------------------ RAM: disk
 ; DIR "RAM:": the files and the KB free
@@ -146,20 +72,6 @@ m_kfree: .ascii / KB FREE/
 ; sizes and the physical address of the elements (high, low). An element is
 ; copied into xrcell (var_get) or into xwcell (var_make: after the store,
 ; xa_wback writes it back). RUN, NEW and LOAD free them (clear_vars).
-
-; R0 = free blocks between the RAM: disk and the big arrays
-xa_free:
-        mov r1, -(sp)
-        mov st_dev, -(sp)
-        mov #2, st_dev
-        jsr pc, rd_end
-        mov (sp)+, st_dev
-        mov rd_top, r0
-        sub r1, r0
-        bpl 1$
-        clr r0
-1$:     mov (sp)+, r1
-        rts pc
 
 ; R0:R1 x R2 -> R0:R1 (unsigned; the result fits in 32 bits; R2 is lost)
 xa_mul: mov r3, -(sp)
@@ -230,7 +142,7 @@ xa_make:
         add #16., r0
         mov r0, r3
         jsr pc, room
-        jsr pc, xa_free
+        jsr pc, xm_free
         cmp r4, r0
         bhi 9$
         sub r4, rd_top          ; the elements, set to 0
@@ -331,7 +243,6 @@ xa_wback:
 9$:     rts pc
 
 ; ------------------------------------------------------------------- data
-bank:   .word -1                ; BANK: -1 the normal view, 0-XM_BANK 64 KB banks
 xdim:   .word 0                 ; 1: DIM BANK
 xpend:  .word 0                 ; 1: xwcell has to be written back
 xw_hi:  .word 0                 ; its physical address

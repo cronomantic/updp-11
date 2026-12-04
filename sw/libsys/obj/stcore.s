@@ -3,7 +3,7 @@
 
         .include "updp11_soc.mac"
         .include "libsys.mac"
-        .globl  e_device, e_full, e_long, e_value, hdbuf, rd_addr, rd_check, rd_end
+        .globl  sys_err, hdbuf, rd_addr, rd_check, rd_end
         .globl  rd_next, rd_top, sdbuf, sd_init, sd_read, sd_write, stname, st_aux1
         .globl  st_aux2, st_create, st_dev, st_find, st_ftype, st_getc, st_hdr
         .globl  st_kill, st_len, st_nslots, st_putc, st_rclose, st_ready, st_ropen

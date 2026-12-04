@@ -1,35 +1,17 @@
-; sample.s - The BASIC's sound by samples (docs/audio.md, docs/basic.md section 9)
+; samples.s - Sound by samples on the audio device (libsys, docs/libsys.md, docs/audio.md)
 ;
 ; Only where the SoC has the audio device (AUDIO_CSR in updp11_soc.mac: the Tang
-; Nano 20K); elsewhere each statement gives ?NOT AVAILABLE.
+; Nano 20K); elsewhere only sm_new and sm_stop are here (they do nothing).
 ;
 ; The samples are files of signed bytes, loaded into the VRAM's strip of rows
 ; 960-1023 (128 KB from byte 0x1E0000, docs/audio.md section 1), one after the
-; other; a table keeps each one's place, length and rate, so the program only
-; uses its number. Loading a number again reuses its place if the new file fits
-; in it (a program that loads its samples each RUN does not use the strip up);
-; NEW empties the table. RUN, NEW, Esc and an error stop the voices; a program
-; that ends normally leaves them playing (as PLAY's music).
-;
-;   SLOAD n, "name" [, hz]      the file as sample n (0-15), recorded at hz Hz
-;                               (11025 if not given)
-;   SPLAY v, n [, vol [, pan [, loop]]]   sample n on voice v (0-7): volume 0-15
-;                               (15), pan -7 (left) to 7 (right) (0), loop 1 (0:
-;                               once)
-;   SSTOP [v]                   stops voice v, or all of them
-;   SVOL v, vol [, pan]         a voice's volume and pan, at once
-;   SRATE v, hz                 a voice's rate, at once (its pitch)
-;   SPLAY(v)                    (function) 1 while voice v plays, 0 when not
+; other; a table keeps each one's place, length and rate, so a program only
+; uses its number (0-15). Loading a number again reuses its place if the new
+; file fits in it (a program that loads its samples each run does not use the
+; strip up); sm_new empties the table. Eight voices (0-7). ER_VALUE for an
+; argument out of range.
 
-        .include "updp11_soc.mac"
         .include "libsys.mac"
-        .include "basic.mac"
-        .globl  arg_int, comma, end_stmt, etype, expr_int, e_badfile, e_file, e_mem
-        .globl  e_unavail, e_value, f_splayn, g_clip, g_clipall, g_more, hdbuf
-        .globl  skip_sp, sm_new, sm_stop, st_arg, st_find, st_getc, st_len, st_rclose
-        .globl  st_ready, st_ropen, st_slot, st_sum, s_sload, s_splay, s_srate
-        .globl  s_sstop, s_svol
-        .text
 
         .if df AUDIO_CSR
 
@@ -37,8 +19,10 @@ SM_N = 16.                      ; samples
 SM_Y0 = 960.                    ; the strip: VRAM rows 960-1023
 SM_Y1 = 1024.
 
-; NEW (and power-up): the table empty, the voices stopped
-sm_new: mov #sm_len, r0
+; The table empty, the voices stopped
+sm_new: mov r0, -(sp)
+        mov r1, -(sp)
+        mov #sm_len, r0
         mov #SM_N, r1
 1$:     clr (r0)+
         sob r1, 1$
@@ -48,30 +32,43 @@ sm_new: mov #sm_len, r0
         sob r1, 2$
         clr sm_ax
         mov #SM_Y0, sm_ay
-sm_stop:
         clr @#AUDIO_ON
+        mov (sp)+, r1
+        mov (sp)+, r0
         rts pc
 
-; hz (R0) -> RATE: 4096 x hz / 48000 = hz x 32 / 375, rounded (at least 1)
-sm_rate:
-        tst r0
+; Stops voice R0 (0-7; -1: all of them)
+sm_stop:
+        cmp r0, #-1
+        bne 1$
+        clr @#AUDIO_ON
+        rts pc
+1$:     jsr pc, sm_voice
+        bic sm_bit, @#AUDIO_ON
+        rts pc
+
+; hz (R0) -> RATE (R0): 4096 x hz / 48000 = hz x 32 / 375, rounded (at least 1)
+sm_hz:  tst r0
         jle sm_bad
+        mov r1, -(sp)
         mov r0, r1
         mul #32., r0            ; R0:R1 = hz x 32
         add #187., r1
         adc r0
         div #375., r0
+        mov (sp)+, r1
         tst r0
         jeq sm_bad
         rts pc
 
 ; vol (R0, 0-15), pan (R1, -7 to 7) -> VOL (R0): 7-0 left, 15-8 right
-sm_vol: cmp r0, #15.
+sm_vw:  cmp r0, #15.
         jhi sm_bad
         cmp r1, #-7.
         jlt sm_bad
         cmp r1, #7.
         jgt sm_bad
+        mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
         mov r0, r3
@@ -98,6 +95,7 @@ sm_vol: cmp r0, #15.
         bis sm_l, r0
         mov (sp)+, r3
         mov (sp)+, r2
+        mov (sp)+, r1
         rts pc
 
 ; The voice (R0, 0-7) chosen: VSEL, and its bit in sm_bit
@@ -105,43 +103,40 @@ sm_voice:
         cmp r0, #7
         jhi sm_bad
         mov r0, @#AUDIO_VSEL
+        mov r1, -(sp)
         mov #1, r1
         ash r0, r1
         mov r1, sm_bit
+        mov (sp)+, r1
         rts pc
 
-; An optional ", integer" -> R0 and C clear; none: C set
-sm_opt: jsr pc, skip_sp
-        cmp r0, #',
-        bne 1$
-        inc r5
-        jsr pc, expr_int
-        clc
-        rts pc
-1$:     sec
-        rts pc
+sm_bad: mov #ER_VALUE, r0
+        jmp @sys_err
 
-sm_bad: jmp e_value
-
-; ------------------------------------------------------------- statements
-; SLOAD n, "name" [, hz]
-s_sload:
-        jsr pc, expr_int
+; Sample R0 (0-15), recorded at R1 Hz, from the file named stname (st_sname):
+; C = 1 if there is no such file. ER_MEM if the strip is full (sm_new empties
+; it), ER_BADFILE if its sum does not match, ER_VALUE if it is empty.
+sm_load:
         cmp r0, #SM_N-1
         jhi sm_bad
+        mov r0, -(sp)
+        mov r1, -(sp)
+        mov r2, -(sp)
+        mov r3, -(sp)
         asl r0
         mov r0, sm_i            ; the table's index (bytes)
-        jsr pc, comma
-        jsr pc, st_arg
-        jsr pc, sm_opt
-        bcc 11$
-        mov #11025., r0         ; (none given)
-11$:    jsr pc, sm_rate
+        mov r1, r0
+        jsr pc, sm_hz
         mov r0, sm_rt
         jsr pc, st_ready
         jsr pc, st_find
         bcc 1$
-        jmp e_file
+        mov (sp)+, r3
+        mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
+        sec
+        rts pc
 1$:     mov r1, st_slot
         mov hdbuf+20., st_len
         mov hdbuf+22., sm_sum
@@ -154,7 +149,7 @@ s_sload:
         blos 3$
         inc r0                  ; a new place, at the end (even)
         bic #1, r0
-        mov r0, sm_cnt            ; its size
+        mov r0, sm_cnt          ; its size
         mov sm_ax, r2           ; where the strip's next free byte is
         mov sm_ay, r3
         mov r0, r1              ; rows: size / 2048 (unsigned), the rest to x
@@ -175,7 +170,8 @@ s_sload:
         bhi 22$
         tst r2
         beq 21$
-22$:    jmp e_mem               ; the strip is full (NEW empties it)
+22$:    mov #ER_MEM, r0         ; the strip is full
+        jmp @sys_err
 21$:    mov sm_i, r1
         mov sm_ax, sm_x(r1)
         mov sm_ay, sm_y(r1)
@@ -187,7 +183,7 @@ s_sload:
         mov sm_y(r1), sm_py
         jsr pc, st_ropen
         jsr pc, g_clipall
-        mov st_len, sm_cnt        ; bytes left
+        mov st_len, sm_cnt      ; bytes left
 ; each piece up to the end of a row: a WRITE of it
 4$:     tst sm_cnt
         beq 7$
@@ -224,47 +220,45 @@ s_sload:
 61$:    clr sm_px               ; the next piece: the next row
         inc sm_py
         br  4$
-7$:     jsr pc, g_clip
+7$:     jsr pc, g_reclip
         jsr pc, st_rclose
         cmp st_sum, sm_sum
         beq 8$
-        jmp e_badfile
+        mov #ER_BADFILE, r0
+        jmp @sys_err
 8$:     mov sm_i, r1
         mov st_len, sm_len(r1)
         mov sm_rt, sm_rtab(r1)
-        jmp end_stmt
+        mov (sp)+, r3
+        mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
+        clc
+        rts pc
 
-; SPLAY v, n [, vol [, pan [, loop]]]
-s_splay:
-        jsr pc, expr_int
-        mov r0, sm_v
-        jsr pc, comma
-        jsr pc, expr_int
-        cmp r0, #SM_N-1
+; R0 -> {voice, sample, volume (0-15), pan (-7 left to 7 right), loop (0 once,
+; 1 for ever)}: the sample on the voice, from its start. ER_VALUE also for a
+; sample not loaded.
+sm_play:
+        mov r0, -(sp)
+        mov r1, -(sp)
+        mov r2, -(sp)
+        mov r3, -(sp)
+        mov r0, r3              ; the block
+        mov 2(r3), r1           ; the sample
+        cmp r1, #SM_N-1
         jhi sm_bad
-        asl r0
-        mov r0, sm_i
-        tst sm_len(r0)
+        asl r1
+        tst sm_len(r1)
         jeq sm_bad              ; not loaded
-        mov #15., sm_vl         ; the defaults
-        clr sm_pn
-        clr sm_lp
-        jsr pc, sm_opt
-        bcs 1$
-        mov r0, sm_vl
-        jsr pc, sm_opt
-        bcs 1$
-        mov r0, sm_pn
-        jsr pc, sm_opt
-        bcs 1$
-        mov r0, sm_lp
-1$:     mov sm_vl, r0
-        mov sm_pn, r1
-        jsr pc, sm_vol
-        mov r0, sm_vw
-        mov sm_v, r0
+        mov 4(r3), r0
+        mov r1, r2
+        mov 6(r3), r1
+        jsr pc, sm_vw
+        mov r0, sm_vv
+        mov r2, r1
+        mov (r3), r0
         jsr pc, sm_voice
-        mov sm_i, r1
         mov sm_y(r1), r0        ; the address: y x 2048 + x
         mov r0, r2
         ash #11., r2
@@ -275,68 +269,49 @@ s_splay:
         mov sm_len(r1), @#AUDIO_LENL
         clr @#AUDIO_LENH
         mov sm_rtab(r1), @#AUDIO_RATE
-        mov sm_vw, @#AUDIO_VOL
+        mov sm_vv, @#AUDIO_VOL
         mov #AUDIO_ONE, @#AUDIO_CTL
-        tst sm_lp
+        tst 8.(r3)
         beq 2$
         clr @#AUDIO_CTL
 2$:     bic sm_bit, @#AUDIO_ON  ; 0 -> 1: it starts (again)
         bis sm_bit, @#AUDIO_ON
-        jmp end_stmt
+        mov (sp)+, r3
+        mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
+        rts pc
 
-; SSTOP [v]
-s_sstop:
-        jsr pc, g_more
-        bne 1$
-        clr @#AUDIO_ON
-        jmp end_stmt
-1$:     jsr pc, expr_int
+; Voice R0's volume R1 (0-15) and pan R2 (-7 to 7), at once
+sm_vol: mov r0, -(sp)
+        mov r1, -(sp)
         jsr pc, sm_voice
-        bic sm_bit, @#AUDIO_ON
-        jmp end_stmt
+        mov r1, r0
+        mov r2, r1
+        jsr pc, sm_vw
+        mov r0, @#AUDIO_VOL
+        mov (sp)+, r1
+        mov (sp)+, r0
+        rts pc
 
-; SVOL v, vol [, pan]
-s_svol: jsr pc, expr_int
-        mov r0, sm_v
-        jsr pc, comma
-        jsr pc, expr_int
-        mov r0, sm_vl
-        clr sm_pn
-        jsr pc, sm_opt
-        bcs 1$
-        mov r0, sm_pn
-1$:     mov sm_vl, r0
-        mov sm_pn, r1
-        jsr pc, sm_vol
-        mov r0, sm_vw
-        mov sm_v, r0
+; Voice R0's rate: R1 Hz, at once (its pitch)
+sm_rate:
+        mov r0, -(sp)
         jsr pc, sm_voice
-        mov sm_vw, @#AUDIO_VOL
-        jmp end_stmt
+        mov r1, r0
+        jsr pc, sm_hz
+        mov r0, @#AUDIO_RATE
+        mov (sp)+, r0
+        rts pc
 
-; SRATE v, hz
-s_srate:
-        jsr pc, expr_int
-        mov r0, sm_v
-        jsr pc, comma
-        jsr pc, expr_int
-        jsr pc, sm_rate
-        mov r0, sm_vw
-        mov sm_v, r0
-        jsr pc, sm_voice
-        mov sm_vw, @#AUDIO_RATE
-        jmp end_stmt
-
-; SPLAY(v): 1 while voice v plays
-f_splayn:
-        jsr pc, arg_int
+; R0 = 1 while voice R0 plays, 0 when not
+sm_busy:
         jsr pc, sm_voice
         clr r0
         bit sm_bit, @#AUDIO_ON
         beq 1$
         inc r0
-1$:     clr etype
-        rts pc
+1$:     rts pc
 
 ; ------------------------------------------------------------------ data
 sm_x:   .blkw SM_N              ; each sample: its place (VRAM x, y), length,
@@ -349,32 +324,21 @@ sm_ay:  .word SM_Y0
 sm_i:   .word 0
 sm_rt:  .word 0
 sm_sum: .word 0
-sm_cnt:   .word 0
+sm_cnt: .word 0
 sm_w:   .word 0
 sm_wd:  .word 0
 sm_px:  .word 0
 sm_py:  .word 0
-sm_v:   .word 0
-sm_vl:  .word 0
-sm_pn:  .word 0
-sm_lp:  .word 0
-sm_vw:  .word 0
+sm_vv:  .word 0
 sm_bit: .word 0
 sm_l:   .word 0
 sm_r:   .word 0
 
         .iff
 
-; Without the audio device: ?NOT AVAILABLE
+; Without the audio device: nothing to stop
 sm_new:
 sm_stop:
         rts pc
-s_sload:
-s_splay:
-s_sstop:
-s_svol:
-s_srate:
-f_splayn:
-        jmp e_unavail
 
         .endc

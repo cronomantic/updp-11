@@ -14,15 +14,15 @@
         .include "updp11_soc.mac"
         .include "libsys.mac"
         .include "basic.mac"
-        .globl  t_bus
+        .globl  t_bus, error
         .globl  aryend, arytab, assign_str, autoboot, basic, ccol, clear_vars
         .globl  comma, cont_line, crunch, data_str, detok, edline_from, end_stmt
         .globl  errjmp, etype, expect_c, expr_int, e_badfile, e_device, e_div0
         .globl  e_file, e_full, e_long, e_mem, e_name, e_ovfl, e_subscr, e_syntax
         .globl  e_type, e_unavail, e_value, find_arr, fresh_line, frestr, getname
-        .globl  g_init, g_reclip, indices, ins_line, is_digit, is_letter, kb_break
-        .globl  linbuf, lparen, make_arr, outhook, pl_stop, pnum_u, puts, p_putc
-        .globl  rd_top, ready, rparen, run_all, seed, skip_sp, sm_new, sm_stop
+        .globl  bg_init, g_reclip, indices, ins_line, is_digit, is_letter, kb_break
+        .globl  linbuf, lparen, make_arr, outhook, snd_stop, pnum_u, puts, p_putc
+        .globl  rd_top, ready, rparen, run_all, seed, skip_sp, sm_new, bs_stop
         .globl  s_bank, s_beep, s_blit, s_box, s_char, s_circle, s_clip, s_cls
         .globl  s_color, s_dir, s_doke, s_gcls, s_gcolor, s_get, s_gload, s_gsave
         .globl  s_input, s_keyb, s_kill, s_let, s_line, s_load, s_locate, s_page
@@ -162,7 +162,7 @@ basic:  mov #STACK, sp
         jsr pc, pnum_u
         mov #m_free, r0
         jsr pc, puts
-        jsr pc, g_init          ; the GPU's drawing state (gfx.s)
+        jsr pc, bg_init         ; the GPU's drawing state (bgfx.s)
         jsr pc, sm_new          ; no samples, the voices stopped (sample.s)
         jmp autoboot            ; BOOT program (storage.s), then READY.
 
@@ -259,8 +259,8 @@ error:  mov #STACK, sp
 5$:     jsr pc, xm_off          ; page 5 back on its frame (xmem.s)
         clr xdim
         clr xpend
-        jsr pc, pl_stop         ; the music stops
-        jsr pc, sm_stop         ; and the samples' voices
+        jsr pc, snd_stop         ; the music stops
+        jsr pc, bs_stop         ; and the samples' voices
         mov r0, -(sp)           ; (the error's number)
         jsr pc, g_reclip        ; (GLOAD, SLOAD: the GPU's CLIP back)
         mov (sp)+, r0
@@ -295,8 +295,8 @@ in_line:
 stopped: mov curlin, cont_line
         mov r5, cont_txt
         clr kb_break
-        jsr pc, pl_stop
-        jsr pc, sm_stop
+        jsr pc, snd_stop
+        jsr pc, bs_stop
         jsr pc, fresh_line
         mov #m_break, r0
         jsr pc, puts
@@ -707,7 +707,7 @@ s_cont: mov cont_line, r0
 
 ; RUN [n]
 s_run:  jsr pc, clear_vars
-        jsr pc, sm_stop
+        jsr pc, bs_stop
         clr cont_line
         mov #STACK, sp
         jsr pc, get_lnum

@@ -12,7 +12,8 @@
         .include "updp11_soc.mac"
         .include "libsys.mac"
         .include "basic.mac"
-        .globl  basic, emt_isr, kb_isr, k_init, pl_init, p_init, xm_init, rom_fix
+        .globl  basic, emt_isr, kb_isr, k_init, snd_init, p_init, xm_init, rom_fix
+        .globl  sys_err, error
         .text
 
 start: mtps #340
@@ -22,13 +23,14 @@ start: mtps #340
         mov rom_fix+4, @#17774
         mov rom_fix+6, @#17776
 1$:     mov #1000, sp
+        mov #error, sys_err     ; libsys's errors: the BASIC's messages (the same numbers)
         mov #emt_isr, @#30      ; EMT, at priority 0: the keyboard is still served
         clr @#32
         mov #kb_isr, @#VEC_KBD
         mov #340, @#VEC_KBD+2
         jsr pc, p_init
         jsr pc, k_init
-        jsr pc, pl_init
+        jsr pc, snd_init
         jsr pc, xm_init
         mtps #0
         jmp basic

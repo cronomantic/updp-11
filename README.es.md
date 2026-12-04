@@ -23,6 +23,7 @@ Documentación:
 - [docs/es/diag.md](docs/es/diag.md) — diagnósticos propios: batería autocomprobable para el modelo, el RTL y la placa.
 - [docs/es/c.md](docs/es/c.md) — programar en C: GCC `pdp11-aout` (con correcciones propias), libc mínima, carga y ejecución.
 - [docs/es/firmware.md](docs/es/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
+- [docs/es/libsys.md](docs/es/libsys.md) — libsys, la biblioteca del sistema sobre la que se construye el firmware: las entradas de cada controlador (consola, teclado, ficheros, memoria extra, sonido, gráficos, muestras), sus registros y sus errores.
 - [docs/es/basic.md](docs/es/basic.md) — el BASIC de la Xyloni: órdenes, funciones, datos y memoria.
 - [docs/es/emu.md](docs/es/emu.md) — el emulador para PC (C, con una aplicación de escritorio en Qt 6): la máquina desde la misma descripción, menús, tarjeta SD y programas BASIC, consola serie, depurador y perfilador.
 - [docs/es/conv6502.md](docs/es/conv6502.md) — el conversor de fuentes de 6502 a PDP-11 (fuentes de ca65, DASM y beebasm, para programas del PET y del BBC Micro).

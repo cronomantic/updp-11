@@ -1,11 +1,11 @@
-; play.s - PLAY: music in the background, in an MML string (as in GW-BASIC)
+; sound.s - The sound voice: tones and music in the background (libsys, docs/libsys.md)
 ;
-; PLAY s$ turns the string into notes at once (the errors come out on the line of
-; the PLAY) and puts them in a queue; the VBL interrupt (60 per second) plays
-; them on the sound voice while the program carries on. PLAY only waits when
-; the queue is full (or, with MF, until the music ends). PLAY(n) gives how
-; many queue entries (notes and the silences between them) are left, 0 when
-; nothing sounds any more. Esc, an error, SOUND and PLAY "" stop the music.
+; snd_tone sounds a note at once; snd_play turns an MML string (as in GW-BASIC)
+; into notes and puts them in a queue that the VGA's frame interrupt (60 per
+; second) plays while the program carries on: it only waits when the queue is
+; full (or, with MF, until the music ends). snd_left gives how many queue
+; entries (notes and the silences between them) are left, 0 when nothing
+; sounds any more. snd_stop silences it all.
 ;
 ;   A-G [#|+|-] [n] [.]   note (sharp, flat), of length n (1-64; 4 = crotchet)
 ;   R [n] [.], P [n] [.]  rest
@@ -15,22 +15,18 @@
 ;   T n                   tempo: crotchets per minute (32-255)
 ;   V n                   volume (0-15)
 ;   MN, ML, MS            normal (7/8 of the length sounds), legato, staccato (3/4)
-;   MF, MB                foreground (PLAY waits until the end) or background
+;   MF, MB                foreground (snd_play waits until the end) or background
 ;
 ; Each dot adds half of the previous value. The state (octave, length, tempo,
-; volume, articulation and mode) lasts from one PLAY to the next.
+; volume, articulation and mode) lasts from one snd_play to the next.
 
-        .include "updp11_soc.mac"
         .include "libsys.mac"
-        .include "basic.mac"
-        .globl  arg_int, end_stmt, etype, expr_str, e_value, f_playn, kb_break
-        .globl  pl_init, pl_stop, s_play, tmp_free
-        .text
 
 PL_N = 64.                      ; queue entries: [FRQ (0 silence)][vol << 12 | frames]
 PL_MASK = 177400                ; offsets in the queue: 0-374 (PL_N x 4 bytes)
 
-; Set up the queue and the VBL interrupt (called at power-up)
+; Set up the queue and the frame interrupt (at power-up)
+snd_init:
 pl_init:
         mov #vbl_isr, @#VEC_VGA
         mov #340, @#VEC_VGA+2
@@ -44,7 +40,8 @@ pl_init:
         bis #VGA_IE, @#VGA_CSR
         rts pc
 
-; Empty the queue and silence the voice
+; Empty the queue and silence the voice (keeps every register)
+snd_stop:
 pl_stop:
         mfps -(sp)
         mtps #340
@@ -89,9 +86,8 @@ vbl_isr:
         mov (sp)+, r0
 9$:     rti
 
-; PLAY(n): the entries left (with the one sounding)
-f_playn:
-        jsr pc, arg_int
+; R0 = the queue entries left (with the one sounding)
+snd_left:
         mov pl_tail, r0
         sub pl_head, r0
         bic #PL_MASK, r0
@@ -100,18 +96,22 @@ f_playn:
         tst pl_left
         beq 1$
         inc r0
-1$:     clr etype
-        rts pc
+1$:     rts pc
 
-; PLAY string: R4 walks it, R3 = characters left
-s_play: jsr pc, expr_str
-        jsr pc, tmp_free
-        mov (r0), r3
-        mov 2(r0), r4
+; The MML string at R0, R1 characters: into the queue (an empty one silences).
+; C = 1 if Esc was pressed while waiting (the music stops). R4 walks the
+; string, R3 = characters left; ER_VALUE on bad MML.
+snd_play:
+        mov r1, -(sp)
+        mov r2, -(sp)
+        mov r3, -(sp)
+        mov r4, -(sp)
+        mov r1, r3
+        mov r0, r4
         tst r3
         bne 1$
-        jsr pc, pl_stop         ; PLAY "": silence
-        jmp end_stmt
+        jsr pc, pl_stop         ; "": silence
+        br  29$
 1$:     tst r3
         jeq 20$
         movb (r4)+, r0
@@ -171,12 +171,10 @@ s_play: jsr pc, expr_str
         br  30$
 6$:     jsr pc, pl_cmd
         br  1$
-8$:     jmp e_value
+8$:     jmp snd_bad
 30$:    jsr pc, pl_note         ; R0 = semitone (-1 rest), R1 = frames
-        bcc 31$
-        jsr pc, pl_stop         ; Esc while waiting: the statement ends here
-        jmp end_stmt
-31$:    jmp 1$
+        bcs 28$                 ; Esc while waiting: it ends here
+        jmp 1$
 20$:    tst pl_fg               ; MF: wait until the music ends
         beq 29$
 25$:    tst kb_break
@@ -185,9 +183,19 @@ s_play: jsr pc, expr_str
         bne 25$
         cmp pl_head, pl_tail
         bne 25$
-        br  29$
+29$:    mov (sp)+, r4
+        mov (sp)+, r3
+        mov (sp)+, r2
+        mov (sp)+, r1
+        clc
+        rts pc
 28$:    jsr pc, pl_stop
-29$:    jmp end_stmt
+        mov (sp)+, r4
+        mov (sp)+, r3
+        mov (sp)+, r2
+        mov (sp)+, r1
+        sec
+        rts pc
 
 ; The other commands (R0 = the letter): O n, <, >, L n, T n, V n, Mx
 pl_cmd: cmp r0, #'O
@@ -261,7 +269,60 @@ pl_cmd: cmp r0, #'O
         rts pc
 7$:     mov r1, pl_art
 9$:     rts pc
-8$:     jmp e_value
+8$:     jmp snd_bad
+
+; A tone of R0 Hz (48 or more; 0 silences) at volume R1 (0-15), on its own: the
+; music stops. R2 frames (1/60 s): waits them and silences (C = 1 if Esc cut it
+; short); 0: it keeps sounding. ER_VALUE out of range.
+snd_tone:
+        cmp r1, #15.
+        bhi snd_bad
+        tst r2
+        bmi snd_bad
+        tst r0
+        bmi snd_bad
+        mov r0, -(sp)
+        mov r1, -(sp)
+        mov r2, -(sp)
+        jsr pc, pl_stop         ; the same voice as the music
+        mov r1, -(sp)           ; (the volume)
+        mov r0, r2
+        beq 3$
+        mov #27, r0             ; 25 MHz / 16 = 1562500 = 27:153604
+        mov #153604, r1
+        div r2, r0
+        bvs 8$
+        dec r0
+        mov r0, @#SOUND_FRQ
+        mov (sp)+, @#SOUND_VOL
+        mov (sp), r2            ; the frames
+        beq 9$
+2$:     mov @#VGA_FRM, r0       ; wait R2 frames (Esc cuts it short)
+21$:    tst kb_break
+        bne 7$
+        cmp r0, @#VGA_FRM
+        beq 21$
+        sob r2, 2$
+        clr @#SOUND_VOL
+        br  9$
+3$:     tst (sp)+
+        clr @#SOUND_VOL
+9$:     mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
+        clc
+        rts pc
+7$:     clr @#SOUND_VOL
+        mov (sp)+, r2
+        mov (sp)+, r1
+        mov (sp)+, r0
+        sec
+        rts pc
+8$:     mov #ER_VALUE, r0
+        jmp @sys_err
+
+snd_bad: mov #ER_VALUE, r0
+        jmp @sys_err
 
 ntab:   .byte 9., 11., 0, 2, 4, 5, 7      ; A B C D E F G
         .even
@@ -297,7 +358,7 @@ pl_num: mov r1, -(sp)
         mov (sp)+, r1
         sec
         rts pc
-8$:     jmp e_value
+8$:     jmp snd_bad
 
 ; Optional length and dots after a note or rest -> R1 = frames
 pl_lnum:
@@ -317,7 +378,7 @@ pl_chklen:
         cmp r0, #64.
         bhi 8$
         rts pc
-8$:     jmp e_value
+8$:     jmp snd_bad
 
 ; Length R0 (and the dots that follow) -> R1 = frames. In sixteenths of a
 ; frame: 4 crotchets x 60 s x 60 frames x 16 / (tempo x length) = 230400 / (T n);
@@ -397,7 +458,7 @@ pl_note:
         beq 9$
         clr r0
         jmp pl_put
-8$:     jmp e_value
+8$:     jmp snd_bad
 9$:     rts pc                  ; (C as it was: 0 except after pl_put)
 
 ; Put the entry R0 (FRQ), R1 (vol << 12 | frames) in the queue; wait while it

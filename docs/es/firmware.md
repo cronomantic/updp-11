@@ -5,13 +5,13 @@
 El micro de la Xyloni (fase 9, [plan.md](plan.md)) arranca solo: la ROM copia el firmware de
 la flash de configuración a la RAM y lo ejecuta ([soc.md](soc.md) §8.9). El firmware es el
 **BASIC** ([basic.md](basic.md)) enlazado con los módulos de **libsys** que usa: la
-**consola** en la pantalla y el teclado, los ficheros, los servicios EMT
-([toolchain.md](toolchain.md) §7). Todo en ensamblador:
+**consola** en la pantalla y el teclado, los ficheros, la memoria extra, el sonido, los
+gráficos, las muestras y los servicios EMT ([libsys.md](libsys.md)). Todo en ensamblador:
 
 | | |
 |---|---|
-| [sw/libsys/](../../sw/libsys/) | la consola (`screen.s`, `editor.s`), el teclado (`keyboard.s`, `keymaps.s`), los ficheros de la flash, la tarjeta SD y el disco RAM (`stcore.s`), los servicios EMT (`emt.s`); el objeto de cada módulo es `obj/<módulo>.s` (sus `.globl` son su interfaz), y el código en sí también lo puede `.include`r un programa absoluto, como hace el soporte del conversor 6502 |
-| [sw/basic/](../../sw/basic/) | el BASIC: su arranque (`start.s`), el intérprete (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), sus sentencias de ficheros, sonido, memoria extra, gráficos y muestras (`storage.s`, `play.s`, `xmem.s`, `gfx.s`, `sample.s`; sus controladores pasan a libsys después), y sus búferes, al final (`tail.s`) |
+| [sw/libsys/](../../sw/libsys/) | el vector de errores (`sys.s`), la consola (`screen.s`, `editor.s`), el teclado (`keyboard.s`, `keymaps.s`), los ficheros de la flash, la tarjeta SD y el disco RAM (`stcore.s`), la memoria extra (`xmem.s`), el sonido y el MML de PLAY (`sound.s`), los gráficos de la GPU (`gfx.s`), las muestras (`samples.s`), los servicios EMT (`emt.s`); el objeto de cada módulo es `obj/<módulo>.s` (sus `.globl` son su interfaz), y el código en sí también lo puede `.include`r un programa absoluto, como hace el soporte del conversor 6502 |
+| [sw/basic/](../../sw/basic/) | el BASIC: su arranque (`start.s`, que pone su `error` en el vector `sys_err` de libsys), el intérprete (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), sus sentencias de ficheros, sonido, memoria extra, gráficos y muestras (`storage.s`, `bplay.s`, `bxmem.s`, `bgfx.s`, `bsample.s`: sus argumentos; el trabajo lo hace libsys), y sus búferes, al final (`tail.s`) |
 
 [tools/firmware.py](../../tools/firmware.py) construye la **imagen de arranque**: cada fuente
 ensamblado a un objeto (`as11 -o`) con los símbolos de la placa, libsys en `libsys.a`

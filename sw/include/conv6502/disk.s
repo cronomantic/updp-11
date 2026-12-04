@@ -10,6 +10,7 @@
 ; An error comes back from the dk_ routine with C = 1 and R0 = DKE_*; the file
 ; that was open is lost.
 
+        .include "../../libsys/sys.s"
         .include "../../libsys/stcore.s"
 
 DKE_DEV  = 1                     ; no card, or it does not answer
@@ -20,14 +21,21 @@ DKE_NFND = 5                     ; not found
 DKE_BUSY = 6                     ; a file is already open
 
 ; ---------------------------------------------------------------- errors
-; stcore jumps here from inside a dk_ routine: back to its caller
-e_device: mov #DKE_DEV, r0
+; libsys's vector (sys_err, set by dk_init) comes here from inside a dk_ routine,
+; with R0 = ER_*: back to that routine's caller with R0 = DKE_*
+dk_err: cmp r0, #ER_DEVICE
+        bne 1$
+        mov #DKE_DEV, r0
         br  dk_fail
-e_full: mov #DKE_FULL, r0
+1$:     cmp r0, #ER_FULL
+        bne 2$
+        mov #DKE_FULL, r0
         br  dk_fail
-e_long: mov #DKE_LONG, r0
+2$:     cmp r0, #ER_LONG
+        bne 3$
+        mov #DKE_LONG, r0
         br  dk_fail
-e_value: mov #DKE_NAME, r0
+3$:     mov #DKE_NAME, r0
 dk_fail:
         mov dk_sp, sp
         clr @#SPI0_CSR                  ; no device left selected
@@ -38,6 +46,7 @@ dk_fail:
 ; ---------------------------------------------------------------- start
 ; The mapping (the RAM: disk is reached through page 5) and the RAM: chain
 dk_init:
+        mov #dk_err, sys_err
         jsr pc, xm_map
         mov #RD_BLKS, rd_top
         jsr pc, rd_check

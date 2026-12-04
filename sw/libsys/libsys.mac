@@ -1,7 +1,22 @@
 ; libsys.mac - Constants of libsys that its users share (asm11/as11)
+;
+; docs/libsys.md: the conventions and the entries of each module.
 
 NCOL   = 40.
 NROW   = 30.
 TXT_MAX  = 65024.               ; 64 KB - 512
 RD_BLKS = <MAP_NFR - 7> * 16.   ; frames 7 to MAP_NFR - 1 (384 on the Xyloni, 16256 with 23 bits)
 GC_WRITE = 7
+
+; The errors: a libsys entry that fails jumps through sys_err (sys.s) with one of
+; these in R0, and does not return. They are the numbers of the BASIC's messages.
+ER_MEM     = 2                  ; no room
+ER_VALUE   = 7                  ; an argument out of range
+ER_LONG    = 13.                ; a file over TXT_MAX bytes
+ER_NAME    = 16.                ; a bad file name
+ER_BUS     = 17.                ; an odd address
+ER_DEVICE  = 20.                ; no card, or it does not answer
+ER_FULL    = 21.                ; no free slot or block
+ER_BADFILE = 22.                ; a file whose sum does not match
+
+XM_LAST = <MAP_NFR + 1> / 8. - 1 ; the last bank (the one with the I/O page, or the RAM's end)

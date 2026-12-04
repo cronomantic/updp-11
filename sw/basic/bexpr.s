@@ -14,7 +14,7 @@
         .globl  frestr, f_pixel, f_playn, f_point, f_splayn, is_digit, is_letter
         .globl  lparen, peek_c, pnum, pnum_u, puts, p_putc, rparen, seed, skip_sp
         .globl  str_alloc, tmpdesc, tmpsp, tmp_free, tmp_new, unchar, val_num
-        .globl  var_get, xa_free, xm_rb, xm_rw
+        .globl  var_get, xm_free, xm_peek, xm_deek
         .text
 
 TMPN = 8.                       ; string temporaries
@@ -655,10 +655,10 @@ f_rnd:  jsr pc, arg_int
         rts pc
 
 f_peek: jsr pc, arg_int
-        jmp xm_rb               ; (in the BANK, if there is one)
+        jmp xm_peek             ; (in the BANK, if there is one)
 
 f_deek: jsr pc, arg_int
-        jmp xm_rw               ; (in the BANK, if there is one)
+        jmp xm_deek             ; (in the BANK, if there is one)
 
 f_len:  jsr pc, arg_str
         jsr pc, tmp_free
@@ -830,7 +830,7 @@ f_fre:  inc r5
         bne 3$
         cmp r0, #-1
         bne 1$
-        jsr pc, xa_free         ; FRE(-1): KB free in the extra memory
+        jsr pc, xm_free         ; FRE(-1): KB free in the extra memory
         asr r0
         br  2$
 3$:     jsr pc, tmp_free

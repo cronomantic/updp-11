@@ -207,24 +207,26 @@ muestras, y `exec` / `exit`. Cada uno es el mismo que usa el BASIC: una sola cop
 controlador.
 
 Decidido (2026-12-04): las entradas mantienen el convenio de registros de hoy (argumentos y
-resultados en `r0`/`r1`, C = 1 si hay error), el que usa el BASIC; las entradas para C (§3)
+resultados en `r0`/`r1`), el que usa el BASIC, y dan sus errores con un código a través de
+un vector, `sys_err`, que pone el programa ([libsys.md](libsys.md) §1); las entradas para C (§3)
 llegan como envoltorios finos con `cc11` (paso 6). Los servicios EMT se quedan como módulo de
 compatibilidad, `emt.s`, que enlaza el BASIC: el código máquina llamado con `SYS` puede
 seguir usándolos.
 
-**Hecho hasta ahora (paso 4a).** El firmware está partido por sus ficheros, en
-[sw/libsys/](../../sw/libsys/) (la consola, el teclado, los ficheros, los servicios EMT) y
-[sw/basic/](../../sw/basic/) (el intérprete y, de momento, sus sentencias de sonido, memoria
-extra, gráficos y muestras con sus controladores dentro). Enlazada en el orden de antes, la
+**Paso 4a.** El firmware está partido por sus ficheros, en [sw/libsys/](../../sw/libsys/) y
+[sw/basic/](../../sw/basic/). Enlazada en el orden de antes, la
 imagen salía idéntica byte a byte al firmware de antes en las tres placas; la imagen de
 arranque es ahora los objetos del BASIC con `libsys.a` ([firmware.md](firmware.md)). Un
 módulo de libsys guarda su código en `<módulo>.s`, que los programas absolutos pueden seguir
 incluyendo con `.include` (lo hace el soporte del conversor 6502), y su objeto en
 `obj/<módulo>.s`, cuyos `.globl` son su interfaz.
 
-**Siguiente (paso 4b).** De `play.s`, `xmem.s`, `gfx.s` y `sample.s`, los controladores pasan
-a libsys y las sentencias se quedan en el BASIC; `stcore.s` informa de sus errores con
-códigos en lugar de saltar a los del BASIC (`e_device`...).
+**Paso 4b.** Los controladores que estaban dentro de las sentencias de sonido, memoria extra,
+gráficos y muestras del BASIC son `sound.s`, `xmem.s`, `gfx.s` y `samples.s` de libsys; los
+`bplay.s`, `bxmem.s`, `bgfx.s` y `bsample.s` del BASIC solo leen los argumentos de las
+sentencias. `stcore.s` y los módulos nuevos dan sus errores a través de `sys_err` en lugar de
+saltar a los del BASIC (`e_device`...); ningún módulo de libsys se refiere ya al BASIC. Las
+entradas, sus registros y sus errores: [libsys.md](libsys.md).
 
 ## 8. El orden del trabajo
 
@@ -235,8 +237,9 @@ códigos en lugar de saltar a los del BASIC (`e_device`...).
 3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`
    (**hecho**, salvo los bancos, que llegan con el paso 5).
 4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él
-   (**4a hecho**: el reparto por ficheros, la imagen de arranque enlazada; 4b: los
-   controladores de los ficheros mezclados a libsys, §7).
+   (**4a y 4b hechos**: el reparto por ficheros, la imagen de arranque enlazada; los
+   controladores de los ficheros mezclados a libsys, §7. Siguiente: el BASIC como
+   ejecutable).
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el
    emulador.
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`

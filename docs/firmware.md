@@ -5,13 +5,13 @@
 The Xyloni micro (phase 9, [plan.md](plan.md)) boots on its own: the ROM copies the firmware
 from the configuration flash to RAM and runs it ([soc.md](soc.md) §8.9). The firmware is
 the **BASIC** ([basic.md](basic.md)) linked with the modules of **libsys** it uses: the
-**console** on the screen and keyboard, the files, the EMT services
-([toolchain.md](toolchain.md) §7). All in assembler:
+**console** on the screen and keyboard, the files, the extra memory, the sound, the graphics,
+the samples and the EMT services ([libsys.md](libsys.md)). All in assembler:
 
 | | |
 |---|---|
-| [sw/libsys/](../sw/libsys/) | the console (`screen.s`, `editor.s`), the keyboard (`keyboard.s`, `keymaps.s`), the files of the flash, the SD card and the RAM disk (`stcore.s`), the EMT services (`emt.s`); each module's object is `obj/<module>.s` (its `.globl` are its interface), and the code itself can also be `.include`d by an absolute program, as the 6502 converter's support does |
-| [sw/basic/](../sw/basic/) | the BASIC: its start (`start.s`), the interpreter (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), its statements of files, sound, extra memory, graphics and samples (`storage.s`, `play.s`, `xmem.s`, `gfx.s`, `sample.s`; their drivers go to libsys next), and its buffers, last (`tail.s`) |
+| [sw/libsys/](../sw/libsys/) | the error vector (`sys.s`), the console (`screen.s`, `editor.s`), the keyboard (`keyboard.s`, `keymaps.s`), the files of the flash, the SD card and the RAM disk (`stcore.s`), the extra memory (`xmem.s`), the sound and the MML of PLAY (`sound.s`), the GPU's graphics (`gfx.s`), the samples (`samples.s`), the EMT services (`emt.s`); each module's object is `obj/<module>.s` (its `.globl` are its interface), and the code itself can also be `.include`d by an absolute program, as the 6502 converter's support does |
+| [sw/basic/](../sw/basic/) | the BASIC: its start (`start.s`, which puts its `error` on libsys's vector `sys_err`), the interpreter (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), its statements of files, sound, extra memory, graphics and samples (`storage.s`, `bplay.s`, `bxmem.s`, `bgfx.s`, `bsample.s`: their arguments; libsys does the work), and its buffers, last (`tail.s`) |
 
 [tools/firmware.py](../tools/firmware.py) builds the **boot image**: each source assembled
 into an object (`as11 -o`) with the board's symbols, libsys into `libsys.a` (`ar11`), all
