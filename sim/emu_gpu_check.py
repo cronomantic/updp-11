@@ -50,10 +50,13 @@ def run(d, seed):
     for f in (vram_out, ram_out):
         if os.path.exists(f):
             os.remove(f)
-    cmd = [exe, "--rom", os.path.join(d, "rom.bin"), "--headless", "--fast", "--seconds", "20",
-           "--load", os.path.join(d, "ram.bin") + "@0", "--vram", vram_out,
-           "--dump", ram_out + "@0x10000:" + str((1 << 20) - 0x10000),
-           os.path.join(ROOT, "emu", "socs", "tang20k.emu")]
+    machine = os.path.join(ROOT, "emu", "socs", "tang20k.emu")
+    # the machine's images in d (not the user's emu/build/tang20k), then this ROM
+    images = emu.prepare(machine, os.path.join(d, "images"), sd=False)
+    cmd = [exe] + images + ["--rom", os.path.join(d, "rom.bin"), "--headless", "--fast",
+                            "--seconds", "20", "--load", os.path.join(d, "ram.bin") + "@0",
+                            "--vram", vram_out, "--dump", ram_out + "@0x10000:" + str((1 << 20) - 0x10000),
+                            machine]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
     if not os.path.exists(vram_out) or not os.path.exists(ram_out):
         print(f"FAIL: emu_gpu: no dump ({r.stderr.strip()[-300:]})")

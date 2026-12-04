@@ -38,8 +38,10 @@ def check(d):
     wav = os.path.join(d, "audio.wav")
     if os.path.exists(wav):
         os.remove(wav)
-    cmd = [exe, "--rom", os.path.join(d, "rom.bin"), "--headless", "--fast", "--seconds", "2",
-           "--wav", wav, os.path.join(ROOT, outs["emu"])]
+    # the machine's images in d (not the profile's data directory), then this ROM
+    images = emu.prepare(outs["emu"], os.path.join(d, "images"), sd=False)
+    cmd = [exe] + images + ["--rom", os.path.join(d, "rom.bin"), "--headless", "--fast",
+                            "--seconds", "2", "--wav", wav, os.path.join(ROOT, outs["emu"])]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if "ok" not in r.stdout:
         print(f"FAIL: emu_audio: the program says {r.stdout.strip()[-60:]!r} "
