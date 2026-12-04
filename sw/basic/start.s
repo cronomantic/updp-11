@@ -1,8 +1,10 @@
 ; start.s - The BASIC's start: the vectors, the console, then the interpreter
 ;
-; The ROM copies the boot image (this and the rest of the BASIC with the
-; modules of libsys it uses, linked by ld11 at 001000: tools/firmware.py)
-; and jumps here. Stack below 001000.
+; The BASIC is an executable (basic.px: this and the rest of the BASIC with the
+; modules of libsys it uses, linked by ld11 at 001000); the ROM copies its boot
+; image (tools/firmware.py) and jumps here, without setting SP: the stack goes
+; at STACK, as the executable says, and 000400-000777 stay free (the system
+; area, docs/toolchain.md section 2).
 ;
 ; The ROMs before 2026-12-04 kept their stack at 020000 while copying, so their
 ; calls wrote over the image's words at 017772-017776. tools/firmware.py puts
@@ -22,7 +24,7 @@ start: mtps #340
         mov rom_fix+2, @#17772
         mov rom_fix+4, @#17774
         mov rom_fix+6, @#17776
-1$:     mov #1000, sp
+1$:     mov #STACK, sp
         mov #error, sys_err     ; libsys's errors: the BASIC's messages (the same numbers)
         mov #emt_isr, @#30      ; EMT, at priority 0: the keyboard is still served
         clr @#32

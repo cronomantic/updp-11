@@ -13,10 +13,13 @@ the samples and the EMT services ([libsys.md](libsys.md)). All in assembler:
 | [sw/libsys/](../sw/libsys/) | the error vector (`sys.s`), the console (`screen.s`, `editor.s`), the keyboard (`keyboard.s`, `keymaps.s`), the files of the flash, the SD card and the RAM disk (`stcore.s`), the extra memory (`xmem.s`), the sound and the MML of PLAY (`sound.s`), the GPU's graphics (`gfx.s`), the samples (`samples.s`), the EMT services (`emt.s`); each module's object is `obj/<module>.s` (its `.globl` are its interface), and the code itself can also be `.include`d by an absolute program, as the 6502 converter's support does |
 | [sw/basic/](../sw/basic/) | the BASIC: its start (`start.s`, which puts its `error` on libsys's vector `sys_err`), the interpreter (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), its statements of files, sound, extra memory, graphics and samples (`storage.s`, `bplay.s`, `bxmem.s`, `bgfx.s`, `bsample.s`: their arguments; libsys does the work), and its buffers, last (`tail.s`) |
 
-[tools/firmware.py](../tools/firmware.py) builds the **boot image**: each source assembled
-into an object (`as11 -o`) with the board's symbols, libsys into `libsys.a` (`ar11`), all
-linked at `001000` (`ld11 --bin`); the objects, listings and map go to
-`build/<board>/basic/`. To put it on the board:
+The BASIC is an **executable** ([toolchain.md](toolchain.md) §5):
+[tools/firmware.py](../tools/firmware.py) assembles each source into an object (`as11 -o`)
+with the board's symbols, libsys into `libsys.a` (`ar11`), and links them all at `001000`
+into `basic.px` (`ld11`); the objects, listings, map and `basic.px` go to
+`build/<board>/basic/`. The **boot image** is that executable in the ROM's format
+(`px_words`: its resident segment, with the bss as zeros, and its sum checked). The ROM does
+not set SP: `start.s` puts it at `160000`, as the executable says. To put it on the board:
 
 ```
 python tools/flash.py program --boot
@@ -34,7 +37,8 @@ filled by `tools/firmware.py`), so it works on a board with the old ROM too.
 
 | Addresses | Use |
 |---|---|
-| `000000`–`000777` | vectors (EMT at 30; bus errors and illegal instructions, to BASIC messages) |
+| `000000`–`000377` | vectors (EMT at 30; bus errors and illegal instructions, to BASIC messages) |
+| `000400`–`000777` | free: the system area of the executables ([toolchain.md](toolchain.md) §2) |
 | `001000`– | the firmware: console (about 3 KB), BASIC (about 8 KB), files on the flash and the SD card (about 3 KB, [basic.md](basic.md) §7), PLAY (about 1.5 KB) and the extra memory: BANK, the RAM disk and the big arrays (about 1.5 KB) |
 | after the firmware – `157777` | the BASIC program, its variables and strings, and the stack ([basic.md](basic.md) §6) |
 | `160000`–`167777` | the screen (VGA, [soc.md](soc.md) §8.6) |

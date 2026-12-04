@@ -186,7 +186,9 @@ de un tipo nuevo (`uPX1` en la cabecera del hueco, que DIR muestra como `PROG`).
 
 - **Al encender**: la ROM no se toca (usa 964 de sus 1024 bytes). Sigue copiando una imagen
   de la flash y ejecutándola, como ahora; esa imagen es el ejecutable del BASIC pasado al
-  formato de la ROM por una herramienta.
+  formato de la ROM por [tools/firmware.py](../../tools/firmware.py) (`px_words`: solo
+  segmentos residentes, el bss a ceros; la ROM no pone SP, así que lo pone el arranque del
+  programa). **(hecho)**
 - **`exec(nombre)`** en `libsys` (el `RUN "nombre"` del BASIC sobre un fichero de programa, y
   cualquier programa): lee el ejecutable en marcos libres a través de una página de reserva,
   comprueba su suma y sus indicadores, escribe en el marco de la nueva página 0 el trozo de
@@ -237,9 +239,9 @@ entradas, sus registros y sus errores: [libsys.md](libsys.md).
 3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`
    (**hecho**, salvo los bancos, que llegan con el paso 5).
 4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él
-   (**4a y 4b hechos**: el reparto por ficheros, la imagen de arranque enlazada; los
-   controladores de los ficheros mezclados a libsys, §7. Siguiente: el BASIC como
-   ejecutable).
+   (**hecho**: 4a el reparto por ficheros; 4b los controladores de los ficheros mezclados a
+   libsys, §7; el BASIC enlazado en `basic.px` y la imagen de arranque hecha a partir de él,
+   §6).
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el
    emulador.
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`

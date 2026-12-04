@@ -175,7 +175,9 @@ shown as `PROG` by DIR).
 
 - **Power-up**: the ROM is not touched (964 of its 1024 bytes are used). It still copies an
   image from the flash and runs it, as now; that image is the BASIC's executable turned into
-  the ROM's format by a tool.
+  the ROM's format by [tools/firmware.py](../tools/firmware.py) (`px_words`: resident segments
+  only, the bss as zeros; the ROM does not set SP, so the program's start does).
+  **(done)**
 - **`exec(name)`** in `libsys` (the BASIC's `RUN "name"` on a program file, and any program):
   it reads the executable into free frames through a spare page, checks its sum and its
   flags, writes into the new page 0 frame the switch stub of the system area, and jumps to
@@ -221,8 +223,8 @@ registers and their errors: [libsys.md](libsys.md).
 3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11` (**done**,
    but the banks, which come with step 5).
 4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it
-   (**4a and 4b done**: the split along the files, the boot image linked; the drivers of the
-   mixed files to libsys, §7. Next: the BASIC as an executable).
+   (**done**: 4a the split along the files; 4b the drivers of the mixed files to libsys, §7;
+   the BASIC linked into `basic.px` and the boot image made from it, §6).
 5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`.
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on

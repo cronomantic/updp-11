@@ -13,11 +13,14 @@ All in 16-bit words, low byte first.
   layout(board) -> Layout         the flash of socs/<board>.toml: size, firmware,
                                    first slot and slots (the files of the firmware)
   build(board) -> Built           the boot image (the BASIC): words, symbols, entry
+  px_words(path) -> Px            an executable (.px) as words for a boot image
 
-The boot image is the BASIC (sw/basic/) linked with the modules of libsys
-(sw/libsys/) it uses: each source assembled into an object (as11 -o) with the
-board's symbols (sw/socs/<board>/), libsys into a library (ar11), all linked at
-001000 (ld11 --bin). docs/toolchain.md §7.
+The BASIC is an executable (docs/toolchain.md §5): sw/basic/ linked with the
+modules of libsys (sw/libsys/) it uses, each source assembled into an object
+(as11 -o) with the board's symbols (sw/socs/<board>/), libsys into a library
+(ar11), all linked into build/<board>/basic/basic.px (ld11). The boot image is
+that executable in the ROM's format (px_words, image): the ROM copies it and
+jumps to its entry. docs/toolchain.md §6, §7.
 """
 import os
 import subprocess
@@ -33,7 +36,8 @@ BASIC = ["start.s", "basic.s", "bexpr.s", "bvar.s", "bio.s", "bplay.s", "storage
 BASE = 0o1000
 ROM_HIT = 0o17772               # what the old ROMs wrote over: 017772-017776
 
-Built = namedtuple("Built", "words sym entry image dir")
+Built = namedtuple("Built", "words sym entry image dir px")
+Px = namedtuple("Px", "words entry stack flags")
 
 
 class BuildError(Exception):
@@ -78,14 +82,16 @@ def build(board="xyloni", d=None, order=None, soc_dir=None):
         if r.returncode:
             raise BuildError(r.stderr.strip())
         inputs = [objs[f] for f in BASIC] + [lib]
-    out, sym, mp = (os.path.join(d, n) for n in ("basic.bin", "basic.sym", "basic.map"))
-    r = subprocess.run([asm11.tool("ld11"), "--bin", "--base", f"{BASE:o}", "-o", out, "--sym", sym,
+    px, sym, mp = (os.path.join(d, n) for n in ("basic.px", "basic.sym", "basic.map"))
+    r = subprocess.run([asm11.tool("ld11"), "--base", f"{BASE:o}", "-o", px, "--sym", sym,
                         "-M", mp] + inputs, capture_output=True, text=True)
     if r.returncode:
         raise BuildError(r.stderr.strip())
-    data = open(out, "rb").read()
-    words = {BASE + i: data[i] | (data[i + 1] << 8 if i + 1 < len(data) else 0)
-             for i in range(0, len(data), 2)}
+    try:
+        x = px_words(px)
+    except ValueError as e:
+        raise BuildError(str(e))
+    words = x.words
     syms = {}
     for line in open(sym, encoding="utf-8"):
         name, v = line.split()
@@ -97,9 +103,42 @@ def build(board="xyloni", d=None, order=None, soc_dir=None):
         words[fix] = 1
         for k in range(3):
             words[fix + 2 + 2 * k] = words.get(ROM_HIT + 2 * k, 0)
-    head = open(mp, encoding="utf-8").readline().split()
-    entry = int(head[head.index("entry") + 1], 8)
-    return Built(words, syms, entry, image(words, entry), d)
+    return Built(words, syms, x.entry, image(words, x.entry), d, px)
+
+
+def px_words(path):
+    """The executable at path (toolchain/src/obj.h) as {address: word}: its
+    resident segments, the part of each not in the file (bss) as zeros, for a
+    boot image (the ROM zeroes nothing). Its sum is checked; a banked segment
+    cannot be in a boot image (the ROM maps nothing)."""
+    data = open(path, "rb").read()
+
+    def w(i):
+        return data[i] | (data[i + 1] << 8)
+    if len(data) < 16 or data[:4] != b"uPX1" or w(4) != 1:
+        raise ValueError(f"{path}: not an executable (uPX1, version 1)")
+    flags, entry, stack, nseg, want = w(6), w(8), w(10), w(12), w(14)
+    words, total = {}, 0
+    for k in range(nseg):
+        h = 16 + 12 * k
+        addr, fsize, msize, bank = w(h), w(h + 2), w(h + 4), w(h + 6)
+        off = w(h + 8) | (w(h + 10) << 16)
+        if bank:
+            raise ValueError(f"{path}: segment {k} is in bank {bank}: a boot image "
+                             "holds only resident segments")
+        seg = data[off:off + fsize]
+        if len(seg) != fsize:
+            raise ValueError(f"{path}: segment {k} goes past the end of the file")
+        if addr & 1:
+            raise ValueError(f"{path}: segment {k} at an odd address")
+        for i in range(0, max(fsize, msize), 2):
+            v = (seg[i] if i < fsize else 0) | ((seg[i + 1] if i + 1 < fsize else 0) << 8)
+            if i < fsize:
+                total += v
+            words[addr + i] = v
+    if total & 0xFFFF != want:
+        raise ValueError(f"{path}: its sum does not match")
+    return Px(words, entry, stack, flags)
 
 FL_FW = 0x200000                # the Xyloni's
 FW_MAG = 0o050165

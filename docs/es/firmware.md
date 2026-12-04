@@ -13,10 +13,13 @@ gráficos, las muestras y los servicios EMT ([libsys.md](libsys.md)). Todo en en
 | [sw/libsys/](../../sw/libsys/) | el vector de errores (`sys.s`), la consola (`screen.s`, `editor.s`), el teclado (`keyboard.s`, `keymaps.s`), los ficheros de la flash, la tarjeta SD y el disco RAM (`stcore.s`), la memoria extra (`xmem.s`), el sonido y el MML de PLAY (`sound.s`), los gráficos de la GPU (`gfx.s`), las muestras (`samples.s`), los servicios EMT (`emt.s`); el objeto de cada módulo es `obj/<módulo>.s` (sus `.globl` son su interfaz), y el código en sí también lo puede `.include`r un programa absoluto, como hace el soporte del conversor 6502 |
 | [sw/basic/](../../sw/basic/) | el BASIC: su arranque (`start.s`, que pone su `error` en el vector `sys_err` de libsys), el intérprete (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), sus sentencias de ficheros, sonido, memoria extra, gráficos y muestras (`storage.s`, `bplay.s`, `bxmem.s`, `bgfx.s`, `bsample.s`: sus argumentos; el trabajo lo hace libsys), y sus búferes, al final (`tail.s`) |
 
-[tools/firmware.py](../../tools/firmware.py) construye la **imagen de arranque**: cada fuente
-ensamblado a un objeto (`as11 -o`) con los símbolos de la placa, libsys en `libsys.a`
-(`ar11`), todo enlazado en `001000` (`ld11 --bin`); los objetos, listados y el mapa van a
-`build/<placa>/basic/`. Para grabarla en la placa:
+El BASIC es un **ejecutable** ([toolchain.md](toolchain.md) §5):
+[tools/firmware.py](../../tools/firmware.py) ensambla cada fuente a un objeto (`as11 -o`) con
+los símbolos de la placa, libsys en `libsys.a` (`ar11`), y los enlaza todos en `001000` en
+`basic.px` (`ld11`); los objetos, listados, el mapa y `basic.px` van a `build/<placa>/basic/`.
+La **imagen de arranque** es ese ejecutable en el formato de la ROM (`px_words`: su segmento
+residente, con el bss a ceros, y su suma comprobada). La ROM no pone SP: `start.s` la pone en
+`160000`, como dice el ejecutable. Para grabarla en la placa:
 
 ```
 python tools/flash.py program --boot
@@ -35,7 +38,8 @@ placa con la ROM vieja.
 
 | Direcciones | Uso |
 |---|---|
-| `000000`–`000777` | vectores (EMT en 30; errores de bus e instrucciones ilegales, a mensajes del BASIC) |
+| `000000`–`000377` | vectores (EMT en 30; errores de bus e instrucciones ilegales, a mensajes del BASIC) |
+| `000400`–`000777` | libre: la zona del sistema de los ejecutables ([toolchain.md](toolchain.md) §2) |
 | `001000`– | el firmware: consola (unos 3 KB), BASIC (unos 8 KB), ficheros en la flash y en la SD (unos 3 KB, [basic.md](basic.md) §7), PLAY (unos 1,5 KB) y la memoria extra: BANK, el disco RAM y las matrices grandes (unos 1,5 KB) |
 | tras el firmware – `157777` | el programa de BASIC, sus variables y cadenas, y la pila ([basic.md](basic.md) §6) |
 | `160000`–`167777` | la pantalla (VGA, [soc.md](soc.md) §8.6) |
