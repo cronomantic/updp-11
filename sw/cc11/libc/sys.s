@@ -9,7 +9,8 @@
 ; 3 none: 0), 2 the first argument a file name (st_sname: R1 its length,
 ; R2 it), 3 R1 instead of R0, 4 R0 the address of the argument block, from the
 ; argument of bits 5-7. The call is inside a setjmp: an error of libsys comes
-; to __syserr (sys_err), which goes back there: -1, and errno its code.
+; to __syserr (sys_err), which goes back there: -1, and errno its code as
+; picolibc names it (ertab: ER_FULL is ENOSPC...).
 ; R2-R5 kept, as cc11's functions.
         .include "updp11_soc.mac"
         .include "libsys.mac"
@@ -132,9 +133,21 @@ done:   mov     OLDJB(r5),__sysjb
         mov     r5,sp
         mov     (sp)+,r5
         rts     pc
-err:    mov     r0,_errno               ; libsys's error: its code, -1
+err:    cmp     r0,#ERMAX               ; libsys's error: errno its C name, -1
+        bhi     1$
+        movb    ertab(r0),r0
+        br      2$
+1$:     mov     #5,r0                   ; (another: EIO)
+2$:     mov     r0,_errno
         mov     #-1,r0
         br      done
+
+; libsys's error codes (libsys.mac's ER_) as picolibc's errno (sys/errno.h)
+ertab:  .byte   5, 5, 12., 5, 5, 5, 5, 22.      ; 2 ER_MEM ENOMEM, 7 ER_VALUE EINVAL
+        .byte   5, 5, 5, 5, 5, 27., 5, 19.      ; 13 ER_LONG EFBIG, 15 ER_UNAVAIL ENODEV
+        .byte   91., 14., 5, 5, 5, 28., 8.      ; 16 ER_NAME ENAMETOOLONG, 17 ER_BUS EFAULT,
+ERMAX   = 22.                                   ; 20 ER_DEVICE EIO, 21 ER_FULL ENOSPC,
+        .even                                   ; 22 ER_BADFILE ENOEXEC
 
 ; sys_err: libsys's error (R0 its code). Inside __sysc, back to its setjmp;
 ; else a message and the exit code 255

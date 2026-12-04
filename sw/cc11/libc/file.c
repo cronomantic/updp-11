@@ -3,7 +3,8 @@
  *
  * libsys has one stream (stcore): one file open at a time, read from its
  * start or written anew, as the BASIC's LOAD and SAVE (sw/basic/storage.s).
- * 0, 1 and 2 are the console (stdio.c); 3 is the file.
+ * 0, 1 and 2 are the console (console.c, which hands the others here); 3 is the
+ * file. _exit closes it (syscalls.c): a file left open is kept, as on Unix.
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -11,9 +12,6 @@
 #include <unistd.h>
 
 #define FD_FILE 3
-
-int __con_read(char *buf, size_t n);            /* stdio.c */
-int __con_write(const char *buf, size_t n);
 
 static int mode;                                /* 0 closed, 1 reading, 2 writing */
 static unsigned sum;                            /* the header's (reading) */
@@ -25,13 +23,13 @@ int open(const char *name, int flags, ...)
         errno = EMFILE;
         return -1;
     }
-    if ((flags & 3) == O_RDWR) {
+    if ((flags & O_ACCMODE) == O_RDWR || (flags & O_APPEND)) {
         errno = EINVAL;
         return -1;
     }
     if (st_name(name) < 0 || st_ready() < 0)
         return -1;
-    if ((flags & 3) == O_RDONLY) {
+    if ((flags & O_ACCMODE) == O_RDONLY) {
         errno = 0;
         int slot = st_find();
         if (slot < 0) {
@@ -59,10 +57,8 @@ int open(const char *name, int flags, ...)
     return FD_FILE;
 }
 
-ssize_t read(int fd, void *buf, size_t n)
+ssize_t __file_read(int fd, void *buf, size_t n)
 {
-    if (fd == 0)
-        return __con_read(buf, n);
     if (fd != FD_FILE || mode != 1) {
         errno = EBADF;
         return -1;
@@ -85,10 +81,8 @@ ssize_t read(int fd, void *buf, size_t n)
     return (ssize_t)k;
 }
 
-ssize_t write(int fd, const void *buf, size_t n)
+ssize_t __file_write(int fd, const void *buf, size_t n)
 {
-    if (fd == 1 || fd == 2)
-        return __con_write(buf, n);
     if (fd != FD_FILE || mode != 2) {
         errno = EBADF;
         return -1;
@@ -103,10 +97,8 @@ ssize_t write(int fd, const void *buf, size_t n)
     return (ssize_t)n;
 }
 
-int close(int fd)
+int __file_close(int fd)
 {
-    if (fd >= 0 && fd < FD_FILE)
-        return 0;
     if (fd != FD_FILE || !mode) {
         errno = EBADF;
         return -1;
@@ -124,7 +116,7 @@ int close(int fd)
     return 0;
 }
 
-off_t lseek(int fd, off_t off, int whence)
+off_t __file_lseek(int fd, off_t off, int whence)
 {
     if (fd == FD_FILE && mode && whence == SEEK_CUR && off == 0)
         return pos;

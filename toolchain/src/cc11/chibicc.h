@@ -141,6 +141,7 @@ struct Obj {
   bool is_dtor;  // (cc11) [GNU] destructor: called by exit (fini_array)
   bool is_lib;   // (cc11) a builtin that calls a library routine: its .globl only if called
   char *alias;   // (cc11) [GNU] __attribute__((alias("x"))): x
+  char *section; // (cc11) [GNU] section("x") of a variable: .init_array*, .fini_array*
   Type *ty;      // Type
   Token *tok;    // representative token
   bool is_local; // local or global/function

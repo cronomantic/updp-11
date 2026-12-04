@@ -4,7 +4,8 @@
 # PDP-11 (meson; its options in NOTICE.md), less: libm/complex (no complex
 # numbers in cc11), libc/ssp (the stack protector needs constructors),
 # libc/ubsan (the sanitizers), the files left out (NOTICE.md); and with
-# libc/string/strcmp.c, which that build puts into a library of its own.
+# libc/string/strcmp.c, which that build puts into a library of its own;
+# without libos/fallback/sbrk.c (sbrk is ours: sw/cc11/libc/syscalls.c).
 libc/argz/argz_add.c
 libc/argz/argz_add_sep.c
 libc/argz/argz_append.c
@@ -916,7 +917,6 @@ libos/fallback/getpid.c
 libos/fallback/kill.c
 libos/fallback/pathconf.c
 libos/fallback/raise.c
-libos/fallback/sbrk.c
 libos/fallback/signal.c
 libos/fallback/sigprocmask.c
 libos/fallback/sysconf.c

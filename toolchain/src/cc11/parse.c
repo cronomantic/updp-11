@@ -390,6 +390,7 @@ static char *gnu_ignored[] = {
 static bool gnu_weak;
 static bool gnu_ctor, gnu_dtor;         // constructor, destructor (their priority ignored)
 static char *gnu_alias;
+static char *gnu_section;               // section("x"): only the tables (.init_array...)
 static bool gnu_inline;                 // (extern inline: only for inlining)
 
 // name, or __name__, as the attribute's name
@@ -404,7 +405,8 @@ bool cc11_has_attribute(char *loc, int len) {
     if (!strcmp(name, gnu_ignored[i]))
       return true;
   return !strcmp(name, "weak") || !strcmp(name, "alias") || !strcmp(name, "packed") ||
-         !strcmp(name, "aligned") || !strcmp(name, "constructor") || !strcmp(name, "destructor");
+         !strcmp(name, "aligned") || !strcmp(name, "constructor") || !strcmp(name, "destructor") ||
+         !strcmp(name, "section");
 }
 
 static Token *gnu_attributes(Token *tok) {
@@ -420,6 +422,16 @@ static Token *gnu_attributes(Token *tok) {
       if (!strcmp(name, "weak")) {
         gnu_weak = true;
         tok = tok->next;
+        if (!equal(tok, ")"))
+          tok = skip(tok, ",");
+        continue;
+      }
+      if (!strcmp(name, "section")) {
+        tok = skip(tok->next, "(");
+        if (tok->kind != TK_STR)
+          error_tok(tok, "expected string literal");
+        gnu_section = tok->str;
+        tok = skip(tok->next, ")");
         if (!equal(tok, ")"))
           tok = skip(tok, ",");
         continue;
@@ -3539,12 +3551,15 @@ static void take_gnu_attributes(Obj *var) {
     var->is_ctor = true;
   if (gnu_dtor)
     var->is_dtor = true;
+  if (gnu_section)
+    var->section = gnu_section;
   if (gnu_alias) {
     var->alias = gnu_alias;
     var->is_definition = false;
   }
   gnu_weak = gnu_ctor = gnu_dtor = false;
   gnu_alias = NULL;
+  gnu_section = NULL;
   gnu_inline = false;
 }
 
@@ -3710,6 +3725,7 @@ Obj *parse(Token *tok) {
     VarAttr attr = {};
     gnu_weak = gnu_ctor = gnu_dtor = false;
     gnu_alias = NULL;
+    gnu_section = NULL;
     gnu_inline = false;
     Type *basety = declspec(&tok, tok, &attr);
 

@@ -47,7 +47,8 @@ that is: no threads (nor thread-local storage, nor atomics), `printf` of integer
 flushed at the exit, constructors and destructors through `init_array` and `fini_array`,
 one byte a character (no multibyte). `sources.txt` is the list of sources of that build's
 `libc.a` (its `libm` included), less `libm/complex`, `libc/ssp` (the stack protector) and
-`libc/ubsan` (the sanitizers), with `libc/string/strcmp.c`; each is compiled with that
+`libc/ubsan` (the sanitizers) and `libos/fallback/sbrk.c` (ours: `sw/cc11/libc/syscalls.c`),
+with `libc/string/strcmp.c`; each is compiled with that
 build's `-I` and `-D` (`tools/picolibc.py`).
 
 ## Changes

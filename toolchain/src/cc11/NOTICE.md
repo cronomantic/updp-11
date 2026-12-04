@@ -114,3 +114,16 @@ Step 6e (the optimizer, docs/cc11.md section 4; `-O0` keeps the code as it was):
   two chars; unused locals out of the frame. Stage 3: locals and parameters in R2-R4
   (`chibicc.h`: `Obj.reg`), `(rN)+` for `*p++`, the return through libcc11's `__cretN`.
   Stage 4: `jsob` (as11) for `dec` and `jne`, tables of jumps for `switch`.
+
+Step 6f (picolibc, sw/cc11/picolibc):
+
+- `parse.c`: [GNU] the attributes `constructor`, `destructor` (their priority ignored) and
+  `section` (of a variable: only `.init_array*` and `.fini_array*`); a function declared
+  through a typedef of its type (`f_t f;`) is a function, not a variable.
+- `codegen.c`: a constructor's or destructor's address, and a variable of those sections,
+  in the sections `initarr` and `finiarr` (crt0 starts and ends them); `.text` in every
+  file (an object even without code); a variable in a register given back as itself
+  after a change in place (`*++p`: it was taken as an address).
+- `main.c`: picolibc's headers and `libpico.a`; `--printf minimal|int|long|float`.
+- The tests: `opt.c` (cc11's own), the optimizer's forms in functions with their locals in
+  registers.

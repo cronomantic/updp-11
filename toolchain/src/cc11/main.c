@@ -7,13 +7,17 @@
 // other tools.
 //
 //   cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]
-//        [-E | -S | -c] [-O0] [-o out] [--needs LIST] [-v] [--keep] file.c file.s file.o lib.a...
+//        [-E | -S | -c] [-O0] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]
+//        file.c file.s file.o lib.a...
 //
 // The executable (.px, a.px by default) is crt0.o, the inputs, libc.a,
-// libsys.a, libcc11.a and crtend.o of build/<board>/cc11 (tools/cc11lib.py;
-// tools/images.py builds them), the board xyloni by default. The headers:
-// the -I given, then cc11's (toolchain/src/cc11/include), the C library's
-// (sw/cc11/include) and the board's (sw/socs/<board>: updp11_soc.h). The
+// libpico.a (picolibc), libsys.a, libcc11.a and crtend.o of
+// build/<board>/cc11 (tools/cc11lib.py; tools/images.py builds them), the
+// board xyloni by default; --printf chooses picolibc's printf and scanf
+// (minimal, int by default, long: long long, float: double too). The
+// headers: the -I given, then the machine's (sw/cc11/include), the board's
+// (sw/socs/<board>: updp11_soc.h), picolibc's (sw/cc11/picolibc) and cc11's
+// (toolchain/src/cc11/include). The
 // tools are next to cc11 (toolchain/build); the project's root is two levels
 // above (or CC11_ROOT).
 #include "chibicc.h"
@@ -33,6 +37,7 @@ static bool opt_E, opt_S, opt_c, opt_v, opt_keep;
 static char *opt_o;
 static char *opt_board = "xyloni";
 static char *opt_needs;
+static char *opt_printf = "int";                // printf and scanf: minimal, int, long, float
 
 char *base_file;
 static char *output_file;
@@ -40,7 +45,7 @@ static char *output_file;
 static void usage(int status) {
   fprintf(stderr,
           "usage: cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]\n"
-          "            [-E | -S | -c] [-O0] [-o out] [--needs LIST] [-v] [--keep]\n"
+          "            [-E | -S | -c] [-O0] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]\n"
           "            file.c file.s file.o lib.a...\n");
   exit(status);
 }
@@ -90,6 +95,13 @@ static void parse_args(int argc, char **argv) {
       if (++i >= argc)
         usage(1);
       opt_board = argv[i];
+    } else if (!strcmp(a, "--printf")) {
+      if (++i >= argc)
+        usage(1);
+      opt_printf = argv[i];
+      if (strcmp(opt_printf, "minimal") && strcmp(opt_printf, "int") &&
+          strcmp(opt_printf, "long") && strcmp(opt_printf, "float"))
+        error("cc11: --printf: minimal, int, long or float");
     } else if (!strcmp(a, "--needs")) {
       if (++i >= argc)
         usage(1);
@@ -299,10 +311,14 @@ int main(int argc, char **argv) {
   find_dirs(argv[0]);
   parse_args(argc, argv);
 
-  // The headers after the -I given: cc11's, the C library's, the board's
-  strarray_push(&include_paths, format("%s/toolchain/src/cc11/include", root));
+  // The headers after the -I given: the machine's (updp11.h, libsys.h), the
+  // board's, picolibc's (its configuration and its headers), then cc11's
+  // (stddef.h, stdarg.h...)
   strarray_push(&include_paths, format("%s/sw/cc11/include", root));
   strarray_push(&include_paths, format("%s/sw/socs/%s", root, opt_board));
+  strarray_push(&include_paths, format("%s/sw/cc11/picolibc", root));
+  strarray_push(&include_paths, format("%s/sw/cc11/picolibc/libc/include", root));
+  strarray_push(&include_paths, format("%s/toolchain/src/cc11/include", root));
 
   if (opt_E || opt_S)
     return compile(inputs.data[0]);
@@ -344,10 +360,20 @@ int main(int argc, char **argv) {
       strarray_push(&a, "--needs");
       strarray_push(&a, opt_needs);
     }
+    // printf and scanf: picolibc's variant (its vfprintf, vfscanf: integers)
+    char *v = !strcmp(opt_printf, "minimal") ? "m" : !strcmp(opt_printf, "long") ? "l"
+              : !strcmp(opt_printf, "float") ? "d" : NULL;
+    if (v) {
+      strarray_push(&a, "--defsym");
+      strarray_push(&a, format("_vfprintf=___%s_vfprintf", v));
+      strarray_push(&a, "--defsym");
+      strarray_push(&a, format("_vfscanf=___%s_vfscanf", v));
+    }
     strarray_push(&a, format("%s/crt0.o", lib));
     for (int i = 0; i < objs.len; i++)
       strarray_push(&a, objs.data[i]);
     strarray_push(&a, format("%s/libc.a", lib));
+    strarray_push(&a, format("%s/libpico.a", lib));
     strarray_push(&a, format("%s/libsys.a", lib));
     strarray_push(&a, format("%s/libcc11.a", lib));
     strarray_push(&a, format("%s/crtend.o", lib));

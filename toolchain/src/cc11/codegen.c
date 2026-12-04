@@ -679,8 +679,10 @@ static void gen_assign(Node *node, bool keep) {
     }
     if (d) {
       if (gen_rmw(node, d)) {
-        if (keep)
-          load_at(ty, d, 0);
+        if (keep && d[0] == 'r' && isdigit((unsigned char)d[1]) && !d[2])
+          println("\tmov\t%s,r0", d);       // (a variable in a register: the value itself)
+        else if (keep)
+          load_at(ty, d, 0);                // (memory: at() keeps the operand as it is)
         return;
       }
       if (s && !keep) {
@@ -2619,9 +2621,27 @@ static void emit_data(Obj *prog) {
     if (!var->is_static)
       println("\t%s\t%s", var->is_weak ? ".weak" : ".globl", sym(var->name));
 
+    // [GNU] section: the tables of constructors and destructors (crt0.s
+    // starts and ends them; .init_array* and .fini_array*, as GCC's), no other
+    char *psect = NULL;
+    if (var->section) {
+      if (!strncmp(var->section, ".init_array", 11))
+        psect = "initarr";
+      else if (!strncmp(var->section, ".fini_array", 11))
+        psect = "finiarr";
+      else
+        error_tok(var->tok, "cc11: the section %s is not supported (only .init_array and .fini_array)",
+                  var->section);
+      if (!var->init_data)
+        error_tok(var->tok, "cc11: a variable of the section %s needs a value", var->section);
+    }
+
     // (no common symbols: a tentative definition is one in .bss)
     if (var->init_data) {
-      println("\t.data");
+      if (psect)
+        println("\t.psect\t%s, data", psect);
+      else
+        println("\t.data");
       if (var->align >= 2)
         println("\t.even");
       println("%s:", sym(var->name));
