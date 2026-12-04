@@ -109,4 +109,6 @@ Step 6e (the optimizer, docs/cc11.md section 4; `-O0` keeps the code as it was):
   first.
 - `codegen.c`: stage 1, the PDP-11's operands: constant folding, operands without code,
   offsets in the instructions, conditions with `cmp`/`tst` and jumps, assignments and
-  changes in place, values not used not computed, unused anonymous data left out.
+  changes in place, values not used not computed, unused anonymous data left out. Stage 2:
+  a peephole on the lines of each function; `x++` loaded then changed in place; `cmpb` for
+  two chars; unused locals out of the frame.

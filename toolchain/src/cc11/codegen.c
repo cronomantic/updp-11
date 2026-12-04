@@ -676,6 +676,44 @@ static void gen_assign(Node *node, bool keep) {
   store_at(ty, reg, off);
 }
 
+// The byte under a promotion to a word (a char lvalue), or NULL
+static Node *byte_of(Node *n) {
+  if (n->kind == ND_CAST && is_word(n->ty) && is_byte(n->lhs->ty))
+    return n->lhs;
+  return NULL;
+}
+
+// x++ or x-- (as the parser writes them: (x = x + k) - k) whose value is
+// used: x is loaded, then changed in place. False if it is not one.
+static bool gen_postinc(Node *node) {
+  int64_t k, k2;
+  if (!opt_optimize || (node->kind != ND_ADD && node->kind != ND_SUB) || !is_word(node->ty) ||
+      !cfold(node->rhs, &k))
+    return false;
+  Node *as = node->lhs;
+  if (as->kind == ND_CAST && is_word(as->ty) && is_word(as->lhs->ty))
+    as = as->lhs;                           // (the usual conversions: int to int)
+  if (as->kind != ND_ASSIGN)
+    return false;
+  char *d = lv_op(as->lhs);
+  Node *r = as->rhs;
+  if (r->kind == ND_CAST)
+    r = r->lhs;
+  if (!d || !is_word(as->lhs->ty) || (r->kind != ND_ADD && r->kind != ND_SUB) ||
+      !same_lv(strip_casts(r->lhs), as->lhs) || !cfold(r->rhs, &k2))
+    return false;
+  int64_t step = (int16_t)(r->kind == ND_ADD ? k2 : -k2);
+  int64_t back = (int16_t)(node->kind == ND_ADD ? k : -k);
+  if (step != (int16_t)-back || !step)
+    return false;
+  println("\tmov\t%s,r0", d);
+  if (step == 1 || step == -1)
+    println("\t%s\t%s", step == 1 ? "inc" : "dec", d);
+  else
+    println("\tadd\t#%s,%s", num(step), d);
+  return true;
+}
+
 // The branch of a comparison: taken if its result is t
 static char *cmp_branch(NodeKind k, bool uns, bool t) {
   switch (k) {
@@ -746,6 +784,25 @@ static void gen_cond(Node *node, bool t, char *label) {
   case ND_LT:
   case ND_LE: {
     Node *l = node->lhs, *r = node->rhs;
+    // two bytes (promoted to int), or a byte and a constant in its range: CMPB
+    Node *lb = byte_of(l), *rb = byte_of(r);
+    char *lbo = lb ? lv_op(lb) : NULL;
+    if (lbo) {
+      bool bu = lb->ty->is_unsigned || lb->ty->kind == TY_BOOL;
+      char *rbo = NULL;
+      if (cfold(r, &v) && (bu ? v >= 0 && v <= 255 : v >= -128 && v <= 127))
+        rbo = format("#%s", num(v));
+      else if (rb && (rb->ty->is_unsigned || rb->ty->kind == TY_BOOL) == bu)
+        rbo = lv_op(rb);
+      if (rbo) {
+        if (!strcmp(rbo, "#0."))
+          println("\ttstb\t%s", lbo);
+        else
+          println("\tcmpb\t%s,%s", lbo, rbo);
+        println("\t%s\t%s", cmp_branch(node->kind, bu, t), label);
+        return;
+      }
+    }
     if (!is_word(l->ty) || !is_word(r->ty))
       break;
     bool uns = l->ty->is_unsigned || l->ty->kind == TY_PTR;
@@ -1812,6 +1869,15 @@ static void gen_expr(Node *node) {
     return;
   case ND_CAST:
     gen_expr(node->lhs);
+    // (a char loaded from memory to a char of the same sign: already extended
+    // as it should be; not any char: chibicc types `c << n` as c's type, the
+    // register holds the int)
+    if (opt_optimize && is_byte(node->ty) && is_byte(node->lhs->ty) &&
+        node->ty->kind != TY_BOOL && node->lhs->ty->kind != TY_BOOL &&
+        node->ty->is_unsigned == node->lhs->ty->is_unsigned &&
+        (node->lhs->kind == ND_VAR || node->lhs->kind == ND_MEMBER || node->lhs->kind == ND_DEREF) &&
+        !(node->lhs->kind == ND_MEMBER && node->lhs->member->is_bitfield))
+      return;
     cast(node->lhs->ty, node->ty, node->tok);
     return;
   case ND_MEMZERO: {
@@ -1957,13 +2023,15 @@ static void gen_expr(Node *node) {
     error_tok(node->tok, "cc11: atomic operations are not supported yet");
   }
 
-  // A constant (folded), or a binary operator on words with operands
+  // A constant (folded), x++, or a binary operator on words with operands
   if (opt_optimize) {
     char *o = val_op(node);
     if (o) {
       load_op(o);
       return;
     }
+    if (gen_postinc(node))
+      return;
     if (gen_binary_word(node))
       return;
   }
@@ -2175,11 +2243,31 @@ static void gen_stmt(Node *node) {
   error_tok(node->tok, "invalid statement");
 }
 
+// The local variables a function's code uses (optimizing: the others take
+// no room in its frame)
+static HashMap used_locals;
+
+static void mark_locals(Node *n) {
+  for (; n; n = n->next) {
+    if (n->var && n->var->is_local)
+      hashmap_put2(&used_locals, (char *)&n->var, sizeof(Obj *), (void *)1);
+    if (n->ret_buffer)
+      hashmap_put2(&used_locals, (char *)&n->ret_buffer, sizeof(Obj *), (void *)1);
+    Node *kids[] = {n->lhs, n->rhs, n->cond, n->then, n->els, n->init, n->inc, n->body, n->args,
+                    n->cas_addr, n->cas_old, n->cas_new, n->atomic_expr};
+    for (int i = 0; i < (int)(sizeof(kids) / sizeof(kids[0])); i++)
+      if (kids[i])
+        mark_locals(kids[i]);
+  }
+}
+
 // Assign offsets to the parameters (above R5) and the local variables (below)
 static void assign_lvar_offsets(Obj *prog) {
   for (Obj *fn = prog; fn; fn = fn->next) {
     if (!fn->is_function)
       continue;
+    if (opt_optimize && fn->body)
+      mark_locals(fn->body);
 
     int top = is_aggregate(fn->ty->return_ty) ? 6 : 4;
     for (Obj *var = fn->params; var; var = var->next) {
@@ -2191,6 +2279,8 @@ static void assign_lvar_offsets(Obj *prog) {
     for (Obj *var = fn->locals; var; var = var->next) {
       if (var->offset)
         continue;
+      if (opt_optimize && !hashmap_get2(&used_locals, (char *)&var, sizeof(Obj *)))
+        continue;                           // (no code uses it)
       // (arrays at even addresses, as chibicc puts those of 16 bytes on 16)
       int align = var->ty->kind == TY_ARRAY && var->ty->size >= 2 ? 2 : var->align;
       bottom += var->ty->size;
@@ -2280,6 +2370,362 @@ static void emit_data(Obj *prog) {
   }
 }
 
+// ---- The optimizer, stage 2 (docs/cc11.md section 4): peephole, on the
+// lines of a function's body. A line is a label ("name:"), an instruction
+// ("\top\ta,b") or anything else (a directive, asm: kept, and a barrier).
+
+typedef struct {
+  char op[16];
+  char a[128];
+  char b[128];
+  int nargs;
+} Insn;
+
+static char *line_label(char *l) {
+  if (!l || !l[0] || l[0] == '\t' || l[0] == ';')
+    return NULL;
+  size_t n = strlen(l);
+  if (n < 2 || l[n - 1] != ':' || strchr(l, ' ') || strchr(l, '\t'))
+    return NULL;
+  return strndup(l, n - 1);
+}
+
+static bool parse_insn(char *l, Insn *in) {
+  if (!l || l[0] != '\t')
+    return false;
+  char *p = l + 1;
+  int i = 0;
+  while (*p && *p != '\t' && *p != ' ') {
+    if (i >= 15)
+      return false;
+    in->op[i++] = *p++;
+  }
+  in->op[i] = '\0';
+  if (!i || in->op[0] == '.' || strchr(p, ';'))
+    return false;
+  while (*p == '\t' || *p == ' ')
+    p++;
+  in->a[0] = in->b[0] = '\0';
+  in->nargs = 0;
+  if (!*p)
+    return true;
+  char *c = strchr(p, ',');
+  size_t la = c ? (size_t)(c - p) : strlen(p);
+  if (la >= sizeof(in->a) || (c && strlen(c + 1) >= sizeof(in->b)) || (c && strchr(c + 1, ',')))
+    return false;
+  memcpy(in->a, p, la);
+  in->a[la] = '\0';
+  in->nargs = 1;
+  if (c) {
+    strcpy(in->b, c + 1);
+    in->nargs = 2;
+  }
+  return true;
+}
+
+static char *OPPOSITE_JUMP[][2] = {
+  {"jeq", "jne"}, {"jlt", "jge"}, {"jgt", "jle"}, {"jlo", "jhis"}, {"jhi", "jlos"},
+  {"jmi", "jpl"}, {"jcs", "jcc"}, {"jvs", "jvc"}, {NULL, NULL}};
+
+// The opposite of a conditional jump, or NULL if op is not one
+static char *opposite_jump(char *op) {
+  for (int i = 0; OPPOSITE_JUMP[i][0]; i++) {
+    if (!strcmp(op, OPPOSITE_JUMP[i][0]))
+      return OPPOSITE_JUMP[i][1];
+    if (!strcmp(op, OPPOSITE_JUMP[i][1]))
+      return OPPOSITE_JUMP[i][0];
+  }
+  return NULL;
+}
+
+static bool is_jump(Insn *in) {
+  return in->nargs == 1 && (!strcmp(in->op, "jbr") || opposite_jump(in->op));
+}
+
+static bool in_list(char *op, char **list) {
+  for (int i = 0; list[i]; i++)
+    if (!strcmp(op, list[i]))
+      return true;
+  return false;
+}
+
+// An operand that is the same place each time it is used (no autoincrement
+// or autodecrement)
+static bool stable_operand(char *o) {
+  size_t n = strlen(o);
+  return n && !strstr(o, "-(") && o[n - 1] != '+';
+}
+
+// Whether operand o uses register r (as itself or for its address)
+static bool uses_reg(char *o, char *r) {
+  for (char *p = strstr(o, r); p; p = strstr(p + 1, r))
+    if ((p == o || !isalnum((unsigned char)p[-1]) && p[-1] != '_' && p[-1] != '.') &&
+        !isalnum((unsigned char)p[2]) && p[2] != '_' && p[2] != '.')
+      return true;
+  return false;
+}
+
+static bool is_reg(char *o) {
+  return o[0] == 'r' && o[1] >= '0' && o[1] <= '5' && !o[2];
+}
+
+// The label an operand names, without #, @ and an offset (for the references)
+static void note_refs(HashMap *refs, char *o) {
+  while (*o == '#' || *o == '@')
+    o++;
+  char buf[128];
+  int i = 0;
+  while (*o && *o != '+' && *o != '(' && *o != '-' && i < 127)
+    buf[i++] = *o++;
+  buf[i] = '\0';
+  if (i)
+    hashmap_put(refs, strdup(buf), (void *)1);
+}
+
+typedef struct {
+  char **v;
+  int n;
+} Lines;
+
+static int next_line(Lines *L, int i) {
+  for (i++; i < L->n && !L->v[i]; i++)
+    ;
+  return i;
+}
+
+static int prev_line(Lines *L, int i) {
+  for (i--; i >= 0 && !L->v[i]; i--)
+    ;
+  return i;
+}
+
+// Whether label `name` is among the labels right after line i
+static bool label_follows(Lines *L, int i, char *name) {
+  for (int j = next_line(L, i); j < L->n; j = next_line(L, j)) {
+    char *lb = line_label(L->v[j]);
+    if (!lb)
+      return false;
+    if (!strcmp(lb, name))
+      return true;
+  }
+  return false;
+}
+
+// The first instruction after label `name` (its line), or -1
+static int after_label(Lines *L, char *name) {
+  for (int i = 0; i < L->n; i++) {
+    char *lb = L->v[i] ? line_label(L->v[i]) : NULL;
+    if (lb && !strcmp(lb, name)) {
+      int j = next_line(L, i);
+      while (j < L->n && line_label(L->v[j]))
+        j = next_line(L, j);
+      return j < L->n ? j : -1;
+    }
+  }
+  return -1;
+}
+
+static bool peephole_round(Lines *L) {
+  bool changed = false;
+  static char *SETS_NZV0[] = {"mov", "movb", "bis", "bisb", "bic", "bicb", "clr", "clrb", "com",
+                              "comb", "xor", "tst", "tstb", NULL};
+  static char *SETS_NZ[] = {"add", "sub", "inc", "incb", "dec", "decb", "neg", "negb", "adc",
+                            "sbc", NULL};
+  static char *SIGNED_JUMPS[] = {"jeq", "jne", "jlt", "jge", "jgt", "jle", "jmi", "jpl", NULL};
+  static char *ZN_JUMPS[] = {"jeq", "jne", "jmi", "jpl", NULL};
+
+  // The labels referred to (by jumps, and as values)
+  HashMap refs = {};
+  for (int i = 0; i < L->n; i++) {
+    Insn in;
+    if (L->v[i] && parse_insn(L->v[i], &in)) {
+      if (in.nargs >= 1)
+        note_refs(&refs, in.a);
+      if (in.nargs == 2)
+        note_refs(&refs, in.b);
+    } else if (L->v[i] && !line_label(L->v[i])) {
+      // (a line not understood: every word of it may be a reference)
+      char *s = strdup(L->v[i]);
+      for (char *t = strtok(s, " \t,#@()+-:;"); t; t = strtok(NULL, " \t,#@()+-:;"))
+        hashmap_put(&refs, strdup(t), (void *)1);
+    }
+  }
+
+  for (int i = 0; i < L->n; i++) {
+    if (!L->v[i])
+      continue;
+    char *lb = line_label(L->v[i]);
+    if (lb) {
+      // a label no one uses (of ours: L.)
+      if (!strncmp(lb, "L.", 2) && !hashmap_get(&refs, lb) && !hashmap_get(&used_data, lb)) {
+        L->v[i] = NULL;
+        changed = true;
+      }
+      continue;
+    }
+    Insn in;
+    if (!parse_insn(L->v[i], &in))
+      continue;
+    int j = next_line(L, i);
+    Insn nx;
+    bool has_nx = j < L->n && parse_insn(L->v[j], &nx);
+
+    // a jump to the next instruction
+    if (is_jump(&in) && label_follows(L, i, in.a)) {
+      L->v[i] = NULL;
+      changed = true;
+      continue;
+    }
+
+    // after a jump, until a label: never run
+    if (!strcmp(in.op, "jbr") || !strcmp(in.op, "jmp") || !strcmp(in.op, "rts")) {
+      while (j < L->n && parse_insn(L->v[j], &nx)) {
+        L->v[j] = NULL;
+        changed = true;
+        j = next_line(L, j);
+      }
+      if (!strcmp(in.op, "jbr")) {
+        // a jump to a jump: straight to its target
+        int t = after_label(L, in.a);
+        Insn ti;
+        if (t >= 0 && parse_insn(L->v[t], &ti) && !strcmp(ti.op, "jbr") && strcmp(ti.a, in.a)) {
+          L->v[i] = format("\tjbr\t%s", ti.a);
+          changed = true;
+        }
+      }
+      continue;
+    }
+
+    if (opposite_jump(in.op) && in.nargs == 1) {
+      // a conditional jump to a jump: straight to its target
+      int t = after_label(L, in.a);
+      Insn ti;
+      if (t >= 0 && parse_insn(L->v[t], &ti) && !strcmp(ti.op, "jbr") && strcmp(ti.a, in.a)) {
+        L->v[i] = format("\t%s\t%s", in.op, ti.a);
+        changed = true;
+        continue;
+      }
+      // jxx L1; jbr L2; L1: -> j(not xx) L2; L1:
+      if (has_nx && !strcmp(nx.op, "jbr") && label_follows(L, j, in.a)) {
+        L->v[i] = format("\t%s\t%s", opposite_jump(in.op), nx.a);
+        L->v[j] = NULL;
+        changed = true;
+        continue;
+      }
+    }
+
+    // tst after an instruction that left the same flags for the jump after it
+    if ((!strcmp(in.op, "tst") || !strcmp(in.op, "tstb")) && in.nargs == 1 && has_nx &&
+        stable_operand(in.a)) {
+      int p = prev_line(L, i);
+      Insn pi;
+      if (p >= 0 && parse_insn(L->v[p], &pi) && pi.nargs >= 1) {
+        char *dst = pi.nargs == 2 ? pi.b : pi.a;
+        bool pbyte = pi.op[strlen(pi.op) - 1] == 'b' && strcmp(pi.op, "sub");
+        bool tbyte = !strcmp(in.op, "tstb");
+        bool same = !strcmp(dst, in.a) && (pbyte == tbyte || (pbyte && is_reg(dst) && !tbyte));
+        bool ok = (in_list(pi.op, SETS_NZV0) && in_list(nx.op, SIGNED_JUMPS)) ||
+                  (in_list(pi.op, SETS_NZ) && in_list(nx.op, ZN_JUMPS));
+        if (same && ok && strcmp(pi.op, "tst") && strcmp(pi.op, "tstb")) {
+          L->v[i] = NULL;
+          changed = true;
+          continue;
+        }
+      }
+    }
+
+    if (!strcmp(in.op, "mov") && in.nargs == 2) {
+      if (!strcmp(in.a, in.b) && is_reg(in.a)) {   // mov rX,rX
+        L->v[i] = NULL;
+        changed = true;
+        continue;
+      }
+      if (has_nx && !strcmp(nx.op, "mov") && nx.nargs == 2) {
+        // mov X,-(sp); mov (sp)+,rY -> mov X,rY
+        if (!strcmp(in.b, "-(sp)") && !strcmp(nx.a, "(sp)+") && is_reg(nx.b) &&
+            stable_operand(in.a)) {
+          L->v[i] = strcmp(in.a, nx.b) ? format("\tmov\t%s,%s", in.a, nx.b) : NULL;
+          L->v[j] = NULL;
+          changed = true;
+          continue;
+        }
+        // mov A,B; mov B,A: the second one does nothing (flags: the same value)
+        if (!strcmp(in.a, nx.b) && !strcmp(in.b, nx.a) && stable_operand(in.a) &&
+            stable_operand(in.b) && (is_reg(in.a) || is_reg(in.b)) &&
+            !(is_reg(in.a) && !is_reg(in.b) && uses_reg(in.b, in.a)) &&
+            !(is_reg(in.b) && !is_reg(in.a) && uses_reg(in.a, in.b))) {
+          L->v[j] = NULL;
+          changed = true;
+          continue;
+        }
+        // mov X,rA; mov X,rA
+        if (!strcmp(in.a, nx.a) && !strcmp(in.b, nx.b) && is_reg(in.b) && stable_operand(in.a) &&
+            !uses_reg(in.a, in.b)) {
+          L->v[j] = NULL;
+          changed = true;
+          continue;
+        }
+      }
+    }
+    if (!strcmp(in.op, "clr") && !strcmp(in.a, "-(sp)") && has_nx && !strcmp(nx.op, "mov") &&
+        !strcmp(nx.a, "(sp)+") && is_reg(nx.b)) {
+      L->v[i] = format("\tclr\t%s", nx.b);
+      L->v[j] = NULL;
+      changed = true;
+      continue;
+    }
+  }
+
+  // the lines removed out
+  int k = 0;
+  for (int i = 0; i < L->n; i++)
+    if (L->v[i])
+      L->v[k++] = L->v[i];
+  L->n = k;
+  return changed;
+}
+
+static void peephole(Lines *L) {
+  for (int round = 0; round < 50 && peephole_round(L); round++)
+    ;
+}
+
+// The body of a function, from its temporary file to the output (through
+// the peephole when optimizing)
+static void copy_body(FILE *body) {
+  rewind(body);
+  Lines L = {};
+  int cap = 0;
+  char *line = NULL;
+  size_t len = 0;
+  char buf[4096];
+  while (fgets(buf, sizeof(buf), body)) {
+    size_t n = strlen(buf);
+    line = realloc(line, len + n + 1);
+    memcpy(line + len, buf, n + 1);
+    len += n;
+    if (len && line[len - 1] == '\n') {
+      line[len - 1] = '\0';
+      if (L.n == cap) {
+        cap = cap ? cap * 2 : 256;
+        L.v = realloc(L.v, cap * sizeof(char *));
+      }
+      L.v[L.n++] = line;
+      line = NULL;
+      len = 0;
+    }
+  }
+  if (line) {
+    if (L.n == cap)
+      L.v = realloc(L.v, (cap + 1) * sizeof(char *));
+    L.v[L.n++] = line;
+  }
+  if (opt_optimize)
+    peephole(&L);
+  for (int i = 0; i < L.n; i++)
+    fprintf(output_file, "%s\n", L.v[i]);
+}
+
 static void emit_text(Obj *prog) {
   for (Obj *fn = prog; fn; fn = fn->next) {
     if (!fn->is_function || !fn->is_definition)
@@ -2345,11 +2791,7 @@ static void emit_text(Obj *prog) {
       println("\tmov\tr4,-(sp)");
     }
 
-    rewind(body);
-    char buf[4096];
-    size_t len;
-    while ((len = fread(buf, 1, sizeof(buf), body)) > 0)
-      fwrite(buf, 1, len, output_file);
+    copy_body(body);
     fclose(body);
   }
 }
