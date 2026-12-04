@@ -1096,6 +1096,7 @@ void init_macros(void) {
     {"__USER_LABEL_PREFIX__", "_"},
     {"__alignof__", "_Alignof"}, {"__const__", "const"}, {"__inline__", "inline"},
     {"__signed__", "signed"}, {"__typeof__", "typeof"}, {"__volatile__", "volatile"},
+    {"__asm__", "asm"}, {"__asm", "asm"}, {"__inline", "inline"}, {"__volatile", "volatile"},
   };
   for (int i = 0; i < sizeof(defs) / sizeof(*defs); i++)
     define_macro(defs[i][0], defs[i][1]);

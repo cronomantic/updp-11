@@ -12,10 +12,12 @@
  * assembly. The source is UTF-8; characters count as Python counts them (a
  * character literal 'c is its code point).
  *
- * A source that uses .text, .data, .bss, .psect or .globl anywhere is an object
- * one: -o writes an object (obj.h) for ld11, with sections, globals and
+ * A source that uses .text, .data, .bss, .psect, .globl or .weak anywhere is an
+ * object one: -o writes an object (obj.h) for ld11, with sections, globals and
  * relocations (symbol +- constant; docs/toolchain.md §4). Any other is absolute,
- * as with asm11: the image is the bytes from address 0 to 177777.
+ * as with asm11: the image is the bytes from address 0 to 177777. After .case,
+ * symbols keep their case (as cc11 writes C names); before it they are folded
+ * to upper case.
  *   -I dir         a directory for .include (looked up first next to the file
  *                  that includes; as many as needed, in order)
  *   -o FILE        the image, binary: from the lowest address written to the
@@ -271,6 +273,13 @@ static char *upper(const char *s)
         if (*p >= 'a' && *p <= 'z')
             *p = (char)(*p - 32);
     return u;
+}
+
+/* A symbol's key: in upper case, or as it is after .case */
+static int casemode;
+static char *symkey(const char *s)
+{
+    return casemode ? xstrdup(s) : upper(s);
 }
 
 static char *lower(const char *s)
@@ -585,6 +594,7 @@ static int cursect = SEG_ABS;       /* the section being assembled into */
 static int *symseg, csymseg;        /* the segment of each symbol (by its index in sym) */
 static int *locseg, clocseg;        /* and of each local label */
 static map_t globls;                /* .globl names (every pass) */
+static map_t weaks;                 /* .weak names (also in globls) */
 static int entry_seg;
 typedef struct {
     int sect;
@@ -716,8 +726,22 @@ static int section_directive(const char *op, const char *rest)
             char *name = strip(a[k]);
             if (!full_name(name))
                 fail(".globl needs names: %s", name);
-            map_put(&globls, upper(name), 0);
+            map_put(&globls, symkey(name), 0);
         }
+    } else if (!strcmp(op, ".WEAK")) {
+        char **a;
+        int n = split_args(rest, &a);
+        for (int k = 0; k < n; k++) {
+            char *name = strip(a[k]);
+            if (!full_name(name))
+                fail(".weak needs names: %s", name);
+            map_put(&globls, symkey(name), 0);
+            map_put(&weaks, symkey(name), 0);
+        }
+    } else if (!strcmp(op, ".CASE")) {
+        if (*skip_space(rest))
+            fail(".case takes nothing");
+        casemode = 1;
     } else
         return 0;
     return 1;
@@ -801,7 +825,7 @@ static uint32_t term(const tok_t *k)
         return local_value(t);
     if (ISDIGIT((unsigned char)t[0]))
         return parse_number(t);
-    char *u = upper(t);
+    char *u = symkey(t);
     int i = map_find(&sym, u);
     if (i >= 0) {
         free(u);
@@ -1633,7 +1657,7 @@ static int condition(const char *cond, const char *args)
         return v <= 0;
     }
     if (!strcmp(c, "DF") || !strcmp(c, "NDF")) {
-        int known = map_find(&sym, upper(strip(args))) >= 0;
+        int known = map_find(&sym, symkey(strip(args))) >= 0;
         return c[0] == 'D' ? known : !known;
     }
     if (!strcmp(c, "B") || !strcmp(c, "NB")) {
@@ -1979,7 +2003,7 @@ static void line(const char *L)
             map_put(&seen, key, 0);
             loc_set(key, pc, objmode ? cursect : SEG_ABS);
         } else {
-            char *u = upper(name);
+            char *u = symkey(name);
             if (map_find(&labels, u) >= 0)
                 fail("label defined twice: %s", name);
             map_put(&labels, u, 0);
@@ -2008,8 +2032,8 @@ static void line(const char *L)
             q++;
         const char *r = skip_space(q);
         if (*r == '=' && *skip_space(r + 1)) {
-            char *name = xstrndup(L, (size_t)(q - L)), *u = upper(name);
-            if (map_find(&all_labels, u) >= 0)  /* (case does not count) */
+            char *name = xstrndup(L, (size_t)(q - L)), *u = symkey(name);
+            if (map_find(&all_labels, u) >= 0)  /* (case does not count, but after .case) */
                 fail("assignment to a label: %s", name);
             uint16_t v = expr(skip_space(r + 1));
             sym_set(u, v, last_seg);
@@ -2338,6 +2362,7 @@ static void one_pass(lines_t *L, int fin)
     map_clear(&seen);
     map_clear(&labels);
     map_clear(&macros);
+    casemode = 0;
     ncond = 0;
     jcount = 0;
     changed = 0;
@@ -2386,7 +2411,7 @@ static int snap_eq(const snap_t *a, const snap_t *b)
 /* An object source: one that uses .text, .data, .bss, .psect or .globl anywhere */
 static int is_object(const lines_t *L)
 {
-    static const char *const DIRS[] = { ".TEXT", ".DATA", ".BSS", ".PSECT", ".GLOBL", NULL };
+    static const char *const DIRS[] = { ".TEXT", ".DATA", ".BSS", ".PSECT", ".GLOBL", ".WEAK", NULL };
     for (int i = 0; i < L->n; i++) {
         const char *p = skip_space(strip_comment(L->v[i].raw)), *q;
         while ((q = label_at(p)) != NULL)
@@ -2633,7 +2658,7 @@ static int write_object(const char *path)
         put32(&syms, yname[i]);
         put16(&syms, seg == SEG_ABS ? OBJ_ABS : seg >= SEG_EXT ? OBJ_NONE : (unsigned)seg);
         put16(&syms, (unsigned)sym.val[i]);
-        put16(&syms, global ? SYM_GLOBAL : 0);
+        put16(&syms, !global ? 0 : SYM_GLOBAL | (map_find(&weaks, sym.key[i]) >= 0 ? SYM_WEAK : 0));
         put16(&syms, 0);
     }
     for (int i = 0; i < globls.n; i++)
@@ -2641,7 +2666,7 @@ static int write_object(const char *path)
             put32(&syms, yname[ext[i]]);
             put16(&syms, OBJ_NONE);
             put16(&syms, 0);
-            put16(&syms, SYM_GLOBAL);
+            put16(&syms, SYM_GLOBAL | (map_find(&weaks, globls.key[i]) >= 0 ? SYM_WEAK : 0));
             put16(&syms, 0);
         }
     for (int i = 0; i < nrelocs; i++) {

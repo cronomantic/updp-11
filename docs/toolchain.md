@@ -89,7 +89,7 @@ header       32 bytes: "uPO1", version 1, flags, the number of sections, symbols
 sections     16 bytes each: name, size, alignment (2), flags (code, data, bss), where its
              data is in the file (none for bss)
 symbols      12 bytes each: name, section (or absolute, or undefined: external), value
-             (its offset in the section), flags (global)
+             (its offset in the section), flags (global, weak)
 relocations  8 bytes each: section, offset, kind, target (a symbol, a section, or none)
 strings, then the data of each section
 ```
@@ -107,15 +107,18 @@ S is the final address of the target: an external symbol, a section of the same 
 word holds the offset in it plus the constant), or none (an absolute address reached
 PC-relative from a relocatable section).
 
-**The assembler with objects.** A source that uses `.text`, `.data`, `.bss`, `.psect` or
-`.globl` anywhere is an object one (`as11 -o file.o`); without them it is absolute, as
-before, and `as11` gives an image.
+**The assembler with objects.** A source that uses `.text`, `.data`, `.bss`, `.psect`,
+`.globl` or `.weak` anywhere is an object one (`as11 -o file.o`); without them it is
+absolute, as before, and `as11` gives an image.
 
 | | |
 |---|---|
 | `.text`, `.data`, `.bss` | the sections of code, data and zero-filled data (it starts in `.text`); each has its own location counter |
 | `.psect name [, code \| data \| bss]` | a section of another name (code by default) |
 | `.globl a, b` | these names are global: defined here, the other objects see them; not defined here, they are external |
+| `.weak a` | global and weak: defined here, a definition that gives way to one that is not weak; not defined here, a reference that pulls nothing from a library and is 0 if nothing defines it |
+| `.case` | from here on the symbols keep their case (`Foo` and `foo` are two); before it, and in a source without it, they go to upper case. cc11 writes it at the top of every file (C names) |
+| `a = b` | an alias in the object: `a` is `b` (with `.globl a`, the others see it) |
 | `x`, `x+4`, `x-2` | a symbol of another section or external, plus or minus a constant: a relocation |
 | `y-x` | two symbols of the same section: a number |
 | `br`, `bne`..., `sob` | only inside their section (an error otherwise); `jbr`, `jne`... to another section or an external take the long form (the `jmp` goes PC-relative) |
@@ -131,7 +134,8 @@ are not done yet: they come with the loader (§6).
 **The linker**, [ld11](../toolchain/src/ld11.c):
 
 ```
-ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map] [--sym file] file.o... lib.a...
+ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map] [--sym file]
+     [--defsym NAME=VALUE]... file.o... lib.a...
 ld11 --bin -o image.bin [--base ADDR] [--size N] file.o...
 ```
 
@@ -141,17 +145,22 @@ default). The members of the libraries are taken if they define something still 
 again until nothing more is needed. A `.px` must end below 160000. `--bin` writes the image
 as it goes in memory (without the bss), padded to `--size` if given: a ROM or a firmware
 from objects. `-M` the map (where each piece went, the globals by address), `--sym` every
-symbol for the debugger. Errors: a symbol undefined or defined twice, two entries, a program
-that does not fit.
+symbol for the debugger. `--defsym NAME=VALUE` defines a global when linking: `VALUE` a
+number, or another global (an alias, as picolibc chooses its `printf`: what refers to NAME
+gets the other, taken from a library if something wants NAME). A weak definition gives way
+to one that is not weak (two weak ones: the first stays), and a weak reference pulls
+nothing. Errors: a symbol undefined or defined twice, two entries, a program that does not
+fit.
 
 **The librarian**, [ar11](../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (create),
 `ar11 t lib.a` (the members and their globals), `ar11 x lib.a [member...]` (extract). The
-library keeps whole objects and an index of the globals they define.
+library keeps whole objects and an index of the globals they define (a weak one may be in
+two members, the other names only in one).
 
 `tools/asm11.py` builds the three (`asm11.tool("ld11")`); the test `ld`
 ([sim/ld_check.py](../sim/ld_check.py)) links random programs split into 2 to 4 modules and
-compares them with the same program in one piece, byte for byte, and runs calls and long
-jumps between modules on the ISA model.
+compares them with the same program in one piece, byte for byte, runs calls and long
+jumps between modules on the ISA model, and checks `.case`, `.weak` and `--defsym`.
 
 ## 5. Executables: `.px`
 

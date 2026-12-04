@@ -481,11 +481,121 @@ def formats(d):
     return not errs
 
 
+# ------------------------------------------------------------------ 6. names: .case, .weak, --defsym
+def link(dd, tag, mods, libs=(), opts=()):
+    """mods (sources) assembled in dd/tag and linked with the libraries: (rc, err,
+    the symbols of --sym, the map, the program's words from the base)."""
+    d = os.path.join(dd, tag)
+    os.makedirs(d, exist_ok=True)
+    objs = assemble_objects(mods, d)
+    px, sym, mp = (os.path.join(d, "p" + x) for x in (".px", ".sym", ".map"))
+    rc, _, err = run([asm11.tool("ld11"), "-o", px, "--sym", sym, "-M", mp] + list(opts) + objs
+                     + list(libs))
+    if rc:
+        return rc, err, {}, "", []
+    head, segs, b = read_px(px)
+    s = segs[0]
+    data = b[s["offset"]:s["offset"] + s["fsize"]]
+    return rc, err, symbols(sym), open(mp, encoding="utf-8").read(), \
+        [u16(data + b"\0", i) for i in range(0, len(data), 2)]
+
+
+def make_lib(dd, name, mods):
+    objs = []
+    for m, src in mods.items():
+        o = os.path.join(dd, m + ".o")
+        rc, _, err = run([asm11.tool("as11"), "-o", o, write(os.path.join(dd, m + ".s"), src)])
+        if rc:
+            raise RuntimeError(f"as11 {m}.s: {err}")
+        objs.append(o)
+    lib = os.path.join(dd, name)
+    if os.path.exists(lib):
+        os.remove(lib)
+    rc, _, err = run([asm11.tool("ar11"), "c", lib] + objs)
+    if rc:
+        raise RuntimeError(f"ar11 {name}: {err}")
+    return lib
+
+
+def names(d):
+    dd = os.path.join(d, "names")
+    shutil.rmtree(dd, ignore_errors=True)
+    os.makedirs(dd)
+    errs = []
+
+    def expect(what, cond, info=""):
+        if not cond:
+            errs.append(f"{what} {info}".rstrip())
+
+    # .case: Foo and foo are two; a source without it sees FOO only
+    rc, err, sym, _, w = link(dd, "case", [
+        "\t.case\n\t.globl Foo, foo, FOO\n\t.text\nst:\tmov #Foo, r0\n\tmov #foo, r1\n"
+        "\tmov #FOO, r2\n\thalt\n\t.end st\n",
+        "\t.case\n\t.globl Foo, foo\n\t.text\nFoo:\t.word 1\nfoo:\t.word 2\n",
+        "\t.globl foo\n\t.text\nfoo:\t.word 3\n"])        # (FOO: no .case)
+    expect(".case:", rc == 0 and {"Foo", "foo", "FOO"} <= set(sym) and
+           w[1] == sym["Foo"] and w[3] == sym["foo"] and w[5] == sym["FOO"] and
+           len({sym["Foo"], sym["foo"], sym["FOO"]}) == 3, f"{err} {sym}")
+    s = write(os.path.join(dd, "twice.s"), "\t.text\nab:\thalt\nAB:\thalt\n")
+    rc, _, err = run([asm11.tool("as11"), "-o", os.path.join(dd, "twice.o"), s])
+    expect("without .case, ab and AB are one:", rc and "defined twice" in err, err)
+
+    # .weak definitions: a strong one wins, whatever the order; two weak ones: the first
+    weak = "\t.weak f\n\t.text\nf:\t.word 1\n"
+    strong = "\t.globl f\n\t.text\nf:\t.word 2\n"
+    main = "\t.globl f\n\t.text\nst:\tmov #f, r0\n\thalt\n\t.end st\n"
+    for tag, mods in (("ws", [main, weak, strong]), ("sw", [main, strong, weak])):
+        rc, err, sym, _, w = link(dd, tag, mods)
+        expect(f".weak ({tag}): the strong f", rc == 0 and w[w[1] - 0o1000 >> 1] == 2, err)
+    rc, err, sym, _, w = link(dd, "ww", [main, weak, weak.replace("1", "4")])
+    expect(".weak: two weak f, the first", rc == 0 and w[w[1] - 0o1000 >> 1] == 1, err)
+
+    # a weak reference: 0 when undefined, and it pulls nothing from a library
+    lib = make_lib(dd, "g.a", {"g": "\t.globl g\n\t.text\ng:\t.word 5\n",
+                               "pf_i": "\t.globl __i_pf\n\t.text\n__i_pf:\t.word 6\n",
+                               "pf_d": "\t.globl __d_pf\n\t.text\n__d_pf:\t.word 7\n"})
+    rc, err, sym, mp, w = link(dd, "wref", ["\t.weak g\n\t.text\nst:\tmov #g, r0\n\thalt\n"
+                                            "\t.end st\n"], [lib])
+    expect(".weak g: 0, g.o not linked", rc == 0 and w[1] == 0 and "g.a(g.o)" not in mp, err)
+    rc, err, sym, mp, w = link(dd, "wref2", ["\t.weak g\n\t.globl h\n\t.text\nst:\tmov #g, r0\n"
+                                             "\tjsr pc, h\n\thalt\n\t.end st\n",
+                                             "\t.globl g, h\n\t.text\nh:\tmov #g, r1\n\trts pc\n"],
+                                [lib])
+    expect(".weak g, and g wanted elsewhere: pulled", rc == 0 and "g" in [k.lower() for k in sym]
+           and w[1] != 0, err)
+
+    # ar11: a weak and a strong definition of one name may share a library
+    rc, _, err = run([asm11.tool("ar11"), "c", os.path.join(dd, "ws.a"),
+                      os.path.join(dd, "ws", "m1.o"), os.path.join(dd, "ws", "m2.o")])
+    expect("ar11: f weak and strong", rc == 0, err)
+
+    # --defsym: an alias (its target pulled only if wanted), a number
+    pf = "\t.globl pf\n\t.text\nst:\tmov #pf, r0\n\thalt\n\t.end st\n"
+    rc, err, sym, mp, w = link(dd, "alias", [pf], [lib], ["--defsym", "PF=__I_PF"])
+    expect("--defsym PF=__I_PF", rc == 0 and w[1] == sym.get("__I_PF") and "pf_i.o" in mp
+           and "pf_d.o" not in mp, f"{err} {sym}")
+    rc, err, sym, mp, w = link(dd, "unused", ["\t.text\nst:\thalt\n\t.end st\n"], [lib],
+                               ["--defsym", "PF=__I_PF"])
+    expect("--defsym unused: nothing pulled", rc == 0 and "pf_i.o" not in mp, err)
+    rc, err, sym, mp, w = link(dd, "num", [pf], [], ["--defsym", "PF=1234"])
+    expect("--defsym PF=1234", rc == 0 and w[1] == 0o1234, err)
+    rc, err, *_ = link(dd, "undef", [pf], [], ["--defsym", "PF=NONE"])
+    expect("--defsym to nothing: an error", rc and "undefined: NONE" in err, err)
+    rc, err, *_ = link(dd, "twice", [pf, "\t.globl pf\n\t.text\npf:\thalt\n"], [], ["--defsym", "PF=1"])
+    expect("--defsym and a definition: an error", rc and "defined by --defsym" in err, err)
+
+    for e in errs:
+        print(f"ERROR names: {e}")
+    if not errs:
+        print("ok  names: .case, .weak (definitions, references, libraries), --defsym")
+    return not errs
+
+
 def check(n=300):
     os.makedirs(D, exist_ok=True)
     for t in ("as11", "ld11", "ar11"):
         asm11.tool(t)
-    ok = all([split_programs(n, D), on_model(D), library(D), errors(D), formats(D)])
+    ok = all([split_programs(n, D), on_model(D), library(D), errors(D), formats(D), names(D)])
     print("PASS" if ok else "FAIL")
     return ok
 

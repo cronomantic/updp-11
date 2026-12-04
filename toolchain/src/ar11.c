@@ -68,7 +68,8 @@ static int create(const char *lib, int n, char **files)
             for (int j = 0; j <= i; j++)        /* (defined twice?) */
                 for (int t = 0; t < obj[j]->nsym && (j < i || t < s); t++) {
                     const osym_t *z = &obj[j]->sym[t];
-                    if ((z->flags & SYM_GLOBAL) && z->sect != OBJ_NONE && !strcmp(z->name, y->name)) {
+                    if ((z->flags & SYM_GLOBAL) && z->sect != OBJ_NONE && !strcmp(z->name, y->name) &&
+                        !((y->flags | z->flags) & SYM_WEAK)) {      /* (a weak one may be twice) */
                         fprintf(stderr, "ar11: %s: defined in %s and in %s\n", y->name,
                                 files[j], files[i]);
                         return 1;

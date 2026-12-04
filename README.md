@@ -98,7 +98,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `audio_soc`, `emu_audio` | The sound by samples in the whole SoC (samples written by the GPU, played with interrupts; not the old words after new samples) and the same in the emulator |
 | `emu_gpu` | The emulator's GPU: random command streams (with DMA) through its CMD, the VRAM and the RAM compared with the reference ([docs/gpu.md](docs/gpu.md) §7) |
 | `emu_gfx` | The BASIC's TILEMAP, TPUT, PAINT, GSAVE and PSAVE on the emulator's Tang Nano 20K |
-| `cc11` | The C compiler ([docs/cc11.md](docs/cc11.md)) on chibicc's tests adapted to 16 bits: each compiled by cc11, assembled by as11, linked by ld11 and run on the ISA model (those that need `long`, floating point, `alloca` or VLAs wait for later steps) |
+| `cc11` | The C compiler ([docs/cc11.md](docs/cc11.md)) on chibicc's tests adapted to 16 bits: each compiled by cc11, assembled by as11, linked by ld11 and run on the ISA model (those that need floating point, `alloca` or VLAs wait for later steps); and the small C library of `sw/c` built by cc11, with its test and generated arithmetic |
 | `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |
 | `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |
@@ -123,7 +123,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `gcc` | C programs (random 8-, 16- and 32-bit arithmetic, `long` through a pointer, libc), with and without EIS, on the model and on the core in lockstep (needs the toolchain: [docs/c.md](docs/c.md)) |
 | `load` | `tools/load.py` against the real monitor running on the ISA model |
 | `asm` | The assembler's features: long jumps (run on the model), macros, `.rept`/`.irp`, conditionals, expressions, every error at once and the listing |
-| `ld` | Objects, the linker and the librarian (`as11 -o`, `ld11`, `ar11`; [docs/toolchain.md](docs/toolchain.md)): random programs split into modules give the same bytes as in one piece; calls and long jumps between modules on the model; libraries; the errors; the `.px` |
+| `ld` | Objects, the linker and the librarian (`as11 -o`, `ld11`, `ar11`; [docs/toolchain.md](docs/toolchain.md)): random programs split into modules give the same bytes as in one piece; calls and long jumps between modules on the model; libraries; the errors; the `.px`; `.case`, `.weak` and `--defsym` |
 | `m6502`, `conv6502` | Our 6502 emulator (163 cases), and the 6502 to PDP-11 converter against it: hand-written and 100 random programs, memory, registers and flags compared ([docs/conv6502.md](docs/conv6502.md)) |
 | `core_dbg` | Core debug port: halt, registers, step, breakpoints, HALT, interrupts |
 | `soc_dbg` | Debug interface through the UART in the SoC, with the `tools/updp11dbg.py` protocol |

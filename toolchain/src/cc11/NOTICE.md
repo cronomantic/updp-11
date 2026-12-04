@@ -26,8 +26,9 @@ Step 6a (docs/cc11.md section 7):
   long long 64 (`ty_llong`, `ty_ullong`), pointers and `size_t` 16, enums 16, float 32,
   double and long double 64, nothing aligned past 2; the integer promotions for an int as
   wide as short; the types of integer constants by C11's table at those widths; `L""`
-  with 16-bit elements, `U""` and `U''` with 32-bit ones in the PDP-11's order; `sizeof`
-  as `unsigned int`, pointer differences as `int`.
+  in UTF-16 (a 16-bit `wchar_t`, as GCC pdp11's; since 6b), `U""` and `U''` with 32-bit
+  elements in the PDP-11's order; `sizeof` as `unsigned int`, pointer differences as
+  `int`.
 - Constant folding wraps each value to the width of its type (`65535u + 1` is 0), and a
   division by zero in a constant expression is an error, not a trap of the compiler;
   `%` counts as a constant operator (it was missing: `x[12%10]` became a VLA).
@@ -45,3 +46,23 @@ Step 6a (docs/cc11.md section 7):
   those of a 16-bit int where GCC pdp11 gives the same (`sim/cc11_oracle.py`); `asm.c` and
   `function.c` for the PDP-11; what GCC refuses (and chibicc takes) inside `#ifndef
   __GNUC__` or rewritten; `commonsym.c` without common symbols.
+
+Step 6b:
+
+- `codegen.c`: `long` (R0:R1) and `long long` (R0-R3) in every operation, conversion,
+  comparison, shift, bit-field, `switch` and call; multiplication, division and remainder
+  through libcc11 (`sw/cc11/libcc11`); the registers R2-R4 kept by the functions that use
+  them; local arrays at even addresses (as chibicc puts those of 16 bytes on 16); `.case`
+  at the top of every file (C names are case-sensitive); bytes past ASCII in names as
+  `$xx`.
+- `parse.c`: an alignment past 2 (`_Alignas`, `aligned`) is an error, as in GCC pdp11; so is
+  an address in an initializer of other than 2 bytes (as11's relocations are words); the
+  elements of a string initializer read in the PDP-11's order; the GNU attributes that
+  change nothing here (`noreturn`, `unused`, `format`...) are skipped, any other is an
+  error for now.
+- `__asm__` and `__asm` as `asm`, `__inline`, `__volatile`; `include/stdint.h` and
+  `include/limits.h` of 16 bits.
+- The tests: `alignof.c`, `attribute.c`, `initializer.c`, `unicode.c` and `union.c` adapted
+  to the alignments of 2, the PDP-11's order and the 16-bit `wchar_t`, with GCC pdp11 where
+  it agrees (it lays out `U""` low word first, unlike its own `long`: there cc11 keeps its
+  order); a new one, `longmath.c`, of 32- and 64-bit arithmetic at run time.

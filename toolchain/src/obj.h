@@ -74,6 +74,9 @@ typedef struct {
 
 /* symbol flags */
 #define SYM_GLOBAL 0x0001           /* .globl: seen by the other objects */
+#define SYM_WEAK   0x0002           /* .weak (also global): a definition that gives way
+                                       to another, or a reference that may stay
+                                       undefined (0), pulling nothing from a library */
 
 typedef struct {
     uint32_t name;

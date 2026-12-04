@@ -4,6 +4,7 @@
 ; (DIV is signed, and its quotient must fit in 15 bits: here, shift and
 ; subtract, 16 steps.) A division by 0 gives 177777 and the dividend.
 
+        .case                   ; (names as C writes them)
         .text
         .globl  __udiv
 

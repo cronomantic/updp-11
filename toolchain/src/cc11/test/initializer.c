@@ -20,7 +20,7 @@ int *g25=&g24;
 int g26[3] = {1, 2, 3};
 int *g27 = g26 + 1;
 int *g28 = &g11[1].a;
-long g29 = (long)(long)g26;
+int g29 = (int)(int)g26;  // (cc11: an address fits an int, not a long, in the object files)
 struct { struct { int a[3]; } a; } g30 = {{{1,2,3}}};
 int *g31=g30.a.a;
 struct {int a[2];} g40[2] = {{1, 2}, 3, 4};
@@ -65,7 +65,7 @@ int main() {
   ASSERT('f', ({ char x[2][4]={"abc","def"}; x[1][2]; }));
 
   ASSERT(4, ({ int x[]={1,2,3,4}; x[3]; }));
-  ASSERT(16, ({ int x[]={1,2,3,4}; sizeof(x); }));
+  ASSERT(8, ({ int x[]={1,2,3,4}; sizeof(x); }));
   ASSERT(4, ({ char x[]="foo"; sizeof(x); }));
 
   ASSERT(4, ({ typedef char T[]; T x="foo"; T y="x"; sizeof(x); }));

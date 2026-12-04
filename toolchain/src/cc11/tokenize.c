@@ -267,7 +267,8 @@ static Token *read_string_literal(char *start, char *quote) {
 // equal to or larger than that are encoded in 4 bytes. Each 2 bytes
 // in the 4 byte sequence is called "surrogate", and a 4 byte sequence
 // is called a "surrogate pair".
-static Token *read_utf16_string_literal(char *start, char *quote) {
+// (cc11: also L"", wchar_t being 16 bits as in GCC pdp11: ty its element)
+static Token *read_utf16_string_literal(char *start, char *quote, Type *ty) {
   char *end = string_literal_end(quote + 1);
   uint16_t *buf = calloc(2, end - start);
   int len = 0;
@@ -291,7 +292,7 @@ static Token *read_utf16_string_literal(char *start, char *quote) {
   }
 
   Token *tok = new_token(TK_STR, start, end + 1);
-  tok->ty = array_of(ty_ushort, len + 1);
+  tok->ty = array_of(ty, len + 1);
   tok->str = (char *)buf;
   return tok;
 }
@@ -300,8 +301,8 @@ static Token *read_utf16_string_literal(char *start, char *quote) {
 //
 // UTF-32 is a fixed-width encoding for Unicode. Each code point is
 // encoded in 4 bytes.
-// (cc11: each element as wide as ty, in the uPDP-11's byte order: L"" has
-// 16-bit elements, wchar_t being int; U"" 32-bit ones, high word first)
+// (cc11: each element as wide as ty, in the uPDP-11's byte order: U""'s
+// 32-bit ones, high word first)
 static Token *read_utf32_string_literal(char *start, char *quote, Type *ty) {
   char *end = string_literal_end(quote + 1);
   unsigned char *buf = calloc(ty->size, end - quote);
@@ -484,7 +485,7 @@ static void add_line_numbers(Token *tok) {
 Token *tokenize_string_literal(Token *tok, Type *basety) {
   Token *t;
   if (basety->size == 2)
-    t = read_utf16_string_literal(tok->loc, tok->loc);
+    t = read_utf16_string_literal(tok->loc, tok->loc, basety);
   else
     t = read_utf32_string_literal(tok->loc, tok->loc, basety);
   t->next = tok->next;
@@ -568,14 +569,14 @@ Token *tokenize(File *file) {
 
     // UTF-16 string literal
     if (startswith(p, "u\"")) {
-      cur = cur->next = read_utf16_string_literal(p, p + 1);
+      cur = cur->next = read_utf16_string_literal(p, p + 1, ty_ushort);
       p += cur->len;
       continue;
     }
 
     // Wide string literal
     if (startswith(p, "L\"")) {
-      cur = cur->next = read_utf32_string_literal(p, p + 1, ty_int);
+      cur = cur->next = read_utf16_string_literal(p, p + 1, ty_int);
       p += cur->len;
       continue;
     }
@@ -606,6 +607,7 @@ Token *tokenize(File *file) {
     // Wide character literal
     if (startswith(p, "L'")) {
       cur = cur->next = read_char_literal(p, p + 1, ty_int);
+      cur->val = (int16_t)cur->val;  // (cc11: a 16-bit wchar_t)
       p += cur->len;
       continue;
     }

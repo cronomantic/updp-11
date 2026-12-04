@@ -1,24 +1,30 @@
 // codegen.c - The code generator for the PDP-11 (docs/cc11.md section 4).
 //
 // Written for cc11 in place of chibicc's x86-64 one, keeping its shape (a
-// stack machine: gen_expr leaves a value in R0, gen_addr an address; the
-// intermediate values go on the stack) and the names of its functions.
-// The output is as11 assembler (object mode: .text, .data, .bss, .globl).
+// stack machine: gen_expr leaves a value in registers, gen_addr an address
+// in R0; the intermediate values go on the stack) and the names of its
+// functions. The output is as11 assembler (object mode: .text, .data, .bss,
+// .globl).
 //
-// Step 6a: values of 1 and 2 bytes (char, short, int, pointers, enums),
-// structures and unions (by address), arrays, calls; long, long long (6b)
-// and float, double (6c) are refused with an error.
+// A value in registers: a char, short, int or pointer in R0 (a char extended
+// to the word); a long in R0:R1, a long long in R0-R3 (the highest word in
+// R0, as in memory); a structure or an array by its address in R0. On the
+// stack, a value has the order of memory (the highest word lowest).
+// float and double come with step 6c; alloca and variable-length arrays are
+// refused.
 //
 // The calling convention (docs/cc11.md section 3): arguments on the stack,
 // the last pushed first (each a word or more); the caller removes them. The
-// result in R0; a structure through a hidden pointer, pushed after the
-// arguments (so it is the first one), its address back in R0. R0 and R1 are
-// free, R2-R5 kept (this generator only uses R0, R1 and R5). The frame:
+// result in R0, R0:R1 or R0-R3; a structure through a hidden pointer, pushed
+// after the arguments (so it is the first one), its address back in R0. R0
+// and R1 are free, R2-R5 kept (but R2 and R3 by a function returning a long
+// long, which has its result there). A function that needs R2-R4 (a long, a
+// long long, a routine of libcc11) saves them below its locals. The frame:
 //
 //      (args)    4(r5) up (6(r5) up with a hidden pointer at 4(r5))
 //      return    2(r5)
 //      old r5    0(r5)
-//      locals    below r5
+//      locals    below r5, then R2, R3, R4 if saved
 //
 // A C name x is the symbol _x; the labels of the generator are "L.cN",
 // those of the parser "L.N".
@@ -28,9 +34,11 @@ static FILE *output_file;
 static int depth;
 static Obj *current_fn;
 static int ret_label;
+static bool wide;                   // the function needs R2-R4
 
 static void gen_expr(Node *node);
 static void gen_stmt(Node *node);
+static void set_bool(char *br);
 
 __attribute__((format(printf, 1, 2)))
 static void println(char *fmt, ...) {
@@ -46,16 +54,6 @@ static int count(void) {
   return i++;
 }
 
-static void push(void) {
-  println("\tmov\tr0,-(sp)");
-  depth++;
-}
-
-static void pop(char *reg) {
-  println("\tmov\t(sp)+,%s", reg);
-  depth--;
-}
-
 // Round up `n` to the nearest multiple of `align`. For instance,
 // align_to(5, 8) returns 8 and align_to(11, 8) returns 16.
 int align_to(int n, int align) {
@@ -67,21 +65,53 @@ static char *num(int64_t v) {
   return format("%d.", (int)(int16_t)v);
 }
 
-// The symbol of a global name: _x
+// The symbol of a global name: _x (a byte past ASCII, of a UTF-8 name, as
+// $ and two hexadecimal digits: as11's symbols are ASCII)
 static char *sym(char *name) {
-  return format("_%s", name);
-}
-
-// Step 6a: only values of one or two bytes in registers
-static void need_word(Type *ty, Token *tok) {
-  if (is_flonum(ty))
-    error_tok(tok, "cc11: float and double come with step 6c");
-  if ((is_integer(ty) || ty->kind == TY_PTR) && ty->size > 2)
-    error_tok(tok, "cc11: long and long long come with step 6b");
+  char *buf = calloc(1, strlen(name) * 3 + 2), *p = buf;
+  *p++ = '_';
+  for (unsigned char *s = (unsigned char *)name; *s; s++)
+    p += *s < 0x80 ? sprintf(p, "%c", *s) : sprintf(p, "$%02x", *s);
+  return buf;
 }
 
 static bool is_aggregate(Type *ty) {
   return ty->kind == TY_STRUCT || ty->kind == TY_UNION;
+}
+
+// The words of a value in registers (and on the stack): 1, 2 or 4 (an
+// integer by its size; a pointer, an array, a function or a structure: its
+// address, a word)
+static int words(Type *ty, Token *tok) {
+  if (is_flonum(ty))
+    error_tok(tok, "cc11: float and double come with step 6c");
+  if (!is_integer(ty))
+    return 1;
+  return ty->size == 8 ? 4 : ty->size == 4 ? 2 : 1;
+}
+
+static void push_word(void) {
+  println("\tmov\tr0,-(sp)");
+  depth++;
+}
+
+static void pop(char *reg) {
+  println("\tmov\t(sp)+,%s", reg);
+  depth--;
+}
+
+// The value of R0... on the stack, as in memory
+static void push(Type *ty, Token *tok) {
+  int n = words(ty, tok);
+  if (n == 4) {
+    wide = true;
+    println("\tmov\tr3,-(sp)");
+    println("\tmov\tr2,-(sp)");
+  }
+  if (n >= 2)
+    println("\tmov\tr1,-(sp)");
+  println("\tmov\tr0,-(sp)");
+  depth += n;
 }
 
 // R0 = R5 + offset
@@ -97,9 +127,9 @@ static void copy_mem(Type *ty) {
   int size = ty->size;
   if (size == 0)
     return;
-  bool words = ty->align >= 2 && size % 2 == 0;
-  int n = words ? size / 2 : size;
-  char *insn = words ? "mov" : "movb";
+  bool w = ty->align >= 2 && size % 2 == 0;
+  int n = w ? size / 2 : size;
+  char *insn = w ? "mov" : "movb";
   if (n <= 4) {
     for (int i = 0; i < n; i++)
       println("\t%s\t(r0)+,(r1)+", insn);
@@ -177,7 +207,17 @@ static void load(Type *ty, Token *tok) {
     return;
   }
 
-  need_word(ty, tok);
+  switch (words(ty, tok)) {
+  case 4:
+    wide = true;
+    println("\tmov\t6(r0),r3");
+    println("\tmov\t4(r0),r2");
+    // fallthrough
+  case 2:
+    println("\tmov\t2(r0),r1");
+    println("\tmov\t(r0),r0");
+    return;
+  }
   // A char is always extended to the word in a register (MOVB to a register
   // extends its sign; an unsigned char clears the high byte)
   if (ty->size == 1) {
@@ -189,50 +229,109 @@ static void load(Type *ty, Token *tok) {
   }
 }
 
-// Store R0 to an address that the stack top is pointing to.
+// Store R0... to an address that the stack top is pointing to.
 static void store(Type *ty, Token *tok) {
-  pop("r1");
-
   if (is_aggregate(ty)) {
+    pop("r1");
     copy_mem(ty);
     return;
   }
 
-  need_word(ty, tok);
+  switch (words(ty, tok)) {
+  case 4:
+    wide = true;
+    pop("r4");
+    println("\tmov\tr0,(r4)");
+    println("\tmov\tr1,2(r4)");
+    println("\tmov\tr2,4(r4)");
+    println("\tmov\tr3,6(r4)");
+    return;
+  case 2:
+    wide = true;
+    pop("r2");
+    println("\tmov\tr0,(r2)");
+    println("\tmov\tr1,2(r2)");
+    return;
+  }
+  pop("r1");
   if (ty->size == 1)
     println("\tmovb\tr0,(r1)");
   else
     println("\tmov\tr0,(r1)");
 }
 
+// The flags of the value against 0 (Z), for jeq/jne; R0 may change
 static void cmp_zero(Type *ty, Token *tok) {
-  need_word(ty, tok);
+  switch (words(ty, tok)) {
+  case 4:
+    println("\tbis\tr3,r0");
+    println("\tbis\tr2,r0");
+    // fallthrough
+  case 2:
+    println("\tbis\tr1,r0");
+    return;
+  }
   println("\ttst\tr0");
 }
 
-// Convert the value in R0 from one type to another
+// R0 = a word (char, short, int) sign- or zero-extended to 4 bytes in R0:R1
+static void extend_word(bool is_unsigned) {
+  println("\tmov\tr0,r1");
+  if (is_unsigned)
+    println("\tclr\tr0");
+  else
+    println("\tsxt\tr0");                 // (N from the MOV)
+}
+
+// R0:R1 extended to 8 bytes in R0-R3
+static void extend_long(bool is_unsigned) {
+  wide = true;
+  println("\tmov\tr1,r3");
+  println("\tmov\tr0,r2");
+  if (is_unsigned) {
+    println("\tclr\tr1");
+  } else {
+    println("\tsxt\tr1");                 // (N from the MOV of R0)
+  }
+  println("\tmov\tr1,r0");
+}
+
+// Convert the value in R0... from one type to another
 static void cast(Type *from, Type *to, Token *tok) {
   if (to->kind == TY_VOID)
     return;
 
   if (to->kind == TY_BOOL) {
     cmp_zero(from, tok);
-    int c = count();
-    println("\tjeq\tL.c%d", c);
-    println("\tmov\t#1,r0");
-    println("L.c%d:", c);
+    set_bool("jne");
     return;
   }
 
-  need_word(from, tok);
-  need_word(to, tok);
-  if (to->size == 1) {
+  int fw = words(from, tok), tw = words(to, tok);
+  bool uns = from->is_unsigned || from->kind == TY_PTR;
+
+  if (fw < tw) {
+    if (fw == 1)
+      extend_word(uns);
+    if (tw == 4)
+      extend_long(uns);
+    return;
+  }
+  if (fw > tw) {
+    if (fw == 4 && tw == 2) {
+      println("\tmov\tr2,r0");
+      println("\tmov\tr3,r1");
+      return;
+    }
+    println("\tmov\t%s,r0", fw == 4 ? "r3" : "r1");
+  }
+  // to a char: the low byte, extended
+  if (tw == 1 && to->size == 1) {
     if (to->is_unsigned)
       println("\tbic\t#177400,r0");
     else
       println("\tmovb\tr0,r0");
   }
-  // to two bytes: a char is already extended in the register
 }
 
 // Push the arguments of a call, the last one first. Returns the bytes pushed.
@@ -257,9 +356,8 @@ static int push_args(Node *node) {
       depth += size / 2;
       bytes += size;
     } else {
-      need_word(arg->ty, arg->tok);
-      push();
-      bytes += 2;
+      push(arg->ty, arg->tok);
+      bytes += 2 * words(arg->ty, arg->tok);
     }
   }
   free(args);
@@ -267,16 +365,26 @@ static int push_args(Node *node) {
   // A structure returned: the hidden pointer, as the first argument
   if (node->ret_buffer) {
     frame_addr(node->ret_buffer->offset);
-    push();
+    push_word();
     bytes += 2;
   }
   return bytes;
 }
 
+// Set R0 to 1 if the branch `br` (taken after the compare) goes, else to 0
+static void set_bool(char *br) {
+  int c = count(), e = count();
+  println("\t%s\tL.c%d", br, c);
+  println("\tclr\tr0");
+  println("\tjbr\tL.c%d", e);
+  println("L.c%d:", c);
+  println("\tmov\t#1,r0");
+  println("L.c%d:", e);
+}
+
 // R0 = R0 op R1 (the lhs in R0, the rhs in R1), for words
-static void gen_binary(Node *node) {
+static void gen_binary16(Node *node) {
   bool uns = node->lhs->ty->is_unsigned || node->lhs->ty->base;
-  int c, e;
 
   switch (node->kind) {
   case ND_ADD:
@@ -315,21 +423,11 @@ static void gen_binary(Node *node) {
   case ND_EQ:
   case ND_NE:
   case ND_LT:
-  case ND_LE: {
-    char *br = node->kind == ND_EQ ? "jeq" : node->kind == ND_NE ? "jne"
-             : node->kind == ND_LT ? (uns ? "jlo" : "jlt")
-             : (uns ? "jlos" : "jle");
-    c = count();
-    e = count();
+  case ND_LE:
     println("\tcmp\tr0,r1");
-    println("\t%s\tL.c%d", br, c);
-    println("\tclr\tr0");
-    println("\tjbr\tL.c%d", e);
-    println("L.c%d:", c);
-    println("\tmov\t#1,r0");
-    println("L.c%d:", e);
+    set_bool(node->kind == ND_EQ ? "jeq" : node->kind == ND_NE ? "jne"
+             : node->kind == ND_LT ? (uns ? "jlo" : "jlt") : (uns ? "jlos" : "jle"));
     return;
-  }
   case ND_SHL:
     println("\tash\tr1,r0");
     return;
@@ -350,6 +448,306 @@ static void gen_binary(Node *node) {
   error_tok(node->tok, "invalid expression");
 }
 
+// R0:R1 = R0:R1 op R2:R3, for longs
+static void gen_binary32(Node *node) {
+  bool uns = node->lhs->ty->is_unsigned;
+  int t, f, e;
+
+  switch (node->kind) {
+  case ND_ADD:
+    println("\tadd\tr3,r1");
+    println("\tadc\tr0");
+    println("\tadd\tr2,r0");
+    return;
+  case ND_SUB:
+    println("\tsub\tr3,r1");
+    println("\tsbc\tr0");
+    println("\tsub\tr2,r0");
+    return;
+  case ND_MUL:
+    println("\tjsr\tpc,__mul32");
+    return;
+  case ND_DIV:
+    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__udiv32" : "__div32");
+    return;
+  case ND_MOD:
+    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__umod32" : "__mod32");
+    return;
+  case ND_BITAND:
+    println("\tcom\tr2");
+    println("\tcom\tr3");
+    println("\tbic\tr2,r0");
+    println("\tbic\tr3,r1");
+    return;
+  case ND_BITOR:
+    println("\tbis\tr2,r0");
+    println("\tbis\tr3,r1");
+    return;
+  case ND_BITXOR:
+    println("\txor\tr2,r0");
+    println("\txor\tr3,r1");
+    return;
+  case ND_EQ:
+  case ND_NE:
+    f = count(), e = count();
+    println("\tcmp\tr0,r2");
+    println("\tjne\tL.c%d", f);
+    println("\tcmp\tr1,r3");
+    println("\tjne\tL.c%d", f);
+    println("\tmov\t#%d,r0", node->kind == ND_EQ);
+    println("\tjbr\tL.c%d", e);
+    println("L.c%d:", f);
+    println("\tmov\t#%d,r0", node->kind == ND_NE);
+    println("L.c%d:", e);
+    return;
+  case ND_LT:
+  case ND_LE:
+    // the high words (signed or not), then the low ones (unsigned)
+    t = count(), f = count(), e = count();
+    println("\tcmp\tr0,r2");
+    println("\t%s\tL.c%d", uns ? "jlo" : "jlt", t);
+    println("\t%s\tL.c%d", uns ? "jhi" : "jgt", f);
+    println("\tcmp\tr1,r3");
+    println("\t%s\tL.c%d", node->kind == ND_LT ? "jlo" : "jlos", t);
+    println("L.c%d:", f);
+    println("\tclr\tr0");
+    println("\tjbr\tL.c%d", e);
+    println("L.c%d:", t);
+    println("\tmov\t#1,r0");
+    println("L.c%d:", e);
+    return;
+  }
+
+  error_tok(node->tok, "invalid expression");
+}
+
+// R0-R3 = R0-R3 op the value on the stack (the caller removes it), for long longs
+static void gen_binary64(Node *node) {
+  bool uns = node->lhs->ty->is_unsigned;
+  int t, f, e;
+
+  switch (node->kind) {
+  case ND_ADD:
+  case ND_SUB: {
+    char *op = node->kind == ND_ADD ? "add" : "sub", *carry = node->kind == ND_ADD ? "adc" : "sbc";
+    println("\t%s\t6(sp),r3", op);
+    println("\t%s\tr2", carry);
+    println("\t%s\tr1", carry);
+    println("\t%s\tr0", carry);
+    println("\t%s\t4(sp),r2", op);
+    println("\t%s\tr1", carry);
+    println("\t%s\tr0", carry);
+    println("\t%s\t2(sp),r1", op);
+    println("\t%s\tr0", carry);
+    println("\t%s\t(sp),r0", op);
+    return;
+  }
+  case ND_MUL:
+    println("\tjsr\tpc,__mul64");
+    return;
+  case ND_DIV:
+    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__udiv64" : "__div64");
+    return;
+  case ND_MOD:
+    println("\tjsr\tpc,%s", node->ty->is_unsigned ? "__umod64" : "__mod64");
+    return;
+  case ND_BITAND:
+  case ND_BITXOR:
+    for (int i = 0; i < 4; i++) {
+      println("\tmov\t%s(sp),r4", num(2 * i));
+      if (node->kind == ND_BITAND) {
+        println("\tcom\tr4");
+        println("\tbic\tr4,r%d", i);
+      } else {
+        println("\txor\tr4,r%d", i);
+      }
+    }
+    return;
+  case ND_BITOR:
+    for (int i = 0; i < 4; i++)
+      println("\tbis\t%s(sp),r%d", num(2 * i), i);
+    return;
+  case ND_EQ:
+  case ND_NE:
+    f = count(), e = count();
+    for (int i = 0; i < 4; i++) {
+      println("\tcmp\tr%d,%s(sp)", i, num(2 * i));
+      println("\tjne\tL.c%d", f);
+    }
+    println("\tmov\t#%d,r0", node->kind == ND_EQ);
+    println("\tjbr\tL.c%d", e);
+    println("L.c%d:", f);
+    println("\tmov\t#%d,r0", node->kind == ND_NE);
+    println("L.c%d:", e);
+    return;
+  case ND_LT:
+  case ND_LE:
+    t = count(), f = count(), e = count();
+    for (int i = 0; i < 4; i++) {
+      println("\tcmp\tr%d,%s(sp)", i, num(2 * i));
+      if (i < 3) {
+        println("\t%s\tL.c%d", i == 0 && !uns ? "jlt" : "jlo", t);
+        println("\t%s\tL.c%d", i == 0 && !uns ? "jgt" : "jhi", f);
+      } else {
+        println("\t%s\tL.c%d", node->kind == ND_LT ? "jlo" : "jlos", t);
+      }
+    }
+    println("L.c%d:", f);
+    println("\tclr\tr0");
+    println("\tjbr\tL.c%d", e);
+    println("L.c%d:", t);
+    println("\tmov\t#1,r0");
+    println("L.c%d:", e);
+    return;
+  }
+
+  error_tok(node->tok, "invalid expression");
+}
+
+// A shift of R0... (lhs) by the count on the stack (rhs), any widths
+static void gen_shift(Node *node) {
+  int lw = words(node->lhs->ty, node->tok), rw = words(node->rhs->ty, node->tok);
+  bool left = node->kind == ND_SHL, uns = node->lhs->ty->is_unsigned;
+  // the count: its low word
+  char *reg = lw == 1 ? "r1" : lw == 2 ? "r2" : "r4";
+  if (lw > 1)
+    wide = true;
+  for (int i = 0; i < rw - 1; i++) {
+    println("\ttst\t(sp)+");
+    depth--;
+  }
+  pop(reg);
+
+  if (lw == 1) {
+    gen_binary16(node);
+    return;
+  }
+
+  if (lw == 2) {
+    if (left) {
+      println("\tashc\tr2,r0");
+    } else if (!uns) {
+      println("\tneg\tr2");
+      println("\tashc\tr2,r0");
+    } else {
+      int c = count(), e = count();
+      println("\ttst\tr2");
+      println("\tjeq\tL.c%d", e);
+      println("L.c%d:", c);
+      println("\tclc");
+      println("\tror\tr0");
+      println("\tror\tr1");
+      println("\tsob\tr2,L.c%d", c);
+      println("L.c%d:", e);
+    }
+    return;
+  }
+
+  // a long long: one bit a step
+  int c = count(), e = count();
+  println("\ttst\tr4");
+  println("\tjeq\tL.c%d", e);
+  println("L.c%d:", c);
+  if (left) {
+    println("\tasl\tr3");
+    println("\trol\tr2");
+    println("\trol\tr1");
+    println("\trol\tr0");
+  } else {
+    if (uns) {
+      println("\tclc");
+      println("\tror\tr0");
+    } else {
+      println("\tasr\tr0");
+    }
+    println("\tror\tr1");
+    println("\tror\tr2");
+    println("\tror\tr3");
+  }
+  println("\tsob\tr4,L.c%d", c);
+  println("L.c%d:", e);
+}
+
+// A bitfield's value, from its storage unit loaded in R0 (or R0:R1)
+static void bitfield_extract(Member *mem) {
+  int bits = mem->ty->size * 8;
+  int left = (bits > 16 ? bits : 16) - mem->bit_width - mem->bit_offset;
+  int right = (bits > 16 ? bits : 16) - mem->bit_width;
+  if (bits > 32)
+    error_tok(mem->tok, "cc11: bitfields of long long are not supported yet");
+
+  if (bits <= 16) {
+    if (left)
+      println("\tash\t#%s,r0", num(left));
+    if (right) {
+      println("\tash\t#%s,r0", num(-right));
+      if (mem->ty->is_unsigned)
+        println("\tbic\t#%s,r0", num(~((1 << mem->bit_width) - 1)));
+    }
+    return;
+  }
+
+  // a long: through R0:R1
+  if (left)
+    println("\tashc\t#%s,r0", num(left));
+  if (right) {
+    println("\tashc\t#%s,r0", num(-right));
+    if (mem->ty->is_unsigned) {
+      if (mem->bit_width <= 16) {
+        println("\tclr\tr0");
+        if (mem->bit_width < 16)
+          println("\tbic\t#%s,r1", num(~((1 << mem->bit_width) - 1)));
+      } else if (mem->bit_width < 32) {
+        println("\tbic\t#%s,r0", num(~((1 << (mem->bit_width - 16)) - 1)));
+      }
+    }
+  }
+}
+
+// Store R0 (or R0:R1) into the bitfield whose unit's address is on the stack;
+// the value of the expression stays in R0 (R0:R1)
+static void bitfield_store(Member *mem) {
+  int bits = mem->ty->size * 8;
+  if (bits > 32)
+    error_tok(mem->tok, "cc11: bitfields of long long are not supported yet");
+
+  if (bits <= 16) {
+    int m = (1 << mem->bit_width) - 1;
+    char *b = mem->ty->size == 1 ? "b" : "";
+    println("\tmov\tr0,-(sp)");             // (the value of the expression)
+    println("\tbic\t#%s,r0", num(~m));
+    if (mem->bit_offset)
+      println("\tash\t#%s,r0", num(mem->bit_offset));
+    println("\tmov\t2(sp),r1");
+    println("\tbic%s\t#%s,(r1)", b, num(m << mem->bit_offset));
+    println("\tbis%s\tr0,(r1)", b);
+    println("\tmov\t(sp)+,r0");
+    println("\ttst\t(sp)+");
+    depth--;
+    return;
+  }
+
+  // a long unit: the mask in two words
+  wide = true;
+  uint32_t m = mem->bit_width == 32 ? 0xFFFFFFFF : ((uint32_t)1 << mem->bit_width) - 1;
+  uint32_t mo = m << mem->bit_offset;
+  println("\tmov\tr1,-(sp)");             // (the value of the expression)
+  println("\tmov\tr0,-(sp)");
+  println("\tbic\t#%s,r0", num(~(m >> 16)));
+  println("\tbic\t#%s,r1", num(~(m & 0xFFFF)));
+  if (mem->bit_offset)
+    println("\tashc\t#%s,r0", num(mem->bit_offset));
+  println("\tmov\t4(sp),r2");
+  println("\tbic\t#%s,(r2)", num(mo >> 16));
+  println("\tbic\t#%s,2(r2)", num(mo & 0xFFFF));
+  println("\tbis\tr0,(r2)");
+  println("\tbis\tr1,2(r2)");
+  println("\tmov\t(sp)+,r0");
+  println("\tmov\t(sp)+,r1");
+  println("\ttst\t(sp)+");
+  depth--;
+}
+
 // Generate code for a given node.
 static void gen_expr(Node *node) {
   int c, e;
@@ -357,41 +755,48 @@ static void gen_expr(Node *node) {
   switch (node->kind) {
   case ND_NULL_EXPR:
     return;
-  case ND_NUM:
-    need_word(node->ty, node->tok);
-    if ((int16_t)node->val == 0)
-      println("\tclr\tr0");
-    else
-      println("\tmov\t#%s,r0", num(node->val));
+  case ND_NUM: {
+    int n = words(node->ty, node->tok);
+    if (n == 4)
+      wide = true;
+    for (int i = 0; i < n; i++) {
+      int64_t w = (int64_t)((uint64_t)node->val >> (16 * (n - 1 - i)));
+      if ((int16_t)w == 0)
+        println("\tclr\tr%d", i);
+      else
+        println("\tmov\t#%s,r%d", num(w), i);
+    }
     return;
+  }
   case ND_NEG:
     gen_expr(node->lhs);
-    need_word(node->ty, node->tok);
-    println("\tneg\tr0");
+    switch (words(node->ty, node->tok)) {
+    case 1:
+      println("\tneg\tr0");
+      return;
+    case 2:
+      println("\tneg\tr0");
+      println("\tneg\tr1");
+      println("\tsbc\tr0");
+      return;
+    }
+    for (int i = 0; i < 4; i++)
+      println("\tcom\tr%d", i);
+    println("\tadd\t#1,r3");
+    println("\tadc\tr2");
+    println("\tadc\tr1");
+    println("\tadc\tr0");
     return;
   case ND_VAR:
     gen_addr(node);
     load(node->ty, node->tok);
     return;
-  case ND_MEMBER: {
+  case ND_MEMBER:
     gen_addr(node);
     load(node->ty, node->tok);
-
-    // A bitfield: to the top of the word, then down, with its sign or not
-    Member *mem = node->member;
-    if (mem->is_bitfield) {
-      int left = 16 - mem->bit_width - mem->bit_offset;
-      int right = 16 - mem->bit_width;
-      if (left)
-        println("\tash\t#%s,r0", num(left));
-      if (right) {
-        println("\tash\t#%s,r0", num(-right));
-        if (mem->ty->is_unsigned)
-          println("\tbic\t#%s,r0", num(~((1 << mem->bit_width) - 1)));
-      }
-    }
+    if (node->member->is_bitfield)
+      bitfield_extract(node->member);
     return;
-  }
   case ND_DEREF:
     gen_expr(node->lhs);
     load(node->ty, node->tok);
@@ -401,27 +806,12 @@ static void gen_expr(Node *node) {
     return;
   case ND_ASSIGN:
     gen_addr(node->lhs);
-    push();
+    push_word();
     gen_expr(node->rhs);
-
     if (node->lhs->kind == ND_MEMBER && node->lhs->member->is_bitfield) {
-      // A bitfield: its bits of R0, into the word (or byte) in memory
-      Member *mem = node->lhs->member;
-      int m = (1 << mem->bit_width) - 1;
-      char *b = mem->ty->size == 1 ? "b" : "";
-      println("\tmov\tr0,-(sp)");           // (the value of the expression)
-      println("\tbic\t#%s,r0", num(~m));
-      if (mem->bit_offset)
-        println("\tash\t#%s,r0", num(mem->bit_offset));
-      println("\tmov\t2(sp),r1");
-      println("\tbic%s\t#%s,(r1)", b, num(m << mem->bit_offset));
-      println("\tbis%s\tr0,(r1)", b);
-      println("\tmov\t(sp)+,r0");
-      println("\ttst\t(sp)+");
-      depth--;
+      bitfield_store(node->lhs->member);
       return;
     }
-
     store(node->ty, node->tok);
     return;
   case ND_STMT_EXPR:
@@ -438,12 +828,12 @@ static void gen_expr(Node *node) {
     return;
   case ND_MEMZERO: {
     int off = node->var->offset, size = node->var->ty->size;
-    bool words = off % 2 == 0 && size % 2 == 0;
-    int n = words ? size / 2 : size;
-    char *insn = words ? "clr" : "clrb";
+    bool w = off % 2 == 0 && size % 2 == 0;
+    int n = w ? size / 2 : size;
+    char *insn = w ? "clr" : "clrb";
     if (n <= 6) {
       for (int i = 0; i < n; i++)
-        println("\t%s\t%s(r5)", insn, num(off + i * (words ? 2 : 1)));
+        println("\t%s\t%s(r5)", insn, num(off + i * (w ? 2 : 1)));
     } else {
       c = count();
       println("\tmov\tr5,r1");
@@ -470,16 +860,12 @@ static void gen_expr(Node *node) {
   case ND_NOT:
     gen_expr(node->lhs);
     cmp_zero(node->lhs->ty, node->lhs->tok);
-    c = count();
-    println("\tjeq\tL.c%d", c);             // 0 -> 1, the rest -> 0
-    println("\tmov\t#-1,r0");
-    println("L.c%d:", c);
-    println("\tinc\tr0");
+    set_bool("jeq");
     return;
   case ND_BITNOT:
     gen_expr(node->lhs);
-    need_word(node->ty, node->tok);
-    println("\tcom\tr0");
+    for (int i = 0; i < words(node->ty, node->tok); i++)
+      println("\tcom\tr%d", i);
     return;
   case ND_LOGAND:
     c = count();
@@ -548,7 +934,8 @@ static void gen_expr(Node *node) {
         println("\tmovb\tr0,r0");
       return;
     }
-    need_word(node->ty, node->tok);
+    if (words(node->ty, node->tok) == 4)
+      wide = true;                        // (R2, R3 of the result)
     return;
   }
   case ND_LABEL_VAL:
@@ -559,14 +946,32 @@ static void gen_expr(Node *node) {
     error_tok(node->tok, "cc11: atomic operations are not supported yet");
   }
 
-  // A binary operator: the rhs on the stack, the lhs in R0
-  need_word(node->lhs->ty, node->lhs->tok);
-  need_word(node->rhs->ty, node->rhs->tok);
+  // A binary operator: the rhs on the stack, the lhs in registers
   gen_expr(node->rhs);
-  push();
+  push(node->rhs->ty, node->rhs->tok);
   gen_expr(node->lhs);
-  pop("r1");
-  gen_binary(node);
+
+  if (node->kind == ND_SHL || node->kind == ND_SHR) {
+    gen_shift(node);
+    return;
+  }
+
+  switch (words(node->lhs->ty, node->lhs->tok)) {
+  case 1:
+    pop("r1");
+    gen_binary16(node);
+    return;
+  case 2:
+    wide = true;
+    pop("r2");
+    pop("r3");
+    gen_binary32(node);
+    return;
+  }
+  wide = true;
+  gen_binary64(node);
+  println("\tadd\t#8.,sp");
+  depth -= 4;
 }
 
 static void gen_stmt(Node *node) {
@@ -613,22 +1018,31 @@ static void gen_stmt(Node *node) {
     println("\tjne\tL.c%d", c);
     println("%s:", node->brk_label);
     return;
-  case ND_SWITCH:
+  case ND_SWITCH: {
     gen_expr(node->cond);
-    need_word(node->cond->ty, node->cond->tok);
+    int n = words(node->cond->ty, node->cond->tok);
 
-    for (Node *n = node->case_next; n; n = n->case_next) {
-      if (n->begin == n->end) {
-        println("\tcmp\tr0,#%s", num(n->begin));
-        println("\tjeq\t%s", n->label);
+    for (Node *k = node->case_next; k; k = k->case_next) {
+      if (k->begin == k->end) {
+        // each word, from the highest: on to the next case if one differs
+        int next = count();
+        for (int i = 0; i < n; i++) {
+          println("\tcmp\tr%d,#%s", i, num((int64_t)((uint64_t)k->begin >> (16 * (n - 1 - i)))));
+          if (i < n - 1)
+            println("\tjne\tL.c%d", next);
+        }
+        println("\tjeq\t%s", k->label);
+        println("L.c%d:", next);
         continue;
       }
 
       // [GNU] Case ranges
+      if (n > 1)
+        error_tok(node->tok, "cc11: case ranges of long are not supported");
       println("\tmov\tr0,r1");
-      println("\tsub\t#%s,r1", num(n->begin));
-      println("\tcmp\tr1,#%s", num(n->end - n->begin));
-      println("\tjlos\t%s", n->label);
+      println("\tsub\t#%s,r1", num(k->begin));
+      println("\tcmp\tr1,#%s", num(k->end - k->begin));
+      println("\tjlos\t%s", k->label);
     }
 
     if (node->default_case)
@@ -638,6 +1052,7 @@ static void gen_stmt(Node *node) {
     gen_stmt(node->then);
     println("%s:", node->brk_label);
     return;
+  }
   case ND_CASE:
     println("%s:", node->label);
     gen_stmt(node->lhs);
@@ -666,8 +1081,6 @@ static void gen_stmt(Node *node) {
         println("\tmov\t4(r5),r1");
         copy_mem(ty);
         println("\tmov\t4(r5),r0");
-      } else if (ty->kind != TY_VOID) {
-        need_word(ty, node->lhs->tok);
       }
     }
     println("\tjbr\tL.c%d", ret_label);
@@ -699,8 +1112,10 @@ static void assign_lvar_offsets(Obj *prog) {
     for (Obj *var = fn->locals; var; var = var->next) {
       if (var->offset)
         continue;
+      // (arrays at even addresses, as chibicc puts those of 16 bytes on 16)
+      int align = var->ty->kind == TY_ARRAY && var->ty->size >= 2 ? 2 : var->align;
       bottom += var->ty->size;
-      bottom = align_to(bottom, MIN(var->align, 2));
+      bottom = align_to(bottom, MAX(MIN(align, 2), 1));
       var->offset = -bottom;
     }
 
@@ -764,22 +1179,20 @@ static void emit_text(Obj *prog) {
     if (!fn->is_live)
       continue;
 
-    need_word(fn->ty->return_ty, fn->name ? fn->body->tok : NULL);
-
-    println("\t.text");
-    if (!fn->is_static)
-      println("\t.globl\t%s", sym(fn->name));
-    println("%s:", sym(fn->name));
     current_fn = fn;
     ret_label = count();
+    wide = false;
+    int n = fn->stack_size;
+    bool ret64 = !is_aggregate(fn->ty->return_ty) && fn->ty->return_ty->kind != TY_VOID &&
+                 words(fn->ty->return_ty, fn->body->tok) == 4;
 
-    // Prologue
-    println("\tmov\tr5,-(sp)");
-    println("\tmov\tsp,r5");
-    if (fn->stack_size)
-      println("\tsub\t#%s,sp", num(fn->stack_size));
+    // The body first, into a temporary file: whether it needs R2-R4 (and so
+    // saves them) is known at its end
+    FILE *out = output_file;
+    output_file = tmpfile();
+    if (!output_file)
+      error("cc11: cannot create a temporary file");
 
-    // Emit code
     gen_stmt(fn->body);
     assert(depth == 0);
 
@@ -790,11 +1203,43 @@ static void emit_text(Obj *prog) {
     if (strcmp(fn->name, "main") == 0)
       println("\tclr\tr0");
 
-    // Epilogue
+    // Epilogue: R2-R4 back (not R2 and R3 under a long long result)
     println("L.c%d:", ret_label);
+    if (wide) {
+      println("\tmov\t%s(r5),r4", num(-n - 6));
+      if (!ret64) {
+        println("\tmov\t%s(r5),r3", num(-n - 4));
+        println("\tmov\t%s(r5),r2", num(-n - 2));
+      }
+    }
     println("\tmov\tr5,sp");
     println("\tmov\t(sp)+,r5");
     println("\trts\tpc");
+
+    FILE *body = output_file;
+    output_file = out;
+
+    // Prologue
+    println("\t.text");
+    if (!fn->is_static)
+      println("\t.globl\t%s", sym(fn->name));
+    println("%s:", sym(fn->name));
+    println("\tmov\tr5,-(sp)");
+    println("\tmov\tsp,r5");
+    if (n)
+      println("\tsub\t#%s,sp", num(n));
+    if (wide) {
+      println("\tmov\tr2,-(sp)");
+      println("\tmov\tr3,-(sp)");
+      println("\tmov\tr4,-(sp)");
+    }
+
+    rewind(body);
+    char buf[4096];
+    size_t len;
+    while ((len = fread(buf, 1, sizeof(buf), body)) > 0)
+      fwrite(buf, 1, len, output_file);
+    fclose(body);
   }
 }
 
@@ -805,10 +1250,14 @@ void codegen(Obj *prog, FILE *out) {
   for (int i = 0; files[i]; i++)
     println("; cc11: %s", files[i]->name);
 
+  // C names are case-sensitive: so are as11's symbols from here on
+  println("\t.case");
+
   // The externals: what is declared and not defined here, and libcc11's
   // routines (as11 takes an undefined .globl as external; one that no
   // instruction uses costs nothing)
-  println("\t.globl\t__udiv");
+  println("\t.globl\t__udiv, __mul32, __udiv32, __umod32, __div32, __mod32");
+  println("\t.globl\t__mul64, __udiv64, __umod64, __div64, __mod64");
   for (Obj *var = prog; var; var = var->next)
     if (!var->is_definition && !var->is_static)
       println("\t.globl\t%s", sym(var->name));

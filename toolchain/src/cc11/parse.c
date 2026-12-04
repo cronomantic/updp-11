@@ -372,6 +372,47 @@ static void push_tag_scope(Token *tok, Type *ty) {
 // while keeping the "current" type object that the typenames up
 // until that point represent. When we reach a non-typename token,
 // we returns the current type object.
+// (cc11: the GNU attributes of a declaration that change nothing in cc11's
+// code, skipped; any other is an error, for now)
+static Token *gnu_attributes(Token *tok) {
+  static char *ignored[] = {
+    "noreturn", "unused", "used", "const", "pure", "nothrow", "leaf", "cold", "hot",
+    "noinline", "always_inline", "gnu_inline", "artificial", "format", "format_arg",
+    "nonnull", "returns_nonnull", "warn_unused_result", "malloc", "deprecated",
+    "may_alias", "visibility", "sentinel", "noclone", "no_instrument_function",
+  };
+  while (equal(tok, "__attribute__")) {
+    tok = skip(tok->next, "(");
+    tok = skip(tok, "(");
+    while (!equal(tok, ")")) {
+      if (tok->kind != TK_IDENT && tok->kind != TK_KEYWORD)
+        error_tok(tok, "expected an attribute");
+      // (__name__ is name)
+      int skip2 = tok->len > 4 && !strncmp(tok->loc, "__", 2) && !strncmp(tok->loc + tok->len - 2, "__", 2);
+      char *name = format("%.*s", tok->len - 4 * skip2, tok->loc + 2 * skip2);
+      bool known = false;
+      for (int i = 0; i < sizeof(ignored) / sizeof(*ignored); i++)
+        known |= !strcmp(name, ignored[i]);
+      if (!known)
+        error_tok(tok, "cc11: the attribute %s is not supported yet", name);
+      tok = tok->next;
+      if (equal(tok, "(")) {                    // its arguments
+        int depth = 0;
+        do {
+          if (tok->kind == TK_EOF)
+            error_tok(tok, "unclosed attribute");
+          depth += equal(tok, "(") - equal(tok, ")");
+          tok = tok->next;
+        } while (depth);
+      }
+      if (!equal(tok, ")"))
+        tok = skip(tok, ",");
+    }
+    tok = skip(tok->next, ")");
+  }
+  return tok;
+}
+
 static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
   // We use a single integer as counters for all typenames.
   // For example, bits 0 and 1 represents how many times we saw the
@@ -421,6 +462,12 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
       continue;
     }
 
+    // (cc11: GNU attributes that change nothing here)
+    if (equal(tok, "__attribute__")) {
+      tok = gnu_attributes(tok);
+      continue;
+    }
+
     // These keywords are recognized but ignored.
     if (consume(&tok, tok, "const") || consume(&tok, tok, "volatile") ||
         consume(&tok, tok, "auto") || consume(&tok, tok, "register") ||
@@ -443,10 +490,14 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
         error_tok(tok, "_Alignas is not allowed in this context");
       tok = skip(tok->next, "(");
 
+      Token *at = tok;
       if (is_typename(tok))
         attr->align = typename(&tok, tok)->align;
       else
         attr->align = const_expr(&tok, tok);
+      // (cc11: as GCC pdp11: the object files align to 2 at most)
+      if (attr->align > 2)
+        error_tok(at, "cc11: an alignment of %d: past 2, the most of the object files", attr->align);
       tok = skip(tok, ")");
       continue;
     }
@@ -685,6 +736,7 @@ static Type *declarator(Token **rest, Token *tok, Type *ty) {
     declarator(&tok, start->next, &dummy);
     tok = skip(tok, ")");
     ty = type_suffix(rest, tok, ty);
+    *rest = gnu_attributes(*rest);
     return declarator(&tok, start->next, ty);
   }
 
@@ -697,6 +749,7 @@ static Type *declarator(Token **rest, Token *tok, Type *ty) {
   }
 
   ty = type_suffix(rest, tok, ty);
+  *rest = gnu_attributes(*rest);
   ty->name = name;
   ty->name_pos = name_pos;
   return ty;
@@ -916,6 +969,8 @@ static Token *skip_excess_element(Token *tok) {
   return tok;
 }
 
+static uint64_t read_buf(char *buf, int sz);
+
 // string-initializer = string-literal
 static void string_initializer(Token **rest, Token *tok, Initializer *init) {
   if (init->is_flexible)
@@ -923,27 +978,13 @@ static void string_initializer(Token **rest, Token *tok, Initializer *init) {
 
   int len = MIN(init->ty->array_len, tok->ty->array_len);
 
-  switch (init->ty->base->size) {
-  case 1: {
-    char *str = tok->str;
-    for (int i = 0; i < len; i++)
-      init->children[i]->expr = new_num(str[i], tok);
-    break;
-  }
-  case 2: {
-    uint16_t *str = (uint16_t *)tok->str;
-    for (int i = 0; i < len; i++)
-      init->children[i]->expr = new_num(str[i], tok);
-    break;
-  }
-  case 4: {
-    uint32_t *str = (uint32_t *)tok->str;
-    for (int i = 0; i < len; i++)
-      init->children[i]->expr = new_num(str[i], tok);
-    break;
-  }
-  default:
+  // (cc11: the elements in the uPDP-11's order, whatever the host's)
+  int sz = init->ty->base->size;
+  if (sz != 1 && sz != 2 && sz != 4)
     unreachable();
+  for (int i = 0; i < len; i++) {
+    uint64_t val = read_buf(tok->str + i * sz, sz);
+    init->children[i]->expr = new_num(sz == 1 ? (char)val : (int64_t)val, tok);
   }
 
   *rest = tok->next;
@@ -1472,6 +1513,10 @@ write_gvar_data(Relocation *cur, Initializer *init, Type *ty, char *buf, int off
     return cur;
   }
 
+  // (cc11: an address only in a word, as GCC pdp11: as11's relocations are 16 bits)
+  if (ty->size != 2)
+    error_tok(init->expr->tok, "initializer element is not constant (an address in %d bytes)", ty->size);
+
   Relocation *rel = calloc(1, sizeof(Relocation));
   rel->offset = offset;
   rel->label = label;
@@ -1504,7 +1549,7 @@ static bool is_typename(Token *tok) {
       "typedef", "enum", "static", "extern", "_Alignas", "signed", "unsigned",
       "const", "volatile", "auto", "register", "restrict", "__restrict",
       "__restrict__", "_Noreturn", "float", "double", "typeof", "inline",
-      "_Thread_local", "__thread", "_Atomic",
+      "_Thread_local", "__thread", "_Atomic", "__attribute__",
     };
 
     for (int i = 0; i < sizeof(kw) / sizeof(*kw); i++)
@@ -2640,7 +2685,10 @@ static Token *attribute_list(Token *tok, Type *ty) {
 
       if (consume(&tok, tok, "aligned")) {
         tok = skip(tok, "(");
+        Token *at = tok;
         ty->align = const_expr(&tok, tok);
+        if (ty->align > 2)
+          error_tok(at, "cc11: an alignment of %d: past 2, the most of the object files", ty->align);
         tok = skip(tok, ")");
         continue;
       }

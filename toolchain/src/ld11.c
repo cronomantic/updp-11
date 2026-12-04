@@ -1,7 +1,7 @@
 /* ld11.c - The linker of the uPDP-11 toolchain (docs/toolchain.md)
  *
  *   ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [--needs LIST]
- *        [-M map] [--sym file] file.o... lib.a...
+ *        [-M map] [--sym file] [--defsym NAME=VALUE]... file.o... lib.a...
  *   ld11 --bin -o image.bin [--base ADDR] [--size N] ... (an absolute image)
  *
  * It links objects (as11 -o) and the members of libraries (ar11) that define
@@ -22,6 +22,12 @@
  *                  the data (no BSS); --size N pads it to N bytes (more is an error)
  *   -M FILE        the map: where each piece went, and the globals by address
  *   --sym FILE     every named symbol, "NAME octal" by value (for the debugger)
+ *   --defsym NAME=VALUE  the global NAME defined as VALUE: a number, or another
+ *                  global (an alias: what refers to NAME gets that one, pulled
+ *                  from a library if needed)
+ * A weak symbol (.weak) gives way: its definition to another that is not weak
+ * (else the first one stays), and a weak reference pulls nothing from a library
+ * and may stay undefined (0).
  * The numbers are octal with a leading 0, hex with 0x, else decimal ... or plain
  * octal: 1000, 174000. Errors go to stderr; the exit status is 1 (2: usage).
  */
@@ -77,7 +83,10 @@ static void error(const char *f, ...)
 typedef struct {
     const char *name;
     int obj, sym;                   /* where it is defined (obj -1: not yet) */
-    int referenced;
+    int referenced;                 /* (by a reference that is not weak) */
+    int weak;                       /* its definition is weak */
+    int alias;                      /* --defsym NAME=other: the other's index */
+    long absval;                    /* --defsym NAME=number: the number */
 } glob_t;
 
 static glob_t *globs;
@@ -104,7 +113,30 @@ static int glob_add(const char *name)
     globs[nglobs].obj = -1;
     globs[nglobs].sym = -1;
     globs[nglobs].referenced = 0;
+    globs[nglobs].weak = 0;
+    globs[nglobs].alias = -1;
+    globs[nglobs].absval = -1;
     return nglobs++;
+}
+
+static int defined(int g)
+{
+    return globs[g].obj >= 0 || globs[g].alias >= 0 || globs[g].absval >= 0;
+}
+
+static long sym_value(int k, int i);
+
+/* The final value of a global (-1: undefined) */
+static long glob_value(int g)
+{
+    for (int n = 0; globs[g].alias >= 0; n++) {
+        if (n > nglobs)
+            return -1;                          /* (a loop of aliases) */
+        g = globs[g].alias;
+    }
+    if (globs[g].absval >= 0)
+        return globs[g].absval;
+    return globs[g].obj < 0 ? -1 : sym_value(globs[g].obj, globs[g].sym);
 }
 
 static void add_object(obj_t *o)
@@ -125,14 +157,19 @@ static void add_object(obj_t *o)
         if (!(s->flags & SYM_GLOBAL))
             continue;
         int g = glob_add(s->name);
+        int weak = (s->flags & SYM_WEAK) != 0;
         if (s->sect == OBJ_NONE) {
-            if (used[i])                    /* (declared but not used: not needed) */
+            if (used[i] && !weak)           /* (declared but not used: not needed) */
                 globs[g].referenced = 1;
-        } else if (globs[g].obj >= 0)
-            error("%s: defined in %s and in %s", s->name, objs[globs[g].obj].o->name, o->name);
-        else {
+        } else if (globs[g].alias >= 0 || globs[g].absval >= 0)
+            error("%s: defined by --defsym and in %s", s->name, o->name);
+        else if (globs[g].obj >= 0 && (weak || !globs[g].weak)) {
+            if (!weak && !globs[g].weak)
+                error("%s: defined in %s and in %s", s->name, objs[globs[g].obj].o->name, o->name);
+        } else {                            /* (the first, or one not weak after a weak one) */
             globs[g].obj = k;
             globs[g].sym = i;
+            globs[g].weak = weak;
         }
     }
 }
@@ -143,6 +180,9 @@ static void pull_members(void)
     char err[512];
     for (int more = 1; more && !errors;) {
         more = 0;
+        for (int g = 0; g < nglobs; g++)            /* (an alias wanted: its target too) */
+            if (globs[g].referenced && globs[g].alias >= 0)
+                globs[globs[g].alias].referenced = 1;
         for (int l = 0; l < nlibs; l++) {
             lib_t *L = &libs[l];
             const uint8_t *b = L->b;
@@ -152,7 +192,7 @@ static void pull_members(void)
                 const char *name = str_at(b + str, strsize, get32(b + idx + 8ul * (unsigned)i));
                 int m = (int)get16(b + idx + 8ul * (unsigned)i + 4);
                 int g = name ? glob_find(name) : -1;
-                if (g < 0 || globs[g].obj >= 0 || !globs[g].referenced || m >= L->nmember ||
+                if (g < 0 || defined(g) || !globs[g].referenced || m >= L->nmember ||
                     L->loaded[m])
                     continue;
                 unsigned long ent = 16 + 12ul * (unsigned)m;
@@ -242,9 +282,8 @@ static long sym_value(int k, int i)
     if (s->sect != OBJ_NONE)
         return (objs[k].base[s->sect] + s->value) & 0xFFFF;
     int g = glob_find(s->name);
-    if (g < 0 || globs[g].obj < 0)
-        return -1;
-    return sym_value(globs[g].obj, globs[g].sym);
+    long v = g < 0 ? -1 : glob_value(g);
+    return v < 0 && (s->flags & SYM_WEAK) ? 0 : v;     /* (weak and undefined: 0) */
 }
 
 /* ---- output */
@@ -367,7 +406,8 @@ static int write_syms(const char *path)
 static void usage(void)
 {
     fputs("usage: ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME]\n"
-          "            [--needs eis,gpu,audio,map23] [-M map] [--sym file] file.o... lib.a...\n"
+          "            [--needs eis,gpu,audio,map23] [-M map] [--sym file]\n"
+          "            [--defsym NAME=VALUE]... file.o... lib.a...\n"
           "       ld11 --bin -o image.bin [--base ADDR] [--size N] ...\n", stderr);
     exit(2);
 }
@@ -435,6 +475,24 @@ int main(int argc, char **argv)
         } else if (!strcmp(a, "--needs") && i + 1 < argc) {
             if ((pxflags = needs(argv[++i])) < 0)
                 usage();
+        } else if (!strcmp(a, "--defsym") && i + 1 < argc) {
+            const char *d = argv[++i], *eq = strchr(d, '=');
+            if (!eq || eq == d || !eq[1])
+                usage();
+            size_t n = (size_t)(eq - d);
+            char *name = malloc(n + 1);
+            memcpy(name, d, n);
+            name[n] = 0;
+            int g = glob_add(name);
+            long v;
+            if (defined(g))
+                error("%s: defined twice (--defsym)", name);
+            else if (number(eq + 1, &v)) {
+                if (v > 0xFFFF)
+                    usage();
+                globs[g].absval = v;
+            } else
+                globs[g].alias = glob_add(eq + 1);
         } else if (!strcmp(a, "--bin"))
             bin = 1;
         else if (a[0] == '-')
@@ -475,14 +533,18 @@ int main(int argc, char **argv)
     if (errors)
         return 1;
     for (int g = 0; g < nglobs; g++)
-        if (globs[g].referenced && globs[g].obj < 0) {
+        if (globs[g].referenced && !defined(g)) {
+            int who = 0;
             for (int k = 0; k < nobjs; k++)         /* (who wants it) */
                 for (int i = 0; i < objs[k].o->nsym; i++)
-                    if (objs[k].o->sym[i].sect == OBJ_NONE &&
+                    if (objs[k].o->sym[i].sect == OBJ_NONE && !(objs[k].o->sym[i].flags & SYM_WEAK) &&
                         !strcmp(objs[k].o->sym[i].name, globs[g].name)) {
                         error("%s: undefined: %s", objs[k].o->name, globs[g].name);
+                        who = 1;
                         break;
                     }
+            if (!who)
+                error("undefined: %s (by --defsym)", globs[g].name);
         }
     if (errors)
         return 1;
@@ -517,11 +579,10 @@ int main(int argc, char **argv)
     }
     if (entry_name) {
         int g = glob_find(entry_name);
-        if (g < 0 || globs[g].obj < 0) {
+        if (g < 0 || (entry = glob_value(g)) < 0) {
             error("--entry %s: no such global", entry_name);
             return 1;
         }
-        entry = sym_value(globs[g].obj, globs[g].sym);
     }
     if (errors)
         return 1;

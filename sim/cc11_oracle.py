@@ -83,7 +83,7 @@ def main(names):
         mine = values(info) if kind == "FAIL" else {}
         text, err = gcc_run(name, os.path.join(d, name))
         if err:
-            print(f"{name}: GCC: {err}")
+            print(f"{name}: GCC: {err}".encode("ascii", "replace").decode())
             continue
         gccv = values(text)
         print(f"== {name}: cc11 {kind}")
@@ -92,11 +92,11 @@ def main(names):
             for i, (exp, got) in enumerate(lst):
                 gv = g[i][1] if g and i < len(g) else exp      # (not in GCC's list: GCC gave the expected)
                 tag = "same" if gv == got else "DIFF"
-                print(f"  {tag} {code} => expected {exp}, cc11 {got}, GCC {gv}")
+                print(f"  {tag} {code} => expected {exp}, cc11 {got}, GCC {gv}".encode("ascii", "replace").decode())
         for code, lst in gccv.items():
             if code not in mine:
                 for exp, got in lst:
-                    print(f"  gcc-only {code} => expected {exp}, GCC {got} (cc11: the expected)")
+                    print(f"  gcc-only {code} => expected {exp}, GCC {got} (cc11: the expected)".encode("ascii", "replace").decode())
 
 
 if __name__ == "__main__":

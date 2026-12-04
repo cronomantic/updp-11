@@ -97,7 +97,7 @@ cabecera      32 bytes: "uPO1", versión 1, indicadores, el número de secciones
 secciones     16 bytes cada una: nombre, tamaño, alineación (2), indicadores (código, datos,
               bss), dónde están sus datos en el fichero (ninguno para bss)
 símbolos      12 bytes cada uno: nombre, sección (o absoluto, o sin definir: externo), valor
-              (su desplazamiento en la sección), indicadores (global)
+              (su desplazamiento en la sección), indicadores (global, débil)
 reubicaciones 8 bytes cada una: sección, desplazamiento, tipo, destino (un símbolo, una
               sección, o ninguno)
 las cadenas, y después los datos de cada sección
@@ -116,15 +116,18 @@ S es la dirección final del destino: un símbolo externo, una sección del mism
 palabra guarda el desplazamiento en ella más la constante), o ninguno (una dirección
 absoluta a la que se llega relativa al PC desde una sección reubicable).
 
-**El ensamblador con objetos.** Un fuente que usa `.text`, `.data`, `.bss`, `.psect` o
-`.globl` en cualquier sitio es de objeto (`as11 -o fichero.o`); sin ellos es absoluto, como
-antes, y `as11` da una imagen.
+**El ensamblador con objetos.** Un fuente que usa `.text`, `.data`, `.bss`, `.psect`,
+`.globl` o `.weak` en cualquier sitio es de objeto (`as11 -o fichero.o`); sin ellos es
+absoluto, como antes, y `as11` da una imagen.
 
 | | |
 |---|---|
 | `.text`, `.data`, `.bss` | las secciones de código, de datos y de datos a cero (se empieza en `.text`); cada una con su propio contador de posición |
 | `.psect nombre [, code \| data \| bss]` | una sección de otro nombre (de código por defecto) |
 | `.globl a, b` | esos nombres son globales: definidos aquí, los ven los otros objetos; sin definir aquí, son externos |
+| `.weak a` | global y débil: definido aquí, una definición que cede ante otra que no sea débil; sin definir aquí, una referencia que no trae nada de una biblioteca y vale 0 si nadie la define |
+| `.case` | desde ahí los símbolos conservan mayúsculas y minúsculas (`Foo` y `foo` son dos); antes, y en un fuente sin ella, pasan a mayúsculas. cc11 la escribe al principio de cada fichero (nombres de C) |
+| `a = b` | un alias dentro del objeto: `a` es `b` (con `.globl a`, los demás lo ven) |
 | `x`, `x+4`, `x-2` | un símbolo de otra sección o externo, más o menos una constante: una reubicación |
 | `y-x` | dos símbolos de la misma sección: un número |
 | `br`, `bne`..., `sob` | solo dentro de su sección (si no, un error); `jbr`, `jne`... hacia otra sección o un externo toman la forma larga (el `jmp` va relativo al PC) |
@@ -140,7 +143,8 @@ enlazador) no están hechos todavía: llegan con el cargador (§6).
 **El enlazador**, [ld11](../../toolchain/src/ld11.c):
 
 ```
-ld11 [-o prog.px] [--base DIR] [--stack DIR] [--entry NOMBRE] [-M mapa] [--sym fichero] fichero.o... lib.a...
+ld11 [-o prog.px] [--base DIR] [--stack DIR] [--entry NOMBRE] [-M mapa] [--sym fichero]
+     [--defsym NOMBRE=VALOR]... fichero.o... lib.a...
 ld11 --bin -o imagen.bin [--base DIR] [--size N] fichero.o...
 ```
 
@@ -151,17 +155,21 @@ que definen algo aún sin definir, otra vez hasta que no haga falta nada más. U
 que acabar por debajo de 160000. `--bin` escribe la imagen tal como va en memoria (sin la
 bss), rellena hasta `--size` si se da: una ROM o un firmware a partir de objetos. `-M` el
 mapa (dónde fue cada trozo, los globales por dirección), `--sym` todos los símbolos para el
-depurador. Errores: un símbolo sin definir o definido dos veces, dos entradas, un programa que
-no cabe.
+depurador. `--defsym NOMBRE=VALOR` define un global al enlazar: `VALOR` un número, u otro
+global (un alias, como elige picolibc su `printf`: lo que se refiere a NOMBRE recibe el otro,
+traído de una biblioteca si algo quiere NOMBRE). Una definición débil cede ante otra que no lo
+sea (dos débiles: se queda la primera), y una referencia débil no trae nada. Errores: un
+símbolo sin definir o definido dos veces, dos entradas, un programa que no cabe.
 
 **El bibliotecario**, [ar11](../../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (crear),
 `ar11 t lib.a` (los miembros y sus globales), `ar11 x lib.a [miembro...]` (extraer). La
-biblioteca guarda los objetos enteros y un índice de los globales que definen.
+biblioteca guarda los objetos enteros y un índice de los globales que definen (uno débil puede
+estar en dos miembros, los demás nombres solo en uno).
 
 `tools/asm11.py` compila los tres (`asm11.tool("ld11")`); la prueba `ld`
 ([sim/ld_check.py](../../sim/ld_check.py)) enlaza programas aleatorios repartidos en 2 a 4
-módulos y los compara con el mismo programa en una pieza, byte a byte, y ejecuta llamadas y
-saltos largos entre módulos en el modelo ISA.
+módulos y los compara con el mismo programa en una pieza, byte a byte, ejecuta llamadas y
+saltos largos entre módulos en el modelo ISA, y comprueba `.case`, `.weak` y `--defsym`.
 
 ## 5. Ejecutables: `.px`
 
