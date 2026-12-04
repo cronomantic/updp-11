@@ -25,6 +25,7 @@ Documentation:
 - [docs/diag.md](docs/diag.md) — our own diagnostics: a self-checking suite for the model, the RTL and the board.
 - [docs/c.md](docs/c.md) — programming in C: GCC `pdp11-aout` (with our own fixes), minimal libc, loading and running.
 - [docs/firmware.md](docs/firmware.md) — the firmware of the Xyloni micro: console on the screen and the keyboard, editor and services (EMT).
+- [docs/cc11.md](docs/cc11.md) — cc11, the C compiler (from chibicc) and its C library (picolibc): the design and the order of the work.
 - [docs/loader.md](docs/loader.md) — the loader: executables (`.px`) run from the BASIC with `RUN "NAME"` and come back to it; the emulator's `--exec`.
 - [docs/libsys.md](docs/libsys.md) — libsys, the system library the firmware is built on: the entries of each driver (console, keyboard, files, extra memory, sound, graphics, samples), their registers and their errors.
 - [docs/basic.md](docs/basic.md) — the Xyloni BASIC: commands, functions, data and memory.

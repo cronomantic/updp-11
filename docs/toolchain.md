@@ -70,7 +70,7 @@ files are looked up next to the file that includes them and then in the `-I` dir
 
 ## 3. Calling convention (C, `libsys` and assembler)
 
-**(to confirm)** Arguments on the stack, the last pushed first (so the first one is at
+**(confirmed: [cc11.md](cc11.md) §3)** Arguments on the stack, the last pushed first (so the first one is at
 `2(sp)` on entry); the caller removes them. Results: `r0` (16 bits), `r0:r1` (32 bits, high
 word in `r0`), `r0`–`r3` (64 bits); structures through a hidden pointer. `r0` and `r1` are
 free for the called function; `r2`–`r5` are kept (`r5` as the frame pointer only where
@@ -230,7 +230,7 @@ registers and their errors: [libsys.md](libsys.md).
    (**done**, [loader.md](loader.md); the banks are left for when a program needs them).
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on
-   `libsys`, then the optimizer.
+   `libsys` (picolibc, after a small one of our own), then the optimizer: [cc11.md](cc11.md).
 
 Tests at each step: the assembler against `asm11` on every source; the linker on programs
 split into objects against the same program in one piece; the compiler against GCC

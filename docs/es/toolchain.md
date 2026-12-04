@@ -75,7 +75,7 @@ añade).
 
 ## 3. Convenio de llamada (C, `libsys` y ensamblador)
 
-**(a confirmar)** Argumentos en la pila, el último se empuja primero (así el primero queda en
+**(confirmado: [cc11.md](cc11.md) §3)** Argumentos en la pila, el último se empuja primero (así el primero queda en
 `2(sp)` al entrar); los quita quien llama. Resultados: `r0` (16 bits), `r0:r1` (32 bits, la
 palabra alta en `r0`), `r0`–`r3` (64 bits); las estructuras, mediante un puntero oculto. `r0`
 y `r1` son libres para la función llamada; `r2`–`r5` se conservan (`r5` como puntero de marco
@@ -249,7 +249,8 @@ entradas, sus registros y sus errores: [libsys.md](libsys.md).
    necesite).
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`
    de 64, punteros de 16), el generador de código para el PDP-11 (registros, autoincremento,
-   `SOB`, EIS), la biblioteca de C sobre `libsys`, y después el optimizador.
+   `SOB`, EIS), la biblioteca de C sobre `libsys` (picolibc, tras una pequeña nuestra), y
+   después el optimizador: [cc11.md](cc11.md).
 
 Pruebas en cada paso: el ensamblador contra `asm11` en todos los fuentes; el enlazador con
 programas repartidos en objetos contra el mismo programa de una pieza; el compilador contra
