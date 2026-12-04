@@ -38,5 +38,8 @@ emu/build/
 # Compiled images of the machine profiles (tools/images.py)
 /build/
 
+# The toolchain's build (tools/as11.py)
+toolchain/build/
+
 # Assembler listings (asm11 -l, tools/flash.py program, tools/mkrom.py)
 *.lst

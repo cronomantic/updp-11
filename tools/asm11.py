@@ -98,6 +98,8 @@ LABEL = rf"(?:{NAME}|[0-9]+\$)\s*:\s*"
 MAX_ERRORS = 50
 MAX_PASSES = 30
 MAX_DEPTH = 50                      # nested expansions
+MAX_EXPANSIONS = 100000             # expansions in a pass (a macro that calls itself
+                                    # twice would otherwise go on 2^50 times)
 
 
 class AsmError(Exception):
@@ -697,8 +699,12 @@ class Assembler:
 
     def expansion(self, lines, tag):
         """Assemble expanded lines with their own local labels."""
-        if self.depth >= MAX_DEPTH:
+        if self.depth >= MAX_DEPTH:             # a runaway: the pass stops here
+            self.ended = True
             raise AsmError("expansions nested too deeply (a macro that calls itself?)")
+        if self.nexp >= MAX_EXPANSIONS:
+            self.ended = True
+            raise AsmError("too many expansions (a macro that calls itself?)")
         saved = (self.scope, self.block, len(self.cond))
         self.nexp += 1
         self.scope, self.block = f"x{self.nexp}.", 0

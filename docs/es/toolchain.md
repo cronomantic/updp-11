@@ -11,31 +11,48 @@ todos en C y en este repositorio. El BASIC pasa a ser un programa más. GCC (pdp
 solo como oráculo para las pruebas del compilador.
 
 ```
- prog.c --cc--> prog.s --as--> prog.o --+
- lib.s  --as--> lib.o  --ar--> lib.a  --+--ld--> prog.px  (ejecutable)
-                                                    |
-                      emulador (--exec)  <----------+-------> la placa (flash, SD, disco RAM)
+ prog.c --cc11--> prog.s --as11--> prog.o --+
+ lib.s  --as11--> lib.o  --ar11--> lib.a  --+--ld11--> prog.px  (ejecutable)
+                                                          |
+                            emulador (--exec)  <----------+-------> la placa (flash, SD, disco RAM)
 ```
 
 ## 1. Las piezas
 
 | Herramienta | | Origen |
 |---|---|---|
-| `cc` | C99 (casi todo C11) a ensamblador | propio, partiendo del código de chibicc (MIT, se conserva su aviso); su generador de código para x86-64 se sustituye por uno para el PDP-11 |
-| `as` | ensamblador: la sintaxis de `asm11` (docs/programming.md §4), objetos o imágenes absolutas | propio; sustituye a `tools/asm11.py` |
-| `ld` | enlaza objetos y bibliotecas en un ejecutable; bancos | propio |
-| `ar` | bibliotecas (archivos de objetos) | propio |
+| `cc11` | C99 (casi todo C11) a ensamblador | propio, partiendo del código de chibicc (MIT, se conserva su aviso); su generador de código para x86-64 se sustituye por uno para el PDP-11 |
+| `as11` | ensamblador: la sintaxis de `asm11` (docs/programming.md §4), objetos o imágenes absolutas | propio; sustituye a `tools/asm11.py` |
+| `ld11` | enlaza objetos y bibliotecas en un ejecutable; bancos | propio |
+| `ar11` | bibliotecas (archivos de objetos) | propio |
 
 Todo en C11, compilado con el compilador de C del PC como el emulador (el mismo requisito),
-en Windows y Linux, en `toolchain/` **(a confirmar el nombre; los guiones de GCC de
-`tools/toolchain/` pasarían a `tools/gcc/`)**.
+en Windows y Linux, en [toolchain/](../../toolchain) (`src/`, y `build/` para los
+ejecutables). Los nombres acaban en 11 para no chocar con `as`, `ld`, `ar` y `cc` del
+sistema. Los guiones que compilan GCC (pdp11-aout) están en [tools/gcc/](../../tools/gcc).
 
-**El relevo del ensamblador.** `as` ensambla con la misma sintaxis y da la misma salida que
+**El relevo del ensamblador.** `as11` ensambla con la misma sintaxis y da la misma salida que
 `asm11`. Antes de que `asm11` desaparezca, todos los fuentes del proyecto (ROM, firmware,
 pruebas, diagnósticos, ejemplos) tienen que dar imágenes idénticas byte a byte y los mismos
 símbolos con los dos. Entonces `tools/asm11.py` pasa a ser un envoltorio fino que ejecuta
-`as` con la misma interfaz (`Assembler(...).run()`), así que sus 25 usuarios en Python no
+`as11` con la misma interfaz (`Assembler(...).run()`), así que sus 25 usuarios en Python no
 cambian, y el ensamblador en Python se borra.
+
+**`as11` hoy** (fuentes absolutos; paso 2 del §8):
+
+```
+as11 [-I dir]... [-o imagen.bin [--base DIR --size N]] [-l listado] [--sym fichero] fuente.s
+```
+
+`-o` escribe la imagen en binario, desde la dirección más baja escrita hasta la más alta
+(palabras enteras, los huecos a 0), o el rango de `--base` y `--size` (un byte fuera de él es
+un error); `-l` el listado, como el de `asm11`; `--sym` los símbolos, `NOMBRE octal` por
+valor. Los ficheros de `.include` se buscan junto al fichero que los incluye y después en los
+directorios de `-I` (`sw/include` no va implícito, como en `asm11`).
+[tools/as11.py](../../tools/as11.py) lo compila y le da en Python la interfaz de `asm11`;
+`python sim/run.py as11` ([sim/as11_check.py](../../sim/as11_check.py)) compara los dos en
+todos los fuentes del proyecto, en los casos de la prueba `asm` y en programas aleatorios: los
+bytes, los símbolos y su orden, la dirección de entrada, el listado y los mensajes de error.
 
 ## 2. La memoria: el programa es dueño de la máquina
 
@@ -94,7 +111,7 @@ contrario sobre un `jmp` (como hace `asm11` cuando no llegan).
 
 Sintaxis añadida a la de `asm11`: `.text`, `.data`, `.bss`, `.psect nombre` (secciones),
 `.globl a, b` (global, o externo si no se define), `.bank n` (la sección va al banco n). Sin
-ninguna de ellas el fuente es absoluto, como hoy (`.=`, `.end`), y `as` da una imagen.
+ninguna de ellas el fuente es absoluto, como hoy (`.=`, `.end`), y `as11` da una imagen.
 
 ## 5. Ejecutables: `.px`
 
@@ -140,13 +157,13 @@ el firmware residente **(a confirmar: o se quedan como módulo de compatibilidad
 
 1. Los formatos (este documento, y después su disposición exacta en una cabecera común a las
    herramientas).
-2. `as`: la sintaxis de `asm11` e imágenes absolutas, byte a byte como `asm11`; después el
-   relevo.
-3. Objetos, `ld` y `ar`; las secciones, los globales y las reubicaciones en `as`.
+2. `as11`: la sintaxis de `asm11` e imágenes absolutas, byte a byte como `asm11` (**hecho**);
+   después el relevo.
+3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`.
 4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él.
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el
    emulador.
-6. `cc`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`
+6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`
    de 64, punteros de 16), el generador de código para el PDP-11 (registros, autoincremento,
    `SOB`, EIS), la biblioteca de C sobre `libsys`, y después el optimizador.
 

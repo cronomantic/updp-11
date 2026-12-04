@@ -335,6 +335,11 @@ def post_asm():
     return asm_check.check()
 
 
+def post_as11():
+    import as11_check
+    return as11_check.check(1000)
+
+
 def post_m6502():
     import m6502_check
     return m6502_check.check()
@@ -565,6 +570,8 @@ TESTS = {
     "basic": (None, [], None, [], post_basic),
     # Python only: the assembler's features (tools/asm11.py)
     "asm": (None, [], None, [], post_asm),
+    # The toolchain's assembler (toolchain/src/as11.c) gives what asm11 gives
+    "as11": (None, [], None, [], post_as11),
     # Python only: the 6502 emulator, and the 6502 -> PDP-11 converter against it
     "m6502": (None, [], None, [], post_m6502),
     "conv6502": (None, [], None, [], post_conv6502),

@@ -261,6 +261,13 @@ far:    halt
         errs.append(".rept without .endr")
     if ".if without .endc" not in errors_of("        .if eq 0\n"):
         errs.append(".if without .endc")
+    # a macro that calls itself twice: it stops at the depth limit (not 2^50 expansions)
+    if "nested too deeply" not in errors_of("        .macro m\n        m\n        m\n        .endm\n"
+                                            "        m\n"):
+        errs.append("runaway macro")
+    if "too many expansions" not in errors_of("        .rept 400.\n        .rept 400.\n"
+                                              "        nop\n        .endr\n        .endr\n"):
+        errs.append("too many expansions")
     return errs
 
 

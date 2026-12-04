@@ -10,31 +10,48 @@ compiler, an assembler, a linker and a librarian, all in C, in this repository. 
 becomes one more program. GCC (pdp11-aout) stays only as an oracle for the compiler's tests.
 
 ```
- prog.c --cc--> prog.s --as--> prog.o --+
- lib.s  --as--> lib.o  --ar--> lib.a  --+--ld--> prog.px  (executable)
-                                                    |
-                         emulator (--exec)  <-------+-------> the board (flash, SD, RAM disk)
+ prog.c --cc11--> prog.s --as11--> prog.o --+
+ lib.s  --as11--> lib.o  --ar11--> lib.a  --+--ld11--> prog.px  (executable)
+                                                          |
+                               emulator (--exec)  <-------+-------> the board (flash, SD, RAM disk)
 ```
 
 ## 1. The parts
 
 | Tool | | Source |
 |---|---|---|
-| `cc` | C99 (most of C11) to assembler | ours, starting from the code of chibicc (MIT, its notice kept); its x86-64 code generator replaced by one for the PDP-11 |
-| `as` | assembler: the syntax of `asm11` (docs/programming.md §4), objects or absolute images | ours; replaces `tools/asm11.py` |
-| `ld` | links objects and libraries into an executable; banks | ours |
-| `ar` | libraries (archives of objects) | ours |
+| `cc11` | C99 (most of C11) to assembler | ours, starting from the code of chibicc (MIT, its notice kept); its x86-64 code generator replaced by one for the PDP-11 |
+| `as11` | assembler: the syntax of `asm11` (docs/programming.md §4), objects or absolute images | ours; replaces `tools/asm11.py` |
+| `ld11` | links objects and libraries into an executable; banks | ours |
+| `ar11` | libraries (archives of objects) | ours |
 
 All in C11, built with the PC's C compiler as the emulator is (the same requirement), on
-Windows and Linux, in `toolchain/` **(to confirm the name; the GCC scripts of
-`tools/toolchain/` would move to `tools/gcc/`)**.
+Windows and Linux, in [toolchain/](../toolchain) (`src/`, and `build/` for the
+executables). The names end in 11 so as not to clash with the system's `as`, `ld`, `ar`
+and `cc`. The scripts that build GCC (pdp11-aout) are in [tools/gcc/](../tools/gcc).
 
-**The assembler's switch-over.** `as` assembles with the same syntax and gives the same
+**The assembler's switch-over.** `as11` assembles with the same syntax and gives the same
 output as `asm11`. Before `asm11` goes, every source of the project (ROM, firmware, tests,
 diagnostics, examples) must give byte-identical images and the same symbols with both.
-Then `tools/asm11.py` becomes a thin wrapper that runs `as` with the same interface
+Then `tools/asm11.py` becomes a thin wrapper that runs `as11` with the same interface
 (`Assembler(...).run()`), so the 25 Python users of it do not change, and the Python
 assembler is deleted.
+
+**`as11` today** (absolute sources; step 2 of §8):
+
+```
+as11 [-I dir]... [-o image.bin [--base ADDR --size N]] [-l listing] [--sym file] source.s
+```
+
+`-o` writes the image in binary, from the lowest address written to the highest (whole
+words, the gaps 0), or the range of `--base` and `--size` (a byte outside it is an error);
+`-l` the listing, as `asm11`'s; `--sym` the symbols, `NAME octal` by value. The `.include`
+files are looked up next to the file that includes them and then in the `-I` directories
+(`sw/include` is not implicit, as it is in `asm11`). [tools/as11.py](../tools/as11.py)
+builds it and gives it `asm11`'s interface in Python; `python sim/run.py as11`
+([sim/as11_check.py](../sim/as11_check.py)) compares the two on every source of the
+project, on the cases of the `asm` test and on random programs: the bytes, the symbols and
+their order, the entry address, the listing and the error messages.
 
 ## 2. Memory: the program owns the machine
 
@@ -89,7 +106,7 @@ another section or an undefined symbol, `jbr`/`jXX` become `jmp`/the opposite br
 
 Assembler syntax added to `asm11`'s: `.text`, `.data`, `.bss`, `.psect name` (sections),
 `.globl a, b` (global, or external if not defined), `.bank n` (the section goes to bank n).
-Without any of them the source is absolute, as today (`.=`, `.end`), and `as` gives an image.
+Without any of them the source is absolute, as today (`.=`, `.end`), and `as11` gives an image.
 
 ## 5. Executables: `.px`
 
@@ -132,11 +149,12 @@ confirm: or kept as a compatibility module)**.
 ## 8. The order of the work
 
 1. The formats (this document, then their exact layout in a header shared by the tools).
-2. `as`: the `asm11` syntax and absolute images, byte for byte as `asm11`; then the switch-over.
-3. Objects, `ld` and `ar`; the sections, globals and relocations in `as`.
+2. `as11`: the `asm11` syntax and absolute images, byte for byte as `asm11` (**done**); then
+   the switch-over.
+3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11`.
 4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it.
 5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`.
-6. `cc`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
+6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on
    `libsys`, then the optimizer.
 
