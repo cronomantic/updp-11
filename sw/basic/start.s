@@ -25,6 +25,7 @@ start: mtps #340
         mov rom_fix+4, @#17774
         mov rom_fix+6, @#17776
 1$:     mov #STACK, sp
+        clr @#SA_BLK           ; the BASIC is the first program: no system block
         mov #error, sys_err     ; libsys's errors: the BASIC's messages (the same numbers)
         mov #emt_isr, @#30      ; EMT, at priority 0: the keyboard is still served
         clr @#32

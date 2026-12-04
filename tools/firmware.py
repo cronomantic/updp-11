@@ -30,7 +30,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LIBSYS_DIR = os.path.join(ROOT, "sw", "libsys")
 BASIC_DIR = os.path.join(ROOT, "sw", "basic")
 LIBSYS = ["sys.s", "emt.s", "editor.s", "screen.s", "keyboard.s", "keymaps.s", "stcore.s",
-          "xmem.s", "sound.s", "gfx.s", "samples.s"]
+          "xmem.s", "sound.s", "gfx.s", "samples.s", "exec.s"]
 BASIC = ["start.s", "basic.s", "bexpr.s", "bvar.s", "bio.s", "bplay.s", "storage.s", "bxmem.s",
          "bgfx.s", "bsample.s", "tail.s"]                  # (tail.s: last, its .data)
 BASE = 0o1000

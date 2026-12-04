@@ -42,7 +42,8 @@ carries on in a place of its own.
 | 17 | `ER_BUS` | BUS ERROR | DEEK of an odd address in a bank |
 | 20 | `ER_DEVICE` | DEVICE ERROR | no card, or it does not answer |
 | 21 | `ER_FULL` | DISK FULL | no free slot or block |
-| 22 | `ER_BADFILE` | BAD FILE | a file whose sum does not match (GLOAD, PLOAD, SLOAD) |
+| 15 | `ER_UNAVAIL` | NOT AVAILABLE | an executable that needs what the machine lacks (`exec`) |
+| 22 | `ER_BADFILE` | BAD FILE | a file whose sum does not match (GLOAD, PLOAD, SLOAD, `exec`), or not an executable |
 
 They go in `libsys.mac`. "File not found" is not an error of libsys: `st_find` (and
 `g_load`, `g_pload`, `sm_load`) return C = 1 and the caller decides.
@@ -166,6 +167,18 @@ there is no audio device, only `sm_new` and `sm_stop` are there (they do nothing
 | `sm_vol` | R0 voice, R1 volume 0–15, R2 pan −7–7 | |
 | `sm_rate` | R0 voice, R1 Hz | |
 | `sm_busy` | R0 voice | → R0 1 while it plays |
+
+### programs (`exec.s`, `sys.s`) — the loader, [loader.md](loader.md)
+
+| Entry | In | Out |
+|---|---|---|
+| `exec` | the executable named `stname` | runs it in seven frames of its own; when it exits → C = 0, R0 its exit code; C = 1 if there is no such file; `ER_BADFILE`, `ER_UNAVAIL`, `ER_MEM` |
+| `exit` | R0 the exit code | back to the program that ran this one (without one, the ROM boots the BASIC) |
+| `sys_blk` | | → C = 0 if this program's system block (000500) is valid: it was started by `exec` |
+
+`xm_init` and `k_init` read the system block: a program started by `exec` keeps the mapping
+it was given, its `rd_top` is the bottom of its frames, and the keyboard layout is its
+caller's.
 
 ### EMT services (`emt.s`) — as today
 

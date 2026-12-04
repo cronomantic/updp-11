@@ -26,7 +26,10 @@ k_init: clr kb_head
         clr kb_break
         tst @#KBD_BUF       ; discard whatever was there
         mov #100, @#KBD_CSR ; IE
-        rts pc
+        jsr pc, sys_blk     ; started by exec: the caller's layout (docs/loader.md)
+        bcs 1$
+        mov @#SA_BLK+SB_KBL, kb_layout
+1$:     rts pc
 
 ; ------------------------------------------------------------- interrupt
 kb_isr: mov r0, -(sp)

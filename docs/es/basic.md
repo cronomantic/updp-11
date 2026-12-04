@@ -54,6 +54,7 @@ NOT; AND; OR y XOR. Las cadenas se unen con `+` y se comparan por orden de los c
 | Orden | |
 |---|---|
 | `RUN [n]` | borra las variables y ejecuta desde el principio (o desde la línea n) |
+| `RUN "NOMBRE"` | ejecuta un fichero ejecutable (§7): el programa es dueño de la máquina, y el BASIC sigue tras el RUN cuando acaba, con su programa y sus variables; un fichero de programa de BASIC se carga y se ejecuta (LOAD y RUN) |
 | `LIST [a][-[b]]` | lista el programa: todo, la línea a, desde a, hasta b, o de a a b |
 | `NEW` | borra el programa y las variables |
 | `CONT` | sigue tras STOP o Esc |
@@ -123,6 +124,7 @@ duraciones se redondean a cuadros enteros (1/60 s) sin que el ritmo se desvíe.
 | `TIME` | cuadros de la pantalla desde que se encendió (60 por segundo; da la vuelta) |
 | `POINT(x, y)` | 1 si el punto x, y (como en PLOT) está encendido, 0 si no |
 | `PLAY(n)` | entradas de la cola de PLAY que quedan por tocar (n no se usa); 0 cuando la música ha acabado |
+| `EXITCODE` | el código de salida del último ejecutable que lanzó `RUN "NOMBRE"` (0 al principio) |
 
 ## 5. Errores
 
@@ -177,7 +179,7 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
 |---|---|
 | `SAVE "NOMBRE"` | guarda el programa (sustituye al fichero del mismo nombre) |
 | `LOAD "NOMBRE"` | `NEW` y lo carga, línea a línea, como si se tecleara |
-| `DIR` | lista los ficheros (nombre y bytes; `DATA` detrás de un fichero de datos) y los huecos libres |
+| `DIR` | lista los ficheros (nombre y bytes; `DATA` detrás de un fichero de datos, `PROG` detrás de un ejecutable) y los huecos libres |
 | `KILL "NOMBRE"` | lo borra |
 
 - `SD:` delante del nombre trabaja con la tarjeta: `SAVE "SD:JUEGO"`, `DIR "SD:"`; `RAM:`,
@@ -192,11 +194,15 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
   ficheros de datos**, que escriben los programas 6502 convertidos ([conv6502.md](conv6502.md)
   §9) y que mete `sdcard.py put --data`, llevan `uPD1` y dos palabras más (las direcciones de
   carga y de ejecución del BBC); DIR los muestra como `DATA`, LOAD los rechaza (`?BAD FILE`),
-  SAVE con su nombre los reemplaza y KILL los borra. Un hueco sin ninguna de las dos marcas
-  está libre.
+  SAVE con su nombre los reemplaza y KILL los borra. **Los ejecutables** (`uPX1`: el `.px` de
+  `ld11`, que `sdcard.py put` reconoce) se ejecutan con `RUN "NOMBRE"` ([loader.md](loader.md));
+  DIR los muestra como `PROG`. Un hueco sin ninguna de estas marcas está libre.
 - Errores: `?FILE NOT FOUND`, `?DISK FULL` (no queda hueco), `?DEVICE ERROR` (no hay tarjeta,
   o no contesta), `?BAD FILE` (suma mala o línea demasiado larga), `?STRING TOO LONG`
-  (programa de más de 65.024 bytes), `?ILLEGAL QUANTITY` (nombre no válido).
+  (programa de más de 65.024 bytes), `?NAME TOO LONG` (nombre no válido). `RUN "NOMBRE"`
+  además: `?BAD FILE` (un fichero de datos, o un ejecutable con la suma mala), `?NOT AVAILABLE`
+  (necesita lo que la placa no tiene: una GPU...), `?OUT OF MEMORY` (no quedan 56 KB libres para
+  él en la memoria extra).
 
 **El disco RAM** (`RAM:`) son los 192 KB por encima de la memoria del BASIC, en bloques de 512
 bytes, con la misma cabecera que la tarjeta. Los ficheros van seguidos, sin huecos fijos:

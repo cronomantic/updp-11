@@ -4,6 +4,6 @@
         .include "updp11_soc.mac"
         .include "libsys.mac"
         .globl  cur_blink, cur_hide, kb_break, kb_isr, kb_layout, k_getc, k_init
-        .globl  k_key, tk_esa, tk_esn, tk_ess, tk_usn, tk_uss
+        .globl  k_key, tk_esa, tk_esn, tk_ess, tk_usn, tk_uss, sys_blk
         .text
         .include "../keyboard.s"

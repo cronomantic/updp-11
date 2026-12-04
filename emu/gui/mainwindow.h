@@ -77,6 +77,7 @@ private:
     void chooseImages();
     void restart(const QString &profile);   // the application again, with a profile
     void loadBasic(bool run);
+    void runExecutable();
     bool typeBasic(const QString &path, bool run);
     void screenshot();
     void recordSound();

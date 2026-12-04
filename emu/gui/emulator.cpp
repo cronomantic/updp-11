@@ -3,6 +3,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <QFile>
 #include <QFileInfo>
 #include <QMutexLocker>
 #include <algorithm>
@@ -407,6 +408,27 @@ void Emulator::reset()
         resync_ = true;
     }
     emit storageChanged();
+}
+
+// A power-on reset, then the executable run as libsys's exec runs it (machine_exec,
+// docs/loader.md); on an error the machine boots as usual and the error comes back
+QString Emulator::exec(const QString &path)
+{
+    char err[512] = "";
+    {
+        QMutexLocker l(&mtx_);
+        machine_reset(&m_);
+        typeQ_.clear();
+        conIn_.clear();
+        lastShown_ = ~0u;
+        resync_ = true;
+        if (machine_exec(&m_, QFile::encodeName(path).constData(), err, sizeof err))
+            machine_reset(&m_);
+        else
+            err[0] = 0;
+    }
+    emit storageChanged();
+    return QString::fromLocal8Bit(err);
 }
 
 // ------------------------------------------------------------------ input

@@ -42,7 +42,8 @@ deselecciona el SPI (`clr SPI0_CSR`) y sigue en un sitio suyo.
 | 17 | `ER_BUS` | BUS ERROR | DEEK de una dirección impar en un banco |
 | 20 | `ER_DEVICE` | DEVICE ERROR | no hay tarjeta, o no responde |
 | 21 | `ER_FULL` | DISK FULL | no queda una ranura o un bloque libre |
-| 22 | `ER_BADFILE` | BAD FILE | un fichero cuya suma no cuadra (GLOAD, PLOAD, SLOAD) |
+| 15 | `ER_UNAVAIL` | NOT AVAILABLE | un ejecutable que necesita lo que la máquina no tiene (`exec`) |
+| 22 | `ER_BADFILE` | BAD FILE | un fichero cuya suma no cuadra (GLOAD, PLOAD, SLOAD, `exec`), o que no es un ejecutable |
 
 Están en `libsys.mac`. «Fichero no encontrado» no es un error de libsys: `st_find` (y
 `g_load`, `g_pload`, `sm_load`) devuelven C = 1 y decide quien llama.
@@ -168,6 +169,18 @@ rango. Donde no hay dispositivo de audio solo están `sm_new` y `sm_stop` (no ha
 | `sm_vol` | R0 voz, R1 volumen 0–15, R2 panorama −7–7 | |
 | `sm_rate` | R0 voz, R1 Hz | |
 | `sm_busy` | R0 voz | → R0 1 mientras suena |
+
+### programas (`exec.s`, `sys.s`) — el cargador, [loader.md](loader.md)
+
+| Entrada | Entra | Sale |
+|---|---|---|
+| `exec` | el ejecutable de nombre `stname` | lo ejecuta en siete marcos propios; cuando sale → C = 0, R0 su código de salida; C = 1 si no existe; `ER_BADFILE`, `ER_UNAVAIL`, `ER_MEM` |
+| `exit` | R0 el código de salida | vuelve al programa que ejecutó a este (si no hay ninguno, la ROM arranca el BASIC) |
+| `sys_blk` | | → C = 0 si el bloque del sistema de este programa (000500) es válido: lo arrancó `exec` |
+
+`xm_init` y `k_init` leen el bloque del sistema: un programa arrancado con `exec` conserva la
+paginación que se le dio, su `rd_top` es el principio de sus marcos y la distribución del
+teclado es la de quien lo llamó.
 
 ### servicios EMT (`emt.s`) — como estaba
 

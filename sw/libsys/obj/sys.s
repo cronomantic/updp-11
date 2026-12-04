@@ -3,6 +3,6 @@
 
         .include "updp11_soc.mac"
         .include "libsys.mac"
-        .globl  sys_err
+        .globl  sys_err, sys_blk, sb_mag
         .text
         .include "../sys.s"

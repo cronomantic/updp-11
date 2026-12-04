@@ -173,14 +173,14 @@ segmentos  12 bytes cada uno: dirección virtual, tamaño en el fichero, tamaño
 ```
 
 `ld11` escribe hoy un segmento residente (la bss es la parte de él que no está en el
-fichero); los indicadores son 0 hasta que haya una forma de decir lo que necesita un
-programa.
+fichero).
 
-Indicadores: lo que necesita (EIS, la GPU, el dispositivo de audio, mapeo de 23 bits): el
-cargador rechaza un programa que la máquina no puede ejecutar. Los segmentos residentes van a
-las páginas 0–6; los de los bancos se cargan en marcos propios y se mapean en la página
-ventana cuando se usan. En la flash, la tarjeta SD y el disco RAM un ejecutable es un fichero
-de un tipo nuevo (`uPX1` en la cabecera del hueco, que DIR muestra como `PROG`).
+Indicadores: lo que necesita (EIS, la GPU, el dispositivo de audio, mapeo de 23 bits;
+`ld11 --needs`, ninguno por defecto): el cargador rechaza un programa que la máquina no puede
+ejecutar. Los segmentos residentes van a las páginas 0–6; los de los bancos (aún no hechos)
+se cargarán en marcos propios y se mapearán en la página ventana cuando se usen. En la flash,
+la tarjeta SD y el disco RAM un ejecutable es un fichero de su propio tipo (`uPX1` en la
+cabecera del hueco, que DIR muestra como `PROG`).
 
 ## 6. Cargar y cambiar de programa
 
@@ -189,16 +189,18 @@ de un tipo nuevo (`uPX1` en la cabecera del hueco, que DIR muestra como `PROG`).
   formato de la ROM por [tools/firmware.py](../../tools/firmware.py) (`px_words`: solo
   segmentos residentes, el bss a ceros; la ROM no pone SP, así que lo pone el arranque del
   programa). **(hecho)**
-- **`exec(nombre)`** en `libsys` (el `RUN "nombre"` del BASIC sobre un fichero de programa, y
-  cualquier programa): lee el ejecutable en marcos libres a través de una página de reserva,
-  comprueba su suma y sus indicadores, escribe en el marco de la nueva página 0 el trozo de
-  cambio de la zona del sistema y salta a ese trozo, que carga los siete KISAR de una vez y
-  salta a la entrada. El trozo está en la misma dirección en los dos programas, así que sigue
-  ejecutándose tras el cambio.
-- **`exit(código)`**: vuelve al BASIC (su ejecutable, desde la flash), que encuentra su
-  programa donde lo dejó en el bloque del sistema **(a confirmar)**.
-- **El emulador**: `--exec prog.px` carga un ejecutable de la misma manera (y la GUI, desde un
-  menú), con las mismas comprobaciones.
+- **`exec`** en `libsys` (el `RUN "NOMBRE"` del BASIC sobre un ejecutable, y cualquier
+  programa): lee el ejecutable en siete marcos libres a través de la página 5, comprueba sus
+  sumas y sus indicadores, escribe en el marco de la nueva página 0 el trozo de cambio y el
+  bloque del sistema, y salta a ese trozo, que mapea los siete marcos y salta a la entrada.
+  El trozo está en la misma dirección en los dos programas, así que sigue ejecutándose tras
+  el cambio. **(hecho)**
+- **`exit`**: vuelve a quien llamó, cuyos marcos no se han tocado: el BASIC sigue tras su
+  `RUN "NOMBRE"` con su programa y sus variables. **(hecho)**
+- **El emulador**: `--exec prog.px` carga un ejecutable de la misma manera (y la GUI, *File >
+  Run executable…*), con las mismas comprobaciones. **(hecho)**
+
+La referencia: [loader.md](loader.md).
 
 ## 7. `libsys`: el firmware como biblioteca
 
@@ -237,13 +239,14 @@ entradas, sus registros y sus errores: [libsys.md](libsys.md).
 2. `as11`: la sintaxis de `asm11` e imágenes absolutas, byte a byte como `asm11`, y el
    relevo (**hecho**).
 3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`
-   (**hecho**, salvo los bancos, que llegan con el paso 5).
+   (**hecho**, salvo los bancos, que llegarán cuando un programa los necesite).
 4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él
    (**hecho**: 4a el reparto por ficheros; 4b los controladores de los ficheros mezclados a
    libsys, §7; el BASIC enlazado en `basic.px` y la imagen de arranque hecha a partir de él,
    §6).
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el
-   emulador.
+   emulador (**hecho**, [loader.md](loader.md); los bancos se dejan para cuando un programa los
+   necesite).
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`
    de 64, punteros de 16), el generador de código para el PDP-11 (registros, autoincremento,
    `SOB`, EIS), la biblioteca de C sobre `libsys`, y después el optimizador.

@@ -162,14 +162,13 @@ segments  12 bytes each: virtual address, size in the file, size in memory (the 
           zero-filled), bank (0: resident), where its data is in the file
 ```
 
-`ld11` writes one resident segment today (the bss is the part of it not in the file); the
-flags are 0 until there is a way to say what a program needs.
+`ld11` writes one resident segment today (the bss is the part of it not in the file).
 
-Flags: what it needs (EIS, the GPU, the audio device, 23-bit mapping): the loader refuses
-a program the machine cannot run. Resident segments go to pages 0–6; banked ones are loaded
-into frames of their own and mapped into the window page when used. On the flash, the SD
-card and the RAM disk an executable is a file of a new kind (`uPX1` in the slot header,
-shown as `PROG` by DIR).
+Flags: what it needs (EIS, the GPU, the audio device, 23-bit mapping; `ld11 --needs`, none
+by default): the loader refuses a program the machine cannot run. Resident segments go to
+pages 0–6; banked ones (not done yet) will be loaded into frames of their own and mapped
+into the window page when used. On the flash, the SD card and the RAM disk an executable is a
+file of its own kind (`uPX1` in the slot header, shown as `PROG` by DIR).
 
 ## 6. Loading and switching programs
 
@@ -178,15 +177,17 @@ shown as `PROG` by DIR).
   the ROM's format by [tools/firmware.py](../tools/firmware.py) (`px_words`: resident segments
   only, the bss as zeros; the ROM does not set SP, so the program's start does).
   **(done)**
-- **`exec(name)`** in `libsys` (the BASIC's `RUN "name"` on a program file, and any program):
-  it reads the executable into free frames through a spare page, checks its sum and its
-  flags, writes into the new page 0 frame the switch stub of the system area, and jumps to
-  that stub, which loads the seven KISARs at once and jumps to the entry. The stub is at the
-  same address in both programs, so it keeps running across the switch.
-- **`exit(code)`**: back to the BASIC (its executable, from the flash), which finds its
-  program where it left it in the system block **(to confirm)**.
-- **The emulator**: `--exec prog.px` loads an executable the same way (and the GUI, from a
-  menu), with the same checks.
+- **`exec`** in `libsys` (the BASIC's `RUN "NAME"` on an executable, and any program): it
+  reads the executable into seven free frames through page 5, checks its sums and its flags,
+  writes into the new page 0 frame the switch stub and the system block, and jumps to that
+  stub, which maps the seven frames and jumps to the entry. The stub is at the same address
+  in both programs, so it keeps running across the switch. **(done)**
+- **`exit`**: back to the caller, whose frames were not touched: the BASIC goes on after its
+  `RUN "NAME"` with its program and variables. **(done)**
+- **The emulator**: `--exec prog.px` loads an executable the same way (and the GUI, *File >
+  Run executable…*), with the same checks. **(done)**
+
+The reference: [loader.md](loader.md).
 
 ## 7. `libsys`: the firmware as a library
 
@@ -221,11 +222,12 @@ registers and their errors: [libsys.md](libsys.md).
 2. `as11`: the `asm11` syntax and absolute images, byte for byte as `asm11`, and the
    switch-over (**done**).
 3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11` (**done**,
-   but the banks, which come with step 5).
+   but the banks, which come when a program needs them).
 4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it
    (**done**: 4a the split along the files; 4b the drivers of the mixed files to libsys, §7;
    the BASIC linked into `basic.px` and the boot image made from it, §6).
-5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`.
+5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`
+   (**done**, [loader.md](loader.md); the banks are left for when a program needs them).
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on
    `libsys`, then the optimizer.

@@ -22,7 +22,8 @@ sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
                                                      (hexadecimal); shows what came back
   python tools/flash.py basic dir                    the BASIC programs on the flash
   python tools/flash.py basic get NAME [FILE]        a program to a text file (- = screen)
-  python tools/flash.py basic put FILE [NAME]        a text file as a program
+  python tools/flash.py basic put FILE [NAME]        a text file as a program, or an
+                                                     executable (.px) as it is
   python tools/flash.py basic del NAME               delete a program
 
 The basic commands use the slots of the firmware (docs/basic.md §7), as
@@ -184,9 +185,8 @@ def basic(f, args):
     try:
         if c == "dir":
             used, _ = s.scan()
-            for k, name, length, _, data, a1, a2 in used:
-                print((f'"{name}"'.ljust(20) + f"{length:6}   slot {k:<4}" +
-                       (f" DATA  {a1:04X} {a2:04X}" if data else "")).rstrip())
+            for u in used:
+                print(sdcard.dir_line(u))
             print(f"{s.slots - len(used)} SLOTS FREE")
         elif c == "get" and len(args) >= 2:
             name = sdcard.check_name(args[1])
@@ -194,11 +194,13 @@ def basic(f, args):
             if not u:
                 raise FlashError(f'"{name}": FILE NOT FOUND')
             raw = s.read_text(u[0], u[2], u[3])
-            if u[4]:                            # a data file: as it is
-                dest = args[2] if len(args) > 2 else name.lower() + ".bin"
+            if u[4]:                            # data, an executable: as it is
+                dest = args[2] if len(args) > 2 else name.lower() + (
+                    ".px" if u[4] == 2 else ".bin")
                 with open(dest, "wb") as fo:
                     fo.write(raw)
-                print(f'"{name}" -> {dest} ({u[2]} bytes, data)')
+                print(f'"{name}" -> {dest} ({u[2]} bytes, '
+                      f'{"executable" if u[4] == 2 else "data"})')
                 return
             text = sdcard.to_pc(raw)
             dest = args[2] if len(args) > 2 else name.lower() + ".bas"
@@ -212,7 +214,12 @@ def basic(f, args):
         elif c == "put" and len(args) >= 2:
             name = sdcard.check_name(args[2] if len(args) > 2 else
                                      os.path.splitext(os.path.basename(args[1]))[0])
-            data = sdcard.to_console(open(args[1], encoding="utf-8").read())
+            raw = open(args[1], "rb").read()
+            if raw[:4] == sdcard.MAGIC_X:       # an executable (.px): as it is
+                k = s.save(name, raw, sdcard.MAGIC_X)
+                print(f'{args[1]} -> "{name}" ({len(raw)} bytes, executable, slot {k}); verified')
+                return
+            data = sdcard.to_console(raw.decode("utf-8"))
             k = s.save(name, data)
             print(f'{args[1]} -> "{name}" ({len(data)} bytes, slot {k}); verified')
         elif c == "del" and len(args) >= 2:

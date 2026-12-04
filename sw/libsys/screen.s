@@ -385,6 +385,7 @@ cur_toggle:
 crow:   .word 0                 ; cursor
 ccol:   .word 0
 color:  .word COL_DEF           ; background (7-4) and ink (3-0)
+outhook: .word 0                ; if not 0, p_putc goes there (the BASIC's SAVE)
 escstate: .word 0               ; 1: expecting the color; 2: expecting a literal
 cur_on: .word 0                 ; 1: the cursor is visible
 rows:   .blkw NROW              ; address of each row

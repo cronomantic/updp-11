@@ -55,6 +55,7 @@ order.
 | Statement | |
 |---|---|
 | `RUN [n]` | clears the variables and runs from the beginning (or from line n) |
+| `RUN "NAME"` | runs an executable file (§7): the program owns the machine, and the BASIC goes on after the RUN when it ends, with its program and variables; a BASIC program file is loaded and run (LOAD, then RUN) |
 | `LIST [a][-[b]]` | lists the program: all of it, line a, from a, up to b, or from a to b |
 | `NEW` | deletes the program and the variables |
 | `CONT` | resumes after STOP or Esc |
@@ -124,6 +125,7 @@ are rounded to whole frames (1/60 s) without the beat drifting.
 | `TIME` | screen frames since power-up (60 per second; wraps around) |
 | `POINT(x, y)` | 1 if the point x, y (as PLOT) is on, 0 if not |
 | `PLAY(n)` | entries of the PLAY queue still to play (n is ignored); 0 when the music has ended |
+| `EXITCODE` | the exit code of the last executable `RUN "NAME"` ran (0 at first) |
 
 ## 5. Errors
 
@@ -176,7 +178,7 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
 |---|---|
 | `SAVE "NAME"` | saves the program (replacing a file with the same name) |
 | `LOAD "NAME"` | `NEW` and loads it, line by line, as if it were typed |
-| `DIR` | lists the files (name and bytes; `DATA` after a data file) and the free slots |
+| `DIR` | lists the files (name and bytes; `DATA` after a data file, `PROG` after an executable) and the free slots |
 | `KILL "NAME"` | deletes it |
 
 - `SD:` in front of the name works on the card: `SAVE "SD:GAME"`, `DIR "SD:"`; `RAM:`, on
@@ -191,10 +193,14 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
   converted 6502 programs write ([conv6502.md](conv6502.md) §9) and `sdcard.py put --data`
   puts, have `uPD1` and two more words (the BBC load and execution addresses); DIR shows them
   as `DATA`, LOAD refuses them (`?BAD FILE`), SAVE with their name replaces them and KILL deletes
-  them. A slot with neither is free.
+  them. **Executables** (`uPX1`: the `.px` of `ld11`, which `sdcard.py put` recognizes) run
+  with `RUN "NAME"` ([loader.md](loader.md)); DIR shows them as `PROG`. A slot with none of
+  these is free.
 - Errors: `?FILE NOT FOUND`, `?DISK FULL` (no free slot), `?DEVICE ERROR` (no card, or it does
   not answer), `?BAD FILE` (wrong sum or line too long), `?STRING TOO LONG` (program over
-  65,024 bytes), `?ILLEGAL QUANTITY` (bad name).
+  65,024 bytes), `?NAME TOO LONG` (a bad name). `RUN "NAME"` also: `?BAD FILE` (a data file,
+  or an executable with a bad sum), `?NOT AVAILABLE` (it needs what the board lacks: a GPU...),
+  `?OUT OF MEMORY` (no 56 KB free for it in the extra memory).
 
 **The RAM disk** (`RAM:`) is the 192 KB above the BASIC's memory, in 512-byte blocks, with
 the same header as the card. The files are packed one after the other with no slots: there

@@ -135,6 +135,7 @@ void MainWindow::createMenus()
     QAction *tb = f->addAction(tr("Type BASIC program..."), this, [this] { loadBasic(false); });
     lb->setEnabled(emu_->canType());
     tb->setEnabled(emu_->canType());
+    f->addAction(tr("Run executable..."), this, &MainWindow::runExecutable);
     f->addSeparator();
     f->addAction(tr("Save screenshot..."), this, &MainWindow::screenshot)->setEnabled(emu_->hasScreen());
     aRecord_ = f->addAction(tr("Record sound..."), this, &MainWindow::recordSound);
@@ -670,6 +671,18 @@ void MainWindow::restart(const QString &profile)
         return;
     if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), { arg }))
         QMessageBox::warning(nullptr, tr("Profile"), tr("The application cannot start again."));
+}
+
+// A .px (ld11) run straight away, as the emulator's --exec (docs/loader.md)
+void MainWindow::runExecutable()
+{
+    QString p = QFileDialog::getOpenFileName(this, tr("Run executable"), startDir(),
+                                             tr("Executables (*.px);;All files (*)"));
+    if (p.isEmpty())
+        return;
+    QString e = emu_->exec(p);
+    if (!e.isEmpty())
+        QMessageBox::warning(this, tr("Run executable"), e);
 }
 
 void MainWindow::loadBasic(bool run)

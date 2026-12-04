@@ -65,6 +65,7 @@ public:
     void setSpeed(int percent);                     // 0: as fast as it goes
     int speed() const { return speed_; }
     void reset();                                   // power-on reset
+    QString exec(const QString &path);              // reset and run a .px ("" or the error)
 
     // Input
     void key(uint16_t set2, bool down);             // PS/2 set 2 (0x100: E0 prefix)

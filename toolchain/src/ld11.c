@@ -1,7 +1,7 @@
 /* ld11.c - The linker of the uPDP-11 toolchain (docs/toolchain.md)
  *
- *   ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map] [--sym file]
- *        file.o... lib.a...
+ *   ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [--needs LIST]
+ *        [-M map] [--sym file] file.o... lib.a...
  *   ld11 --bin -o image.bin [--base ADDR] [--size N] ... (an absolute image)
  *
  * It links objects (as11 -o) and the members of libraries (ar11) that define
@@ -15,6 +15,9 @@
  *   --entry NAME   the entry (else the .end of the one object that has one, else
  *                  the base)
  *   --stack ADDR   the initial SP of the .px (160000)
+ *   --needs LIST   what the program needs, the .px flags: some of eis, gpu,
+ *                  audio, map23, separated by commas (none: it runs anywhere;
+ *                  the loader refuses it on a machine without them)
  *   --bin          the image as it goes in memory, from the base to the end of
  *                  the data (no BSS); --size N pads it to N bytes (more is an error)
  *   -M FILE        the map: where each piece went, and the globals by address
@@ -363,8 +366,8 @@ static int write_syms(const char *path)
 
 static void usage(void)
 {
-    fputs("usage: ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map]\n"
-          "            [--sym file] file.o... lib.a...\n"
+    fputs("usage: ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME]\n"
+          "            [--needs eis,gpu,audio,map23] [-M map] [--sym file] file.o... lib.a...\n"
           "       ld11 --bin -o image.bin [--base ADDR] [--size N] ...\n", stderr);
     exit(2);
 }
@@ -383,11 +386,32 @@ static int number(const char *s, long *v)
     return n && !*end && *v >= 0;
 }
 
+/* "eis,gpu" -> PX_EIS | PX_GPU; -1 if a name is not one of them */
+static int needs(const char *s)
+{
+    static const struct {
+        const char *name;
+        int flag;
+    } t[] = {{"eis", PX_EIS}, {"gpu", PX_GPU}, {"audio", PX_AUDIO}, {"map23", PX_MAP23}};
+    int flags = 0;
+    while (*s) {
+        size_t n = strcspn(s, ",");
+        int k = 0;
+        while (k < 4 && !(strlen(t[k].name) == n && !strncmp(s, t[k].name, n)))
+            k++;
+        if (k == 4)
+            return -1;
+        flags |= t[k].flag;
+        s += n + (s[n] == ',');
+    }
+    return flags;
+}
+
 int main(int argc, char **argv)
 {
     const char *out = "a.px", *map = NULL, *symf = NULL, *entry_name = NULL;
     long base = 01000, stack = 0160000, size = -1;
-    int bin = 0, ninputs = 0;
+    int bin = 0, ninputs = 0, pxflags = 0;
     char err[512];
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -407,6 +431,9 @@ int main(int argc, char **argv)
                 usage();
         } else if (!strcmp(a, "--size") && i + 1 < argc) {
             if (!number(argv[++i], &size) || size > 0x10000)
+                usage();
+        } else if (!strcmp(a, "--needs") && i + 1 < argc) {
+            if ((pxflags = needs(argv[++i])) < 0)
                 usage();
         } else if (!strcmp(a, "--bin"))
             bin = 1;
@@ -515,7 +542,7 @@ int main(int argc, char **argv)
             sum += image[a] | (a + 1 < data_end ? image[a + 1] << 8 : 0);
         fwrite(PX_MAGIC, 1, 4, f);
         put16(f, PX_VERSION);
-        put16(f, 0);                                /* flags: what it needs (later) */
+        put16(f, (unsigned)pxflags);                /* flags: what it needs */
         put16(f, (unsigned)entry);
         put16(f, (unsigned)stack);
         put16(f, 1);

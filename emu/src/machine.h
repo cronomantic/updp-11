@@ -138,6 +138,7 @@ void machine_exact_free(machine_t *m);
 /* (exact mode) collect the costs for the fast mode into path (ctime.h) */
 int  machine_calibrate(machine_t *m, const char *path, char *err, int errlen);
 int  machine_exact_peek(machine_t *m, uint32_t pa, uint16_t *v);
+int  machine_exec(machine_t *m, const char *path, char *err, int errlen); /* --exec */
 
 /* Inside the emulator (machine.c) */
 uint32_t machine_translate(machine_t *m, uint16_t a);

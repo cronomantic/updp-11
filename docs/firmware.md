@@ -10,7 +10,7 @@ the samples and the EMT services ([libsys.md](libsys.md)). All in assembler:
 
 | | |
 |---|---|
-| [sw/libsys/](../sw/libsys/) | the error vector (`sys.s`), the console (`screen.s`, `editor.s`), the keyboard (`keyboard.s`, `keymaps.s`), the files of the flash, the SD card and the RAM disk (`stcore.s`), the extra memory (`xmem.s`), the sound and the MML of PLAY (`sound.s`), the GPU's graphics (`gfx.s`), the samples (`samples.s`), the EMT services (`emt.s`); each module's object is `obj/<module>.s` (its `.globl` are its interface), and the code itself can also be `.include`d by an absolute program, as the 6502 converter's support does |
+| [sw/libsys/](../sw/libsys/) | the error vector (`sys.s`), the console (`screen.s`, `editor.s`), the keyboard (`keyboard.s`, `keymaps.s`), the files of the flash, the SD card and the RAM disk (`stcore.s`), the extra memory (`xmem.s`), the sound and the MML of PLAY (`sound.s`), the GPU's graphics (`gfx.s`), the samples (`samples.s`), the loader of executables (`exec.s`, [loader.md](loader.md)), the EMT services (`emt.s`); each module's object is `obj/<module>.s` (its `.globl` are its interface), and the code itself can also be `.include`d by an absolute program, as the 6502 converter's support does |
 | [sw/basic/](../sw/basic/) | the BASIC: its start (`start.s`, which puts its `error` on libsys's vector `sys_err`), the interpreter (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), its statements of files, sound, extra memory, graphics and samples (`storage.s`, `bplay.s`, `bxmem.s`, `bgfx.s`, `bsample.s`: their arguments; libsys does the work), and its buffers, last (`tail.s`) |
 
 The BASIC is an **executable** ([toolchain.md](toolchain.md) §5):

@@ -20,3 +20,19 @@ ER_FULL    = 21.                ; no free slot or block
 ER_BADFILE = 22.                ; a file whose sum does not match
 
 XM_LAST = <MAP_NFR + 1> / 8. - 1 ; the last bank (the one with the I/O page, or the RAM's end)
+ER_UNAVAIL = 15.                ; the program needs what this machine lacks (exec)
+
+; The system area: 000400-000777 of every program's page 0 (docs/loader.md)
+SA_STUB = 400                  ; the switch stub (64 bytes)
+SA_BLK  = 500                  ; the system block, "uPS1" (64 bytes)
+SA_BUF  = 600                  ; the loader's: the .px header and its segments
+SA_TAB  = 740                  ; the loader's: the stub's table (16 words)
+SB_FR    = 4                    ; the parent's KISAR0-6
+SB_FRX   = 18.                  ; its MAPX0-6
+SB_SP    = 32.                  ; the parent's SP
+SB_PC    = 34.                  ; and where it goes on (0: no parent)
+SB_CODE  = 36.                  ; the exit code
+SB_RDTOP = 38.                  ; rd_top for this program (0: all the RAM disk's)
+SB_KBL   = 40.                  ; the keyboard layout
+SB_NAME  = 42.                  ; the program's name (16 bytes)
+ROM_BOOT = 174000               ; the ROM's cold start: the BASIC boots from the flash

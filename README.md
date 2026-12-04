@@ -25,6 +25,7 @@ Documentation:
 - [docs/diag.md](docs/diag.md) — our own diagnostics: a self-checking suite for the model, the RTL and the board.
 - [docs/c.md](docs/c.md) — programming in C: GCC `pdp11-aout` (with our own fixes), minimal libc, loading and running.
 - [docs/firmware.md](docs/firmware.md) — the firmware of the Xyloni micro: console on the screen and the keyboard, editor and services (EMT).
+- [docs/loader.md](docs/loader.md) — the loader: executables (`.px`) run from the BASIC with `RUN "NAME"` and come back to it; the emulator's `--exec`.
 - [docs/libsys.md](docs/libsys.md) — libsys, the system library the firmware is built on: the entries of each driver (console, keyboard, files, extra memory, sound, graphics, samples), their registers and their errors.
 - [docs/basic.md](docs/basic.md) — the Xyloni BASIC: commands, functions, data and memory.
 - [docs/emu.md](docs/emu.md) — the PC emulator (C, with a Qt 6 desktop application): the machine from the same description, menus, SD card and BASIC programs, serial console, debugger and profiler.
@@ -96,6 +97,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `audio_soc`, `emu_audio` | The sound by samples in the whole SoC (samples written by the GPU, played with interrupts; not the old words after new samples) and the same in the emulator |
 | `emu_gpu` | The emulator's GPU: random command streams (with DMA) through its CMD, the VRAM and the RAM compared with the reference ([docs/gpu.md](docs/gpu.md) §7) |
 | `emu_gfx` | The BASIC's TILEMAP, TPUT, PAINT, GSAVE and PSAVE on the emulator's Tang Nano 20K |
+| `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |
 | `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |
 | `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |

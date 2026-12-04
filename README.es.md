@@ -23,6 +23,7 @@ Documentación:
 - [docs/es/diag.md](docs/es/diag.md) — diagnósticos propios: batería autocomprobable para el modelo, el RTL y la placa.
 - [docs/es/c.md](docs/es/c.md) — programar en C: GCC `pdp11-aout` (con correcciones propias), libc mínima, carga y ejecución.
 - [docs/es/firmware.md](docs/es/firmware.md) — el firmware del micro de la Xyloni: consola en la pantalla y el teclado, editor y servicios (EMT).
+- [docs/es/loader.md](docs/es/loader.md) — el cargador: los ejecutables (`.px`) se lanzan desde el BASIC con `RUN "NOMBRE"` y vuelven a él; `--exec` en el emulador.
 - [docs/es/libsys.md](docs/es/libsys.md) — libsys, la biblioteca del sistema sobre la que se construye el firmware: las entradas de cada controlador (consola, teclado, ficheros, memoria extra, sonido, gráficos, muestras), sus registros y sus errores.
 - [docs/es/basic.md](docs/es/basic.md) — el BASIC de la Xyloni: órdenes, funciones, datos y memoria.
 - [docs/es/emu.md](docs/es/emu.md) — el emulador para PC (C, con una aplicación de escritorio en Qt 6): la máquina desde la misma descripción, menús, tarjeta SD y programas BASIC, consola serie, depurador y perfilador.
@@ -94,6 +95,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `audio_soc`, `emu_audio` | El sonido por muestras en el SoC entero (muestras escritas por la GPU, tocadas con interrupciones; no las palabras viejas tras muestras nuevas) y lo mismo en el emulador |
 | `emu_gpu` | La GPU del emulador: series de órdenes al azar (con DMA) por su CMD, la VRAM y la RAM comparadas con la referencia ([docs/es/gpu.md](docs/es/gpu.md) §7) |
 | `emu_gfx` | TILEMAP, TPUT, PAINT, GSAVE y PSAVE del BASIC en la Tang Nano 20K del emulador |
+| `exec` | El cargador en la Xyloni y la Tang Nano 20K del emulador ([docs/es/loader.md](docs/es/loader.md)): un programa en ensamblador enlazado con libsys, lanzado desde un programa de BASIC con `RUN "SD:PROG"` y de vuelta (sus variables, `EXITCODE`, un fichero que escribió en el disco RAM), uno que lanza otro, los errores y `--exec` |
 | `emu_sample`, `assets` | El sonido por muestras del BASIC en la Tang Nano 20K del emulador (SLOAD, SPLAY, el sonido grabado comparado muestra a muestra), y `tools/assets.py` con PLOAD y GLOAD (imágenes y WAV desde el PC; necesita Pillow y numpy) |
 | `vga`, `vga_2clk` | Pantalla de texto 40×30: la imagen reconstruida desde las sincronías, píxel a píxel, con la CPU leyendo la pantalla a la vez; `vga_2clk`, con un reloj de píxel propio (25,2 MHz) y la CPU a 50,4 |
 | `flash` | Arranque de la Xyloni desde la flash de configuración: la ROM de la placa con firmware válido, sin firmware, con la suma mala y con BTN2; y el escritor de la flash (JEDEC ID, borrar, grabar y verificar), contra un modelo de flash SPI |

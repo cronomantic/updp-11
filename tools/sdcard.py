@@ -4,7 +4,8 @@
   python tools/sdcard.py TARGET dir                 the programs and the free slots
   python tools/sdcard.py TARGET get NAME [FILE]     a program to a text file (- = screen),
                                                     or a data file as it is
-  python tools/sdcard.py TARGET put FILE [NAME]     a text file as a program
+  python tools/sdcard.py TARGET put FILE [NAME]     a text file as a program, or an
+                                                    executable (.px) as it is
   python tools/sdcard.py TARGET put --data FILE [NAME] [--load A] [--exec A]
                                                     any file as data (the BBC addresses)
   python tools/sdcard.py TARGET del NAME            delete a program
@@ -22,10 +23,11 @@ and --baud B limits it), or with --flash an image of the configuration flash (th
 emulator's emu/build/xyloni/flash.img).
 
 The format is the firmware's (sw/libsys/stcore.s, docs/basic.md §7): 64 KB
-slots, each with a 512-byte header ("uPB1" for a program, "uPD1" for data; the
-name, the length, the sum and, for data, two words: the BBC load and
-execution addresses) and the file: a program's text as LIST prints it, one
-line per LF, or the bytes of a data file (the files of converted programs). The
+slots, each with a 512-byte header ("uPB1" for a program, "uPD1" for data,
+"uPX1" for an executable; the name, the length, the sum and, for data, two
+words: the BBC load and execution addresses) and the file: a program's text as
+LIST prints it, one line per LF, the bytes of a data file (the files of
+converted programs) or of an executable (the .px of ld11, docs/loader.md). The
 card is used whole: 128 slots from block 0. The flash: as the SoC description
 has it (--board: on the Xyloni, 208 slots from 0x300000; on the Tang Nano 9K,
 60 from 0x040000; on the Tang Nano 20K, 80 from 0x300000). The Spanish letters of the console (codes 10-1F) are UTF-8 in the
@@ -33,7 +35,7 @@ files on the PC.
 
 Safety: a device is only opened if the system says it is removable (and it
 is not the boot or the system disk); nothing is written to a target that does
-not look like ours (some header "uPB1"/"uPD1", or every one empty) unless --force;
+not look like ours (some header "uPB1"/"uPD1"/"uPX1", or every one empty) unless --force;
 format on a device asks for --yes.
 """
 import argparse
@@ -51,6 +53,8 @@ HDR = 512
 TXT_MAX = SLOT - HDR
 MAGIC = b"uPB1"                     # a BASIC program
 MAGIC_D = b"uPD1"                   # data
+MAGIC_X = b"uPX1"                   # an executable (the .px as it is)
+KINDS = (MAGIC, MAGIC_D, MAGIC_X)   # (the kind: its index)
 CARD = (0, 128, 0x00)               # first slot, slots, byte of an empty header
 FLASH = (0x300000, 208, 0xFF)       # the Xyloni's (flash_layout gives a board's)
 
@@ -337,17 +341,18 @@ class Store:
         return self.t.read(self.at(k), 28)
 
     def scan(self):
-        """[(slot, name, length, sum, data?, aux1, aux2)] of the used slots; ours: does it
+        """[(slot, name, length, sum, kind, aux1, aux2)] of the used slots (kind: 0 a
+        program, 1 data, 2 an executable: KINDS); ours: does it
         look like our format?
         (a program in some slot, or every header empty: the firmware takes any slot without
         "uPB1" as free, so on a card it used unformatted the rest keeps what it had)"""
         used, foreign = [], False
         for k in range(self.slots):
             h = self.t.read(self.at(k), 28 if self.quick else HDR)
-            if h[:4] in (MAGIC, MAGIC_D):
+            if h[:4] in KINDS:
                 name = h[4:20].rstrip(b"\0").decode("latin-1")
                 w = [int.from_bytes(h[i:i + 2], "little") for i in (20, 22, 24, 26)]
-                used.append((k, name, w[0], w[1], h[:4] == MAGIC_D, w[2], w[3]))
+                used.append((k, name, w[0], w[1], KINDS.index(h[:4]), w[2], w[3]))
             elif any(b != self.empty for b in h):
                 foreign = True
         return used, bool(used) or not foreign
@@ -398,6 +403,13 @@ class Store:
 
 
 # ---------------------------------------------------------------- commands
+def dir_line(u):
+    """A line of dir, as the BASIC's DIR (an entry of scan())."""
+    k, name, length, _, kind, a1, a2 = u
+    tail = f" DATA  {a1:04X} {a2:04X}" if kind == 1 else " PROG" if kind == 2 else ""
+    return (f'"{name}"'.ljust(20) + f"{length:6}   slot {k:<4}" + tail).rstrip()
+
+
 def cmd_devices():
     if os.name == "nt":
         disks = windows_disks()
@@ -463,9 +475,8 @@ def main(argv=None):
                 raise CardError("this does not look like a card of ours (no program, and some "
                                 "slot header is not empty): format it, or --force")
             if o.command == "dir":
-                for k, name, length, _, data, a1, a2 in used:
-                    print((f'"{name}"'.ljust(20) + f"{length:6}   slot {k:<4}" +
-                           (f" DATA  {a1:04X} {a2:04X}" if data else "")).rstrip())
+                for u in used:
+                    print(dir_line(u))
                 print(f"{s.slots - len(used)} SLOTS FREE" + ("" if ours else
                       "   (the rest of the headers are not ours)"))
             elif o.command == "get":
@@ -476,14 +487,16 @@ def main(argv=None):
                 if not u:
                     raise CardError(f'"{name}": FILE NOT FOUND')
                 raw = s.read_text(u[0], u[2], u[3])
-                if u[4]:                        # data: as it is
-                    dest = o.args[1] if len(o.args) > 1 else name.lower() + ".bin"
+                if u[4]:                        # data, an executable: as it is
+                    dest = o.args[1] if len(o.args) > 1 else name.lower() + (
+                        ".px" if u[4] == 2 else ".bin")
                     if dest == "-":
                         sys.stdout.buffer.write(raw)
                     else:
                         with open(dest, "wb") as f:
                             f.write(raw)
-                        print(f'"{name}" -> {dest} ({u[2]} bytes, data)')
+                        print(f'"{name}" -> {dest} ({u[2]} bytes, '
+                              f'{"executable" if u[4] == 2 else "data"})')
                     return 0
                 text = to_pc(raw)
                 dest = o.args[1] if len(o.args) > 1 else name.lower() + ".bas"
@@ -504,6 +517,11 @@ def main(argv=None):
                     data = open(src, "rb").read()
                     k = s.save(name, data, MAGIC_D, (o.load, o.exec))
                     print(f'{src} -> "{name}" ({len(data)} bytes, data, slot {k})')
+                    return 0
+                raw = open(src, "rb").read()
+                if raw[:4] == MAGIC_X:          # an executable (.px): as it is
+                    k = s.save(name, raw, MAGIC_X)
+                    print(f'{src} -> "{name}" ({len(raw)} bytes, executable, slot {k})')
                     return 0
                 data = to_console(open(src, encoding="utf-8").read())
                 for n, line in enumerate(data.split(b"\n")[:-1], 1):

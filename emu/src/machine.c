@@ -636,3 +636,86 @@ int machine_poke(machine_t *m, uint32_t pa, uint16_t v)
     }
     return 1;
 }
+
+/* ------------------------------------------------------------ --exec */
+static unsigned g16(const uint8_t *b) { return (unsigned)(b[0] | b[1] << 8); }
+
+/* An executable (.px, toolchain/src/obj.h) run as libsys's exec runs it
+ * (docs/loader.md), right after the reset: its segments into frames 0-6 (zeroed
+ * first), the mapping on with every page on its own frame, a system block with
+ * no parent at 000500 (its exit goes to the ROM, which boots the BASIC), SP and
+ * PC from its header, priority 7. Returns non-zero (and err) if it cannot run. */
+int machine_exec(machine_t *m, const char *path, char *err, int errlen)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        snprintf(err, (size_t)errlen, "%s: cannot read", path);
+        return 1;
+    }
+    static uint8_t b[65536 + 2];
+    size_t n = fread(b, 1, sizeof b - 2, f);
+    fclose(f);
+    b[n] = b[n + 1] = 0;
+    if (n < 16 || memcmp(b, "uPX1", 4) || g16(b + 4) != 1) {
+        snprintf(err, (size_t)errlen, "%s: not an executable (uPX1, version 1)", path);
+        return 1;
+    }
+    unsigned flags = g16(b + 6), entry = g16(b + 8), sp = g16(b + 10);
+    unsigned nseg = g16(b + 12), want = g16(b + 14);
+    int has_gpu = 0, has_audio = 0;
+    for (int i = 0; i < m->ndev; i++) {
+        has_gpu |= !strcmp(m->dev[i].type, "gpu");
+        has_audio |= !strcmp(m->dev[i].type, "audio");
+    }
+    const char *lack = (flags & 1) && !m->cpu.eis ? "EIS" : (flags & 2) && !has_gpu ? "a GPU"
+        : (flags & 4) && !has_audio ? "an audio device" : (flags & 8) && m->paw <= 22
+        ? "23-bit mapping" : NULL;
+    if (lack) {
+        snprintf(err, (size_t)errlen, "%s: it needs %s (NOT AVAILABLE)", path, lack);
+        return 1;
+    }
+    if (!m->mapping || m->ram_top < 0160000) {
+        snprintf(err, (size_t)errlen, "%s: the machine has no mapping or less than 56 KB of RAM",
+                 path);
+        return 1;
+    }
+    if (nseg == 0 || 16 + 12 * (size_t)nseg > n) {
+        snprintf(err, (size_t)errlen, "%s: a bad header", path);
+        return 1;
+    }
+    memset(m->ram, 0, 0160000);
+    unsigned sum = 0;
+    for (unsigned k = 0; k < nseg; k++) {
+        const uint8_t *s = b + 16 + 12 * k;
+        unsigned addr = g16(s), fsize = g16(s + 2), msize = g16(s + 4), bank = g16(s + 6);
+        unsigned long off = g16(s + 8) | (unsigned long)g16(s + 10) << 16;
+        if (bank || (addr & 1) || addr < 01000 || fsize > msize || addr + msize > 0160000 ||
+            off + fsize > n) {
+            snprintf(err, (size_t)errlen, "%s: segment %u is not resident in 001000-157777",
+                     path, k);
+            return 1;
+        }
+        memcpy(m->ram + addr, b + off, fsize);
+        for (unsigned i = 0; i < fsize; i += 2)
+            sum += b[off + i] | (i + 1 < fsize ? b[off + i + 1] << 8 : 0);
+    }
+    if ((sum & 0xFFFF) != want) {
+        snprintf(err, (size_t)errlen, "%s: its sum does not match (BAD FILE)", path);
+        return 1;
+    }
+    uint8_t *blk = m->ram + 0500;           /* the system block: no parent */
+    memcpy(blk, "uPS1", 4);
+    const char *base = strrchr(path, '/');
+    const char *b2 = strrchr(path, '\\');
+    base = b2 && (!base || b2 > base) ? b2 + 1 : base ? base + 1 : path;
+    for (int i = 0; i < 16 && base[i] && base[i] != '.'; i++)
+        blk[42 + i] = (uint8_t)(base[i] >= 'a' && base[i] <= 'z' ? base[i] - 32 : base[i]);
+    for (unsigned p = 0; p < 7; p++)
+        m->frame[p] = (uint16_t)p;
+    m->frame[7] = (uint16_t)(m->paw > 22 ? 0777 : m->io_base >> 13);
+    m->map_en = 1;
+    m->cpu.r[6] = (uint16_t)sp;
+    m->cpu.r[7] = (uint16_t)entry;
+    m->cpu.psw = 0340;
+    return 0;
+}

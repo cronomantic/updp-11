@@ -51,6 +51,8 @@
  *   --load FILE@ADDR  put a file in the RAM at a physical address (octal with a
  *                   leading 0, hex with 0x), after the reset
  *   --dump FILE@ADDR:LEN  at the end, LEN bytes of the RAM from ADDR to a file
+ *   --exec FILE     run an executable (.px) instead of booting: loaded as libsys's
+ *                   exec does it (docs/loader.md); its exit boots the BASIC
  *   --vram FILE     at the end, the GPU's VRAM (2 MB) to a file
  *   --wav FILE      record the sound (48 kHz, 16 bits, WAV: mono, or stereo
  *                   with an audio device: its mix); then the window does not
@@ -258,7 +260,7 @@ static void usage(void)
                     "[--nosd] [--sdsc] [--input FILE] [--type TEXT] [--serial-in FILE] "
                     "[--serial-out FILE] [--tcp PORT] [--seconds S] [--fast] [--swr N] "
                     "[--set W.K=V] [--bench perif] [--headless] [--scale N] [--stats] "
-                    "profile|machine.emu\n");
+                    "[--exec FILE.px] profile|machine.emu\n");
     exit(2);
 }
 
@@ -311,7 +313,7 @@ int main(int argc, char **argv)
     const char *syms[16];
     int nsyms = 0;
     const char *shot = NULL, *wav_path = NULL, *vram_path = NULL;
-    const char *loads[8], *dumps[8];
+    const char *loads[8], *dumps[8], *exec_path = NULL;
     int nloads = 0, ndumps = 0;
     long swr = -1;
     board_opts_t bo = { NULL, NULL, 0 };
@@ -366,6 +368,8 @@ int main(int argc, char **argv)
             screen = 1;
         else if (!strcmp(a, "--shot") && i + 1 < argc)
             shot = argv[++i];
+        else if (!strcmp(a, "--exec") && i + 1 < argc)
+            exec_path = argv[++i];
         else if (!strcmp(a, "--load") && i + 1 < argc && nloads < 8)
             loads[nloads++] = argv[++i];
         else if (!strcmp(a, "--dump") && i + 1 < argc && ndumps < 8)
@@ -510,6 +514,10 @@ int main(int argc, char **argv)
     for (int k = 0; k < nloads; k++)
         if (ram_file(m, loads[k], 0))
             return 1;
+    if (exec_path && machine_exec(m, exec_path, err, sizeof err)) {
+        fprintf(stderr, "%s\n", err);
+        return 2;
+    }
 #ifdef HAVE_SDL
     if (!headless && fe_wanted(m)) {
         if (fe_init(m, scale > 0 ? scale : 2))

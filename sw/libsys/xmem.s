@@ -17,12 +17,20 @@
         .include "libsys.mac"
 
 ; Mapping on, every page on its own frame (page 7 on the I/O page); no bank; the
-; RAM: chain checked (it survives the reset button if it looks right)
+; RAM: chain checked (it survives the reset button if it looks right). A program
+; started by exec keeps the mapping it was given, and its rd_top is the bottom of
+; its frames (the system block: docs/loader.md).
 xm_init:
-        jsr pc, xm_map
         mov #-1, bank
         mov #RD_BLKS, rd_top
-        jmp rd_check
+        jsr pc, sys_blk
+        bcs 1$
+        tst @#SA_BLK+SB_RDTOP  ; (0: all of it)
+        beq 2$
+        mov @#SA_BLK+SB_RDTOP, rd_top
+        br  2$
+1$:     jsr pc, xm_map
+2$:     jmp rd_check
 
 ; The bank R0 (-1: none); ER_VALUE past XM_LAST
 xm_bank:

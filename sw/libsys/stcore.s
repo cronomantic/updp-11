@@ -8,12 +8,13 @@
 ; its header, the file follows:
 ;   +0  "uPB1"   a BASIC program (its text as LIST prints it, one line per LF)
 ;       "uPD1"   data: any bytes (the files of converted programs)
+;       "uPX1"   an executable: the .px as ld11 wrote it (docs/loader.md)
 ;   +4  name     16 bytes, upper case, padded with 0
 ;   +20 length   bytes of the file (up to 65024)
 ;   +22 sum      of its bytes, modulo 2^16
 ;   +24 aux1     data: free for the program (the BBC load address)
 ;   +26 aux2     data: idem (the BBC execution address)
-; A slot without either magic is free. Flash (CS1 of the SPI): FL_SLOTS slots
+; A slot without one of these magics is free. Flash (CS1 of the SPI): FL_SLOTS slots
 ; from FL_BASE, as the SoC description has them ([flash]: FLASH_SLOTS and
 ; FLASH_NSLOTS in updp11_soc.mac; on the Xyloni, 208 from 0x300000). SD
 ; (CS0): the whole card is ours, SD_SLOTS slots from block 0, 128 blocks each.
@@ -435,7 +436,7 @@ bk_write:
         jmp rd_write
 1$:     jmp sd_write
 
-; C = 0 if hdbuf is a used slot ("uPB1" or "uPD1"; st_ftype = 0 or 1)
+; C = 0 if hdbuf is a used slot ("uPB1", "uPD1" or "uPX1"; st_ftype = 0, 1 or 2)
 st_used:
         cmp hdbuf, magic
         bne 1$
@@ -444,6 +445,9 @@ st_used:
         beq 2$
         inc st_ftype
         cmp hdbuf+2, magic+6
+        beq 2$
+        inc st_ftype
+        cmp hdbuf+2, magic+10.
         bne 1$
 2$:     clc
         rts pc
@@ -726,7 +730,7 @@ st_wclose:
         mov #256., r1
 1$:     clr (r0)+
         sob r1, 1$
-        mov st_wtype, r0        ; "uPB1" or "uPD1"
+        mov st_wtype, r0        ; "uPB1", "uPD1" or "uPX1"
         asl r0
         asl r0
         mov magic(r0), sdbuf
@@ -1022,6 +1026,7 @@ st_sname:
 ; ---------------------------------------------------------------- data
 magic:  .ascii /uPB1/                   ; (st_wtype 0)
         .ascii /uPD1/                   ; (st_wtype 1)
+        .ascii /uPX1/                   ; (st_wtype 2)
 st_dev: .word 0                 ; 0 flash, 1 SD, 2 RAM
 st_slot: .word 0
 st_pos: .word 0                 ; bytes read or written
@@ -1034,7 +1039,7 @@ sd_v2:  .word 0
 stname: .blkw 8.                ; name (16 bytes)
 sdbuf:                          ; block buffer; the header is read here
 hdbuf:  .blkb 512.
-st_ftype: .word 0               ; type of the slot st_used saw: 0 program, 1 data
+st_ftype: .word 0               ; type of the slot st_used saw: 0 program, 1 data, 2 executable
 st_wtype: .word 0               ; type st_wclose writes
 st_aux1: .word 0                ; aux1 and aux2 st_wclose writes
 st_aux2: .word 0

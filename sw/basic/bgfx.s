@@ -44,7 +44,7 @@
         .include "updp11_soc.mac"
         .include "libsys.mac"
         .include "basic.mac"
-        .globl  aryend, bg_init, comma, end_stmt, expr_int, e_file, e_unavail, e_value
+        .globl  aryend, bg_init, bg_reset, comma, end_stmt, expr_int, e_file, e_unavail, e_value
         .globl  frestr, f_pixel, g_more, lparen, rparen, skip_sp, st_arg
         .globl  s_blit, s_box, s_circle, s_clip, s_gcls, s_gcolor, s_gload, s_gsave
         .globl  s_line, s_page, s_paint, s_palette, s_pload, s_psave, s_pset
@@ -68,6 +68,13 @@ g_more: jsr pc, skip_sp
 bg_init:
         mov #15., g_pen
         jmp g_init
+
+; Back from an executable (storage.s): text only, page 0 and its clip (GCOLOR kept)
+bg_reset:
+        jsr pc, g_init
+        clr r0
+        mov #-1, r1
+        jmp g_screen
 
 ; R1 integers separated by commas into g_a, g_a + 2... (the state in memory: the
 ; expressions may use any register)
@@ -335,6 +342,7 @@ g_a:    .blkw 11.               ; the statement's integers (a libsys block)
 
 ; Without a GPU: ?NOT AVAILABLE
 bg_init:
+bg_reset:
         rts pc
 s_screen:
 s_page:

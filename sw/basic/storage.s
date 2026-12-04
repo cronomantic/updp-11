@@ -15,7 +15,8 @@
         .globl  st_getc, st_hdr, st_kill, st_len, st_nslots, st_putc, st_rclose
         .globl  st_ready, st_ropen, st_slot, st_sname, st_sum, st_used, st_wclose
         .globl  st_wopen, st_wtype, s_dir, s_kill, s_load, s_save, s_serve, tmp_free
-        .globl  txtbeg, txtend
+        .globl  txtbeg, txtend, run_file, excode, exec, color, p_init, k_init
+        .globl  snd_init, snd_stop, bs_stop, bg_reset, st_run
         .text
 
 st_name:
@@ -64,6 +65,44 @@ s_save: jsr pc, st_arg
 3$:     clr outhook
         jsr pc, st_wclose
         jmp end_stmt
+
+; RUN "[SD:|RAM:]NAME": an executable runs (exec, docs/loader.md) and the
+; BASIC goes on after the RUN when it ends; a BASIC program is loaded and run,
+; as LOAD and RUN
+run_file:
+        jsr pc, st_arg
+        jsr pc, st_ready
+        jsr pc, st_find
+        bcc 1$
+        jmp e_file
+1$:     mov st_ftype, r0
+        beq 3$
+        cmp r0, #2
+        beq 2$
+        jmp e_badfile           ; data
+2$:     jsr pc, x_run
+        jmp end_stmt
+3$:     jsr pc, bs_stop         ; (RUN: the samples' voices stop)
+        mov #1, st_run
+        jmp ld_found
+
+; The executable named stname, and back: its exit code in excode, and the
+; devices as the BASIC had them (the program may have changed any): the screen
+; in text and cleared with the BASIC's colour, the keyboard, the sound and the
+; samples, the GPU. The BASIC's memory and vectors are as it left them.
+x_run:  mov color, -(sp)
+        jsr pc, exec
+        bcc 1$
+        jmp e_file
+1$:     mov r0, excode
+        jsr pc, p_init
+        mov (sp)+, color
+        mov #14, r0             ; cleared with it
+        jsr pc, p_putc
+        jsr pc, k_init
+        jsr pc, snd_init
+        jsr pc, bs_stop
+        jmp bg_reset
 
 ; LOAD "[SD:|RAM:]NAME": NEW and the lines of the file, as if typed
 s_load: jsr pc, st_arg
@@ -446,9 +485,10 @@ dir_entry:
         tst (sp)+
         mov hdbuf+20., r0
         jsr pc, pnum_u
-        tst st_ftype            ; data
+        mov st_ftype, r0        ; data, an executable
         beq 4$
-        mov #m_data, r0
+        asl r0
+        mov m_kind-2(r0), r0
         jsr pc, puts
 4$:     mov #12, r0
         jsr pc, p_putc
@@ -456,7 +496,9 @@ dir_entry:
         rts pc
 
 ; ---------------------------------------------------------------- data
+m_kind: .word m_data, m_prog
 m_data: .asciz / DATA/
+m_prog: .asciz / PROG/
 m_serve: .ascii /SD SERVER (ESC ENDS)/
         .byte 12, 0
 m_served: .ascii /SERVER DONE/
@@ -464,7 +506,6 @@ m_served: .ascii /SERVER DONE/
 m_slots: .ascii / SLOTS FREE/
         .byte 12, 0
         .even
-outhook: .word 0                ; if not 0, p_putc goes there (SAVE)
 sv_cmd: .word 0                 ; SERVE: the command, the block, the CRC received
 sv_blk: .word 0
 sv_crc: .word 0
@@ -473,4 +514,5 @@ sv_new: .word 0                 ; SPEED: the speed asked for
 sv_prob: .word 0                ; not 0: a faster speed
 sv_t0:  .word 0                 ; the frame of the last good packet (or the change)
 st_run: .word 0                 ; LOAD then RUN (autoboot)
+excode: .word 0                 ; the last executable's exit code (EXITCODE)
 errjmp: .word 0                 ; if not 0, an error jumps there quietly

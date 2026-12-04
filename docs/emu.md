@@ -133,6 +133,7 @@ without a window) and the profile's images, then starts it with the options; it 
 | `--flash FILE`, `--sd FILE`, `--sdsc`, `--nosd` | other images; an SDSC card; no card |
 | `--swr N` | switch register |
 | `--screen`, `--shot FILE.bmp`, `--wav FILE` | at the end, the screen as text or as a picture (with a GPU, its bitmap under the text); record the sound (in stereo with an `audio` device: its mix) |
+| `--exec FILE.px` | run an executable instead of booting: loaded as libsys's `exec` does it ([loader.md](loader.md) §6); its exit boots the BASIC from the flash. Status 2 if the machine cannot run it |
 | `--load FILE@ADDR`, `--dump FILE@ADDR:LEN`, `--vram FILE` | a file into the RAM at a physical address (octal with a leading 0, hex with 0x) after the reset; at the end, part of the RAM or the GPU's VRAM (2 MB) to a file |
 | `--exact`, `--cctrace FILE` | exact mode (§1); the cycle of every retired instruction |
 | `--program FILE.bas` | (launcher) a BASIC program typed on the PS/2 keyboard (NEW, its lines, RUN) |
@@ -275,8 +276,8 @@ debugger, **F12** is the board's button.
 
 - *File*: open (a `.img` goes into the SD slot, a `.bas` is typed and run), insert an SD card
   image, a new one (its size), the recent ones, eject it; the flash image (the ROM reads the
-  firmware from it at a reset); load a BASIC program and run it, or only type it; a
-  screenshot (PNG); record the sound (WAV) until it is stopped. A card image or a BASIC
+  firmware from it at a reset); load a BASIC program and run it, or only type it; run an
+  executable (a `.px`, as `--exec`, after a reset); a screenshot (PNG); record the sound (WAV) until it is stopped. A card image or a BASIC
   program can also be dropped on the window.
 - *Machine*: the profile; the images (the ROM, the font and the firmware of this profile:
   the profile's own or other files, kept in its settings; they are loaded when it starts

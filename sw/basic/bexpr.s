@@ -11,7 +11,7 @@
         .include "basic.mac"
         .globl  arg_int, aryend, collect, comma, copy_d, etype, expr, expr_int
         .globl  expr_str, e_div0, e_long, e_mem, e_ovfl, e_syntax, e_type, e_value
-        .globl  frestr, f_pixel, f_playn, f_point, f_splayn, is_digit, is_letter
+        .globl  excode, frestr, f_pixel, f_playn, f_point, f_splayn, is_digit, is_letter
         .globl  lparen, peek_c, pnum, pnum_u, puts, p_putc, rparen, seed, skip_sp
         .globl  str_alloc, tmpdesc, tmpsp, tmp_free, tmp_new, unchar, val_num
         .globl  var_get, xm_free, xm_peek, xm_deek
@@ -289,7 +289,7 @@ e_prim: jsr pc, peek_c
         jmp f_splayn
 61$:    cmp r1, #T_ABS          ; function
         blo 7$
-        cmp r1, #T_PIXEL
+        cmp r1, #T_EXITCODE
         bhi 7$
         sub #T_ABS, r1
         asl r1
@@ -588,7 +588,7 @@ str_new:
 ; ---------------------------------------------------------------- functions
 ftab:   .word f_abs, f_sgn, f_rnd, f_peek, f_deek, f_len, f_left, f_mid
         .word f_right, f_chr, f_asc, f_str, f_val, f_hex, f_oct, f_fre, f_time
-        .word f_point, f_pixel
+        .word f_point, f_pixel, f_excode
 
 ; Integer argument in parentheses after the token
 arg_int:
@@ -844,6 +844,13 @@ f_fre:  inc r5
 
 f_time: inc r5
         mov @#VGA_FRM, r0
+        clr etype
+        rts pc
+
+; EXITCODE: the exit code of the last executable RUN "NAME" ran (storage.s)
+f_excode:
+        inc r5
+        mov excode, r0
         clr etype
         rts pc
 

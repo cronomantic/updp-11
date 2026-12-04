@@ -10,7 +10,7 @@ gráficos, las muestras y los servicios EMT ([libsys.md](libsys.md)). Todo en en
 
 | | |
 |---|---|
-| [sw/libsys/](../../sw/libsys/) | el vector de errores (`sys.s`), la consola (`screen.s`, `editor.s`), el teclado (`keyboard.s`, `keymaps.s`), los ficheros de la flash, la tarjeta SD y el disco RAM (`stcore.s`), la memoria extra (`xmem.s`), el sonido y el MML de PLAY (`sound.s`), los gráficos de la GPU (`gfx.s`), las muestras (`samples.s`), los servicios EMT (`emt.s`); el objeto de cada módulo es `obj/<módulo>.s` (sus `.globl` son su interfaz), y el código en sí también lo puede `.include`r un programa absoluto, como hace el soporte del conversor 6502 |
+| [sw/libsys/](../../sw/libsys/) | el vector de errores (`sys.s`), la consola (`screen.s`, `editor.s`), el teclado (`keyboard.s`, `keymaps.s`), los ficheros de la flash, la tarjeta SD y el disco RAM (`stcore.s`), la memoria extra (`xmem.s`), el sonido y el MML de PLAY (`sound.s`), los gráficos de la GPU (`gfx.s`), las muestras (`samples.s`), el cargador de ejecutables (`exec.s`, [loader.md](loader.md)), los servicios EMT (`emt.s`); el objeto de cada módulo es `obj/<módulo>.s` (sus `.globl` son su interfaz), y el código en sí también lo puede `.include`r un programa absoluto, como hace el soporte del conversor 6502 |
 | [sw/basic/](../../sw/basic/) | el BASIC: su arranque (`start.s`, que pone su `error` en el vector `sys_err` de libsys), el intérprete (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), sus sentencias de ficheros, sonido, memoria extra, gráficos y muestras (`storage.s`, `bplay.s`, `bxmem.s`, `bgfx.s`, `bsample.s`: sus argumentos; el trabajo lo hace libsys), y sus búferes, al final (`tail.s`) |
 
 El BASIC es un **ejecutable** ([toolchain.md](toolchain.md) §5):

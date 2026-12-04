@@ -300,6 +300,11 @@ def post_emu_sample():
     return emu_sample_check.check(os.path.join(BUILD, "emu_sample"))
 
 
+def post_exec():
+    import exec_check
+    return exec_check.check(os.path.join(BUILD, "exec"))
+
+
 def post_assets():
     import assets_check
     return assets_check.check(os.path.join(BUILD, "assets"))
@@ -501,6 +506,7 @@ TESTS = {
     # Python and the emulator: its sound by samples plays audio_soc.s as the RTL does
     "emu_audio": (None, [], None, [], post_emu_audio),
     "emu_sample": (None, [], None, [], post_emu_sample),
+    "exec": (None, [], None, [], post_exec),
     "assets": (None, [], None, [], post_assets),
     "emu_gfx": (None, [], None, [], post_emu_gfx),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4

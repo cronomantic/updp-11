@@ -20,7 +20,7 @@
         .globl  errjmp, etype, expect_c, expr_int, e_badfile, e_device, e_div0
         .globl  e_file, e_full, e_long, e_mem, e_name, e_ovfl, e_subscr, e_syntax
         .globl  e_type, e_unavail, e_value, find_arr, fresh_line, frestr, getname
-        .globl  bg_init, g_reclip, indices, ins_line, is_digit, is_letter, kb_break
+        .globl  bg_init, g_reclip, run_file, indices, ins_line, is_digit, is_letter, kb_break
         .globl  linbuf, lparen, make_arr, outhook, snd_stop, pnum_u, puts, p_putc
         .globl  rd_top, ready, rparen, run_all, seed, skip_sp, sm_new, bs_stop
         .globl  s_bank, s_beep, s_blit, s_box, s_char, s_circle, s_clip, s_cls
@@ -129,6 +129,7 @@ kwtab:  .asciz /END/
         .asciz /TIME/
         .asciz /POINT/
         .asciz /PIXEL/
+        .asciz /EXITCODE/
         .byte 0
         .even
 
@@ -705,8 +706,17 @@ s_cont: mov cont_line, r0
         jmp next_stmt
 1$:     jmp e_cont
 
-; RUN [n]
-s_run:  jsr pc, clear_vars
+; RUN [n], RUN "NAME" (a file: run_file, storage.s)
+s_run:  jsr pc, skip_sp
+        beq 1$
+        cmp r0, #':
+        beq 1$
+        cmp r0, #T_ELSE
+        beq 1$
+        jsr pc, is_digit
+        bcc 1$
+        jmp run_file
+1$:     jsr pc, clear_vars
         jsr pc, bs_stop
         clr cont_line
         mov #STACK, sp
