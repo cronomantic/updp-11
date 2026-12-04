@@ -10,9 +10,9 @@ typedef struct {
 
 int main() {
   ASSERT(0, offsetof(T, a));
-  ASSERT(4, offsetof(T, b));
-  ASSERT(8, offsetof(T, c));
-  ASSERT(16, offsetof(T, d));
+  ASSERT(2, offsetof(T, b));
+  ASSERT(4, offsetof(T, c));
+  ASSERT(6, offsetof(T, d));
 
   printf("OK\n");
   return 0;

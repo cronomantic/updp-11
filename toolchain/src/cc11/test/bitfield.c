@@ -7,8 +7,8 @@ struct {
 } g45 = {1, 2, 3}, g46={};
 
 int main() {
-  ASSERT(4, sizeof(struct {int x:1; }));
-  ASSERT(8, sizeof(struct {long x:1; }));
+  ASSERT(2, sizeof(struct {int x:1; }));  // (cc11: aligned as an int; GCC pdp11 gives 1)
+  ASSERT(2, sizeof(struct {long x:1; }));  // (cc11: a long aligns to 2; GCC pdp11 gives 1)
 
   struct bit1 {
     short a;
@@ -48,9 +48,9 @@ int main() {
   ASSERT(3, ({ T3 x={1,2,3}; ++x.b; }));
   ASSERT(4, ({ T3 x={1,2,3}; ++x.c; }));
 
-  ASSERT(4, sizeof(struct {int a:3; int c:1; int c:5;}));
-  ASSERT(8, sizeof(struct {int a:3; int:0; int c:5;}));
-  ASSERT(4, sizeof(struct {int a:3; int:0;}));
+  ASSERT(2, sizeof(struct {int a:3; int b:1; int c:5;}));  // (cc11: b, not a second c, which GCC refuses)
+  ASSERT(4, sizeof(struct {int a:3; int:0; int c:5;}));
+  ASSERT(2, sizeof(struct {int a:3; int:0;}));
 
   printf("OK\n");
   return 0;

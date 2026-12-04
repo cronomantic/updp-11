@@ -98,6 +98,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `audio_soc`, `emu_audio` | The sound by samples in the whole SoC (samples written by the GPU, played with interrupts; not the old words after new samples) and the same in the emulator |
 | `emu_gpu` | The emulator's GPU: random command streams (with DMA) through its CMD, the VRAM and the RAM compared with the reference ([docs/gpu.md](docs/gpu.md) §7) |
 | `emu_gfx` | The BASIC's TILEMAP, TPUT, PAINT, GSAVE and PSAVE on the emulator's Tang Nano 20K |
+| `cc11` | The C compiler ([docs/cc11.md](docs/cc11.md)) on chibicc's tests adapted to 16 bits: each compiled by cc11, assembled by as11, linked by ld11 and run on the ISA model (those that need `long`, floating point, `alloca` or VLAs wait for later steps) |
 | `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |
 | `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |

@@ -215,17 +215,11 @@ static Node *new_num(int64_t val, Token *tok) {
   return node;
 }
 
-static Node *new_long(int64_t val, Token *tok) {
+// A size_t constant (cc11: unsigned int, 16 bits)
+static Node *new_size(int64_t val, Token *tok) {
   Node *node = new_node(ND_NUM, tok);
   node->val = val;
-  node->ty = ty_long;
-  return node;
-}
-
-static Node *new_ulong(long val, Token *tok) {
-  Node *node = new_node(ND_NUM, tok);
-  node->val = val;
-  node->ty = ty_ulong;
+  node->ty = ty_uint;
   return node;
 }
 
@@ -326,7 +320,7 @@ static Obj *new_gvar(char *name, Type *ty) {
 
 static char *new_unique_name(void) {
   static int id = 0;
-  return format(".L..%d", id++);
+  return format("L.%d", id++);   // (cc11: an as11 symbol: a letter first)
 }
 
 static Obj *new_anon_gvar(Type *ty) {
@@ -540,19 +534,23 @@ static Type *declspec(Token **rest, Token *tok, VarAttr *attr) {
       break;
     case LONG:
     case LONG + INT:
-    case LONG + LONG:
-    case LONG + LONG + INT:
     case SIGNED + LONG:
     case SIGNED + LONG + INT:
+      ty = ty_long;
+      break;
+    case LONG + LONG:
+    case LONG + LONG + INT:
     case SIGNED + LONG + LONG:
     case SIGNED + LONG + LONG + INT:
-      ty = ty_long;
+      ty = ty_llong;              // (cc11: 64 bits, long 32)
       break;
     case UNSIGNED + LONG:
     case UNSIGNED + LONG + INT:
+      ty = ty_ulong;
+      break;
     case UNSIGNED + LONG + LONG:
     case UNSIGNED + LONG + LONG + INT:
-      ty = ty_ulong;
+      ty = ty_ullong;
       break;
     case FLOAT:
       ty = ty_float;
@@ -824,7 +822,7 @@ static Node *compute_vla_size(Type *ty, Token *tok) {
   else
     base_sz = new_num(ty->base->size, tok);
 
-  ty->vla_size = new_lvar("", ty_ulong);
+  ty->vla_size = new_lvar("", ty_uint);
   Node *expr = new_binary(ND_ASSIGN, new_var_node(ty->vla_size, tok),
                           new_binary(ND_MUL, ty->vla_len, base_sz, tok),
                           tok);
@@ -1388,29 +1386,32 @@ static Node *lvar_initializer(Token **rest, Token *tok, Obj *var) {
   return new_binary(ND_COMMA, lhs, rhs, tok);
 }
 
+// (cc11: in the uPDP-11's order: bytes little endian within a 16-bit word, the
+// words of a long or a long long the high one first)
 static uint64_t read_buf(char *buf, int sz) {
+  unsigned char *b = (unsigned char *)buf;
   if (sz == 1)
     return *buf;
-  if (sz == 2)
-    return *(uint16_t *)buf;
-  if (sz == 4)
-    return *(uint32_t *)buf;
-  if (sz == 8)
-    return *(uint64_t *)buf;
-  unreachable();
+  if (sz != 2 && sz != 4 && sz != 8)
+    unreachable();
+  uint64_t val = 0;
+  for (int i = 0; i < sz; i += 2)
+    val = (val << 16) | b[i] | (b[i + 1] << 8);
+  return val;
 }
 
 static void write_buf(char *buf, uint64_t val, int sz) {
-  if (sz == 1)
+  if (sz == 1) {
     *buf = val;
-  else if (sz == 2)
-    *(uint16_t *)buf = val;
-  else if (sz == 4)
-    *(uint32_t *)buf = val;
-  else if (sz == 8)
-    *(uint64_t *)buf = val;
-  else
+    return;
+  }
+  if (sz != 2 && sz != 4 && sz != 8)
     unreachable();
+  for (int i = sz - 2; i >= 0; i -= 2) {
+    buf[i] = val;
+    buf[i + 1] = val >> 8;
+    val >>= 16;
+  }
 }
 
 static Relocation *
@@ -1835,7 +1836,26 @@ static int64_t eval(Node *node) {
 // is a pointer to a global variable and n is a postiive/negative
 // number. The latter form is accepted only as an initialization
 // expression for a global variable.
+// cc11: the value of a constant integer expression wrapped to the width of its
+// type (int is 16 bits: 65535u + 1 is 0), as the machine would compute it
+static int64_t eval2_raw(Node *node, char ***label);
+
 static int64_t eval2(Node *node, char ***label) {
+  int64_t val = eval2_raw(node, label);
+  if (!is_integer(node->ty))
+    return val;
+  switch (node->ty->size) {
+  case 1:
+    return node->ty->is_unsigned ? (int64_t)(uint8_t)val : (int64_t)(int8_t)val;
+  case 2:
+    return node->ty->is_unsigned ? (int64_t)(uint16_t)val : (int64_t)(int16_t)val;
+  case 4:
+    return node->ty->is_unsigned ? (int64_t)(uint32_t)val : (int64_t)(int32_t)val;
+  }
+  return val;
+}
+
+static int64_t eval2_raw(Node *node, char ***label) {
   add_type(node);
 
   if (is_flonum(node->ty))
@@ -1849,15 +1869,19 @@ static int64_t eval2(Node *node, char ***label) {
   case ND_MUL:
     return eval(node->lhs) * eval(node->rhs);
   case ND_DIV:
+  case ND_MOD: {
+    // (cc11: an error, not the host's trap: a divisor of 0, or INT64_MIN / -1)
+    int64_t l = eval(node->lhs), r = eval(node->rhs);
+    if (r == 0)
+      error_tok(node->tok, "division by zero in a constant expression");
+    if (!node->ty->is_unsigned && r == -1)
+      return node->kind == ND_DIV ? (int64_t)(0 - (uint64_t)l) : 0;
     if (node->ty->is_unsigned)
-      return (uint64_t)eval(node->lhs) / eval(node->rhs);
-    return eval(node->lhs) / eval(node->rhs);
+      return node->kind == ND_DIV ? (int64_t)((uint64_t)l / (uint64_t)r) : (int64_t)((uint64_t)l % (uint64_t)r);
+    return node->kind == ND_DIV ? l / r : l % r;
+  }
   case ND_NEG:
     return -eval(node->lhs);
-  case ND_MOD:
-    if (node->ty->is_unsigned)
-      return (uint64_t)eval(node->lhs) % eval(node->rhs);
-    return eval(node->lhs) % eval(node->rhs);
   case ND_BITAND:
     return eval(node->lhs) & eval(node->rhs);
   case ND_BITOR:
@@ -1954,6 +1978,7 @@ static bool is_const_expr(Node *node) {
   case ND_SUB:
   case ND_MUL:
   case ND_DIV:
+  case ND_MOD:    // (cc11: missing in chibicc, which made x[12%10] a VLA)
   case ND_BITAND:
   case ND_BITOR:
   case ND_BITXOR:
@@ -1994,7 +2019,7 @@ static double eval_double(Node *node) {
 
   if (is_integer(node->ty)) {
     if (node->ty->is_unsigned)
-      return (unsigned long)eval(node);
+      return (uint64_t)eval(node);
     return eval(node);
   }
 
@@ -2372,7 +2397,7 @@ static Node *new_add(Node *lhs, Node *rhs, Token *tok) {
   }
 
   // ptr + num
-  rhs = new_binary(ND_MUL, rhs, new_long(lhs->ty->base->size, tok), tok);
+  rhs = new_cast(new_binary(ND_MUL, rhs, new_num(lhs->ty->base->size, tok), tok), ty_int);
   return new_binary(ND_ADD, lhs, rhs, tok);
 }
 
@@ -2396,7 +2421,7 @@ static Node *new_sub(Node *lhs, Node *rhs, Token *tok) {
 
   // ptr - num
   if (lhs->ty->base && is_integer(rhs->ty)) {
-    rhs = new_binary(ND_MUL, rhs, new_long(lhs->ty->base->size, tok), tok);
+    rhs = new_cast(new_binary(ND_MUL, rhs, new_num(lhs->ty->base->size, tok), tok), ty_int);
     add_type(rhs);
     Node *node = new_binary(ND_SUB, lhs, rhs, tok);
     node->ty = lhs->ty;
@@ -2406,7 +2431,7 @@ static Node *new_sub(Node *lhs, Node *rhs, Token *tok) {
   // ptr - ptr, which returns how many elements are between the two.
   if (lhs->ty->base && rhs->ty->base) {
     Node *node = new_binary(ND_SUB, lhs, rhs, tok);
-    node->ty = ty_long;
+    node->ty = ty_int;            // (cc11: ptrdiff_t is int)
     return new_binary(ND_DIV, node, new_num(lhs->ty->base->size, tok), tok);
   }
 
@@ -3010,7 +3035,7 @@ static Node *primary(Token **rest, Token *tok) {
       return new_binary(ND_COMMA, lhs, rhs, tok);
     }
 
-    return new_ulong(ty->size, start);
+    return new_size(ty->size, start);
   }
 
   if (equal(tok, "sizeof")) {
@@ -3018,19 +3043,19 @@ static Node *primary(Token **rest, Token *tok) {
     add_type(node);
     if (node->ty->kind == TY_VLA)
       return new_var_node(node->ty->vla_size, tok);
-    return new_ulong(node->ty->size, tok);
+    return new_size(node->ty->size, tok);
   }
 
   if (equal(tok, "_Alignof") && equal(tok->next, "(") && is_typename(tok->next->next)) {
     Type *ty = typename(&tok, tok->next->next);
     *rest = skip(tok, ")");
-    return new_ulong(ty->align, tok);
+    return new_size(ty->align, tok);
   }
 
   if (equal(tok, "_Alignof")) {
     Node *node = unary(rest, tok->next);
     add_type(node);
-    return new_ulong(node->ty->align, tok);
+    return new_size(node->ty->align, tok);
   }
 
   if (equal(tok, "_Generic"))
@@ -3238,8 +3263,8 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
 
   fn->params = locals;
 
-  if (ty->is_variadic)
-    fn->va_area = new_lvar("__va_area__", array_of(ty_char, 136));
+  // (cc11: no register save area for a variadic function, __va_area__: every
+  // argument is on the stack, and stdarg.h walks it)
   fn->alloca_bottom = new_lvar("__alloca_size__", pointer_to(ty_char));
 
   tok = skip(tok, "{");

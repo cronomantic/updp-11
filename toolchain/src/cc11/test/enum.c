@@ -10,8 +10,8 @@ int main() {
   ASSERT(5, ({ enum { zero, five=5, three=3, four }; five; }));
   ASSERT(3, ({ enum { zero, five=5, three=3, four }; three; }));
   ASSERT(4, ({ enum { zero, five=5, three=3, four }; four; }));
-  ASSERT(4, ({ enum { zero, one, two } x; sizeof(x); }));
-  ASSERT(4, ({ enum t { zero, one, two }; enum t y; sizeof(y); }));
+  ASSERT(2, ({ enum { zero, one, two } x; sizeof(x); }));
+  ASSERT(2, ({ enum t { zero, one, two }; enum t y; sizeof(y); }));
 
   printf("OK\n");
   return 0;

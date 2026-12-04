@@ -78,22 +78,16 @@ short sshort_fn();
 
 int add_all(int n, ...);
 
-typedef struct {
-  int gp_offset;
-  int fp_offset;
-  void *overflow_arg_area;
-  void *reg_save_area;
-} __va_elem;
-
-typedef __va_elem va_list[1];
+// (cc11: its va_list, a pointer into the arguments on the stack, not
+// x86-64's register save area)
+typedef char *va_list;
 
 int add_all(int n, ...);
 int sprintf(char *buf, char *fmt, ...);
 int vsprintf(char *buf, char *fmt, va_list ap);
 
 char *fmt(char *buf, char *fmt, ...) {
-  va_list ap;
-  *ap = *(__va_elem *)__va_area__;
+  va_list ap = (char *)&fmt + sizeof(fmt);
   vsprintf(buf, fmt, ap);
 }
 

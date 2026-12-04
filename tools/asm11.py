@@ -48,7 +48,7 @@ def parse_number(tok):
 
 
 def tool(name):
-    """The path of a tool of the toolchain (as11, ld11, ar11), built if needed."""
+    """The path of a tool of the toolchain (as11, ld11, ar11, cc11), built if needed."""
     return build(tool=name)
 
 
@@ -56,7 +56,10 @@ def build(quiet=True, tool="as11"):
     """Builds toolchain/build/<tool> (as11 by default) if a source is newer; returns
     its path."""
     exe = os.path.join(BUILD, tool + (".exe" if os.name == "nt" else ""))
-    srcs = glob.glob(os.path.join(SRC, "*.c")) + glob.glob(os.path.join(SRC, "*.h"))
+    if tool == "cc11":                          # (its sources: toolchain/src/cc11/)
+        srcs = glob.glob(os.path.join(SRC, "cc11", "*.c")) + glob.glob(os.path.join(SRC, "cc11", "*.h"))
+    else:
+        srcs = glob.glob(os.path.join(SRC, "*.c")) + glob.glob(os.path.join(SRC, "*.h"))
     if os.path.isfile(exe) and os.path.getmtime(exe) >= max(os.path.getmtime(f) for f in srcs):
         return exe
     import emu
@@ -66,7 +69,11 @@ def build(quiet=True, tool="as11"):
     os.makedirs(BUILD, exist_ok=True)
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cc) + os.pathsep + env.get("PATH", "")
-    cmd = [cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-o", exe, os.path.join(SRC, tool + ".c")]
+    if tool == "cc11":                          # (chibicc's flags: -fno-common, no -Wswitch)
+        cmd = [cc, "-O2", "-std=c11", "-fno-common", "-Wall", "-Wno-switch", "-o", exe] + sorted(
+            f for f in srcs if f.endswith(".c"))
+    else:
+        cmd = [cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-o", exe, os.path.join(SRC, tool + ".c")]
     if os.name == "nt":
         cmd.insert(1, "-static")                # (no DLLs of the compiler next to it)
     r = subprocess.run(cmd, capture_output=True, text=True, env=env)

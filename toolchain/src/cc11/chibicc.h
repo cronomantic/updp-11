@@ -2,7 +2,6 @@
 #include <assert.h>
 #include <ctype.h>
 #include <errno.h>
-#include <glob.h>
 #include <libgen.h>
 #include <stdarg.h>
 #include <stdbool.h>
@@ -14,7 +13,6 @@
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/types.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -42,6 +40,9 @@ typedef struct {
 } StringArray;
 
 void strarray_push(StringArray *arr, char *s);
+#ifdef _WIN32
+char *strndup(const char *s, size_t n);
+#endif
 char *format(char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 //
@@ -169,7 +170,7 @@ struct Relocation {
   Relocation *next;
   int offset;
   char **label;
-  long addend;
+  int64_t addend;  // (cc11: int64_t, not the host's long)
 };
 
 // AST node
@@ -267,8 +268,8 @@ struct Node {
   Node *default_case;
 
   // Case
-  long begin;
-  long end;
+  int64_t begin;
+  int64_t end;
 
   // "asm" string literal
   char *asm_str;
@@ -381,11 +382,13 @@ extern Type *ty_char;
 extern Type *ty_short;
 extern Type *ty_int;
 extern Type *ty_long;
+extern Type *ty_llong;
 
 extern Type *ty_uchar;
 extern Type *ty_ushort;
 extern Type *ty_uint;
 extern Type *ty_ulong;
+extern Type *ty_ullong;
 
 extern Type *ty_float;
 extern Type *ty_double;

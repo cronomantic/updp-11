@@ -17,19 +17,19 @@ int main() {
 
   ASSERT(6, ({ struct { struct { char b; } a; } x; x.a.b=6; x.a.b; }));
 
-  ASSERT(4, ({ struct {int a;} x; sizeof(x); }));
-  ASSERT(8, ({ struct {int a; int b;} x; sizeof(x); }));
-  ASSERT(8, ({ struct {int a, b;} x; sizeof(x); }));
-  ASSERT(12, ({ struct {int a[3];} x; sizeof(x); }));
-  ASSERT(16, ({ struct {int a;} x[4]; sizeof(x); }));
-  ASSERT(24, ({ struct {int a[3];} x[2]; sizeof(x); }));
+  ASSERT(2, ({ struct {int a;} x; sizeof(x); }));
+  ASSERT(4, ({ struct {int a; int b;} x; sizeof(x); }));
+  ASSERT(4, ({ struct {int a, b;} x; sizeof(x); }));
+  ASSERT(6, ({ struct {int a[3];} x; sizeof(x); }));
+  ASSERT(8, ({ struct {int a;} x[4]; sizeof(x); }));
+  ASSERT(12, ({ struct {int a[3];} x[2]; sizeof(x); }));
   ASSERT(2, ({ struct {char a; char b;} x; sizeof(x); }));
   ASSERT(0, ({ struct {} x; sizeof(x); }));
-  ASSERT(8, ({ struct {char a; int b;} x; sizeof(x); }));
-  ASSERT(8, ({ struct {int a; char b;} x; sizeof(x); }));
+  ASSERT(4, ({ struct {char a; int b;} x; sizeof(x); }));
+  ASSERT(4, ({ struct {int a; char b;} x; sizeof(x); }));
 
-  ASSERT(8, ({ struct t {int a; int b;} x; struct t y; sizeof(y); }));
-  ASSERT(8, ({ struct t {int a; int b;}; struct t y; sizeof(y); }));
+  ASSERT(4, ({ struct t {int a; int b;} x; struct t y; sizeof(y); }));
+  ASSERT(4, ({ struct t {int a; int b;}; struct t y; sizeof(y); }));
   ASSERT(2, ({ struct t {char a[2];}; { struct t {char a[4];}; } struct t y; sizeof(y); }));
   ASSERT(3, ({ struct t {int x;}; int t=1; struct t y; y.x=2; t+y.x; }));
 
@@ -46,16 +46,16 @@ int main() {
   ASSERT(7, ({ struct t {int a,b;}; struct t x; x.a=7; struct t y, *p=&x, *q=&y; *q=*p; y.a; }));
   ASSERT(5, ({ struct t {char a, b;} x, y; x.a=5; y=x; y.a; }));
 
-  ASSERT(8, ({ struct t {int a; int b;} x; struct t y; sizeof(y); }));
-  ASSERT(8, ({ struct t {int a; int b;}; struct t y; sizeof(y); }));
+  ASSERT(4, ({ struct t {int a; int b;} x; struct t y; sizeof(y); }));
+  ASSERT(4, ({ struct t {int a; int b;}; struct t y; sizeof(y); }));
 
-  ASSERT(16, ({ struct {char a; long b;} x; sizeof(x); }));
+  ASSERT(6, ({ struct {char a; long b;} x; sizeof(x); }));
   ASSERT(4, ({ struct {char a; short b;} x; sizeof(x); }));
 
-  ASSERT(8, ({ struct foo *bar; sizeof(bar); }));
-  ASSERT(4, ({ struct T *foo; struct T {int x;}; sizeof(struct T); }));
+  ASSERT(2, ({ struct foo *bar; sizeof(bar); }));
+  ASSERT(2, ({ struct T *foo; struct T {int x;}; sizeof(struct T); }));
   ASSERT(1, ({ struct T { struct T *next; int x; } a; struct T b; b.x=1; a.next=&b; a.next->x; }));
-  ASSERT(4, ({ typedef struct T T; struct T { int x; }; sizeof(T); }));
+  ASSERT(2, ({ typedef struct T T; struct T { int x; }; sizeof(T); }));
 
   ASSERT(2, ({ struct {int a;} x={1}, y={2}; (x=y).a; }));
   ASSERT(1, ({ struct {int a;} x={1}, y={2}; (1?x:y).a; }));

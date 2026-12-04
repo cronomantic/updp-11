@@ -5,7 +5,9 @@ int x = 5;
 int y = 7;
 int y;
 int common_ext1;
-int common_ext2;
+// (cc11: no common symbols, as GCC since 10: a tentative definition defines it,
+// so the one of test/rt.c is only declared here)
+extern int common_ext2;
 static int common_local;
 
 int main() {

@@ -305,6 +305,11 @@ def post_exec():
     return exec_check.check(os.path.join(BUILD, "exec"))
 
 
+def post_cc11():
+    import cc11_check
+    return cc11_check.check(os.path.join(BUILD, "cc11"))
+
+
 def post_assets():
     import assets_check
     return assets_check.check(os.path.join(BUILD, "assets"))
@@ -507,6 +512,7 @@ TESTS = {
     "emu_audio": (None, [], None, [], post_emu_audio),
     "emu_sample": (None, [], None, [], post_emu_sample),
     "exec": (None, [], None, [], post_exec),
+    "cc11": (None, [], None, [], post_cc11),
     "assets": (None, [], None, [], post_assets),
     "emu_gfx": (None, [], None, [], post_emu_gfx),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4

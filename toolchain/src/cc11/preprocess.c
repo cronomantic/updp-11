@@ -68,6 +68,24 @@ struct Hideset {
 static HashMap macros;
 static CondIncl *cond_incl;
 static HashMap pragma_once;
+
+// (cc11) The one name of a file however it was reached ("a/../b/x.h" and
+// "b/x.h"), for #pragma once: its absolute path, on Windows with / and in
+// lower case
+static char *canonical_path(char *path) {
+#ifdef _WIN32
+  char *p = _fullpath(NULL, path, 0);
+  if (!p)
+    return path;
+  for (char *q = p; *q; q++)
+    *q = *q == '\\' ? '/' : tolower((unsigned char)*q);
+  return p;
+#else
+  char *p = realpath(path, NULL);
+  return p ? p : path;
+#endif
+}
+
 static int include_next_idx;
 
 static Token *preprocess2(Token *tok);
@@ -277,7 +295,7 @@ static Token *read_const_expr(Token **rest, Token *tok) {
 }
 
 // Read and evaluate a constant expression.
-static long eval_const_expr(Token **rest, Token *tok) {
+static int64_t eval_const_expr(Token **rest, Token *tok) {
   Token *start = tok;
   Token *expr = read_const_expr(rest, tok->next);
   expr = preprocess2(expr);
@@ -301,7 +319,7 @@ static long eval_const_expr(Token **rest, Token *tok) {
   convert_pp_tokens(expr);
 
   Token *rest2;
-  long val = const_expr(&rest2, expr);
+  int64_t val = const_expr(&rest2, expr);
   if (rest2->kind != TK_EOF)
     error_tok(rest2, "extra token");
   return val;
@@ -794,7 +812,7 @@ static char *detect_include_guard(Token *tok) {
 
 static Token *include_file(Token *tok, char *path, Token *filename_tok) {
   // Check for "#pragma once"
-  if (hashmap_get(&pragma_once, path))
+  if (hashmap_get(&pragma_once, canonical_path(path)))
     return tok;
 
   // If we read the same file before, and if the file was guarded
@@ -897,7 +915,7 @@ static Token *preprocess2(Token *tok) {
     }
 
     if (equal(tok, "if")) {
-      long val = eval_const_expr(&tok, tok);
+      int64_t val = eval_const_expr(&tok, tok);
       push_cond_incl(start, val);
       if (!val)
         tok = skip_cond_incl(tok);
@@ -964,7 +982,7 @@ static Token *preprocess2(Token *tok) {
     }
 
     if (equal(tok, "pragma") && equal(tok->next, "once")) {
-      hashmap_put(&pragma_once, tok->file->name, (void *)1);
+      hashmap_put(&pragma_once, canonical_path(tok->file->name), (void *)1);
       tok = skip_line(tok->next->next);
       continue;
     }
@@ -1058,47 +1076,29 @@ static char *format_time(struct tm *tm) {
 }
 
 void init_macros(void) {
-  // Define predefined macros
-  define_macro("_LP64", "1");
-  define_macro("__C99_MACRO_WITH_VA_ARGS", "1");
-  define_macro("__ELF__", "1");
-  define_macro("__LP64__", "1");
-  define_macro("__SIZEOF_DOUBLE__", "8");
-  define_macro("__SIZEOF_FLOAT__", "4");
-  define_macro("__SIZEOF_INT__", "4");
-  define_macro("__SIZEOF_LONG_DOUBLE__", "8");
-  define_macro("__SIZEOF_LONG_LONG__", "8");
-  define_macro("__SIZEOF_LONG__", "8");
-  define_macro("__SIZEOF_POINTER__", "8");
-  define_macro("__SIZEOF_PTRDIFF_T__", "8");
-  define_macro("__SIZEOF_SHORT__", "2");
-  define_macro("__SIZEOF_SIZE_T__", "8");
-  define_macro("__SIZE_TYPE__", "unsigned long");
-  define_macro("__STDC_HOSTED__", "1");
-  define_macro("__STDC_NO_COMPLEX__", "1");
-  define_macro("__STDC_UTF_16__", "1");
-  define_macro("__STDC_UTF_32__", "1");
-  define_macro("__STDC_VERSION__", "201112L");
-  define_macro("__STDC__", "1");
-  define_macro("__USER_LABEL_PREFIX__", "");
-  define_macro("__alignof__", "_Alignof");
-  define_macro("__amd64", "1");
-  define_macro("__amd64__", "1");
-  define_macro("__chibicc__", "1");
-  define_macro("__const__", "const");
-  define_macro("__gnu_linux__", "1");
-  define_macro("__inline__", "inline");
-  define_macro("__linux", "1");
-  define_macro("__linux__", "1");
-  define_macro("__signed__", "signed");
-  define_macro("__typeof__", "typeof");
-  define_macro("__unix", "1");
-  define_macro("__unix__", "1");
-  define_macro("__volatile__", "volatile");
-  define_macro("__x86_64", "1");
-  define_macro("__x86_64__", "1");
-  define_macro("linux", "1");
-  define_macro("unix", "1");
+  // Define predefined macros (cc11: the uPDP-11's, docs/cc11.md section 2;
+  // none of x86-64 or Linux)
+  static char *defs[][2] = {
+    {"__STDC__", "1"}, {"__STDC_VERSION__", "201112L"}, {"__STDC_HOSTED__", "1"},
+    {"__STDC_NO_COMPLEX__", "1"}, {"__STDC_NO_THREADS__", "1"}, {"__STDC_NO_ATOMICS__", "1"},
+    {"__STDC_UTF_16__", "1"}, {"__STDC_UTF_32__", "1"}, {"__C99_MACRO_WITH_VA_ARGS", "1"},
+    {"__pdp11__", "1"}, {"__pdp11", "1"}, {"__uPDP11__", "1"}, {"__cc11__", "1"},
+    {"__CHAR_BIT__", "8"},
+    {"__SIZEOF_SHORT__", "2"}, {"__SIZEOF_INT__", "2"}, {"__SIZEOF_LONG__", "4"},
+    {"__SIZEOF_LONG_LONG__", "8"}, {"__SIZEOF_POINTER__", "2"}, {"__SIZEOF_FLOAT__", "4"},
+    {"__SIZEOF_DOUBLE__", "8"}, {"__SIZEOF_LONG_DOUBLE__", "8"}, {"__SIZEOF_SIZE_T__", "2"},
+    {"__SIZEOF_PTRDIFF_T__", "2"}, {"__SIZEOF_WCHAR_T__", "2"},
+    {"__SIZE_TYPE__", "unsigned int"}, {"__PTRDIFF_TYPE__", "int"}, {"__WCHAR_TYPE__", "int"},
+    {"__SCHAR_MAX__", "127"}, {"__SHRT_MAX__", "32767"}, {"__INT_MAX__", "32767"},
+    {"__LONG_MAX__", "2147483647L"}, {"__LONG_LONG_MAX__", "9223372036854775807LL"},
+    {"__ORDER_LITTLE_ENDIAN__", "1234"}, {"__ORDER_BIG_ENDIAN__", "4321"},
+    {"__ORDER_PDP_ENDIAN__", "3412"}, {"__BYTE_ORDER__", "__ORDER_PDP_ENDIAN__"},
+    {"__USER_LABEL_PREFIX__", "_"},
+    {"__alignof__", "_Alignof"}, {"__const__", "const"}, {"__inline__", "inline"},
+    {"__signed__", "signed"}, {"__typeof__", "typeof"}, {"__volatile__", "volatile"},
+  };
+  for (int i = 0; i < sizeof(defs) / sizeof(*defs); i++)
+    define_macro(defs[i][0], defs[i][1]);
 
   add_builtin("__FILE__", file_macro);
   add_builtin("__LINE__", line_macro);

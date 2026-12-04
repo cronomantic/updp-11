@@ -300,16 +300,29 @@ static Token *read_utf16_string_literal(char *start, char *quote) {
 //
 // UTF-32 is a fixed-width encoding for Unicode. Each code point is
 // encoded in 4 bytes.
+// (cc11: each element as wide as ty, in the uPDP-11's byte order: L"" has
+// 16-bit elements, wchar_t being int; U"" 32-bit ones, high word first)
 static Token *read_utf32_string_literal(char *start, char *quote, Type *ty) {
   char *end = string_literal_end(quote + 1);
-  uint32_t *buf = calloc(4, end - quote);
+  unsigned char *buf = calloc(ty->size, end - quote);
   int len = 0;
 
-  for (char *p = quote + 1; p < end;) {
+  for (char *p = quote + 1; p < end; len++) {
+    uint32_t c;
     if (*p == '\\')
-      buf[len++] = read_escaped_char(&p, p + 1);
+      c = read_escaped_char(&p, p + 1);
     else
-      buf[len++] = decode_utf8(&p, p);
+      c = decode_utf8(&p, p);
+    unsigned char *q = buf + len * ty->size;
+    if (ty->size == 2) {
+      q[0] = c;
+      q[1] = c >> 8;
+    } else {
+      q[0] = c >> 16;
+      q[1] = c >> 24;
+      q[2] = c;
+      q[3] = c >> 8;
+    }
   }
 
   Token *tok = new_token(TK_STR, start, end + 1);
@@ -354,10 +367,11 @@ static bool convert_pp_int(Token *tok) {
     base = 8;
   }
 
-  int64_t val = strtoul(p, &p, base);
+  int64_t val = strtoull(p, &p, base);  // (cc11: 64 bits on any host)
 
-  // Read U, L or LL suffixes.
-  bool l = false;
+  // Read U, L or LL suffixes (cc11: l and ll apart: long is 32 bits, long
+  // long 64).
+  int nl = 0;
   bool u = false;
 
   if (startswith(p, "LLU") || startswith(p, "LLu") ||
@@ -365,16 +379,18 @@ static bool convert_pp_int(Token *tok) {
       startswith(p, "ULL") || startswith(p, "Ull") ||
       startswith(p, "uLL") || startswith(p, "ull")) {
     p += 3;
-    l = u = true;
+    nl = 2;
+    u = true;
   } else if (!strncasecmp(p, "lu", 2) || !strncasecmp(p, "ul", 2)) {
     p += 2;
-    l = u = true;
+    nl = 1;
+    u = true;
   } else if (startswith(p, "LL") || startswith(p, "ll")) {
     p += 2;
-    l = true;
+    nl = 2;
   } else if (*p == 'L' || *p == 'l') {
     p++;
-    l = true;
+    nl = 1;
   } else if (*p == 'U' || *p == 'u') {
     p++;
     u = true;
@@ -383,32 +399,21 @@ static bool convert_pp_int(Token *tok) {
   if (p != tok->loc + tok->len)
     return false;
 
-  // Infer a type.
-  Type *ty;
-  if (base == 10) {
-    if (l && u)
-      ty = ty_ulong;
-    else if (l)
-      ty = ty_long;
-    else if (u)
-      ty = (val >> 32) ? ty_ulong : ty_uint;
-    else
-      ty = (val >> 31) ? ty_long : ty_int;
-  } else {
-    if (l && u)
-      ty = ty_ulong;
-    else if (l)
-      ty = (val >> 63) ? ty_ulong : ty_long;
-    else if (u)
-      ty = (val >> 32) ? ty_ulong : ty_uint;
-    else if (val >> 63)
-      ty = ty_ulong;
-    else if (val >> 32)
-      ty = ty_long;
-    else if (val >> 31)
-      ty = ty_uint;
-    else
-      ty = ty_int;
+  // Infer a type: the first of C11's list (6.4.4.1) that holds the value,
+  // with int 16 bits, long 32 and long long 64. A decimal constant without u
+  // only takes the signed types.
+  Type *list[] = {ty_int, ty_uint, ty_long, ty_ulong, ty_llong, ty_ullong};
+  uint64_t max[] = {0x7FFF, 0xFFFF, 0x7FFFFFFF, 0xFFFFFFFF, INT64_MAX, UINT64_MAX};
+  Type *ty = ty_ullong;
+  for (int i = nl * 2; i < 6; i++) {
+    if (u && !list[i]->is_unsigned)
+      continue;
+    if (base == 10 && !u && list[i]->is_unsigned)
+      continue;
+    if ((uint64_t)val <= max[i]) {
+      ty = list[i];
+      break;
+    }
   }
 
   tok->kind = TK_NUM;
@@ -577,7 +582,7 @@ Token *tokenize(File *file) {
 
     // UTF-32 string literal
     if (startswith(p, "U\"")) {
-      cur = cur->next = read_utf32_string_literal(p, p + 1, ty_uint);
+      cur = cur->next = read_utf32_string_literal(p, p + 1, ty_ulong);
       p += cur->len;
       continue;
     }
@@ -607,7 +612,7 @@ Token *tokenize(File *file) {
 
     // UTF-32 character literal
     if (startswith(p, "U'")) {
-      cur = cur->next = read_char_literal(p, p + 1, ty_uint);
+      cur = cur->next = read_char_literal(p, p + 1, ty_ulong);
       p += cur->len;
       continue;
     }
@@ -649,28 +654,26 @@ static char *read_file(char *path) {
       return NULL;
   }
 
-  char *buf;
-  size_t buflen;
-  FILE *out = open_memstream(&buf, &buflen);
-
-  // Read the entire file.
+  // Read the entire file (cc11: into a growing buffer, not open_memstream,
+  // which Windows has not)
+  size_t buflen = 0, cap = 8192;
+  char *buf = malloc(cap);
   for (;;) {
-    char buf2[4096];
-    int n = fread(buf2, 1, sizeof(buf2), fp);
+    if (cap - buflen < 4096 + 2)
+      buf = realloc(buf, cap *= 2);
+    size_t n = fread(buf + buflen, 1, 4096, fp);
     if (n == 0)
       break;
-    fwrite(buf2, 1, n, out);
+    buflen += n;
   }
 
   if (fp != stdin)
     fclose(fp);
 
   // Make sure that the last line is properly terminated with '\n'.
-  fflush(out);
   if (buflen == 0 || buf[buflen - 1] != '\n')
-    fputc('\n', out);
-  fputc('\0', out);
-  fclose(out);
+    buf[buflen++] = '\n';
+  buf[buflen] = '\0';
   return buf;
 }
 

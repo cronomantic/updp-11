@@ -10,9 +10,38 @@ cc11 starts from **chibicc** by Rui Ueyama (MIT licence, [LICENSE](LICENSE), kep
   without `test/thirdparty`, scripts that download other projects) and its README
   (`README.chibicc.md`).
 - It is not a fork that follows upstream: from here on the code is ours, and it changes for
-  the uPDP-11 ([docs/cc11.md](../../../docs/cc11.md)). Each file says at its top what changed
-  from chibicc's.
+  the uPDP-11 ([docs/cc11.md](../../../docs/cc11.md)). The changes are listed below, and
+  marked "cc11" where they are in the code (the files rewritten say so at their top).
 
 ## Changes
 
-- (none yet: imported as it is)
+Step 6a (docs/cc11.md section 7):
+
+- `main.c`: rewritten: compiles in its own process (no `-cc1` child, no `fork`), `-E` and
+  `-S` only (objects and executables come with step 6d), no GNU `as` or `ld`.
+- `codegen.c`: rewritten for the PDP-11 (as11 assembler, the calling convention of
+  docs/cc11.md section 3), keeping the shape of chibicc's; values of one and two bytes for
+  now (long and long long come with 6b, float and double with 6c; no alloca nor VLA yet).
+- The types (`type.c`, `chibicc.h`, `parse.c`, `tokenize.c`): int 16 bits, long 32,
+  long long 64 (`ty_llong`, `ty_ullong`), pointers and `size_t` 16, enums 16, float 32,
+  double and long double 64, nothing aligned past 2; the integer promotions for an int as
+  wide as short; the types of integer constants by C11's table at those widths; `L""`
+  with 16-bit elements, `U""` and `U''` with 32-bit ones in the PDP-11's order; `sizeof`
+  as `unsigned int`, pointer differences as `int`.
+- Constant folding wraps each value to the width of its type (`65535u + 1` is 0), and a
+  division by zero in a constant expression is an error, not a trap of the compiler;
+  `%` counts as a constant operator (it was missing: `x[12%10]` became a VLA).
+- Initializers in memory in the PDP-11's order (`read_buf`, `write_buf`).
+- The predefined macros of the uPDP-11 (`__pdp11__`, `__uPDP11__`, `__cc11__`, the sizes,
+  `__USER_LABEL_PREFIX__` `_`), none of x86-64 or Linux.
+- The labels of the parser are `L.N` (an as11 symbol starts with a letter); no register
+  save area for variadic functions (`include/stdarg.h`: a pointer that walks the stack);
+  `include/stddef.h` with a 16-bit `size_t`.
+- Portable to Windows: `format` with `vsnprintf` and the files read into a buffer (no
+  `open_memstream`), `strndup` where missing, 64-bit values as `int64_t` (not the host's
+  `long`), `#pragma once` by the canonical path of a file.
+- The tests (`test/`): `rt.c` (assert, a small printf, what they take from `common`, for
+  the ISA model); `test.h` with 16-bit sizes; the expected values of x86-64 changed to
+  those of a 16-bit int where GCC pdp11 gives the same (`sim/cc11_oracle.py`); `asm.c` and
+  `function.c` for the PDP-11; what GCC refuses (and chibicc takes) inside `#ifndef
+  __GNUC__` or rewritten; `commonsym.c` without common symbols.

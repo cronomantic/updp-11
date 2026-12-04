@@ -41,10 +41,10 @@ int main() {
   ASSERT(0, !strcmp("abc" "d", "abcd\nefgh"));
   ASSERT(0, strcmp("\x9" "0", "\t0"));
 
-  ASSERT(16, sizeof(L"abc" ""));
+  ASSERT(8, sizeof(L"abc" ""));
 
-  ASSERT(28, sizeof(L"abc" "def"));
-  ASSERT(28, sizeof(L"abc" L"def"));
+  ASSERT(14, sizeof(L"abc" "def"));
+  ASSERT(14, sizeof(L"abc" L"def"));
   ASSERT(14, sizeof(u"abc" "def"));
   ASSERT(14, sizeof(u"abc" u"def"));
 
