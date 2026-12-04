@@ -330,6 +330,11 @@ def post_picolibc():
     return picolibc_check.check(os.path.join(BUILD, "picolibc"))
 
 
+def post_cc11_diff():
+    import cc11_diff
+    return cc11_diff.check(os.path.join(BUILD, "cc11_diff"), n=12, seed=1)
+
+
 def post_assets():
     import assets_check
     return assets_check.check(os.path.join(BUILD, "assets"))
@@ -541,6 +546,8 @@ TESTS = {
     "cc11px": (None, [], None, [], post_cc11px),
     # picolibc built by cc11: its own tests and the evaluation's on the ISA model
     "picolibc": (None, [], None, [], post_picolibc),
+    # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
+    "cc11_diff": (None, [], None, [], post_cc11_diff),
     "assets": (None, [], None, [], post_assets),
     "emu_gfx": (None, [], None, [], post_emu_gfx),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
