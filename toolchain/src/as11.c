@@ -448,8 +448,8 @@ static const op_t NOOP[] = {
     { "RTT", 6 }, { "NOP", 0240 }, { "CLC", 0241 }, { "CLV", 0242 }, { "CLZ", 0244 },
     { "CLN", 0250 }, { "CCC", 0257 }, { "SEC", 0261 }, { "SEV", 0262 }, { "SEZ", 0264 },
     { "SEN", 0270 }, { "SCC", 0277 }, { NULL, 0 } };
-static const char *const OTHERS[] = { "SOB", "JSR", "XOR", "RTS", "MARK", "SPL", "EMT", "TRAP",
-                                      NULL };
+static const char *const OTHERS[] = { "SOB", "JSOB", "JSR", "XOR", "RTS", "MARK", "SPL", "EMT",
+                                      "TRAP", NULL };
 #define JMP_REL 0000167             /* JMP with a PC-relative operand */
 
 static const op_t *find_op(const op_t *t, const char *name)
@@ -1254,12 +1254,11 @@ static void branch(const char *op, uint16_t target, uint16_t pc0)
     emit(find_op(BRANCH, op)->code | (((unsigned)(off & 0xFFFF) >> 1) & 0xFF));
 }
 
-static void jump(const char *op, uint16_t target, uint16_t pc0)
+/* The next Jxx (or JSOB): its number, with room for its long-form flag */
+static int next_jump(void)
 {
-    int seg = last_seg;
     jcount++;
     int k = jcount;
-    const char *b = jump_branch(op);
     if (k >= njlong) {
         int n = njlong ? njlong : 64;
         while (n <= k)
@@ -1268,6 +1267,14 @@ static void jump(const char *op, uint16_t target, uint16_t pc0)
         memset(jlong + njlong, 0, (size_t)(n - njlong));
         njlong = n;
     }
+    return k;
+}
+
+static void jump(const char *op, uint16_t target, uint16_t pc0)
+{
+    int seg = last_seg;
+    int k = next_jump();
+    const char *b = jump_branch(op);
     if (!final_ && !jlong[k] && !undef) {
         int off = (uint16_t)(target - (pc0 + 2));
         if (off & 0x8000)
@@ -1322,6 +1329,33 @@ static void instr(const char *op, char **args, int nargs)
         undef = 0;
         const char *a = arg(args, nargs, 0);
         jump(op, expr(a), pc0);
+        return;
+    }
+    if (!strcmp(op, "JSOB")) {      /* SOB if the target is within reach, else DEC and JNE */
+        int r = reg_arg(arg(args, nargs, 0));
+        undef = 0;
+        uint16_t target = expr(arg(args, nargs, 1));
+        int seg = last_seg;
+        int k = next_jump();
+        if (!final_ && !jlong[k] && !undef) {
+            uint16_t off = (uint16_t)((pc0 + 2) - target);
+            if ((off & 1) || off > 126 || (objmode && seg != cursect)) {
+                jlong[k] = 1;
+                changed = 1;
+            }
+        }
+        if (!jlong[k]) {
+            uint16_t off = (uint16_t)((pc0 + 2) - target);
+            last_seg = seg;
+            same_section(last_seg, "SOB");
+            if (final_ && ((off & 1) || off > 126))
+                fail("SOB out of range");
+            emit(0077000u | ((unsigned)r << 6) | ((off >> 1) & 077));
+        } else {
+            emit(0005300u | (unsigned)r);                   /* DEC r */
+            last_seg = seg;
+            jump("JNE", target, (uint16_t)(pc0 + 2));
+        }
         return;
     }
     if (!strcmp(op, "SOB")) {

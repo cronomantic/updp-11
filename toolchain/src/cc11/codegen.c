@@ -47,12 +47,16 @@ static void println(char *fmt, ...);
 static char *used_lib[128];
 static int nused_lib;
 
-static void call_lib(char *name) {
+static void use_lib(char *name) {
   int i = 0;
   while (i < nused_lib && strcmp(used_lib[i], name))
     i++;
   if (i == nused_lib && nused_lib < 128)
     used_lib[nused_lib++] = name;
+}
+
+static void call_lib(char *name) {
+  use_lib(name);
   println("\tjsr\tpc,%s", name);
 }
 
@@ -258,6 +262,7 @@ static void gen_void(Node *node);
 static void gen_addr(Node *node);
 static void load(Type *ty, Token *tok);
 static void cmp_zero(Type *ty, Token *tok);
+static char *auto_op(Node *n);
 
 // A word: an integer of two bytes or a pointer; a byte: an integer of one
 static bool is_word(Type *ty) {
@@ -360,7 +365,7 @@ static bool mem_base(Node *n, char **base, int *off) {
     return false;
   switch (n->kind) {
   case ND_VAR:
-    if (n->var->ty->kind == TY_VLA)
+    if (n->var->ty->kind == TY_VLA || n->var->reg)
       return false;
     *base = n->var->is_local ? "r5" : sym(n->var->name);
     *off = n->var->is_local ? n->var->offset : 0;
@@ -370,6 +375,24 @@ static bool mem_base(Node *n, char **base, int *off) {
       return false;
     *off += n->member->offset;
     return true;
+  case ND_DEREF: {
+    // what a pointer in a register points to, maybe plus a constant: k(rN)
+    Node *e = n->lhs;
+    int64_t k = 0;
+    if ((e->kind == ND_ADD || e->kind == ND_SUB) && e->ty->kind == TY_PTR && e->rhs->ty &&
+        is_integer(e->rhs->ty) && cfold(e->rhs, &k)) {
+      k = e->kind == ND_SUB ? -k : k;
+      e = e->lhs;
+    }
+    if (e->kind == ND_CAST && is_word(e->ty) && is_word(e->lhs->ty))
+      e = e->lhs;
+    if (e->kind == ND_VAR && e->var->reg && k >= -32768 && k <= 32767) {
+      *base = e->var->reg;
+      *off = (int)k;
+      return true;
+    }
+    return false;
+  }
   }
   return false;
 }
@@ -381,6 +404,8 @@ static char *lv_op(Node *n) {
   int off;
   if (!opt_optimize || (n->kind == ND_MEMBER && n->member->is_bitfield))
     return NULL;
+  if (n->kind == ND_VAR && n->var->reg)
+    return n->var->reg;
   if (mem_base(n, &base, &off))
     return at(base, off);
   if (n->kind == ND_DEREF && n->lhs->kind == ND_VAR && n->lhs->var->ty->kind == TY_PTR &&
@@ -623,11 +648,35 @@ static void gen_assign(Node *node, bool keep) {
   if (n == 1) {
     char *b = ty->size == 1 ? "b" : "";
     char *d = lv_op(lhs);
-    // the source of a store: a byte takes the low byte of a word
+    // the source of a store: a byte takes the low byte of a word or a byte;
+    // a word, a word
     Node *src = rhs;
-    if (ty->size == 1 && src->kind == ND_CAST && is_word(src->lhs->ty) && ty->kind != TY_BOOL)
+    while (src->kind == ND_CAST && ty->kind != TY_BOOL &&
+           (ty->size == 1 ? is_word(src->lhs->ty) || (is_byte(src->lhs->ty) && src->lhs->ty->kind != TY_BOOL)
+                          : is_word(src->lhs->ty)))
       src = src->lhs;
-    char *s = val_op(src);
+    char *s = is_word(src->ty) || ty->size == 1 ? val_op(src) : NULL;
+    if (!s && is_byte(src->ty) && ty->size == 1 && src->ty->kind != TY_BOOL)
+      s = lv_op(src);
+    // (*p++ as the source or the destination: once)
+    char *sa = !s && (is_word(src->ty) || (ty->size == 1 && is_byte(src->ty))) ? auto_op(src) : NULL;
+    char *da = d ? NULL : auto_op(lhs);
+    if (da) {
+      if ((s || sa) && !keep) {
+        if (s && !strcmp(s, "#0."))
+          println("\tclr%s\t%s", b, da);
+        else
+          println("\tmov%s\t%s,%s", b, s ? s : sa, da);
+        return;
+      }
+      gen_expr(rhs);
+      println("\tmov%s\tr0,%s", b, da);
+      return;
+    }
+    if (sa && !keep && d) {
+      println("\tmov%s\t%s,%s", b, sa, d);
+      return;
+    }
     if (d) {
       if (gen_rmw(node, d)) {
         if (keep)
@@ -683,28 +732,60 @@ static Node *byte_of(Node *n) {
   return NULL;
 }
 
-// x++ or x-- (as the parser writes them: (x = x + k) - k) whose value is
-// used: x is loaded, then changed in place. False if it is not one.
-static bool gen_postinc(Node *node) {
-  int64_t k, k2;
+// ++x or --x as the parser writes them (x = x + s, a word x): x and the step
+static bool match_preinc(Node *as, Node **lv, int64_t *step) {
+  int64_t k;
+  if (!opt_optimize || as->kind != ND_ASSIGN || !is_word(as->lhs->ty))
+    return false;
+  Node *r = as->rhs;
+  if (r->kind == ND_CAST)
+    r = r->lhs;
+  if ((r->kind != ND_ADD && r->kind != ND_SUB) || !same_lv(strip_casts(r->lhs), as->lhs) ||
+      !cfold(r->rhs, &k))
+    return false;
+  *step = (int16_t)(r->kind == ND_ADD ? k : -k);
+  *lv = as->lhs;
+  return *step != 0;
+}
+
+// x++ or x-- ((x = x + s) - s; the usual conversions may wrap the assignment)
+static bool match_postinc(Node *node, Node **lv, int64_t *step) {
+  int64_t k;
   if (!opt_optimize || (node->kind != ND_ADD && node->kind != ND_SUB) || !is_word(node->ty) ||
       !cfold(node->rhs, &k))
     return false;
   Node *as = node->lhs;
   if (as->kind == ND_CAST && is_word(as->ty) && is_word(as->lhs->ty))
-    as = as->lhs;                           // (the usual conversions: int to int)
-  if (as->kind != ND_ASSIGN)
+    as = as->lhs;
+  if (!match_preinc(as, lv, step))
     return false;
-  char *d = lv_op(as->lhs);
-  Node *r = as->rhs;
-  if (r->kind == ND_CAST)
-    r = r->lhs;
-  if (!d || !is_word(as->lhs->ty) || (r->kind != ND_ADD && r->kind != ND_SUB) ||
-      !same_lv(strip_casts(r->lhs), as->lhs) || !cfold(r->rhs, &k2))
-    return false;
-  int64_t step = (int16_t)(r->kind == ND_ADD ? k2 : -k2);
-  int64_t back = (int16_t)(node->kind == ND_ADD ? k : -k);
-  if (step != (int16_t)-back || !step)
+  return *step == (int16_t)-(node->kind == ND_ADD ? k : -k);
+}
+
+// *p++ or *--p, p a pointer in a register stepping by the size of what it
+// points to: (rN)+ or -(rN). An operand with a side effect: it must be
+// emitted once (an operand of one instruction), never evaluated twice.
+static char *auto_op(Node *n) {
+  Node *lv;
+  int64_t step;
+  if (!opt_optimize || n->kind != ND_DEREF || !(is_word(n->ty) || is_byte(n->ty)))
+    return NULL;
+  Node *e = n->lhs;
+  if (e->kind == ND_CAST && e->ty->kind == TY_PTR && is_word(e->lhs->ty))
+    e = e->lhs;
+  if (match_postinc(e, &lv, &step) && lv->kind == ND_VAR && lv->var->reg && step == n->ty->size)
+    return format("(%s)+", lv->var->reg);
+  if (match_preinc(e, &lv, &step) && lv->kind == ND_VAR && lv->var->reg && step == -n->ty->size)
+    return format("-(%s)", lv->var->reg);
+  return NULL;
+}
+
+// x++ or x-- whose value is used: x is loaded, then changed in place
+static bool gen_postinc(Node *node) {
+  Node *lv;
+  int64_t step;
+  char *d;
+  if (!match_postinc(node, &lv, &step) || !(d = lv_op(lv)))
     return false;
   println("\tmov\t%s,r0", d);
   if (step == 1 || step == -1)
@@ -787,13 +868,15 @@ static void gen_cond(Node *node, bool t, char *label) {
     // two bytes (promoted to int), or a byte and a constant in its range: CMPB
     Node *lb = byte_of(l), *rb = byte_of(r);
     char *lbo = lb ? lv_op(lb) : NULL;
+    if (lb && !lbo)
+      lbo = auto_op(lb);
     if (lbo) {
       bool bu = lb->ty->is_unsigned || lb->ty->kind == TY_BOOL;
       char *rbo = NULL;
       if (cfold(r, &v) && (bu ? v >= 0 && v <= 255 : v >= -128 && v <= 127))
         rbo = format("#%s", num(v));
       else if (rb && (rb->ty->is_unsigned || rb->ty->kind == TY_BOOL) == bu)
-        rbo = lv_op(rb);
+        rbo = lv_op(rb) ? lv_op(rb) : auto_op(rb);
       if (rbo) {
         if (!strcmp(rbo, "#0."))
           println("\ttstb\t%s", lbo);
@@ -834,6 +917,8 @@ static void gen_cond(Node *node, bool t, char *label) {
   }
   // a value against 0
   char *o = is_byte(node->ty) ? lv_op(node) : val_op(node);
+  if (!o && (is_byte(node->ty) || is_word(node->ty)))
+    o = auto_op(node);
   if (o) {
     println("\ttst%s\t%s", is_byte(node->ty) ? "b" : "", o);
   } else {
@@ -1040,6 +1125,8 @@ static bool gen_binary_word(Node *node) {
     return false;
   }
   char *s = val_op(node->rhs);
+  if (!s)
+    s = auto_op(node->rhs);                 // (once: bin16 writes its operand once)
   if (s) {
     gen_expr(node->lhs);
     bin16(node, s);
@@ -1071,6 +1158,8 @@ static void gen_addr(Node *node) {
   case ND_VAR:
     if (node->var->ty->kind == TY_VLA)
       error_tok(node->tok, "cc11: variable-length arrays are not supported yet");
+    if (node->var->reg)
+      error_tok(node->tok, "cc11: internal error: the address of a variable in a register");
     if (node->var->is_local) {
       frame_addr(node->var->offset);
       return;
@@ -1316,6 +1405,8 @@ static int push_args(Node *node) {
   for (i = n - 1; i >= 0; i--) {
     Node *arg = args[i];
     char *o = val_op(arg);
+    if (!o && is_word(arg->ty))
+      o = auto_op(arg);
     if (o) {                                // (a word without code: straight onto the stack)
       if (!strcmp(o, "#0."))
         println("\tclr\t-(sp)");
@@ -1813,6 +1904,10 @@ static void gen_expr(Node *node) {
         load_at(node->ty, o, 0);
         return;
       }
+      if ((o = auto_op(node))) {
+        load_at(node->ty, o, 0);
+        return;
+      }
       if (mem_base(node, &base, &off)) {
         load_at(node->ty, base, off);
       } else {
@@ -2261,6 +2356,127 @@ static void mark_locals(Node *n) {
   }
 }
 
+// ---- The optimizer, stage 3 (docs/cc11.md section 4): locals in R2-R4.
+// Only in a function without wider values (long, long long, float, double:
+// their code uses R2-R4), asm or setjmp; a word whose address is not taken,
+// by its uses (more in loops and through it as a pointer), when it saves more
+// than it costs (saving and restoring the register, loading a parameter).
+
+typedef struct {
+  int score;
+  bool bad;
+} RegUse;
+
+static bool regs_ok;
+static HashMap reg_uses;
+
+static RegUse *reg_use_of(Obj *v) {
+  char *key = calloc(1, sizeof(Obj *));
+  memcpy(key, &v, sizeof(Obj *));
+  RegUse *u = hashmap_get2(&reg_uses, key, sizeof(Obj *));
+  if (!u) {
+    u = calloc(1, sizeof(RegUse));
+    hashmap_put2(&reg_uses, key, sizeof(Obj *), u);
+  }
+  return u;
+}
+
+static void scan_regs(Node *n, int loop) {
+  for (; n; n = n->next) {
+    if (n->ty && (is_flonum(n->ty) || (is_integer(n->ty) && n->ty->size > 2)))
+      regs_ok = false;
+    switch (n->kind) {
+    case ND_ASM:
+      regs_ok = false;
+      break;
+    case ND_FUNCALL:
+      if (n->lhs->kind == ND_VAR && strstr(n->lhs->var->name, "setjmp"))
+        regs_ok = false;
+      break;
+    case ND_ADDR:
+      if (n->lhs->kind == ND_VAR && n->lhs->var->is_local)
+        reg_use_of(n->lhs->var)->bad = true;
+      break;
+    case ND_MEMZERO:
+      if (n->var && n->var->is_local)
+        reg_use_of(n->var)->bad = true;
+      break;
+    case ND_VAR:
+      if (n->var->is_local)
+        reg_use_of(n->var)->score += loop ? 4 : 1;
+      break;
+    case ND_DEREF:
+    case ND_MEMBER: {
+      // (through a pointer: more saved, (rN) and k(rN))
+      Node *e = n->kind == ND_DEREF ? n->lhs : NULL;
+      if (e && (e->kind == ND_ADD || e->kind == ND_SUB))
+        e = e->lhs;
+      if (e && e->kind == ND_CAST)
+        e = e->lhs;
+      if (e && e->kind == ND_VAR && e->var->is_local)
+        reg_use_of(e->var)->score += loop ? 4 : 1;
+      break;
+    }
+    }
+    bool body = n->kind == ND_FOR || n->kind == ND_DO;
+    Node *kids[] = {n->lhs, n->rhs, n->els, n->body, n->args, n->cas_addr, n->cas_old,
+                    n->cas_new, n->atomic_expr};
+    for (int i = 0; i < (int)(sizeof(kids) / sizeof(kids[0])); i++)
+      if (kids[i])
+        scan_regs(kids[i], loop);
+    if (n->init)
+      scan_regs(n->init, loop);
+    if (n->cond)
+      scan_regs(n->cond, loop + body);
+    if (n->then)
+      scan_regs(n->then, loop + body);
+    if (n->inc)
+      scan_regs(n->inc, loop + body);
+  }
+}
+
+// R2-R4 for the locals (and parameters) of fn that earn them
+static void alloc_regs(Obj *fn) {
+  static char *REGS[] = {"r2", "r3", "r4"};
+  if (!opt_optimize || !fn->body)
+    return;
+  regs_ok = true;
+  reg_uses = (HashMap){};
+  scan_regs(fn->body, 0);
+  if (!regs_ok)
+    return;
+  for (int r = 0; r < 3; r++) {
+    Obj *best = NULL;
+    int best_gain = 0;
+    for (Obj *var = fn->locals; var; var = var->next) {
+      if (var->reg || !is_word(var->ty))
+        continue;
+      char *key = (char *)&var;
+      RegUse *u = hashmap_get2(&reg_uses, key, sizeof(Obj *));
+      if (!u || u->bad)
+        continue;
+      bool param = var->offset > 0;
+      int gain = u->score - (param ? 5 : 3);
+      if (gain > best_gain) {
+        best = var;
+        best_gain = gain;
+      }
+    }
+    if (!best)
+      break;
+    best->reg = REGS[r];
+  }
+}
+
+// How many of R2-R4 fn keeps its locals in (they are given in that order)
+static int regs_used(Obj *fn) {
+  int n = 0;
+  for (Obj *var = fn->locals; var; var = var->next)
+    if (var->reg)
+      n++;
+  return n;
+}
+
 // Assign offsets to the parameters (above R5) and the local variables (below)
 static void assign_lvar_offsets(Obj *prog) {
   for (Obj *fn = prog; fn; fn = fn->next) {
@@ -2274,13 +2490,16 @@ static void assign_lvar_offsets(Obj *prog) {
       var->offset = top;
       top += align_to(var->ty->size, 2);
     }
+    alloc_regs(fn);
 
-    int bottom = 0;
+    int bottom = 2 * regs_used(fn);         // (below the registers of locals, if any)
     for (Obj *var = fn->locals; var; var = var->next) {
       if (var->offset)
         continue;
       if (opt_optimize && !hashmap_get2(&used_locals, (char *)&var, sizeof(Obj *)))
         continue;                           // (no code uses it)
+      if (var->reg)
+        continue;                           // (in a register)
       // (arrays at even addresses, as chibicc puts those of 16 bytes on 16)
       int align = var->ty->kind == TY_ARRAY && var->ty->size >= 2 ? 2 : var->align;
       bottom += var->ty->size;
@@ -2762,6 +2981,16 @@ static void emit_text(Obj *prog) {
 
     // Epilogue: R2-R4 back (not R2 and R3 under a long long result)
     println("L.c%d:", ret_label);
+    // (locals in registers: R2 first, saved right below R5, given back by
+    // libcc11's __cretN)
+    int nregs = regs_used(fn);
+    if (wide && nregs)
+      error_tok(fn->tok, "cc11: internal error: registers for locals in a function with wider values");
+    if (nregs) {
+      char *cret = format("__cret%d", nregs);
+      use_lib(cret);
+      println("\tjmp\t%s", cret);
+    }
     if (wide) {
       println("\tmov\t%s(r5),r4", num(-n - 6));
       if (!ret64) {
@@ -2783,13 +3012,19 @@ static void emit_text(Obj *prog) {
     println("%s:", sym(fn->name));
     println("\tmov\tr5,-(sp)");
     println("\tmov\tsp,r5");
-    if (n)
-      println("\tsub\t#%s,sp", num(n));
+    for (int r = 0; r < nregs; r++)         // (the registers of locals, above them)
+      println("\tmov\tr%d,-(sp)", 2 + r);
+    if (n - 2 * nregs)
+      println("\tsub\t#%s,sp", num(n - 2 * nregs));
     if (wide) {
       println("\tmov\tr2,-(sp)");
       println("\tmov\tr3,-(sp)");
       println("\tmov\tr4,-(sp)");
     }
+    // (the parameters in registers, loaded)
+    for (Obj *var = fn->params; var; var = var->next)
+      if (var->reg)
+        println("\tmov\t%s(r5),%s", num(var->offset), var->reg);
 
     copy_body(body);
     fclose(body);

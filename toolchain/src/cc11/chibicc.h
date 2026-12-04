@@ -146,6 +146,7 @@ struct Obj {
 
   // Local variable
   int offset;
+  char *reg;     // (cc11) its register (r2-r4) when the optimizer keeps it in one
 
   // Global variable or function
   bool is_function;

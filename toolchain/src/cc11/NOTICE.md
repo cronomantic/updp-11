@@ -111,4 +111,5 @@ Step 6e (the optimizer, docs/cc11.md section 4; `-O0` keeps the code as it was):
   offsets in the instructions, conditions with `cmp`/`tst` and jumps, assignments and
   changes in place, values not used not computed, unused anonymous data left out. Stage 2:
   a peephole on the lines of each function; `x++` loaded then changed in place; `cmpb` for
-  two chars; unused locals out of the frame.
+  two chars; unused locals out of the frame. Stage 3: locals and parameters in R2-R4
+  (`chibicc.h`: `Obj.reg`), `(rN)+` for `*p++`, the return through libcc11's `__cretN`.
