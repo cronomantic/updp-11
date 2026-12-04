@@ -130,6 +130,7 @@ absoluto, como antes, y `as11` da una imagen.
 | `a = b` | un alias dentro del objeto: `a` es `b` (con `.globl a`, los demás lo ven) |
 | `x`, `x+4`, `x-2` | un símbolo de otra sección o externo, más o menos una constante: una reubicación |
 | `y-x` | dos símbolos de la misma sección: un número |
+| `jsob r, etiqueta` | `sob` si el destino llega (detrás, hasta 63 palabras), si no `dec r` y `jne etiqueta` (lo escribe cc11) |
 | `br`, `bne`..., `sob` | solo dentro de su sección (si no, un error); `jbr`, `jne`... hacia otra sección o un externo toman la forma larga (el `jmp` va relativo al PC) |
 | `.byte`, `.blkw`, `.rept`, `.if`, `mark`, `emt`... | llevan números: una dirección ahí es un error |
 | `.bss` | solo `.blkw`, `.blkb`, `. = .+n` y etiquetas |
@@ -258,8 +259,8 @@ entradas, sus registros y sus errores: [libsys.md](libsys.md).
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`
    de 64, punteros de 16), el generador de código para el PDP-11 (registros, autoincremento,
    `SOB`, EIS), la biblioteca de C sobre `libsys` y los programas de C como ejecutables (una
-   biblioteca pequeña nuestra, **hecho** hasta el 6d), después el optimizador (6e, sus
-   etapas 1 a 3 hechas), y luego picolibc: [cc11.md](cc11.md).
+   biblioteca pequeña nuestra, **hecho** hasta el 6d), después el optimizador (6e,
+   **hecho**), y luego picolibc: [cc11.md](cc11.md).
 
 Pruebas en cada paso: el ensamblador contra `asm11` en todos los fuentes; el enlazador con
 programas repartidos en objetos contra el mismo programa de una pieza; el compilador contra

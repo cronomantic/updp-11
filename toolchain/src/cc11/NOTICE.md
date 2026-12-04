@@ -113,3 +113,4 @@ Step 6e (the optimizer, docs/cc11.md section 4; `-O0` keeps the code as it was):
   a peephole on the lines of each function; `x++` loaded then changed in place; `cmpb` for
   two chars; unused locals out of the frame. Stage 3: locals and parameters in R2-R4
   (`chibicc.h`: `Obj.reg`), `(rN)+` for `*p++`, the return through libcc11's `__cretN`.
+  Stage 4: `jsob` (as11) for `dec` and `jne`, tables of jumps for `switch`.

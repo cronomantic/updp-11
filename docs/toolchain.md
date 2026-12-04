@@ -121,6 +121,7 @@ absolute, as before, and `as11` gives an image.
 | `a = b` | an alias in the object: `a` is `b` (with `.globl a`, the others see it) |
 | `x`, `x+4`, `x-2` | a symbol of another section or external, plus or minus a constant: a relocation |
 | `y-x` | two symbols of the same section: a number |
+| `jsob r, label` | `sob` if the target is within reach (behind, up to 63 words), else `dec r` and `jne label` (cc11 writes it) |
 | `br`, `bne`..., `sob` | only inside their section (an error otherwise); `jbr`, `jne`... to another section or an external take the long form (the `jmp` goes PC-relative) |
 | `.byte`, `.blkw`, `.rept`, `.if`, `mark`, `emt`... | they take numbers: an address there is an error |
 | `.bss` | only `.blkw`, `.blkb`, `. = .+n` and labels |
@@ -240,7 +241,7 @@ registers and their errors: [libsys.md](libsys.md).
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on
    `libsys` and C programs as executables (a small library of our own, **done** to 6d), then
-   the optimizer (6e, stages 1 to 3 done), then picolibc: [cc11.md](cc11.md).
+   the optimizer (6e, **done**), then picolibc: [cc11.md](cc11.md).
 
 Tests at each step: the assembler against `asm11` on every source; the linker on programs
 split into objects against the same program in one piece; the compiler against GCC

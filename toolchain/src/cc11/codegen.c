@@ -710,13 +710,14 @@ static void gen_assign(Node *node, bool keep) {
     return;
   }
 
-  // wider: R0-R1 or R0-R3
-  wide = true;
+  // wider: R0-R1 or R0-R3 (to a variable straight; through an address in
+  // R2 or R4, which the function then saves)
   if (mem_base(lhs, &base, &off)) {
     gen_expr(rhs);
     store_at(ty, base, off);
     return;
   }
+  wide = true;
   off = addr_off(lhs);
   push_word();
   gen_expr(rhs);
@@ -853,6 +854,19 @@ static void gen_cond(Node *node, bool t, char *label) {
     gen_void(node->lhs);
     gen_cond(node->rhs, t, label);
     return;
+  case ND_ASSIGN: {
+    // x = ... (--n): done, then x tested (the peephole drops the TST after
+    // a DEC, and makes DEC and JNE a SOB)
+    char *d = lv_op(node->lhs);
+    if (d && (is_word(node->ty) || (is_byte(node->ty) && node->ty->kind != TY_BOOL)) &&
+        !(node->lhs->kind == ND_MEMBER && node->lhs->member->is_bitfield)) {
+      gen_assign(node, false);
+      println("\ttst%s\t%s", is_byte(node->ty) ? "b" : "", d);
+      println("\t%s\t%s", t ? "jne" : "jeq", label);
+      return;
+    }
+    break;
+  }
   case ND_CAST:
     // to a type that keeps "nonzero": bool, or a word from a word
     if (node->ty->kind == TY_BOOL || (is_word(node->ty) && is_word(node->lhs->ty))) {
@@ -2173,6 +2187,56 @@ static void gen_expr(Node *node) {
   depth -= 4;
 }
 
+// ---- The optimizer, stage 4: a switch on a word as a table of jumps, when
+// that is smaller than the comparisons (3 words a case: cmp r0,#k; jeq):
+//      sub #min,r0; cmp r0,#max-min; jhi default; asl r0; jmp @L.t(r0)
+//  L.t: .word case, case... (default where no case is)
+static bool gen_switch_table(Node *node) {
+  if (!is_word(node->cond->ty))
+    return false;
+  int64_t lo = 0, hi = 0;
+  int n = 0;
+  for (Node *k = node->case_next; k; k = k->case_next) {
+    if (k->begin != k->end)
+      return false;                         // ([GNU] case ranges: the comparisons)
+    int64_t v = (int16_t)k->begin;
+    if (!n || v < lo)
+      lo = v;
+    if (!n || v > hi)
+      hi = v;
+    n++;
+  }
+  int64_t span = hi - lo + 1;
+  if (n < 3 || span > 512)
+    return false;
+  int64_t table = (lo ? 2 : 0) + 2 + 1 + 1 + 2 + span;     // sub, cmp, jhi, asl, jmp, entries
+  if (table >= 3 * n)
+    return false;
+
+  char *dflt = node->default_case ? node->default_case->label : node->brk_label;
+  char **lab = calloc(span, sizeof(char *));
+  for (Node *k = node->case_next; k; k = k->case_next) {
+    int64_t i = (int16_t)k->begin - lo;
+    if (!lab[i])                            // (the first one, as the comparisons would)
+      lab[i] = k->label;
+  }
+  int t = count();
+  gen_expr(node->cond);
+  if (lo)
+    println("\tsub\t#%s,r0", num(lo));
+  println("\tcmp\tr0,#%s", num(span - 1));
+  println("\tjhi\t%s", dflt);
+  println("\tasl\tr0");
+  println("\tjmp\t@L.t%d(r0)", t);
+  println("L.t%d:", t);
+  for (int64_t i = 0; i < span; i++)
+    println("\t.word\t%s", lab[i] ? lab[i] : dflt);
+  free(lab);
+  gen_stmt(node->then);
+  println("%s:", node->brk_label);
+  return true;
+}
+
 static void gen_stmt(Node *node) {
   int c, e;
 
@@ -2216,6 +2280,10 @@ static void gen_stmt(Node *node) {
     case ND_EXPR_STMT:
       gen_void(node->lhs);
       return;
+    case ND_SWITCH:
+      if (gen_switch_table(node))
+        return;
+      break;
     }
   }
 
@@ -2884,6 +2952,41 @@ static bool peephole_round(Lines *L) {
           changed = true;
           continue;
         }
+      }
+    }
+    // add #1,x -> inc x (and dec), when the next instruction does not read C
+    // (INC and DEC leave it; ADD and SUB set it)
+    if ((!strcmp(in.op, "add") || !strcmp(in.op, "sub")) && in.nargs == 2 &&
+        (!strcmp(in.a, "#1.") || !strcmp(in.a, "#-1.") || !strcmp(in.a, "#1") ||
+         !strcmp(in.a, "#-1"))) {
+      static char *READS_C[] = {"adc", "adcb", "sbc", "sbcb", "rol", "rolb", "ror", "rorb", NULL};
+      int f = j;
+      while (f < L->n && line_label(L->v[f]))
+        f = next_line(L, f);
+      Insn fi;
+      if (f < L->n && parse_insn(L->v[f], &fi) && !opposite_jump(fi.op) &&
+          !in_list(fi.op, READS_C)) {
+        bool up = (in.op[0] == 'a') == (in.a[1] != '-');
+        L->v[i] = format("\t%s\t%s", up ? "inc" : "dec", in.b);
+        changed = true;
+        continue;
+      }
+    }
+    // dec rN; jne L -> jsob rN,L (SOB, or DEC and JNE if it does not reach:
+    // as11), when no flags of the DEC are read after it (SOB sets none)
+    if (!strcmp(in.op, "dec") && is_reg(in.a) && has_nx && !strcmp(nx.op, "jne") && nx.nargs == 1) {
+      int f = next_line(L, j);
+      while (f < L->n && line_label(L->v[f]))
+        f = next_line(L, f);
+      int t = after_label(L, nx.a);
+      Insn fi, ti;
+      bool flags_after = (f < L->n && parse_insn(L->v[f], &fi) && opposite_jump(fi.op)) ||
+                         (t >= 0 && parse_insn(L->v[t], &ti) && opposite_jump(ti.op)) || t < 0;
+      if (!flags_after) {
+        L->v[i] = format("\tjsob\t%s,%s", in.a, nx.a);
+        L->v[j] = NULL;
+        changed = true;
+        continue;
       }
     }
     if (!strcmp(in.op, "clr") && !strcmp(in.a, "-(sp)") && has_nx && !strcmp(nx.op, "mov") &&
