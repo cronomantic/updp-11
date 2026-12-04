@@ -3,12 +3,12 @@
 #
 # See docs/c.md. On Linux or in WSL (Ubuntu):
 #
-#   sh tools/toolchain/build.sh deps        # which packages are missing (install with apt)
-#   sh tools/toolchain/build.sh sources     # downloads binutils and GCC from ftp.gnu.org and
-#                                               # applies the patches in tools/toolchain/patches
-#   sh tools/toolchain/build.sh binutils
-#   sh tools/toolchain/build.sh gcc         # C only, with libgcc (no libc: ours is separate)
-#   sh tools/toolchain/build.sh all         # sources, binutils and gcc
+#   sh tools/gcc/build.sh deps        # which packages are missing (install with apt)
+#   sh tools/gcc/build.sh sources     # downloads binutils and GCC from ftp.gnu.org and
+#                                               # applies the patches in tools/gcc/patches
+#   sh tools/gcc/build.sh binutils
+#   sh tools/gcc/build.sh gcc         # C only, with libgcc (no libc: ours is separate)
+#   sh tools/gcc/build.sh all         # sources, binutils and gcc
 #
 # Variables (with default values):
 #   PDP11_PREFIX  install location            ($HOME/opt/pdp11)

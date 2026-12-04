@@ -5,7 +5,7 @@ Usage:
   python tools/cc.py model prog.c|prog.srec [--input TEXT]       on the ISA model, with console
   python tools/cc.py board prog.c|prog.srec [-p COMn]            on the board, through the debugger
 
-See docs/c.md. The toolchain (tools/toolchain/build.sh) lives in WSL (Ubuntu)
+See docs/c.md. The toolchain (tools/gcc/build.sh) lives in WSL (Ubuntu)
 or, on Linux, in the system: PDP11_PREFIX (default $HOME/opt/pdp11) and, on
 Windows, UPDP11_WSL (the distribution, default Ubuntu). The project's libc
 (sw/c) is built automatically the first time in sw/c/build/<variant>, with

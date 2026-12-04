@@ -49,16 +49,16 @@ long: 123456789 / 1000 = 123456, remainder 789
 
 ## 2. The toolchain
 
-It is built once with [tools/toolchain/build.sh](../tools/toolchain/build.sh), on Linux or
+It is built once with [tools/gcc/build.sh](../tools/gcc/build.sh), on Linux or
 in WSL (Ubuntu). The script downloads binutils and GCC from `ftp.gnu.org`, applies the
-patches in [tools/toolchain/patches/](../tools/toolchain/patches/) and builds C only, with
+patches in [tools/gcc/patches/](../tools/gcc/patches/) and builds C only, with
 libgcc and without a libc (ours is separate):
 
 ```
-sh tools/toolchain/build.sh deps     # checks the packages (build-essential, libgmp-dev,
+sh tools/gcc/build.sh deps     # checks the packages (build-essential, libgmp-dev,
                                      # libmpfr-dev, libmpc-dev, flex, bison, texinfo,
                                      # xz-utils, curl)
-sh tools/toolchain/build.sh all      # sources, binutils and GCC (about 20 minutes)
+sh tools/gcc/build.sh all      # sources, binutils and GCC (about 20 minutes)
 ```
 
 It is installed in `$HOME/opt/pdp11` (`PDP11_PREFIX`). On Windows, `tools/cc.py` calls it
@@ -164,7 +164,7 @@ int main(void)
 
 GCC 16.2's PDP-11 target generated wrong code in six cases. They were found by the `gcc` test
 (§6), when comparing with the model, and by the SD card (§4.1). The patches are in
-[tools/toolchain/patches/](../tools/toolchain/patches/) and `build.sh` applies them:
+[tools/gcc/patches/](../tools/gcc/patches/) and `build.sh` applies them:
 
 1. **`gcc-pdp11-mulhisi3.patch`**: 16 × 16-bit multiplication with a 32-bit result
    (`(long)a * b`, and the 32-bit multiplication built on it). `MUL src,R` with an even R

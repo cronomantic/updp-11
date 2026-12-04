@@ -47,16 +47,16 @@ long: 123456789 / 1000 = 123456, remainder 789
 
 ## 2. La toolchain
 
-Se compila una vez con [tools/toolchain/build.sh](../../tools/toolchain/build.sh), en
+Se compila una vez con [tools/gcc/build.sh](../../tools/gcc/build.sh), en
 Linux o en WSL (Ubuntu). Ese script baja binutils y GCC de `ftp.gnu.org`, aplica los parches
-de [tools/toolchain/patches/](../../tools/toolchain/patches/) y compila solo C, con libgcc y sin
+de [tools/gcc/patches/](../../tools/gcc/patches/) y compila solo C, con libgcc y sin
 libc (la nuestra va aparte):
 
 ```
-sh tools/toolchain/build.sh deps     # comprueba los paquetes (build-essential, libgmp-dev,
+sh tools/gcc/build.sh deps     # comprueba los paquetes (build-essential, libgmp-dev,
                                      # libmpfr-dev, libmpc-dev, flex, bison, texinfo,
                                      # xz-utils, curl)
-sh tools/toolchain/build.sh all      # fuentes, binutils y GCC (unos 20 minutos)
+sh tools/gcc/build.sh all      # fuentes, binutils y GCC (unos 20 minutos)
 ```
 
 Se instala en `$HOME/opt/pdp11` (`PDP11_PREFIX`). En Windows, `tools/cc.py` la llama por
@@ -163,7 +163,7 @@ int main(void)
 
 El destino PDP-11 de GCC 16.2 generaba código incorrecto en seis casos. Los encontraron la
 prueba `gcc` (§6), al comparar con el modelo, y la SD (§4.1). Los parches están en
-[tools/toolchain/patches/](../../tools/toolchain/patches/) y `build.sh` los aplica:
+[tools/gcc/patches/](../../tools/gcc/patches/) y `build.sh` los aplica:
 
 1. **`gcc-pdp11-mulhisi3.patch`**: multiplicación de 16 × 16 bits con resultado de 32
    (`(long)a * b`, y la multiplicación de 32 bits que se construye con ella). `MUL src,R`
