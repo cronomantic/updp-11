@@ -260,7 +260,7 @@ entradas, sus registros y sus errores: [libsys.md](libsys.md).
    de 64, punteros de 16), el generador de código para el PDP-11 (registros, autoincremento,
    `SOB`, EIS), la biblioteca de C sobre `libsys` y los programas de C como ejecutables (una
    biblioteca pequeña nuestra, **hecho** hasta el 6d), después el optimizador (6e,
-   **hecho**), y luego picolibc: [cc11.md](cc11.md).
+   **hecho**), y luego picolibc (6f, **hecho**): [cc11.md](cc11.md).
 
 Pruebas en cada paso: el ensamblador contra `asm11` en todos los fuentes; el enlazador con
 programas repartidos en objetos contra el mismo programa de una pieza; el compilador contra

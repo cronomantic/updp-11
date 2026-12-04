@@ -241,7 +241,7 @@ registers and their errors: [libsys.md](libsys.md).
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on
    `libsys` and C programs as executables (a small library of our own, **done** to 6d), then
-   the optimizer (6e, **done**), then picolibc: [cc11.md](cc11.md).
+   the optimizer (6e, **done**), then picolibc (6f, **done**): [cc11.md](cc11.md).
 
 Tests at each step: the assembler against `asm11` on every source; the linker on programs
 split into objects against the same program in one piece; the compiler against GCC

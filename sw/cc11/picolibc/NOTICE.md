@@ -9,13 +9,14 @@ The C library of cc11 (docs/cc11.md §5, step 6f), built by cc11 with
   SHA-256 `64e8c412e1c40fa6eb1a72d2b5cdbcbfe6ceca4cbea454edbad54557ffc747fa` (the release's
   own checksum file says the same).
 - Taken: `libc/`, `libm/` and `libos/fallback/` as they are, `COPYING.picolibc` (the licences
-  of all of it) and `README.md`.
+  of all of it) and `README.md`; and 18 of its tests with their two headers, in `test/`, as
+  they are (the test `picolibc`, `sim/picolibc_check.py`: MIT, BSD-3 and Cygnus' licence).
 - Left out: the directories of other machines (`libc/machine/`, `libm/machine/`), the complex
   numbers (`libm/complex/`: cc11 has none), and six files under the old BSD licence of the
   University of California, whose third clause asks every advertisement to acknowledge it:
   `libc/stdlib/getenv.c`, `putenv.c`, `setenv.c`, `unsetenv.c`, `_findenv.c` and
   `libc/stdio/mktemp.c` (ours take their place where needed: there is no environment).
-  Nor the tests, the build files' tools, the documentation of other formats.
+  Nor the other tests, the build files' tools, the documentation of other formats.
 
 It is not a fork that follows upstream: from here on it changes only where the uPDP-11
 needs it, and each change is listed below.

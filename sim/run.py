@@ -325,6 +325,11 @@ def post_cc11px():
     return cc11px_check.check(os.path.join(BUILD, "cc11px"))
 
 
+def post_picolibc():
+    import picolibc_check
+    return picolibc_check.check(os.path.join(BUILD, "picolibc"))
+
+
 def post_assets():
     import assets_check
     return assets_check.check(os.path.join(BUILD, "assets"))
@@ -534,6 +539,8 @@ TESTS = {
     "softfp": (None, [], None, [], post_softfp),
     # C programs as executables: cc11's driver, run-time and C library in the emulator
     "cc11px": (None, [], None, [], post_cc11px),
+    # picolibc built by cc11: its own tests and the evaluation's on the ISA model
+    "picolibc": (None, [], None, [], post_picolibc),
     "assets": (None, [], None, [], post_assets),
     "emu_gfx": (None, [], None, [], post_emu_gfx),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
