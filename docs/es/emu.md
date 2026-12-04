@@ -100,6 +100,7 @@ python tools/images.py tang20k
 | `font.bin` | la fuente de la VGA ([sw/font/font8x8.txt](../../sw/font/font8x8.txt)), 2.048 bytes |
 | `firmware.img` | el firmware con su cabecera ([tools/firmware.py](../../tools/firmware.py)), tal como va en la flash de la placa |
 | `rom.sym`, `fw.sym` | sus símbolos, para el depurador; `rom.lst`, `fw.lst`, los listados |
+| `cc11/` | el entorno de cc11 para los programas de C de la placa ([tools/cc11lib.py](../../tools/cc11lib.py), [cc11.md](cc11.md) §5); no es del emulador |
 
 El emulador solo las lee; si falta una, es un error que dice cómo construirla. Lo que cambia
 mientras corre vive en el **directorio de datos** del perfil, `emu/build/<perfil>/`:

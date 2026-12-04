@@ -30,8 +30,9 @@ carries on in a place of its own.
 
 - The BASIC: `sys_err` = its `error`, as it is: the codes are the numbers of its messages.
 - The 6502 converter's support: its own handler (`dk_err` in `disk.s`).
-- C (step 6): a handler that does `longjmp` to the `setjmp` of the call's wrapper, which then
-  returns the code (−1 and `errno`, or the code itself).
+- C (cc11, step 6d): libsys's entries are C functions (`<libsys.h>`) that call them inside a
+  `setjmp`; the handler (`__syserr`, `sw/cc11/libc/sys.s`) does `longjmp` there, and the
+  function returns −1 with `errno` the code ([cc11.md](cc11.md) §5).
 
 | Code | `ER_` name | BASIC message | Raised by |
 |---|---|---|---|

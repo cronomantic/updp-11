@@ -30,8 +30,9 @@ deselecciona el SPI (`clr SPI0_CSR`) y sigue en un sitio suyo.
 
 - El BASIC: `sys_err` = su `error`, tal cual: los códigos son los números de sus mensajes.
 - El soporte del conversor 6502: su propio manejador (`dk_err` en `disk.s`).
-- C (paso 6): un manejador que hace `longjmp` al `setjmp` del envoltorio de la llamada, que
-  devuelve entonces el código (−1 y `errno`, o el propio código).
+- C (cc11, paso 6d): las entradas de libsys son funciones de C (`<libsys.h>`) que las llaman
+  dentro de un `setjmp`; el manejador (`__syserr`, `sw/cc11/libc/sys.s`) hace `longjmp` ahí, y
+  la función devuelve −1 con `errno` el código ([cc11.md](cc11.md) §5).
 
 | Código | Nombre `ER_` | Mensaje del BASIC | Lo da |
 |---|---|---|---|

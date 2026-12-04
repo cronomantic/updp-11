@@ -257,8 +257,9 @@ entradas, sus registros y sus errores: [libsys.md](libsys.md).
    necesite).
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`
    de 64, punteros de 16), el generador de código para el PDP-11 (registros, autoincremento,
-   `SOB`, EIS), la biblioteca de C sobre `libsys` (picolibc, tras una pequeña nuestra), y
-   después el optimizador: [cc11.md](cc11.md).
+   `SOB`, EIS), la biblioteca de C sobre `libsys` y los programas de C como ejecutables (una
+   biblioteca pequeña nuestra, **hecho** hasta el 6d), después el optimizador, y luego
+   picolibc: [cc11.md](cc11.md).
 
 Pruebas en cada paso: el ensamblador contra `asm11` en todos los fuentes; el enlazador con
 programas repartidos en objetos contra el mismo programa de una pieza; el compilador contra

@@ -98,6 +98,7 @@ python tools/images.py tang20k
 | `font.bin` | the VGA font ([sw/font/font8x8.txt](../sw/font/font8x8.txt)), 2,048 bytes |
 | `firmware.img` | the firmware with its header ([tools/firmware.py](../tools/firmware.py)), as it goes on the board's flash |
 | `rom.sym`, `fw.sym` | their symbols, for the debugger; `rom.lst`, `fw.lst`, the listings |
+| `cc11/` | cc11's run-time for the board's C programs ([tools/cc11lib.py](../tools/cc11lib.py), [cc11.md](cc11.md) §5); not the emulator's |
 
 The emulator only reads them; a missing one is an error that says how to build it. What
 changes while it runs lives in the profile's **data directory**, `emu/build/<profile>/`:

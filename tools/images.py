@@ -15,6 +15,8 @@ build/<profile>/:
                  its objects, listings and map in basic/), with its header, as it goes
                  on the board's flash at the [flash] firmware address
   fw.sym         its symbols
+  cc11/          cc11's run-time for C programs (tools/cc11lib.py): crt0.o,
+                 libc.a, libsys.a, libcc11.a, crtend.o
   rom.lst        the ROM's listing
 These are the files the profile's machine file (emu/socs/<profile>.emu, by
 tools/socgen.py) names: the emulator only reads them, it assembles nothing.
@@ -86,6 +88,19 @@ def newest(soc):
     return max(os.path.getmtime(f) for f in deps if os.path.isfile(f))
 
 
+def run_time(toml, soc, out, inc):
+    """cc11's run-time for a profile with libsys (the BASIC's): build/<profile>/cc11
+    (tools/cc11lib.py), when a source is newer."""
+    if not soc.emu_fw:
+        return
+    import cc11lib
+    try:
+        cc11lib.build(name(toml), os.path.join(out, "cc11"), soc_dir=inc[0],
+                      libsys=os.path.join(out, "basic", "libsys.a"))
+    except cc11lib.BuildError as e:
+        raise ImageError(f"cc11's run-time: {e}")
+
+
 def build(profile, out=None, force=False, quiet=True):
     """Builds the images of a profile (a name or a .toml) into out
     (build/<profile>/ by default); returns {kind: path} of the ones it has:
@@ -104,6 +119,7 @@ def build(profile, out=None, force=False, quiet=True):
         p["firmware"], p["fw_sym"] = os.path.join(out, "firmware.img"), os.path.join(out, "fw.sym")
     if not force and p and all(os.path.isfile(f) for f in p.values()) and \
             min(os.path.getmtime(f) for f in p.values()) >= newest(soc):
+        run_time(toml, soc, out, inc)
         return p
     if soc.emu_rom:
         base, size = soc.rom_base, soc.rom_kb * 1024
@@ -134,6 +150,7 @@ def build(profile, out=None, force=False, quiet=True):
         write_syms(p["fw_sym"], b.sym, min(b.words), max(b.words) + 2)
         with open(p["firmware"], "wb") as f:
             f.write(b.image)
+    run_time(toml, soc, out, inc)
     if not quiet:
         print(f"{name(toml)}: {', '.join(os.path.relpath(f, ROOT) for f in p.values())}")
     return p

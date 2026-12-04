@@ -1,30 +1,46 @@
 // main.c - cc11's driver (docs/cc11.md section 6).
 //
 // From chibicc's main.c (Rui Ueyama, MIT; NOTICE.md), rewritten for cc11:
-// it compiles in this process (no "-cc1" child, no fork), and does not run the
-// GNU assembler or linker. For now (step 6a) it preprocesses (-E) or compiles
-// to as11 assembler (-S); objects and executables (running as11 and ld11)
-// come with step 6d. Windows and Linux, as the other tools.
+// it compiles in this process (no "-cc1" child, no fork) one file with -E or
+// -S; with -c or to an executable it runs itself with -S for each C source
+// (chibicc's state is global), then as11 and ld11. Windows and Linux, as the
+// other tools.
 //
-//   cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [-E | -S]
-//        [-o out] file.c
+//   cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]
+//        [-E | -S | -c] [-o out] [--needs LIST] [-v] [--keep] file.c file.s file.o lib.a...
+//
+// The executable (.px, a.px by default) is crt0.o, the inputs, libc.a,
+// libsys.a, libcc11.a and crtend.o of build/<board>/cc11 (tools/cc11lib.py;
+// tools/images.py builds them), the board xyloni by default. The headers:
+// the -I given, then cc11's (toolchain/src/cc11/include), the C library's
+// (sw/cc11/include) and the board's (sw/socs/<board>: updp11_soc.h). The
+// tools are next to cc11 (toolchain/build); the project's root is two levels
+// above (or CC11_ROOT).
 #include "chibicc.h"
+
+char *cc11_self_path(char *argv0);              // spawn.c
+int cc11_spawn(char **argv, int verbose);
 
 StringArray include_paths;
 bool opt_fcommon = true;
 bool opt_fpic;
 
 static StringArray opt_include;
-static bool opt_E;
-static bool opt_S;
+static StringArray pass_args;                   // -I, -D, -U, -include as given (for the children)
+static StringArray inputs;
+static bool opt_E, opt_S, opt_c, opt_v, opt_keep;
 static char *opt_o;
+static char *opt_board = "xyloni";
+static char *opt_needs;
 
 char *base_file;
 static char *output_file;
 
 static void usage(int status) {
-  fprintf(stderr, "usage: cc11 [-I dir] [-D name[=value]] [-U name] [-include file]\n"
-                  "            [-E | -S] [-o out] file.c\n");
+  fprintf(stderr,
+          "usage: cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]\n"
+          "            [-E | -S | -c] [-o out] [--needs LIST] [-v] [--keep]\n"
+          "            file.c file.s file.o lib.a...\n");
   exit(status);
 }
 
@@ -59,30 +75,50 @@ static void parse_args(int argc, char **argv) {
       opt_S = true;
     } else if (!strcmp(a, "-E")) {
       opt_E = true;
+    } else if (!strcmp(a, "-c")) {
+      opt_c = true;
+    } else if (!strcmp(a, "-v")) {
+      opt_v = true;
+    } else if (!strcmp(a, "--keep")) {
+      opt_keep = true;
+    } else if (!strcmp(a, "--board")) {
+      if (++i >= argc)
+        usage(1);
+      opt_board = argv[i];
+    } else if (!strcmp(a, "--needs")) {
+      if (++i >= argc)
+        usage(1);
+      opt_needs = argv[i];
     } else if (!strcmp(a, "-include")) {
       if (++i >= argc)
         usage(1);
       strarray_push(&opt_include, argv[i]);
+      strarray_push(&pass_args, "-include");
+      strarray_push(&pass_args, argv[i]);
     } else if (!strncmp(a, "-I", 2)) {
-      strarray_push(&include_paths, opt_arg(argc, argv, &i, "-I"));
+      char *v = opt_arg(argc, argv, &i, "-I");
+      strarray_push(&include_paths, v);
+      strarray_push(&pass_args, format("-I%s", v));
     } else if (!strncmp(a, "-D", 2)) {
-      define(opt_arg(argc, argv, &i, "-D"));
+      char *v = opt_arg(argc, argv, &i, "-D");
+      define(v);
+      strarray_push(&pass_args, format("-D%s", v));
     } else if (!strncmp(a, "-U", 2)) {
-      undef_macro(opt_arg(argc, argv, &i, "-U"));
-    } else if (!strcmp(a, "-c")) {
-      error("cc11: -c: objects come with step 6d (use -S and as11 -o)");
+      char *v = opt_arg(argc, argv, &i, "-U");
+      undef_macro(v);
+      strarray_push(&pass_args, format("-U%s", v));
     } else if (a[0] == '-' && a[1]) {
       error("cc11: unknown option: %s", a);
     } else {
-      if (base_file)
-        error("cc11: one source file at a time");
-      base_file = a;
+      strarray_push(&inputs, a);
     }
   }
-  if (!base_file)
+  if (!inputs.len)
     error("cc11: no input file");
-  if (!opt_E && !opt_S)
-    error("cc11: -S or -E (objects and executables come with step 6d)");
+  if ((opt_E || opt_S) && inputs.len != 1)
+    error("cc11: -E and -S take one source file");
+  if (opt_c && opt_o && inputs.len != 1)
+    error("cc11: -c with -o takes one file");
 }
 
 static FILE *open_file(char *path) {
@@ -95,13 +131,18 @@ static FILE *open_file(char *path) {
   return out;
 }
 
-// "dir/x.c" -> "x.s"
+// "dir/x.c" -> "x" + extn
 static char *replace_extn(char *tmpl, char *extn) {
   char *filename = basename(strdup(tmpl));
   char *dot = strrchr(filename, '.');
   if (dot)
     *dot = '\0';
   return format("%s%s", filename, extn);
+}
+
+static bool ends_with(char *s, char *suffix) {
+  size_t n = strlen(s), m = strlen(suffix);
+  return n >= m && !strcmp(s + n - m, suffix);
 }
 
 static void print_tokens(Token *tok) {
@@ -144,9 +185,9 @@ bool file_exists(char *path) {
   return !stat(path, &st);
 }
 
-int main(int argc, char **argv) {
-  init_macros();
-  parse_args(argc, argv);
+// -E or -S of one source, in this process
+static int compile(char *input) {
+  base_file = input;
   output_file = opt_o ? opt_o : opt_E ? "-" : replace_extn(base_file, ".s");
 
   Token *tok = NULL;
@@ -172,5 +213,144 @@ int main(int argc, char **argv) {
   codegen(prog, out);
   if (out != stdout && fclose(out))
     error("%s: cannot write", output_file);
+  return 0;
+}
+
+// ---- running the tools
+static char *self, *tools_dir, *root;
+
+static char *exe(char *name) {
+#ifdef _WIN32
+  return format("%s/%s.exe", tools_dir, name);
+#else
+  return format("%s/%s", tools_dir, name);
+#endif
+}
+
+static void run(StringArray *args) {
+  strarray_push(args, NULL);
+  int r = cc11_spawn(args->data, opt_v);
+  if (r != 0)
+    exit(r < 0 ? 1 : r);
+}
+
+// The project's root and the tools' directory, from where cc11 is
+static void find_dirs(char *argv0) {
+  self = strdup(cc11_self_path(argv0));
+  for (char *p = self; *p; p++)
+    if (*p == '\\')
+      *p = '/';
+  tools_dir = dirname(strdup(self));
+  char *env = getenv("CC11_ROOT");
+  root = env && *env ? env : format("%s/../..", tools_dir);
+}
+
+// x.c -> x.o (its assembler next to it, a temporary file)
+static void compile_object(char *src, char *obj, StringArray *temps) {
+  char *s = format("%s.s", obj);
+  StringArray a = {};
+  strarray_push(&a, self);
+  strarray_push(&a, "-S");
+  for (int i = 0; i < pass_args.len; i++)
+    strarray_push(&a, pass_args.data[i]);
+  strarray_push(&a, "--board");
+  strarray_push(&a, opt_board);
+  strarray_push(&a, "-o");
+  strarray_push(&a, s);
+  strarray_push(&a, src);
+  run(&a);
+  strarray_push(temps, s);
+  StringArray b = {};
+  strarray_push(&b, exe("as11"));
+  strarray_push(&b, "-o");
+  strarray_push(&b, obj);
+  strarray_push(&b, "-I");
+  strarray_push(&b, format("%s/sw/socs/%s", root, opt_board));
+  strarray_push(&b, "-I");
+  strarray_push(&b, format("%s/sw/libsys", root));
+  strarray_push(&b, "-I");
+  strarray_push(&b, format("%s/sw/include", root));
+  strarray_push(&b, s);
+  run(&b);
+}
+
+static void assemble_object(char *src, char *obj) {
+  StringArray b = {};
+  strarray_push(&b, exe("as11"));
+  strarray_push(&b, "-o");
+  strarray_push(&b, obj);
+  strarray_push(&b, "-I");
+  strarray_push(&b, format("%s/sw/socs/%s", root, opt_board));
+  strarray_push(&b, "-I");
+  strarray_push(&b, format("%s/sw/libsys", root));
+  strarray_push(&b, "-I");
+  strarray_push(&b, format("%s/sw/include", root));
+  strarray_push(&b, src);
+  run(&b);
+}
+
+int main(int argc, char **argv) {
+  init_macros();
+  find_dirs(argv[0]);
+  parse_args(argc, argv);
+
+  // The headers after the -I given: cc11's, the C library's, the board's
+  strarray_push(&include_paths, format("%s/toolchain/src/cc11/include", root));
+  strarray_push(&include_paths, format("%s/sw/cc11/include", root));
+  strarray_push(&include_paths, format("%s/sw/socs/%s", root, opt_board));
+
+  if (opt_E || opt_S)
+    return compile(inputs.data[0]);
+
+  // Objects: each source compiled (cc11 -S, as11) or assembled
+  char *out = opt_o ? opt_o : "a.px";
+  StringArray objs = {}, temps = {};
+  for (int i = 0; i < inputs.len; i++) {
+    char *in = inputs.data[i];
+    bool c = ends_with(in, ".c"), s = ends_with(in, ".s");
+    if (!c && !s) {
+      if (opt_c)
+        error("cc11: -c: %s is not a source", in);
+      strarray_push(&objs, in);                 // (an object or a library)
+      continue;
+    }
+    char *obj = opt_c ? (opt_o ? opt_o : replace_extn(in, ".o"))
+                      : format("%s.%s", out, replace_extn(in, ".o"));
+    if (c)
+      compile_object(in, obj, &temps);
+    else
+      assemble_object(in, obj);
+    strarray_push(&objs, obj);
+    if (!opt_c)
+      strarray_push(&temps, obj);
+  }
+
+  if (!opt_c) {
+    // The executable: crt0, the objects, the libraries, crtend
+    char *lib = format("%s/build/%s/cc11", root, opt_board);
+    if (!file_exists(format("%s/crt0.o", lib)))
+      error("cc11: %s/crt0.o: no run-time for the board %s (python tools/cc11lib.py %s)", lib,
+            opt_board, opt_board);
+    StringArray a = {};
+    strarray_push(&a, exe("ld11"));
+    strarray_push(&a, "-o");
+    strarray_push(&a, out);
+    if (opt_needs) {
+      strarray_push(&a, "--needs");
+      strarray_push(&a, opt_needs);
+    }
+    strarray_push(&a, format("%s/crt0.o", lib));
+    for (int i = 0; i < objs.len; i++)
+      strarray_push(&a, objs.data[i]);
+    strarray_push(&a, format("%s/libc.a", lib));
+    strarray_push(&a, format("%s/libsys.a", lib));
+    strarray_push(&a, format("%s/libcc11.a", lib));
+    strarray_push(&a, format("%s/crtend.o", lib));
+    run(&a);
+  }
+
+  if (!opt_keep)
+    for (int i = 0; i < temps.len; i++)
+      remove(temps.data[i]);
   return 0;
 }

@@ -141,6 +141,70 @@ static void push(Type *ty, Token *tok) {
   push_words(words(ty, tok));
 }
 
+// The bits of a constant (a float or a double as IEEE 754)
+static uint64_t const_bits(Node *node) {
+  uint64_t v = node->val;
+  if (node->ty->kind == TY_FLOAT) {
+    float f = node->fval;
+    uint32_t u;
+    memcpy(&u, &f, 4);
+    v = u;
+  } else if (is_flonum(node->ty)) {
+    double d = node->fval;
+    memcpy(&v, &d, 8);
+  }
+  return v;
+}
+
+// A constant (a number, and casts of it) as a number of the cast's type, or
+// NULL if the node is not one
+static Node *fold_const(Node *node) {
+  if (node->kind == ND_NUM)
+    return node;
+  if (node->kind != ND_CAST)
+    return NULL;
+  Node *x = fold_const(node->lhs);
+  Type *t = node->ty;
+  if (!x || !(is_integer(t) || is_flonum(t) || t->kind == TY_PTR) ||
+      !(is_integer(x->ty) || is_flonum(x->ty) || x->ty->kind == TY_PTR))
+    return NULL;
+  Node *n = calloc(1, sizeof(Node));
+  *n = *x;
+  n->ty = t;
+  n->tok = node->tok;
+  if (is_flonum(t)) {
+    long double v = is_flonum(x->ty) ? x->fval
+                    : x->ty->is_unsigned ? (long double)(uint64_t)x->val : (long double)x->val;
+    n->fval = t->kind == TY_FLOAT ? (float)v : (double)v;
+    return n;
+  }
+  int64_t v = is_flonum(x->ty) ? (int64_t)x->fval : x->val;
+  if (t->kind == TY_BOOL)
+    v = v != 0;
+  else if (t->size < 8) {                   // (to its width, its sign extended)
+    uint64_t m = ((uint64_t)1 << (t->size * 8)) - 1;
+    v &= m;
+    if (!t->is_unsigned && t->kind != TY_PTR && ((uint64_t)v >> (t->size * 8 - 1)) & 1)
+      v |= ~m;
+  }
+  n->val = v;
+  return n;
+}
+
+// A constant on the stack, as in memory
+static void push_const(Node *node) {
+  int n = words(node->ty, node->tok);
+  uint64_t v = const_bits(node);
+  for (int i = n - 1; i >= 0; i--) {
+    int16_t w = (int16_t)(v >> (16 * (n - 1 - i)));
+    if (w == 0)
+      println("\tclr\t-(sp)");
+    else
+      println("\tmov\t#%s,-(sp)", num(w));
+  }
+  depth += n;
+}
+
 // Remove n words from the stack
 static void drop(int n) {
   if (n == 1)
@@ -875,16 +939,7 @@ static void gen_expr(Node *node) {
     int n = words(node->ty, node->tok);
     if (n == 4)
       wide = true;
-    uint64_t v = node->val;
-    if (node->ty->kind == TY_FLOAT) {       // (the bits, IEEE 754)
-      float f = node->fval;
-      uint32_t u;
-      memcpy(&u, &f, 4);
-      v = u;
-    } else if (is_flonum(node->ty)) {
-      double d = node->fval;
-      memcpy(&v, &d, 8);
-    }
+    uint64_t v = const_bits(node);
     for (int i = 0; i < n; i++) {
       int64_t w = (int64_t)(v >> (16 * (n - 1 - i)));
       if ((int16_t)w == 0)
@@ -1078,10 +1133,19 @@ static void gen_expr(Node *node) {
     error_tok(node->tok, "cc11: atomic operations are not supported yet");
   }
 
-  // A binary operator: the rhs on the stack, the lhs in registers
-  gen_expr(node->rhs);
-  push(node->rhs->ty, node->rhs->tok);
-  gen_expr(node->lhs);
+  // A binary operator: the rhs on the stack, the lhs in registers. A
+  // constant rhs goes on the stack after the lhs: nothing of this expression
+  // waits on the stack while the lhs runs (setjmp(b) == 0, which longjmp
+  // comes back to when the stack below has been used again)
+  Node *k = fold_const(node->rhs);
+  if (k) {
+    gen_expr(node->lhs);
+    push_const(k);
+  } else {
+    gen_expr(node->rhs);
+    push(node->rhs->ty, node->rhs->tok);
+    gen_expr(node->lhs);
+  }
 
   if (node->kind == ND_SHL || node->kind == ND_SHR) {
     gen_shift(node);

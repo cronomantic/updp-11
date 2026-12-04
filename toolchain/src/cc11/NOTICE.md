@@ -90,3 +90,13 @@ Step 6c:
   floating point adapted to 16 bits with GCC where it agrees (it has DEC's floating point:
   no NaNs nor infinities); the conversions out of range in C rewritten in range; a new
   one, `gnuc.c`; they are compiled as `test/x.c` from cc11's directory (`__FILE__`).
+
+Step 6d:
+
+- `main.c`: the driver: `-c` and executables (`.px`), running itself with `-S` for each C
+  source (chibicc's state is global), `as11` and `ld11` (`spawn.c`, new: Windows and Linux),
+  with the run-time of a board (`--board`, `--needs`, `-v`, `--keep`); the headers of the
+  library and of the board after the `-I` given.
+- `codegen.c`: a constant operand (a number, or casts of one) goes on the stack after the
+  other operand: nothing of the expression waits on the stack during a call in the other
+  (`setjmp(b) == 0` came back from `longjmp` to its constant overwritten).
