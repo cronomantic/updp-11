@@ -31,12 +31,14 @@ en Windows y Linux, en [toolchain/](../../toolchain) (`src/`, y `build/` para lo
 ejecutables). Los nombres acaban en 11 para no chocar con `as`, `ld`, `ar` y `cc` del
 sistema. Los guiones que compilan GCC (pdp11-aout) están en [tools/gcc/](../../tools/gcc).
 
-**El relevo del ensamblador.** `as11` ensambla con la misma sintaxis y da la misma salida que
-`asm11`. Antes de que `asm11` desaparezca, todos los fuentes del proyecto (ROM, firmware,
-pruebas, diagnósticos, ejemplos) tienen que dar imágenes idénticas byte a byte y los mismos
-símbolos con los dos. Entonces `tools/asm11.py` pasa a ser un envoltorio fino que ejecuta
-`as11` con la misma interfaz (`Assembler(...).run()`), así que sus 25 usuarios en Python no
-cambian, y el ensamblador en Python se borra.
+**El relevo del ensamblador (hecho).** `as11` ensambla con la misma sintaxis y da la misma
+salida que daba el ensamblador en Python `asm11`: todos los fuentes del proyecto (ROM,
+firmware, pruebas, diagnósticos, ejemplos), los casos de la prueba `asm` y 15.000 programas
+aleatorios dieron con los dos los mismos bytes, símbolos y su orden, dirección de entrada,
+listado y mensajes de error. Entonces `tools/asm11.py` pasó a ser un envoltorio fino que
+compila `as11` y lo ejecuta con la misma interfaz (`Assembler(...).run()`), así que sus
+usuarios en Python no cambiaron, y el ensamblador en Python se borró. La prueba `asm` prueba
+ahora `as11`.
 
 **`as11` hoy** (fuentes absolutos; paso 2 del §8):
 
@@ -48,11 +50,8 @@ as11 [-I dir]... [-o imagen.bin [--base DIR --size N]] [-l listado] [--sym fiche
 (palabras enteras, los huecos a 0), o el rango de `--base` y `--size` (un byte fuera de él es
 un error); `-l` el listado, como el de `asm11`; `--sym` los símbolos, `NOMBRE octal` por
 valor. Los ficheros de `.include` se buscan junto al fichero que los incluye y después en los
-directorios de `-I` (`sw/include` no va implícito, como en `asm11`).
-[tools/as11.py](../../tools/as11.py) lo compila y le da en Python la interfaz de `asm11`;
-`python sim/run.py as11` ([sim/as11_check.py](../../sim/as11_check.py)) compara los dos en
-todos los fuentes del proyecto, en los casos de la prueba `asm` y en programas aleatorios: los
-bytes, los símbolos y su orden, la dirección de entrada, el listado y los mensajes de error.
+directorios de `-I` (`sw/include` no va implícito; [tools/asm11.py](../../tools/asm11.py) lo
+añade).
 
 ## 2. La memoria: el programa es dueño de la máquina
 
@@ -157,8 +156,8 @@ el firmware residente **(a confirmar: o se quedan como módulo de compatibilidad
 
 1. Los formatos (este documento, y después su disposición exacta en una cabecera común a las
    herramientas).
-2. `as11`: la sintaxis de `asm11` e imágenes absolutas, byte a byte como `asm11` (**hecho**);
-   después el relevo.
+2. `as11`: la sintaxis de `asm11` e imágenes absolutas, byte a byte como `asm11`, y el
+   relevo (**hecho**).
 3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`.
 4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él.
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el

@@ -78,6 +78,7 @@ def newest(soc):
     """The newest time of what the images depend on."""
     deps = [soc.path, font.FONT] + [os.path.join(TOOLS, f) for f in
                                     ("asm11.py", "firmware.py", "font.py", "images.py")]
+    deps += glob.glob(os.path.join(ROOT, "toolchain", "src", "*"))   # (the assembler, as11)
     for ext in ("s", "mac", "inc"):
         deps += glob.glob(os.path.join(ROOT, "sw", "**", "*." + ext), recursive=True)
     deps += glob.glob(os.path.join(os.path.dirname(soc.outputs()["asm11"]), "*"))

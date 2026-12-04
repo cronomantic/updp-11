@@ -30,12 +30,13 @@ Windows and Linux, in [toolchain/](../toolchain) (`src/`, and `build/` for the
 executables). The names end in 11 so as not to clash with the system's `as`, `ld`, `ar`
 and `cc`. The scripts that build GCC (pdp11-aout) are in [tools/gcc/](../tools/gcc).
 
-**The assembler's switch-over.** `as11` assembles with the same syntax and gives the same
-output as `asm11`. Before `asm11` goes, every source of the project (ROM, firmware, tests,
-diagnostics, examples) must give byte-identical images and the same symbols with both.
-Then `tools/asm11.py` becomes a thin wrapper that runs `as11` with the same interface
-(`Assembler(...).run()`), so the 25 Python users of it do not change, and the Python
-assembler is deleted.
+**The assembler's switch-over (done).** `as11` assembles with the same syntax and gives the
+same output as the Python assembler `asm11` did: every source of the project (ROM, firmware,
+tests, diagnostics, examples), the cases of the `asm` test and 15,000 random programs gave
+the same bytes, symbols and their order, entry address, listing and error messages with
+both. Then `tools/asm11.py` became a thin wrapper that builds `as11` and runs it with the
+same interface (`Assembler(...).run()`), so its Python users did not change, and the Python
+assembler was deleted. The test `asm` now tests `as11`.
 
 **`as11` today** (absolute sources; step 2 of §8):
 
@@ -47,11 +48,7 @@ as11 [-I dir]... [-o image.bin [--base ADDR --size N]] [-l listing] [--sym file]
 words, the gaps 0), or the range of `--base` and `--size` (a byte outside it is an error);
 `-l` the listing, as `asm11`'s; `--sym` the symbols, `NAME octal` by value. The `.include`
 files are looked up next to the file that includes them and then in the `-I` directories
-(`sw/include` is not implicit, as it is in `asm11`). [tools/as11.py](../tools/as11.py)
-builds it and gives it `asm11`'s interface in Python; `python sim/run.py as11`
-([sim/as11_check.py](../sim/as11_check.py)) compares the two on every source of the
-project, on the cases of the `asm` test and on random programs: the bytes, the symbols and
-their order, the entry address, the listing and the error messages.
+(`sw/include` is not implicit; [tools/asm11.py](../tools/asm11.py) adds it).
 
 ## 2. Memory: the program owns the machine
 
@@ -149,8 +146,8 @@ confirm: or kept as a compatibility module)**.
 ## 8. The order of the work
 
 1. The formats (this document, then their exact layout in a header shared by the tools).
-2. `as11`: the `asm11` syntax and absolute images, byte for byte as `asm11` (**done**); then
-   the switch-over.
+2. `as11`: the `asm11` syntax and absolute images, byte for byte as `asm11`, and the
+   switch-over (**done**).
 3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11`.
 4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it.
 5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`.

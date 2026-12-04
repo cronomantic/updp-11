@@ -1,4 +1,4 @@
-"""Test asm: tools/asm11.py features (docs/programming.md §4).
+"""Test asm: the assembler's features (as11 through tools/asm11.py; docs/programming.md §4).
 
 Long jumps (Jxx), macros, .rept/.irp/.irpc, conditional assembly, <> in
 expressions, "AB and <n> in texts, reporting every error, and the listing. The

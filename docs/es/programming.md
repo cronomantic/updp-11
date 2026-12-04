@@ -312,16 +312,21 @@ volver al monitor o cargarse con `load.py`.
 ## 4. El ensamblador `tools/asm11.py`
 
 Ensamblador, subconjunto de MACRO-11. Ensambla la ROM del monitor (`mkrom.py`), el firmware
-de la Xyloni, los programas de `load.py` y las pruebas.
+de la Xyloni, los programas de `load.py` y las pruebas. El ensamblador en sí es `as11`, en
+C, el de la cadena de herramientas ([toolchain.md](toolchain.md) §1); `tools/asm11.py` lo
+compila con el compilador de C del PC (en `toolchain/build/`) y lo ofrece a las herramientas
+de Python y a la línea de órdenes:
 
 ```
 python tools/asm11.py programa.s                  # lista dirección: palabra, en octal y hex
 python tools/asm11.py programa.s -l programa.lst  # el listado (§4.6)
 python tools/asm11.py programa.s -I dir           # otro directorio para .include
+toolchain/build/as11 -I sw/include -o programa.bin programa.s    # as11 directamente: la imagen
 ```
 
 Informa de todos los errores del programa a la vez, uno por línea (`fichero:línea: mensaje:
-la línea`).
+la línea`). Una macro desbocada (50 expansiones anidadas, o 100.000 en una pasada) detiene el
+ensamblado.
 
 ### 4.1 Líneas
 

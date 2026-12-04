@@ -314,16 +314,21 @@ there if it intends to return to the monitor or to be loaded with `load.py`.
 ## 4. The assembler `tools/asm11.py`
 
 An assembler, a subset of MACRO-11. It assembles the monitor ROM (`mkrom.py`), the Xyloni
-firmware, the programs of `load.py` and the tests.
+firmware, the programs of `load.py` and the tests. The assembler itself is `as11`, in C,
+the toolchain's ([toolchain.md](toolchain.md) §1); `tools/asm11.py` builds it with the PC's
+C compiler (into `toolchain/build/`) and gives it to the Python tools and to the command
+line:
 
 ```
 python tools/asm11.py program.s                 # lists address: word, in octal and hex
 python tools/asm11.py program.s -l program.lst  # the listing (§4.6)
 python tools/asm11.py program.s -I dir          # another directory for .include
+toolchain/build/as11 -I sw/include -o program.bin program.s    # as11 itself: the image
 ```
 
 It reports every error of the program at once, one per line (`file:line: message: the
-line`).
+line`). A macro that runs away (50 nested expansions, or 100,000 in a pass) stops the
+assembly.
 
 ### 4.1 Lines
 
