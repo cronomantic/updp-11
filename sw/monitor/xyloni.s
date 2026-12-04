@@ -19,6 +19,9 @@
 FW_MAG = 050165                 ; "uP"
 FL_CS  = 1000                   ; CS1 in the SPI CSR: the flash
 FL_A2  = FLASH_FW                ; bits 23-16 of the firmware's address
+BSTK   = 001000                 ; the stack while booting: below the firmware it copies
+                                ; (with the monitor's, 020000, the calls of the copy
+                                ; wrote over the firmware's words at 017772-017776)
 
         . = 174000
 cold:   br  cold1
@@ -29,7 +32,7 @@ cold1:  jmp boot
 
 ; ------------------------------------------------------------ cold start
 boot:   reset                   ; INIT: peripherals and mapping as after reset
-        mov #MSTK, sp
+        mov #BSTK, sp
         mov #fw_btn, r4
         bit #20, @#GPIO0_IN     ; BTN2: to the monitor
         bne fw_no
