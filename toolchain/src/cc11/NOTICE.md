@@ -100,3 +100,13 @@ Step 6d:
 - `codegen.c`: a constant operand (a number, or casts of one) goes on the stack after the
   other operand: nothing of the expression waits on the stack during a call in the other
   (`setjmp(b) == 0` came back from `longjmp` to its constant overwritten).
+
+Step 6e (the optimizer, docs/cc11.md section 4; `-O0` keeps the code as it was):
+
+- `main.c`: `-O0` (and `-O`, `-O1`, `-O2`, `-Os`, which leave it on); `opt_optimize`.
+- `parse.c`: `A op= B` is `A = A op B` when `A` has no side effects (a variable, a member of
+  one, what a pointer variable points to); a scalar with an initializer is not zeroed
+  first.
+- `codegen.c`: stage 1, the PDP-11's operands: constant folding, operands without code,
+  offsets in the instructions, conditions with `cmp`/`tst` and jumps, assignments and
+  changes in place, values not used not computed, unused anonymous data left out.

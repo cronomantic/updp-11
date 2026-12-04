@@ -43,13 +43,15 @@ start:  mov     #160000,sp
 LATER = ("step 6b", "step 6c", "not supported yet")
 # Not for this machine: threads
 SKIP = {"atomic": "threads (pthread)", "tls": "thread-local variables and threads"}
+# cc11's options for all of it: [] (optimized) or ["-O0"] (test cc11_o0)
+OPT = []
 
 
 def cc11(src, out, d):
     import asm11
     # (from cc11's directory, the source as test/x.c: __FILE__ as chibicc's tests expect it)
     rel = os.path.relpath(src, SRC).replace(os.sep, "/")
-    r = subprocess.run([asm11.tool("cc11"), "-S", "-I", os.path.join(SRC, "include"), "-I", TESTS,
+    r = subprocess.run([asm11.tool("cc11"), "-S"] + OPT + ["-I", os.path.join(SRC, "include"), "-I", TESTS,
                         "-I", SRC, "-o", os.path.abspath(out), rel], capture_output=True, text=True,
                        cwd=SRC, encoding="utf-8", errors="replace")
     return r.returncode, (r.stderr or r.stdout).strip()
@@ -71,7 +73,7 @@ def build_libcc11(d):
         src = os.path.join(LIBCC11, f)
         if f.endswith(".c"):
             s = os.path.join(d, f[:-2] + ".s")
-            r = subprocess.run([asm11.tool("cc11"), "-S", "-I", os.path.join(SRC, "include"), "-o", s, src],
+            r = subprocess.run([asm11.tool("cc11"), "-S"] + OPT + ["-I", os.path.join(SRC, "include"), "-o", s, src],
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
             if r.returncode:
                 raise SystemExit(f"FAIL: cc11: libcc11 {f}:\n{r.stderr.strip()}")
@@ -155,7 +157,7 @@ _exit:  mov     2(sp),r0        ; exit(code): R0 = code and HALT
 
 def cc11_swc(src, out):
     import asm11
-    r = subprocess.run([asm11.tool("cc11"), "-S", "-I", os.path.join(SRC, "include"),
+    r = subprocess.run([asm11.tool("cc11"), "-S"] + OPT + ["-I", os.path.join(SRC, "include"),
                         "-I", os.path.join(SWC, "include"), "-o", out, src],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
     return r.returncode, (r.stderr or r.stdout).strip()
@@ -199,7 +201,7 @@ def swc(d):
         print(f"FAIL  crt0: {err}")
         return False
     arith = os.path.join(d, "arith.c")
-    c_check.gen_arith(arith, n=150)        # (fewer than for GCC: cc11 does not optimize yet)
+    c_check.gen_arith(arith, n=150)        # (fewer than for GCC: the code of -O0 grows past 64 KB)
     tests = os.path.join(SWC, "tests")
     for src in [arith] + sorted(os.path.join(tests, f) for f in os.listdir(tests) if f.endswith(".c")):
         name = os.path.splitext(os.path.basename(src))[0]
@@ -231,7 +233,9 @@ def swc(d):
     return not bad
 
 
-def check(d, names=None):
+def check(d, names=None, opt=()):
+    global OPT
+    OPT = list(opt)
     if names == ["swc"]:
         ok = swc(os.path.join(d, "swc"))
         print("PASS" if ok else "FAIL")

@@ -310,6 +310,11 @@ def post_cc11():
     return cc11_check.check(os.path.join(BUILD, "cc11"))
 
 
+def post_cc11_o0():
+    import cc11_check
+    return cc11_check.check(os.path.join(BUILD, "cc11_o0"), opt=["-O0"])
+
+
 def post_softfp():
     import softfp_check
     return softfp_check.check()
@@ -523,6 +528,8 @@ TESTS = {
     "emu_sample": (None, [], None, [], post_emu_sample),
     "exec": (None, [], None, [], post_exec),
     "cc11": (None, [], None, [], post_cc11),
+    # the same without the optimizer (cc11 -O0)
+    "cc11_o0": (None, [], None, [], post_cc11_o0),
     # libcc11's float and double: its C model against the PC's FPU, fp.s against the PC on the model
     "softfp": (None, [], None, [], post_softfp),
     # C programs as executables: cc11's driver, run-time and C library in the emulator

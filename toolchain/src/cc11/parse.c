@@ -1478,6 +1478,10 @@ static Node *lvar_initializer(Token **rest, Token *tok, Obj *var) {
   lhs->var = var;
 
   Node *rhs = create_lvar_init(init, var->ty, &desg, tok);
+  // (cc11, optimizing: a scalar with its value is not zeroed first)
+  if (opt_optimize && init->expr && var->ty->kind != TY_ARRAY && var->ty->kind != TY_STRUCT &&
+      var->ty->kind != TY_UNION)
+    return rhs;
   return new_binary(ND_COMMA, lhs, rhs, tok);
 }
 
@@ -2214,10 +2218,30 @@ static double eval_double2(Node *node) {
 // However, if a given expression is of form `A.x op= C`, the input is
 // converted to `tmp = &A, (*tmp).x = (*tmp).x op C` to handle assignments
 // to bitfields.
+// (cc11) An lvalue without side effects, which may be evaluated twice: a
+// variable, a member of one, what a pointer variable points to and its members
+static bool pure_lvalue(Node *node) {
+  switch (node->kind) {
+  case ND_VAR:
+    return node->var->ty->kind != TY_VLA;
+  case ND_MEMBER:
+    return pure_lvalue(node->lhs);
+  case ND_DEREF:
+    return node->lhs->kind == ND_VAR && node->lhs->var->ty->kind == TY_PTR;
+  }
+  return false;
+}
+
 static Node *to_assign(Node *binary) {
   add_type(binary->lhs);
   add_type(binary->rhs);
   Token *tok = binary->tok;
+
+  // (cc11, optimizing) `A op= B` as `A = A op B` when A is pure: the code
+  // generator sees the forms it makes one instruction of (inc, add, bis...)
+  if (opt_optimize && !binary->lhs->ty->is_atomic && pure_lvalue(binary->lhs))
+    return new_binary(ND_ASSIGN, binary->lhs,
+                      new_binary(binary->kind, binary->lhs, binary->rhs, tok), tok);
 
   // Convert `A.x op= C` to `tmp = &A, (*tmp).x = (*tmp).x op C`.
   if (binary->lhs->kind == ND_MEMBER) {
