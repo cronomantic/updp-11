@@ -1,6 +1,18 @@
 ; bio.s - Xyloni BASIC: input and output, screen, sound and memory
 
 ; PRINT [e] [; | , | TAB(n) | SPC(n)]...
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  assign_str, ccol, color, comma, crow, edline_from, end_stmt, etype
+        .globl  expr, expr_int, expr_str, e_syntax, e_value, f_point, item_str
+        .globl  kb_break, kb_layout, k_key, linbuf, lparen, pl_stop, pnum, puts
+        .globl  p_putc, rowlink, rparen, skip_sp, s_beep, s_char, s_cls, s_color
+        .globl  s_doke, s_get, s_input, s_keyb, s_locate, s_plot, s_poke, s_print
+        .globl  s_sound, s_sys, s_unplot, tmp_free, tmp_new, unchar, val_num, var_make
+        .globl  xa_wback, xm_wb, xm_ww
+        .text
+
 s_print:
         mov #1, r4              ; 1: new line at the end
 1$:     jsr pc, skip_sp

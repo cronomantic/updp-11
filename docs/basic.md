@@ -3,8 +3,8 @@
 *[Español](es/basic.md)*
 
 The Xyloni microcomputer boots into its own BASIC, in the flash firmware
-([firmware.md](firmware.md)), written in assembler ([sw/firmware/](../sw/firmware/):
-`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`). It resembles those of the 80s micros (the PET, the
+([firmware.md](firmware.md)), written in assembler ([sw/basic/](../sw/basic/):
+`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`, with the modules of [sw/libsys/](../sw/libsys/)). It resembles those of the 80s micros (the PET, the
 C64): numbered lines, English keywords and messages, and full-screen editing.
 
 ```
@@ -204,10 +204,10 @@ gives the KB free. It is fast and it survives the reset button (at power-up the 
 files is checked: if it does not look right, the disk starts empty), but not a power cut.
 `?DISK FULL` when the file does not fit.
 
-The code is [sw/firmware/stcore.s](../sw/firmware/stcore.s): the drivers of the flash (CS1
+The code is [sw/libsys/stcore.s](../sw/libsys/stcore.s): the drivers of the flash (CS1
 of the SPI) and of the card (CS0, SD in SPI mode: SDHC/SDXC and SDSC), the RAM disk, the
 slots and a byte stream to read or write a file (the support libraries of the 6502 converter
-use it too), and [sw/firmware/storage.s](../sw/firmware/storage.s): the statements. SAVE writes the listing through an output hook of the console (`p_putc`), so it
+use it too), and [sw/basic/storage.s](../sw/basic/storage.s): the statements. SAVE writes the listing through an output hook of the console (`p_putc`), so it
 needs no buffer; LOAD feeds every line through the same path as a typed one.
 
 **BOOT.** At power-up, if there is a program called `BOOT` (on the flash, otherwise on the

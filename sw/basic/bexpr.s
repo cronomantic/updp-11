@@ -6,6 +6,17 @@
 ; Intermediate strings are temporaries (tmpdesc; freed when used and at the end
 ; of each statement).
 
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  arg_int, aryend, collect, comma, copy_d, etype, expr, expr_int
+        .globl  expr_str, e_div0, e_long, e_mem, e_ovfl, e_syntax, e_type, e_value
+        .globl  frestr, f_pixel, f_playn, f_point, f_splayn, is_digit, is_letter
+        .globl  lparen, peek_c, pnum, pnum_u, puts, p_putc, rparen, seed, skip_sp
+        .globl  str_alloc, tmpdesc, tmpsp, tmp_free, tmp_new, unchar, val_num
+        .globl  var_get, xa_free, xm_rb, xm_rw
+        .text
+
 TMPN = 8.                       ; string temporaries
 
 ; Peek at the next byte at R5 (after spaces) -> R1, leaving R0 untouched

@@ -1,6 +1,6 @@
 ; disk.s - Files for the support libraries of tools/conv6502.py (pet.s, bbc.s)
 ;
-; The firmware's own file layer (sw/firmware/stcore.s): the configuration
+; The firmware's own file layer (sw/libsys/stcore.s): the configuration
 ; flash, the microSD ("SD:" before the name) and the RAM: disk ("RAM:"), in
 ; the slots of the BASIC. The converted programs write data files ("uPD1"; the
 ; BASIC's DIR shows them as DATA) and read data files or BASIC programs.
@@ -10,7 +10,7 @@
 ; An error comes back from the dk_ routine with C = 1 and R0 = DKE_*; the file
 ; that was open is lost.
 
-        .include "../../firmware/stcore.s"
+        .include "../../libsys/stcore.s"
 
 DKE_DEV  = 1                     ; no card, or it does not answer
 DKE_FULL = 2                     ; no free slot, or the RAM: disk is full

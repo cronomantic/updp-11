@@ -54,7 +54,7 @@ Then the firmware, into the P25Q32U, through the debugger on the UART (the BL702
 second serial port):
 
 ```
-python tools/flash.py --board tang9k -p COMn program sw/firmware/firmware.s --boot
+python tools/flash.py --board tang9k -p COMn program --boot
 ```
 
 `flash.py --board tang9k basic ...` handles the BASIC files on the flash, and

@@ -78,7 +78,7 @@ level = true                    # the wave and the volume, for the HDMI audio
 
 [emulator]
 rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
-firmware = "sw/firmware/firmware.s"  # into the flash at 0 (tools/firmware.py)
+firmware = "sw/basic"          # the boot image: the BASIC (tools/firmware.py), into the flash at 0
 spi0     = ["sd", "flash"]         # CS0 microSD, CS1 flash
 gpio0    = ["led", "led", "led", "led", "button"]
 

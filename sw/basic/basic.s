@@ -10,107 +10,28 @@
 ; arrays (arytab-aryend) and the free gap; strings grow down from STRTOP
 ; (frestr); the CPU stack (with the FOR and GOSUB frames), from STACK to STRTOP.
 
-STACK   = 160000                 ; SP at start (the screen is above)
-STRTOP = 156000                 ; top of the strings: 1 KB of stack below STACK
-STKMIN = STRTOP+200             ; less stack than this: "OUT OF MEMORY"
 
-; Keywords (tokens). Those from T_END to T_ELSE are statements.
-T_END=200
-T_FOR=201
-T_NEXT=202
-T_DATA=203
-T_INPUT=204
-T_DIM=205
-T_READ=206
-T_LET=207
-T_GOTO=210
-T_RUN=211
-T_IF=212
-T_RESTORE=213
-T_GOSUB=214
-T_RETURN=215
-T_REM=216
-T_STOP=217
-T_ON=220
-T_PRINT=221
-T_LIST=222
-T_NEW=223
-T_CONT=224
-T_CLS=225
-T_LOCATE=226
-T_COLOR=227
-T_CHAR=230
-T_SOUND=231
-T_BEEP=232
-T_POKE=233
-T_DOKE=234
-T_SYS=235
-T_SAVE=236
-T_LOAD=237
-T_DIR=240
-T_KILL=241
-T_GET=242
-T_KEYB=243
-T_PLOT=244
-T_UNPLOT=245
-T_PLAY=246
-T_BANK=247
-T_SERVE=250
-T_SCREEN=251
-T_PAGE=252
-T_PALETTE=253
-T_GCOLOR=254
-T_GCLS=255
-T_PSET=256
-T_LINE=257
-T_BOX=260
-T_CIRCLE=261
-T_BLIT=262
-T_CLIP=263
-T_SHOW=264
-T_VSYNC=265
-T_GLOAD=266
-T_SLOAD=267
-T_SPLAY=270
-T_SSTOP=271
-T_SVOL=272
-T_SRATE=273
-T_PLOAD=274
-T_TILEMAP=275
-T_TPUT=276
-T_GSAVE=277
-T_PSAVE=300
-T_PAINT=301
-T_ELSE=302
-T_THEN=303
-T_TO=304
-T_STEP=305
-T_TAB=306
-T_SPC=307
-T_AND=310
-T_OR=311
-T_NOT=312
-T_XOR=313
-T_MOD=314
-T_ABS=315
-T_SGN=316
-T_RND=317
-T_PEEK=320
-T_DEEK=321
-T_LEN=322
-T_LEFT=323
-T_MID=324
-T_RIGHT=325
-T_CHR=326
-T_ASC=327
-T_STR=330
-T_VAL=331
-T_HEX=332
-T_OCT=333
-T_FRE=334
-T_TIME=335
-T_POINT=336
-T_PIXEL=337
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  t_bus
+        .globl  aryend, arytab, assign_str, autoboot, basic, ccol, clear_vars
+        .globl  comma, cont_line, crunch, data_str, detok, edline_from, end_stmt
+        .globl  errjmp, etype, expect_c, expr_int, e_badfile, e_device, e_div0
+        .globl  e_file, e_full, e_long, e_mem, e_name, e_ovfl, e_subscr, e_syntax
+        .globl  e_type, e_unavail, e_value, find_arr, fresh_line, frestr, getname
+        .globl  g_init, g_reclip, indices, ins_line, is_digit, is_letter, kb_break
+        .globl  linbuf, lparen, make_arr, outhook, pl_stop, pnum_u, puts, p_putc
+        .globl  rd_top, ready, rparen, run_all, seed, skip_sp, sm_new, sm_stop
+        .globl  s_bank, s_beep, s_blit, s_box, s_char, s_circle, s_clip, s_cls
+        .globl  s_color, s_dir, s_doke, s_gcls, s_gcolor, s_get, s_gload, s_gsave
+        .globl  s_input, s_keyb, s_kill, s_let, s_line, s_load, s_locate, s_page
+        .globl  s_paint, s_palette, s_play, s_pload, s_plot, s_poke, s_print, s_psave
+        .globl  s_pset, s_save, s_screen, s_serve, s_show, s_sload, s_sound, s_splay
+        .globl  s_srate, s_sstop, s_svol, s_sys, s_tilemap, s_tput, s_unplot, s_vsync
+        .globl  tmpsp, tokbuf, txtbeg, txtend, val_num, vartab, var_make, vname
+        .globl  xa_wback, xdim, xm_off, xpend, xwcell
+        .text
 
 kwtab:  .asciz /END/
         .asciz /FOR/

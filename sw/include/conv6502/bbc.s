@@ -39,7 +39,7 @@
 ;   - OSBYTE also 4, 121, 122, 128 (ADVAL), 130-133 (memory: HIMEM $7C00),
 ;     and from 166 on, the OS variables (new = (old AND Y) EOR X); OSCLI runs
 ;     *FX a,x,y.
-; The keys come from the firmware's keyboard driver (sw/firmware/keyboard.s):
+; The keys come from the firmware's keyboard driver (sw/libsys/keyboard.s):
 ; the characters for OSRDCH and INKEY, and every key up or down (kb_hook) by
 ; position for the negative INKEY and the VIA. Uses B6, hwv6, s6 and the
 ; helpers jmpi6 and rts6 of the converted program.
@@ -1328,8 +1328,8 @@ cur_blink:
 cur_hide:
         rts pc
 
-        .include "../../firmware/keyboard.s"
-        .include "../../firmware/keymaps.s"
+        .include "../../libsys/keyboard.s"
+        .include "../../libsys/keymaps.s"
         .include "disk.s"
         .include "bbcdisk.s"
 

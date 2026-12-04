@@ -557,7 +557,7 @@ TESTS = {
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
     # Xyloni boot from the configuration flash (ROM sw/monitor/xyloni.s)
     "flash": ("tb_soc_flash", "flash", prep_flash, [], post_flash),
-    # Xyloni firmware (sw/firmware/): console on the screen and the keyboard
+    # The boot image (the BASIC, sw/basic + sw/libsys): console on the screen and the keyboard
     "firmware": ("tb_firmware", "firmware", prep_firmware, [], post_firmware),
     # The same on the Tang Nano 9K SoC: the RAM in the PSRAM (model), the firmware at 0
     "firmware_tang9k": ("tb_firmware", "firmware_tang9k", prep_firmware_tang9k, ["-DTANG9K"],

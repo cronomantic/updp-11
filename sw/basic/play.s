@@ -20,6 +20,13 @@
 ; Each dot adds half of the previous value. The state (octave, length, tempo,
 ; volume, articulation and mode) lasts from one PLAY to the next.
 
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  arg_int, end_stmt, etype, expr_str, e_value, f_playn, kb_break
+        .globl  pl_init, pl_stop, s_play, tmp_free
+        .text
+
 PL_N = 64.                      ; queue entries: [FRQ (0 silence)][vol << 12 | frames]
 PL_MASK = 177400                ; offsets in the queue: 0-374 (PL_N x 4 bytes)
 

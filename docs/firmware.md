@@ -3,15 +3,32 @@
 *[Español](es/firmware.md)*
 
 The Xyloni micro (phase 9, [plan.md](plan.md)) boots on its own: the ROM copies the firmware
-from the configuration flash to RAM and runs it ([soc.md](soc.md) §8.9). The firmware, in
-[sw/firmware/](../sw/firmware/), written in assembler (`asm11`), provides the **console** on
-the screen and keyboard, and the **BASIC** ([basic.md](basic.md)).
+from the configuration flash to RAM and runs it ([soc.md](soc.md) §8.9). The firmware is
+the **BASIC** ([basic.md](basic.md)) linked with the modules of **libsys** it uses: the
+**console** on the screen and keyboard, the files, the EMT services
+([toolchain.md](toolchain.md) §7). All in assembler:
+
+| | |
+|---|---|
+| [sw/libsys/](../sw/libsys/) | the console (`screen.s`, `editor.s`), the keyboard (`keyboard.s`, `keymaps.s`), the files of the flash, the SD card and the RAM disk (`stcore.s`), the EMT services (`emt.s`); each module's object is `obj/<module>.s` (its `.globl` are its interface), and the code itself can also be `.include`d by an absolute program, as the 6502 converter's support does |
+| [sw/basic/](../sw/basic/) | the BASIC: its start (`start.s`), the interpreter (`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`), its statements of files, sound, extra memory, graphics and samples (`storage.s`, `play.s`, `xmem.s`, `gfx.s`, `sample.s`; their drivers go to libsys next), and its buffers, last (`tail.s`) |
+
+[tools/firmware.py](../tools/firmware.py) builds the **boot image**: each source assembled
+into an object (`as11 -o`) with the board's symbols, libsys into `libsys.a` (`ar11`), all
+linked at `001000` (`ld11 --bin`); the objects, listings and map go to
+`build/<board>/basic/`. To put it on the board:
 
 ```
-python tools/flash.py program sw/firmware/firmware.s --boot
+python tools/flash.py program --boot
 ```
 
 On boot it enters BASIC.
+
+**The ROMs before 2026-12-04** kept their stack at `020000` while copying the image, so their
+calls wrote over its words at `017772`–`017776` (with the BASIC of then, the middle of
+`CONCAT`: `A$+B$` gave `?ILLEGAL INSTRUCTION`). The ROM now boots with its stack below
+`001000`; and the image puts those three words back first thing (`rom_fix` in `start.s`,
+filled by `tools/firmware.py`), so it works on a board with the old ROM too.
 
 ## 1. Memory
 
@@ -66,7 +83,7 @@ the numeric keypad gives digits. In the Spanish layout, AltGr gives `\ | @ # ~ �
 vowel gives á é í ó ú (followed by a capital, the letter without the accent), ¨ followed by
 u gives ü, and followed by a space they give ' and ". Esc or Ctrl+C are not read as a key:
 they set a flag (`EMT E_BREAK`). The tables come from [tools/keyboard.py](../tools/keyboard.py)
-(`sw/firmware/keymaps.s`).
+(`sw/libsys/keymaps.s`).
 
 Listen-only: it does not turn on the keyboard LEDs (not even Caps Lock's). If `kb_hook` is not 0,
 the interrupt calls it with every key code (R0, before it is translated; `kb_prefix` bit 0 for

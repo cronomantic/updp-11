@@ -72,7 +72,7 @@ type = "sound"                 # 176050: one voice with volume
 
 [emulator]
 rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
-firmware = "sw/firmware/firmware.s"  # into the flash at 0x200000 (tools/firmware.py)
+firmware = "sw/basic"          # the boot image: the BASIC (tools/firmware.py), into the flash at 0x200000
 spi0     = ["sd", "flash"]         # CS0 microSD, CS1 configuration flash (W25Q128JV)
 gpio0    = ["led", "led", "led", "led", "button"]
 

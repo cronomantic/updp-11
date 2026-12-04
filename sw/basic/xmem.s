@@ -20,6 +20,18 @@
 
 ; Mapping on, every page on its own frame (page 7 on the I/O page); the RAM:
 ; chain checked
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  t_bus
+        .globl  aryend, dims, dir_entry, end_stmt, etype, expr_int, e_mem, e_subscr
+        .globl  e_type, e_value, idx, kb_break, mkflag, pnum_u, puts, rd_addr
+        .globl  rd_check, rd_dir, rd_end, rd_next, rd_top, room, skip_sp, st_dev
+        .globl  st_hdr, st_used, s_bank, vname, xa_free, xa_make, xa_ref, xa_wback
+        .globl  xdim, xm_init, xm_map, xm_off, xm_rb, xm_rw, xm_wb, xm_win, xm_ww
+        .globl  xpend, xwcell
+        .text
+
 XM_BANK = <MAP_NFR + 1> / 8. - 1 ; the last BANK (the one with the I/O page, or the RAM's end)
 XA_HI   = <MAP_NFR + 15.> / 16. ; DIM BANK: elements / 65536 must stay below
 

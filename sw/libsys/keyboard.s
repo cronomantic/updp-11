@@ -7,6 +7,8 @@
 ; dead diaeresis (´ + vowel = á é í ó ú; ¨ + u = ü). Esc, or Ctrl+C, do not go
 ; to the buffer: they set kb_break.
 
+        .include "libsys.mac"
+
 KB_N   = 16.                    ; buffer size
 MOD_SH = 1                      ; kb_mod: shift (either one)
 MOD_SL = 2                      ;   left shift

@@ -1,9 +1,9 @@
-"""The Xyloni firmware (sw/firmware/) on the board SoC (sim/tb/tb_firmware.v);
+"""The boot image (the BASIC: sw/basic/ with sw/libsys/) on the board SoC (sim/tb/tb_firmware.v);
 with board "tang9k", on the Tang Nano 9K SoC (the RAM in the PSRAM model, the
 firmware at the flash address of its description).
 
-gen(dir): assembles the board ROM and the firmware (its image goes to fw.hex, for
-the flash), and writes to keys.hex what is typed: scan codes from set 2 with
+gen(dir): assembles the board ROM and builds the boot image (firmware.build: it goes
+to fw.hex, for the flash), and writes to keys.hex what is typed: scan codes from set 2 with
 the Spanish layout. check(dir): reads screen.txt (the screen dump) and compares
 the rows with the expected ones.
 """
@@ -18,10 +18,8 @@ import font  # noqa: E402
 import mkrom  # noqa: E402
 import socgen  # noqa: E402
 import keyboard  # noqa: E402
-from asm11 import Assembler  # noqa: E402
 
 ROM = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
-FW = os.path.join(ROOT, "sw", "firmware", "firmware.s")
 
 
 def soc(board):
@@ -30,6 +28,16 @@ def soc(board):
 
 def inc(board):
     return os.path.join(ROOT, "sw", "socs", board)
+
+
+_BUILT = {}
+
+
+def build(board):
+    """The boot image of a board (firmware.build), built once per run."""
+    if board not in _BUILT:
+        _BUILT[board] = firmware.build(board, os.path.join(HERE, "build", "basic_" + board))
+    return _BUILT[board]
 
 SHIFT, ALTGR_E0, CAPS = 0x12, 0x11, 0x58
 ENTER, BACKSPACE = 0x5A, 0x66
@@ -123,9 +131,7 @@ def expected(board):
 def gen(d, board="xyloni"):
     os.makedirs(d, exist_ok=True)
     mkrom.build(ROM, 0o174000, 512, os.path.join(d, "rom"), [inc(board)])
-    asm = Assembler([inc(board)])
-    words, _ = asm.run(open(FW, encoding="utf-8").read(), FW)
-    img = firmware.image(words, asm.entry)
+    img = build(board).image
     with open(os.path.join(d, "fw.hex"), "w", newline="\n") as f:
         f.write("".join(f"{b:02x}\n" for b in img))
     with open(os.path.join(d, "keys.hex"), "w", newline="\n") as f:

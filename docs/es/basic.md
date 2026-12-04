@@ -3,8 +3,8 @@
 *[English](../basic.md)*
 
 El micro de la Xyloni arranca en un BASIC propio, en el firmware de la flash
-([firmware.md](firmware.md)), escrito en ensamblador ([sw/firmware/](../../sw/firmware/):
-`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`). Se parece al de los micros de los 80 (el PET, el
+([firmware.md](firmware.md)), escrito en ensamblador ([sw/basic/](../../sw/basic/):
+`basic.s`, `bexpr.s`, `bvar.s`, `bio.s`, con los módulos de [sw/libsys/](../../sw/libsys/)). Se parece al de los micros de los 80 (el PET, el
 C64): líneas numeradas, palabras clave en inglés y edición a pantalla completa; los mensajes,
 también en inglés.
 
@@ -206,10 +206,10 @@ fichero al final (sustituyendo al del mismo nombre), KILL baja los que van detr�
 la cadena de ficheros: si no parece buena, el disco empieza vacío), pero no a un corte de
 corriente. `?DISK FULL` si el fichero no cabe.
 
-El código está en [sw/firmware/stcore.s](../../sw/firmware/stcore.s): los drivers de la
+El código está en [sw/libsys/stcore.s](../../sw/libsys/stcore.s): los drivers de la
 flash (CS1 del SPI) y de la tarjeta (CS0, SD en modo SPI: SDHC/SDXC y SDSC), el disco RAM, los
 huecos y un flujo de bytes para leer o escribir un fichero (lo usan también las bibliotecas de
-soporte del conversor 6502), y en [sw/firmware/storage.s](../../sw/firmware/storage.s): las
+soporte del conversor 6502), y en [sw/basic/storage.s](../../sw/basic/storage.s): las
 órdenes. SAVE escribe el listado por un gancho de salida de la consola (`p_putc`), así que no
 necesita búfer; LOAD mete cada línea por el mismo camino que una tecleada.
 

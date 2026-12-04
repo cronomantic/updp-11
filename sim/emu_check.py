@@ -744,6 +744,40 @@ def set_boot(d):
     return True
 
 
+def set_romcopy(d):
+    """The boot image through the ROM: PRINT and a concatenation work (the code at
+    017760-017777 survives the copy), with the ROM and with one whose stack while
+    booting is the monitor's, 020000, as before 2026-12-04 (start.s puts back what
+    it wrote over)."""
+    import emu
+    import asm11
+    exe = emulator(d)
+    path = emu.machine_path("xyloni")
+    rd = os.path.join(d, "romcopy")
+    args = emu.prepare(path, rd, sd=False)
+    src = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
+    text = open(src, encoding="utf-8").read().replace("mov #BSTK, sp", "mov #MSTK, sp")
+    words, _ = asm11.Assembler([os.path.join(ROOT, "sw", "socs", "xyloni")]).run(text, src)
+    rom = bytearray(1024)
+    for a, w in words.items():
+        rom[a - 0o174000] = w & 0xFF
+        rom[a - 0o174000 + 1] = w >> 8
+    old = os.path.join(rd, "old_rom.bin")
+    with open(old, "wb") as f:
+        f.write(rom)
+    keys = emu.keys_to_ps2('PRINT 1+2\nA$="AB":B$="CD":PRINT A$+B$;LEN(A$+B$)\n')
+    for which, extra in (("the ROM", []), ("a ROM with its stack at 020000", ["--rom", old])):
+        r = subprocess.run([exe] + args + extra + ["--headless", "--fast", "--seconds", "3", "--screen",
+                                                   "--ps2", keys, path],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        lines = [x.strip() for x in r.stdout.splitlines()]
+        if "3" not in lines or "ABCD 4" not in lines:
+            print(f"ERROR romcopy ({which}):\n" + "\n".join(lines[:10]))
+            return False
+    print("ok  romcopy: the boot image through the ROM, also one with its stack at 020000")
+    return True
+
+
 def set_monitor(d):
     import emu
     import soc_check
@@ -794,7 +828,7 @@ def check(d):
         print("SKIP emu: no host C compiler")
         return None
     ok = all([set_config(d), set_dis(d), set_debugger(d), set_monitor(d), set_mapping(d),
-              set_sdcard(d), set_serve(d), set_tcp(d), set_boot(d), set_perif(d), set_basic(d),
+              set_sdcard(d), set_serve(d), set_tcp(d), set_boot(d), set_romcopy(d), set_perif(d), set_basic(d),
               set_directed(exe, d),
               set_diag(exe, d), set_core(exe, d), set_fuzz(exe, d, True), set_fuzz(exe, d, False)])
     print("PASS" if ok else "FAIL")

@@ -21,16 +21,14 @@ sys.path.insert(0, HERE)
 
 
 def symbols():
-    """kb_buf, kb_head and kb_tail of the firmware (assembled as it is now)."""
-    from asm11 import Assembler
-    src = os.path.join(ROOT, "sw", "firmware", "firmware.s")
-    _, sym = Assembler([os.path.join(ROOT, "sw", "socs", "xyloni")]).run(
-        open(src, encoding="utf-8").read(), src)
+    """kb_buf, kb_head and kb_tail of the boot image (built as it is now)."""
+    import firmware
+    sym = firmware.build("xyloni").sym
     return sym["KB_BUF"], sym["KB_HEAD"], sym["KB_TAIL"]
 
 
 class Typist:
-    N = 16                              # KB_N in sw/firmware/keyboard.s
+    N = 16                              # KB_N in sw/libsys/keyboard.s
 
     def __init__(self, dbg, buf, head, tail):
         self.d, self.buf, self.head, self.tail = dbg, buf, head, tail

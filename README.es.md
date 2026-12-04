@@ -44,7 +44,7 @@ Documentación:
 | `boards/tang20k/` | Tang Nano 20K: lo mismo (`tools/gowin_build.py tang20k`) |
 | `model/` | Modelos de referencia en Python (golden model) |
 | `sim/` | Testbenches, modelos (SRAM, tarjeta SD, EEPROM I²C) y ejecutor de pruebas |
-| `sw/` | Software PDP-11: monitor de la ROM, firmware de la Xyloni (`sw/firmware`), ejemplos, diagnósticos, libc (`sw/c`) y mapas de los SoCs |
+| `sw/` | Software PDP-11: monitor de la ROM, el BASIC (`sw/basic`) y la biblioteca del sistema (`sw/libsys`) que forman el firmware del micro, ejemplos, diagnósticos, libc (`sw/c`) y mapas de los SoCs |
 | `tools/` | Ensamblador, generador de SoCs, depurador y panel, diagnósticos, C, síntesis |
 
 ## Simulación
@@ -173,5 +173,5 @@ Para que la placa arranque sola un programa, se graba como firmware en la flash 
 configuración: `python tools/flash.py program prog.s --boot`. La ROM lo copia a la RAM y
 lo ejecuta en cada arranque; con BTN2 pulsado al arrancar, o tras `python tools/flash.py
 erase`, entra en el monitor ([docs/es/soc.md](docs/es/soc.md) §8.9). El firmware del micro, con la
-consola en la pantalla y el teclado y el BASIC: `python tools/flash.py program
-sw/firmware/firmware.s` ([docs/es/firmware.md](docs/es/firmware.md), [docs/es/basic.md](docs/es/basic.md)).
+consola en la pantalla y el teclado y el BASIC (construido a partir de `sw/basic` y
+`sw/libsys`): `python tools/flash.py program` ([docs/es/firmware.md](docs/es/firmware.md), [docs/es/basic.md](docs/es/basic.md)).

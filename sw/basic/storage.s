@@ -4,6 +4,20 @@
 ; tools/conv6502.py); docs/basic.md section 7.
 
 ; The file name in the string at descriptor R0 -> st_dev and stname (st_sname)
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  autoboot, ccol, clear_vars, cont_line, crunch, detok, dir_entry
+        .globl  end_stmt, errjmp, expr_str, e_badfile, e_file, e_value, fresh_line
+        .globl  hdbuf, ins_line, kb_break, linbuf, outhook, pnum_u, puts, p_putc
+        .globl  rd_dir, ready, run_all, sdbuf, sd_init, sd_read, sd_write, skip_sp
+        .globl  stname, st_arg, st_aux1, st_aux2, st_create, st_dev, st_find, st_ftype
+        .globl  st_getc, st_hdr, st_kill, st_len, st_nslots, st_putc, st_rclose
+        .globl  st_ready, st_ropen, st_slot, st_sname, st_sum, st_used, st_wclose
+        .globl  st_wopen, st_wtype, s_dir, s_kill, s_load, s_save, s_serve, tmp_free
+        .globl  txtbeg, txtend
+        .text
+
 st_name:
         mov r1, -(sp)
         mov r2, -(sp)

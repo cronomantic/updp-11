@@ -16,7 +16,6 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import firmware_check as fc  # noqa: E402
 import xyloni_model  # noqa: E402
-from asm11 import Assembler  # noqa: E402
 
 _FW = None
 
@@ -24,9 +23,8 @@ _FW = None
 def firmware():
     global _FW
     if _FW is None:
-        a = Assembler([fc.inc("xyloni")])
-        words, sym = a.run(open(fc.FW, encoding="utf-8").read(), fc.FW)
-        _FW = (words, sym, a.entry)
+        b = fc.build("xyloni")
+        _FW = (b.words, b.sym, b.entry)
     return _FW
 
 

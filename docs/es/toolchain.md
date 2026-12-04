@@ -203,9 +203,28 @@ de un tipo nuevo (`uPX1` en la cabecera del hueco, que DIR muestra como `PROG`).
 Las partes del firmware pasan a ser módulos que cualquier programa enlaza (solo los que usa):
 la consola (la pantalla y el editor de pantalla completa), el teclado, los ficheros (flash,
 tarjeta SD, disco RAM), la memoria extra, el sonido (SOUND, PLAY), los gráficos de la GPU, las
-muestras, y `exec` / `exit`. Cada uno tiene una entrada para C (el convenio del §3) y es el
-mismo que usa el BASIC: una sola copia de cada controlador. Los servicios EMT desaparecen con
-el firmware residente **(a confirmar: o se quedan como módulo de compatibilidad)**.
+muestras, y `exec` / `exit`. Cada uno es el mismo que usa el BASIC: una sola copia de cada
+controlador.
+
+Decidido (2026-12-04): las entradas mantienen el convenio de registros de hoy (argumentos y
+resultados en `r0`/`r1`, C = 1 si hay error), el que usa el BASIC; las entradas para C (§3)
+llegan como envoltorios finos con `cc11` (paso 6). Los servicios EMT se quedan como módulo de
+compatibilidad, `emt.s`, que enlaza el BASIC: el código máquina llamado con `SYS` puede
+seguir usándolos.
+
+**Hecho hasta ahora (paso 4a).** El firmware está partido por sus ficheros, en
+[sw/libsys/](../../sw/libsys/) (la consola, el teclado, los ficheros, los servicios EMT) y
+[sw/basic/](../../sw/basic/) (el intérprete y, de momento, sus sentencias de sonido, memoria
+extra, gráficos y muestras con sus controladores dentro). Enlazada en el orden de antes, la
+imagen salía idéntica byte a byte al firmware de antes en las tres placas; la imagen de
+arranque es ahora los objetos del BASIC con `libsys.a` ([firmware.md](firmware.md)). Un
+módulo de libsys guarda su código en `<módulo>.s`, que los programas absolutos pueden seguir
+incluyendo con `.include` (lo hace el soporte del conversor 6502), y su objeto en
+`obj/<módulo>.s`, cuyos `.globl` son su interfaz.
+
+**Siguiente (paso 4b).** De `play.s`, `xmem.s`, `gfx.s` y `sample.s`, los controladores pasan
+a libsys y las sentencias se quedan en el BASIC; `stcore.s` informa de sus errores con
+códigos en lugar de saltar a los del BASIC (`e_device`...).
 
 ## 8. El orden del trabajo
 
@@ -215,7 +234,9 @@ el firmware residente **(a confirmar: o se quedan como módulo de compatibilidad
    relevo (**hecho**).
 3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`
    (**hecho**, salvo los bancos, que llegan con el paso 5).
-4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él.
+4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él
+   (**4a hecho**: el reparto por ficheros, la imagen de arranque enlazada; 4b: los
+   controladores de los ficheros mezclados a libsys, §7).
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el
    emulador.
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`

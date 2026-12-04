@@ -21,7 +21,7 @@ the line goes up to 921600 bits/s where the board takes it, SERVE version 2,
 and --baud B limits it), or with --flash an image of the configuration flash (the
 emulator's emu/build/xyloni/flash.img).
 
-The format is the firmware's (sw/firmware/stcore.s, docs/basic.md §7): 64 KB
+The format is the firmware's (sw/libsys/stcore.s, docs/basic.md §7): 64 KB
 slots, each with a 512-byte header ("uPB1" for a program, "uPD1" for data; the
 name, the length, the sum and, for data, two words: the BBC load and
 execution addresses) and the file: a program's text as LIST prints it, one

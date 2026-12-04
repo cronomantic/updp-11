@@ -13,7 +13,7 @@
 ;     return, delete, the two character sets) and the cursor in $C6 (column)
 ;     and $D8 (row), and the reverse flag in $9F, as the PET keeps them;
 ;   - GETIN ($FFE4), CHRIN ($FFCF) and STOP ($FFE1, Esc), with the keyboard
-;     driver of the firmware (sw/firmware/keyboard.s, Spanish layout);
+;     driver of the firmware (sw/libsys/keyboard.s, Spanish layout);
 ;   - the hardware: the keyboard matrix (PIA 1: the row written at $E810, its
 ;     keys read at $E812, 0 = pressed), from the PS/2 keys by position (the
 ;     cursor up and left are shift + down and right; Esc is STOP, Tab RVS);
@@ -522,8 +522,8 @@ cur_blink:
 cur_hide:
         rts pc
 
-        .include "../../firmware/keyboard.s"
-        .include "../../firmware/keymaps.s"
+        .include "../../libsys/keyboard.s"
+        .include "../../libsys/keymaps.s"
         .include "disk.s"
         .include "petdisk.s"
 

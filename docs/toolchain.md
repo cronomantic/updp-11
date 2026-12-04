@@ -191,9 +191,25 @@ shown as `PROG` by DIR).
 The firmware's parts become modules any program links (only those it uses): the console
 (screen and the full-screen editor), the keyboard, the files (flash, SD card, RAM disk),
 the extra memory, the sound (SOUND, PLAY), the GPU's graphics, the samples, and `exec` /
-`exit`. Each one has an entry for C (the convention of §3) and is the one the BASIC uses: a
-single copy of each driver. The EMT services go away with the resident firmware **(to
-confirm: or kept as a compatibility module)**.
+`exit`. Each one is the one the BASIC uses: a single copy of each driver.
+
+Decided (2026-12-04): the entries keep the register convention of today (arguments and
+results in `r0`/`r1`, C = 1 for an error), the one the BASIC uses; the entries for C (§3)
+come as thin wrappers with `cc11` (step 6). The EMT services stay as a compatibility module,
+`emt.s`, which the BASIC links: machine code called with `SYS` can still use them.
+
+**Done so far (step 4a).** The firmware is split along its files, in
+[sw/libsys/](../sw/libsys/) (the console, the keyboard, the files, the EMT services) and
+[sw/basic/](../sw/basic/) (the interpreter and, for now, its statements of sound, extra memory,
+graphics and samples with their drivers inside). Linked in the old order, the image was
+byte-identical to the old firmware on the three boards; the boot image is now the BASIC's
+objects with `libsys.a` ([firmware.md](firmware.md)). A libsys module keeps its code in
+`<module>.s`, which absolute programs can still `.include` (the 6502 converter's support
+does), and its object in `obj/<module>.s`, whose `.globl` are its interface.
+
+**Next (step 4b).** Out of `play.s`, `xmem.s`, `gfx.s` and `sample.s`, the drivers go to libsys
+and the statements stay in the BASIC; `stcore.s` reports its errors with codes instead of
+jumping to the BASIC's (`e_device`...).
 
 ## 8. The order of the work
 
@@ -202,7 +218,9 @@ confirm: or kept as a compatibility module)**.
    switch-over (**done**).
 3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11` (**done**,
    but the banks, which come with step 5).
-4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it.
+4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it
+   (**4a done**: the split along the files, the boot image linked; 4b: the drivers of the
+   mixed files to libsys, §7).
 5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`.
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on

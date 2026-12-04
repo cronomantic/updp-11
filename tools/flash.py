@@ -10,7 +10,9 @@ description ([flash]). To use it, the tool halts the CPU, loads
 sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
 
   python tools/flash.py [-p COMn] id                 manufacturer, type and capacity
-  python tools/flash.py program prog.s [--boot]      firmware (asm11) at FL_FW
+  python tools/flash.py program [--boot]             the boot image (the BASIC with libsys,
+                                                     tools/firmware.py) at FL_FW
+  python tools/flash.py program prog.s [--boot]      or another program (asm11) instead
   python tools/flash.py erase                        remove the firmware: the ROM
                                                      enters the monitor
   python tools/flash.py read ADDR [N]                N bytes (256) from ADDR
@@ -265,11 +267,18 @@ def main():
                 txt = f" ({(1 << cap) * 8 // 1024 // 1024} Mbit)" if 16 <= cap <= 28 else ""
                 print(f"JEDEC ID: {m:02X} {tc >> 8:02X} {cap:02X}{txt}")
             elif o.command == "program":
-                if len(o.args) != 1:
-                    ap.error("program FILE.s")
-                words, _, entry = assemble_file(o.args[0], listing=True)
-                if entry is None:
-                    raise FlashError(f"{o.args[0]}: no entry address (.end start)")
+                if len(o.args) > 1:
+                    ap.error("program [FILE.s]")
+                if o.args:
+                    words, _, entry = assemble_file(o.args[0], listing=True)
+                    if entry is None:
+                        raise FlashError(f"{o.args[0]}: no entry address (.end start)")
+                else:                           # the boot image: the BASIC with libsys
+                    try:
+                        b = firmware.build(o.board)
+                    except firmware.BuildError as e:
+                        raise FlashError(str(e))
+                    words, entry = b.words, b.entry
                 img = firmware.image(words, entry)
                 f.write(f.fw, img)
                 print(f"firmware: {len(img) - 10} bytes from {min(words):06o} to {max(words) + 2:06o},"

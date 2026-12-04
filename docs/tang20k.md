@@ -51,7 +51,7 @@ openFPGALoader -b tangnano20k -f boards/tang20k/impl/pnr/updp11_tang20k.fs   # i
 Then the firmware, through the debugger on the UART (the BL616's serial port):
 
 ```
-python tools/flash.py --board tang20k -p COMn program sw/firmware/firmware.s --boot
+python tools/flash.py --board tang20k -p COMn program --boot
 ```
 
 `flash.py --board tang20k basic ...` and `sdcard.py --flash --board tang20k` handle the BASIC

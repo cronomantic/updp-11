@@ -10,8 +10,8 @@
 ; 10-FF are written as is; after 06 the next byte is the color, and after 0F
 ; the next one is written as is even if it is 00-0F. Preserves the registers.
 
-NCOL   = 40.
-NROW   = 30.
+        .include "libsys.mac"
+
 COL_DEF = 037                   ; ink 15 (white) on background 1 (blue)
 SPACE  = 40
 

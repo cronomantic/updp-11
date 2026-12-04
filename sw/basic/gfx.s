@@ -42,6 +42,19 @@
 ;                           at (x, y); inside CLIP
 ;   PIXEL(x, y)             the colour of a point of the drawing page
 
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  aryend, color, comma, end_stmt, expr_int, e_badfile, e_file, e_long
+        .globl  e_mem, e_unavail, e_value, frestr, f_pixel, g_clip, g_clipall
+        .globl  g_init, g_more, g_reclip, hdbuf, kb_break, lparen, rparen, skip_sp
+        .globl  st_arg, st_aux1, st_aux2, st_create, st_find, st_getc, st_len
+        .globl  st_putc, st_rclose, st_ready, st_ropen, st_slot, st_sum, st_wclose
+        .globl  st_wopen, st_wtype, s_blit, s_box, s_circle, s_clip, s_gcls, s_gcolor
+        .globl  s_gload, s_gsave, s_line, s_page, s_paint, s_palette, s_pload
+        .globl  s_psave, s_pset, s_screen, s_show, s_tilemap, s_tput, s_vsync
+        .text
+
         .if df GPU_CMD
 
 GC_CLIP = 1                     ; the GPU's commands
@@ -50,7 +63,6 @@ GC_TILEMAP = 6
 GC_BLIT = 3
 GC_LINE = 4
 GC_PSET = 5
-GC_WRITE = 7
 GC_DMAOUT = 11
 GC_SHOW = 12
 GC_WVBL = 13

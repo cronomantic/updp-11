@@ -8,6 +8,17 @@
 ; does not fit, collect compacts the live ones (those of variables, arrays and
 ; temporaries).
 
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  aryend, arytab, assign_str, collect, copy_d, data_str, dims, end_stmt
+        .globl  etype, expect_c, expr, expr_int, e_mem, e_name, e_subscr, e_syntax
+        .globl  e_type, e_value, find_arr, frestr, getname, idx, indices, is_digit
+        .globl  is_letter, item_str, make_arr, mkflag, peek_c, room, skip_sp, str_alloc
+        .globl  s_let, tmpdesc, tmpsp, tmp_free, tmp_new, vartab, var_get, var_make
+        .globl  vname, xa_make, xa_ref, xa_wback, xdim
+        .text
+
 MARGIN = 100                    ; bytes between arrays and strings
 
 ; Name at R5 (letters and digits, up to 8, and an optional $) -> vname and ETYPE

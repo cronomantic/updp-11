@@ -56,7 +56,7 @@ Después el firmware, a la P25Q32U, a través del depurador por la UART (el segu
 serie del BL702):
 
 ```
-python tools/flash.py --board tang9k -p COMn program sw/firmware/firmware.s --boot
+python tools/flash.py --board tang9k -p COMn program --boot
 ```
 
 `flash.py --board tang9k basic ...` maneja los ficheros BASIC de la flash, y

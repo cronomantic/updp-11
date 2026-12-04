@@ -11,10 +11,11 @@ build/<profile>/:
   rom.bin        the ROM, as many bytes as the ROM has (low byte first)
   rom.sym        its symbols, for the debugger ('NAME octal' lines)
   font.bin       the character ROM of the VGA (2,048 bytes), if there is a VGA
-  firmware.img   the firmware with its header (tools/firmware.py), as it goes
+  firmware.img   the boot image (the BASIC with libsys, built by tools/firmware.py:
+                 its objects, listings and map in basic/), with its header, as it goes
                  on the board's flash at the [flash] firmware address
   fw.sym         its symbols
-  rom.lst, fw.lst  the listings
+  rom.lst        the ROM's listing
 These are the files the profile's machine file (emu/socs/<profile>.emu, by
 tools/socgen.py) names: the emulator only reads them, it assembles nothing.
 An image is built again only if a source is newer.
@@ -122,15 +123,17 @@ def build(profile, out=None, force=False, quiet=True):
         data, _ = font.read()
         with open(p["font"], "wb") as f:
             f.write(data)
-    if soc.emu_fw:
-        src = os.path.join(ROOT, soc.emu_fw)
-        asm, words, sym = assemble(src, inc)
-        if asm.entry is None:
-            raise ImageError(f"{soc.emu_fw}: no entry address (.end start)")
-        write_syms(p["fw_sym"], sym, min(words), max(words) + 2)
-        asm.write_listing(os.path.join(out, "fw.lst"))
+    if soc.emu_fw:                      # the boot image: the BASIC with libsys
+        if soc.emu_fw.rstrip("/") != "sw/basic":
+            raise ImageError(f"[emulator] firmware = {soc.emu_fw!r}: the boot image is "
+                             f"the BASIC, \"sw/basic\" (tools/firmware.py)")
+        try:
+            b = firmware.build(name(toml), os.path.join(out, "basic"), soc_dir=inc[0])
+        except firmware.BuildError as e:
+            raise ImageError(str(e))
+        write_syms(p["fw_sym"], b.sym, min(b.words), max(b.words) + 2)
         with open(p["firmware"], "wb") as f:
-            f.write(firmware.image(words, asm.entry))
+            f.write(b.image)
     if not quiet:
         print(f"{name(toml)}: {', '.join(os.path.relpath(f, ROOT) for f in p.values())}")
     return p

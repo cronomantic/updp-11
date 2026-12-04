@@ -21,6 +21,16 @@
 ;   SRATE v, hz                 a voice's rate, at once (its pitch)
 ;   SPLAY(v)                    (function) 1 while voice v plays, 0 when not
 
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .include "basic.mac"
+        .globl  arg_int, comma, end_stmt, etype, expr_int, e_badfile, e_file, e_mem
+        .globl  e_unavail, e_value, f_splayn, g_clip, g_clipall, g_more, hdbuf
+        .globl  skip_sp, sm_new, sm_stop, st_arg, st_find, st_getc, st_len, st_rclose
+        .globl  st_ready, st_ropen, st_slot, st_sum, s_sload, s_splay, s_srate
+        .globl  s_sstop, s_svol
+        .text
+
         .if df AUDIO_CSR
 
 SM_N = 16.                      ; samples

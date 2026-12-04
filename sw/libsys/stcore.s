@@ -25,18 +25,18 @@
 ; does not answer), e_full, e_long (a file over 65024 bytes) and e_value (a bad
 ; name). docs/basic.md section 7 and docs/firmware.md.
 
+        .include "libsys.mac"
+
 FL_SLOTS = FLASH_NSLOTS
 FL_BASE  = FLASH_SLOTS          ; address bits 23-16 of slot 0
 SD_SLOTS = 128.                 ; 8 MB of the card
 HDR_LEN  = 28.                  ; bytes of the header that are used
-TXT_MAX  = 65024.               ; 64 KB - 512
 FL_CS    = 1000                 ; CS1: the flash
 SD_CS    = 400                  ; CS0: the card
 
 XM_PAGE = 120000                ; page 5: the window
 XM_ID5 = 1200                   ; page 5 on its own frame
 RD_BASE = 160000                ; physical address of block 0 (frame 7)
-RD_BLKS = <MAP_NFR - 7> * 16.   ; frames 7 to MAP_NFR - 1 (384 on the Xyloni, 16256 with 23 bits)
 
 ; ------------------------------------------------------------------ SPI
 ; Transfer the low byte of R0; R0 = the byte received

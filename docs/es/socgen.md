@@ -89,7 +89,7 @@ priority = 5                    # opcional: BR1 a BR7
 
 [emulator]                      # opcional: solo para el emulador
 rom   = "sw/monitor/xyloni.s"   # fuente de la ROM (se ensambla con los símbolos asm11 de este SoC)
-firmware = "sw/firmware/firmware.s"   # opcional: a la flash en [flash] firmware
+firmware = "sw/basic"                # opcional: la imagen de arranque (el BASIC), a la flash en [flash] firmware
 spi0  = ["sd", "flash"]         # por chip select: sd, flash o none
 gpio0 = ["led", "led", "button"]   # por bit: led, button o none
 
@@ -165,7 +165,7 @@ salen de `CLK_HZ`; un banco de pruebas que cambia `CLK_HZ` (como para la UART) l
 **La sección `[flash]`** da los símbolos `FLASH_FW` y `FLASH_SLOTS` (los bits 23–16 de la
 dirección: unidades de 64 KB) y `FLASH_NSLOTS`, que usan la ROM
 ([sw/monitor/xyloni.s](../../sw/monitor/xyloni.s)) y la capa de ficheros del firmware
-([sw/firmware/stcore.s](../../sw/firmware/stcore.s)); las herramientas (`tools/flash.py
+([sw/libsys/stcore.s](../../sw/libsys/stcore.s)); las herramientas (`tools/flash.py
 --board`, `tools/sdcard.py --flash --board`, el emulador) también la leen de la
 descripción.
 

@@ -113,14 +113,19 @@ static void add_object(obj_t *o)
     int k = nobjs++;
     objs[k].o = o;
     objs[k].base = calloc((size_t)o->nsect + 1, sizeof(long));
+    char *used = calloc((size_t)o->nsym + 1, 1);   /* the externals a relocation uses */
+    for (int r = 0; r < o->nreloc; r++)
+        if (!(o->reloc[r].kind & (REL_SECT | REL_NOTARG)))
+            used[o->reloc[r].target] = 1;
     for (int i = 0; i < o->nsym; i++) {
         const osym_t *s = &o->sym[i];
         if (!(s->flags & SYM_GLOBAL))
             continue;
         int g = glob_add(s->name);
-        if (s->sect == OBJ_NONE)
-            globs[g].referenced = 1;
-        else if (globs[g].obj >= 0)
+        if (s->sect == OBJ_NONE) {
+            if (used[i])                    /* (declared but not used: not needed) */
+                globs[g].referenced = 1;
+        } else if (globs[g].obj >= 0)
             error("%s: defined in %s and in %s", s->name, objs[globs[g].obj].o->name, o->name);
         else {
             globs[g].obj = k;
