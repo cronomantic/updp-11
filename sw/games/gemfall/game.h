@@ -68,13 +68,16 @@ void miner_die(void);
 
 /* The cave's things (physics.c) */
 void physics_turn(void);
+void physics_box(int x0, int y0, int x1, int y1);
 void explode(int x, int y, int gems);
+extern unsigned char turn_bit;
 enum { DIE_ROCK, DIE_ENEMY, DIE_TIME };
 extern int cause;               /* why the next explosion goes off */
 extern unsigned deaths[3];      /* the miner's, by cause */
 
-/* The driver (pilot.c): where the miner goes this turn */
+/* The autopilot (pilot.c): where the miner goes this turn */
 int pilot(void);
+void pilot_reset(void);
 
 void cave_make(int level);
 void cave_draw(unsigned tick);  /* the cells that changed (tick: the animations) */

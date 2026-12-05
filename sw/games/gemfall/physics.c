@@ -96,11 +96,13 @@ static void enemy(int x, int y, unsigned c)
     here[step[d]] = (unsigned char)(k | d << DIR_SHIFT | turn_bit);
 }
 
-void physics_turn(void)
+/* A turn of the cells in rows y0..y1, columns x0..x1 (inside the steel):
+   what moves out of them changes the cells round them too */
+void physics_box(int x0, int y0, int x1, int y1)
 {
     turn_bit ^= TICKBIT;
-    for (int y = 1; y < CAVE_H - 1; y++)
-        for (int x = 1; x < CAVE_W - 1; x++) {
+    for (int y = y0; y <= y1; y++)
+        for (int x = x0; x <= x1; x++) {
             unsigned c = cave[y][x];
             if ((c & TICKBIT) == turn_bit)
                 continue;               /* (it moved here this turn) */
@@ -121,4 +123,9 @@ void physics_turn(void)
                 break;
             }
         }
+}
+
+void physics_turn(void)
+{
+    physics_box(1, 1, CAVE_W - 2, CAVE_H - 2);
 }

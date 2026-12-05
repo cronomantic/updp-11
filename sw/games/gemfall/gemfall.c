@@ -50,6 +50,7 @@ static void cave_start(void)
 {
     cave_make(level);
     miner_start();
+    pilot_reset();
     got = 0;
     time_left = info.time;
     turn = 0;

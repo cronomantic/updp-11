@@ -2,7 +2,6 @@
 #include "game.h"
 
 struct miner miner;
-extern unsigned char turn_bit;
 
 #define PUSH_TURNS 2            /* turns of pushing before a rock gives */
 
