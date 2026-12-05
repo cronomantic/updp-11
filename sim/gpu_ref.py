@@ -209,4 +209,9 @@ def stream(seed, n, dma=False, dma_lo=0):
             a = rnd.randint(dma_lo, (1 << 20) - 4000)
             w += [9, a & 0xFFFF, a >> 16, rnd.randint(0, 600), rnd.randint(0, 460),
                   rnd.randint(1, 70), rnd.randint(1, 40)]
+    # a WRITE of the widest rows (2048: its words were once counted from 11 bits,
+    # none taken), then a FENCE and a SHOW that come out wrong if they are not
+    w += [1, 0, 0, 2047, 1023, 7, 0, rnd.randint(0, 470), 2048, 2]
+    w += [rnd.getrandbits(16) for _ in range(2048)]
+    w += [12, rnd.getrandbits(16), 10, rnd.randint(0, 2047), rnd.randint(0, 1023)]
     return w

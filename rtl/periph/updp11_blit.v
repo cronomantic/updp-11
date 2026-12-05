@@ -152,6 +152,7 @@ module updp11_blit #(
     reg  [10:0] wq;                         // the row buffer's word being filled
     wire [11:0] srcw = ({10'd0, sx[1:0]} + w + 12'd3) >> 2;    // words of a source row (1-513)
     wire [11:0] dwords = ({11'd0, da[0]} + w + 12'd1) >> 1;    // DMA: RAM words of a row (1-1025)
+    wire [11:0] fwords = (w + 12'd1) >> 1;                      // WRITE: FIFO words of a row (1-1024)
 
     // ---- The row buffer: four byte lanes
     reg  [7:0]  ln0 [0:1023], ln1 [0:1023], ln2 [0:1023], ln3 [0:1023];
@@ -446,7 +447,7 @@ module updp11_blit #(
                     b_len  <= srcw[9:0];
                     st     <= S_RD;
                 end else if (mode == M_FIFO) begin
-                    nw <= (w[10:0] + 11'd1) >> 1;
+                    nw <= fwords[10:0];
                     st <= S_FIF;
                 end else if (mode == M_DMA && rvalid_row) begin
                     base <= {1'b0, da[0]};
