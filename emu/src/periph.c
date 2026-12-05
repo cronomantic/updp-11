@@ -785,8 +785,10 @@ static void gpu_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t v)
         }
         break;
     case 2:
-        if (gpu_used(s) >= 1024 && s->frame_at > m->cycles && m->ct)
-            m->ct_mem += (unsigned)((s->frame_at - m->cycles) * 256u);   /* the bus waits */
+        /* the bus waits for the frame start while 1024 words wait behind a WAITVBL;
+           not for a long WRITE still arriving, which the blitter takes as it comes */
+        if (s->waiting && gpu_used(s) >= 1024 && s->frame_at > m->cycles && m->ct)
+            m->ct_mem += (unsigned)((s->frame_at - m->cycles) * 256u);
         if (gpu_used(s) < GPU_MASK) {
             s->fifo[s->ft] = v;
             s->ft = (s->ft + 1) & GPU_MASK;

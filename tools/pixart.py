@@ -1,0 +1,368 @@
+"""Pixel art and sounds written as text, to C tables for a program of the
+uPDP-11's GPU and sound by samples (docs/gpu.md, docs/audio.md).
+
+Usage:
+  python tools/pixart.py ART.txt [-o OUT] [--png SHEET.png] [--wav DIR]
+
+OUT names the two files written, OUT.c and OUT.h (by default, ART without its
+extension). With --png, a picture of the sheet (each pixel 3 x 3) to look at;
+with --wav, each sound as a WAV file in DIR, to listen to.
+
+The art file is text; ';' starts a comment, blank lines separate entries.
+
+  palette FIRST             the colours' numbers start at FIRST (16 by
+                            default: the text's 16 colours stay as they are)
+  colour C RRGGBB [NAME]    the character C is that colour (hex, 8 bits a
+                            component); '.' is always colour 0, the one BLIT
+                            and the tiles leave out (transparent). With a
+                            NAME, OUT.h gives its number as COL_NAME
+  sheet X Y                 where the program will put the sheet in the VRAM
+                            (written to OUT.h as ART_SHEET_X, ART_SHEET_Y)
+  tile NAME                 an 8 x 8 tile: the 8 rows that follow
+  sprite NAME               a picture: the rows that follow, up to a blank
+                            line; every row as wide as the first
+  sound NAME RATE SECONDS   a sound by synthesis: the lines that follow, each
+                            "key value...", up to a blank line:
+      wave square|saw|triangle|sine|noise   (square by default)
+      freq F0 [F1]          Hz, sliding from F0 to F1 (exponentially)
+      volume V              0-1 (1 by default)
+      attack S              seconds to full volume (0 by default)
+      decay exp|linear      how it fades after the attack (exp by default)
+      noise N               0-1: that much white noise mixed in
+      crush N               the noise held N samples (a rougher sound)
+      seed N                the noise's own seed (sounds are reproducible)
+
+The sheet is 256 pixels wide: the tiles first, 32 to a row (as TILEMAP wants
+them, docs/gpu.md section 5), then the sprites, packed in rows by height.
+
+OUT.h gives, for each tile, TILE_NAME (its number); for each sprite,
+SPR_NAME_X, SPR_NAME_Y, SPR_NAME_W, SPR_NAME_H (in the VRAM: the sheet's
+place added); for each sound, SND_NAME (its number), and the tables:
+  ART_PAL_FIRST, ART_PAL_N, art_pal[]       the colours, 5-5-5
+  ART_SHEET_W, ART_SHEET_H, art_sheet[]     the sheet, one byte a pixel, two
+                                            a word (the low byte first: as
+                                            the GPU's WRITE takes them)
+  ART_SND_N, art_snd_off[], art_snd_len[], art_snd_rate[], art_snd[]
+                                            the sounds, signed bytes two a
+                                            word in the same way, one after
+                                            the other, each from a word
+                                            (art_snd_off: in bytes)
+"""
+
+import argparse
+import math
+import os
+import random
+import re
+import struct
+import sys
+
+SHEET_W = 256
+TILE = 8
+WAVES = ("square", "saw", "triangle", "sine", "noise")
+
+
+class ArtError(Exception):
+    pass
+
+
+class Art:
+    def __init__(self):
+        self.first = 16
+        self.colours = {}           # char -> (r, g, b)
+        self.order = []             # chars in the order of their colours
+        self.names = {}             # char -> the colour's name (COL_NAME)
+        self.sheet_xy = (0, 0)
+        self.tiles = []             # (name, rows)
+        self.sprites = []           # (name, rows)
+        self.sounds = []            # (name, rate, seconds, {key: [values]})
+
+
+def c_name(name, where):
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name):
+        raise ArtError(f"{where}: {name!r} is not a name (letters, digits, _)")
+    return name.upper()
+
+
+def read(path):
+    """The art file, as an Art."""
+    art = Art()
+    with open(path, encoding="utf-8") as f:
+        lines = [l.split(";", 1)[0].rstrip() for l in f]
+    names = set()
+    i = 0
+
+    def block(start, where):
+        """The lines from start up to a blank one."""
+        rows = []
+        j = start
+        while j < len(lines) and lines[j].strip():
+            rows.append(lines[j].strip())
+            j += 1
+        if not rows:
+            raise ArtError(f"{where}: no lines")
+        return rows, j
+
+    while i < len(lines):
+        line = lines[i].strip()
+        where = f"{path}:{i + 1}"
+        i += 1
+        if not line:
+            continue
+        w = line.split()
+        if w[0] == "palette" and len(w) == 2:
+            art.first = int(w[1])
+            if not 1 <= art.first <= 255:
+                raise ArtError(f"{where}: palette 1-255")
+        elif w[0] == "colour" and len(w) in (3, 4) and len(w[1]) == 1:
+            c, rgb = w[1], w[2]
+            if len(w) == 4:
+                art.names[c] = c_name(w[3], where)
+            if c == "." or c in art.colours:
+                raise ArtError(f"{where}: {c!r} again")
+            if not re.fullmatch(r"[0-9A-Fa-f]{6}", rgb):
+                raise ArtError(f"{where}: {rgb!r}: RRGGBB in hex")
+            art.colours[c] = tuple(int(rgb[k:k + 2], 16) for k in (0, 2, 4))
+            art.order.append(c)
+        elif w[0] == "sheet" and len(w) == 3:
+            art.sheet_xy = (int(w[1]), int(w[2]))
+        elif w[0] in ("tile", "sprite") and len(w) == 2:
+            name = c_name(w[1], where)
+            if (w[0], name) in names:
+                raise ArtError(f"{where}: {name} again")
+            names.add((w[0], name))
+            rows, i = block(i, where)
+            width = len(rows[0])
+            if any(len(r) != width for r in rows):
+                raise ArtError(f"{where}: {name}: rows of different widths")
+            if w[0] == "tile" and (width != TILE or len(rows) != TILE):
+                raise ArtError(f"{where}: {name}: a tile is 8 x 8")
+            if width > SHEET_W:
+                raise ArtError(f"{where}: {name}: wider than the sheet")
+            for r in rows:
+                for ch in r:
+                    if ch != "." and ch not in art.colours:
+                        raise ArtError(f"{where}: {name}: {ch!r} has no colour")
+            (art.tiles if w[0] == "tile" else art.sprites).append((name, rows))
+        elif w[0] == "sound" and len(w) == 4:
+            name = c_name(w[1], where)
+            if ("sound", name) in names:
+                raise ArtError(f"{where}: {name} again")
+            names.add(("sound", name))
+            rate, secs = int(w[2]), float(w[3])
+            if not 1000 <= rate <= 48000 or not 0 < secs <= 5:
+                raise ArtError(f"{where}: rate 1000-48000 Hz, 0-5 seconds")
+            rows, i = block(i, where)
+            params = {}
+            for r in rows:
+                kv = r.split()
+                if kv[0] not in ("wave", "freq", "volume", "attack", "decay", "noise",
+                                 "crush", "seed"):
+                    raise ArtError(f"{where}: {name}: {kv[0]!r}?")
+                params[kv[0]] = kv[1:]
+            if params.get("wave", ["square"])[0] not in WAVES:
+                raise ArtError(f"{where}: {name}: wave {' | '.join(WAVES)}")
+            art.sounds.append((name, rate, secs, params))
+        else:
+            raise ArtError(f"{where}: {line!r}?")
+    if art.first + len(art.order) > 256:
+        raise ArtError(f"{path}: {len(art.order)} colours from {art.first}: past 255")
+    return art
+
+
+def sheet(art):
+    """(height, the pixels by rows, {sprite name: (x, y, w, h)} in the sheet)."""
+    index = {c: art.first + k for k, c in enumerate(art.order)}
+    index["."] = 0
+    tile_rows = (len(art.tiles) + 31) // 32 * TILE
+    # the sprites by height, tallest first, in rows (shelves) across the sheet
+    places = {}
+    x, y, shelf = 0, tile_rows, 0
+    for name, rows in sorted(art.sprites, key=lambda s: -len(s[1])):
+        w, h = len(rows[0]), len(rows)
+        if x + w > SHEET_W:
+            x, y, shelf = 0, y + shelf, 0
+        places[name] = (x, y, w, h)
+        x += w + (w & 1)                # (each on an even x)
+        shelf = max(shelf, h)
+    height = y + shelf
+    height += height & 1
+    pix = bytearray(SHEET_W * height)
+    for n, (name, rows) in enumerate(art.tiles):
+        tx, ty = n % 32 * TILE, n // 32 * TILE
+        for r, row in enumerate(rows):
+            for c, ch in enumerate(row):
+                pix[(ty + r) * SHEET_W + tx + c] = index[ch]
+    for name, rows in art.sprites:
+        sx, sy, w, h = places[name]
+        for r, row in enumerate(rows):
+            for c, ch in enumerate(row):
+                pix[(sy + r) * SHEET_W + sx + c] = index[ch]
+    return height, pix, places
+
+
+def synth(name, rate, secs, p):
+    """The sound as signed bytes."""
+    n = int(rate * secs)
+    wave = p.get("wave", ["square"])[0]
+    f = [float(v) for v in p.get("freq", ["440"])]
+    f0, f1 = f[0], f[-1]
+    vol = float(p.get("volume", ["1"])[0])
+    attack = float(p.get("attack", ["0"])[0])
+    decay = p.get("decay", ["exp"])[0]
+    noise = float(p.get("noise", ["0"])[0])
+    crush = max(1, int(p.get("crush", ["1"])[0]))
+    rnd = random.Random(int(p.get("seed", ["1"])[0]))
+    out = bytearray(n)
+    phase = 0.0
+    held = 0.0
+    for k in range(n):
+        t = k / n
+        freq = f0 * (f1 / f0) ** t if f0 > 0 and f1 > 0 else f0 + (f1 - f0) * t
+        phase = (phase + freq / rate) % 1.0
+        if k % crush == 0:
+            held = rnd.uniform(-1, 1)
+        if wave == "square":
+            s = 1.0 if phase < 0.5 else -1.0
+        elif wave == "saw":
+            s = 2 * phase - 1
+        elif wave == "triangle":
+            s = 4 * phase - 1 if phase < 0.5 else 3 - 4 * phase
+        elif wave == "sine":
+            s = math.sin(2 * math.pi * phase)
+        else:
+            s = held
+        s = s * (1 - noise) + held * noise
+        secs_in = k / rate
+        if attack and secs_in < attack:
+            env = secs_in / attack
+        else:
+            u = (secs_in - attack) / max(secs - attack, 1e-9)
+            env = (1 - u) if decay == "linear" else math.exp(-5 * u) * (1 - u)
+        v = int(round(s * env * vol * 127))
+        out[k] = max(-127, min(127, v)) & 0xFF
+    return bytes(out)
+
+
+def rgb555(r, g, b):
+    return (r >> 3) << 10 | (g >> 3) << 5 | b >> 3
+
+
+def c_words(data, per=10):
+    """Bytes (an even number) as words in octal, the low byte first."""
+    vals = [f"0{data[i] | data[i + 1] << 8:o}" for i in range(0, len(data), 2)]
+    return ",\n".join("    " + ", ".join(vals[i:i + per]) for i in range(0, len(vals), per))
+
+
+def write(art, out, src):
+    height, pix, places = sheet(art)
+    sx, sy = art.sheet_xy
+    sounds = [(name, rate, synth(name, rate, secs, p)) for name, rate, secs, p in art.sounds]
+    base = os.path.basename(out)
+    guard = re.sub(r"\W", "_", base).upper() + "_H"
+    h = [f"/* {base}.h - GENERATED by tools/pixart.py from {src}: do not edit by hand. */",
+         f"#ifndef {guard}", f"#define {guard}", "",
+         f"#define ART_PAL_FIRST {art.first}", f"#define ART_PAL_N {len(art.order)}",
+         f"#define ART_SHEET_X {sx}", f"#define ART_SHEET_Y {sy}",
+         f"#define ART_SHEET_W {SHEET_W}", f"#define ART_SHEET_H {height}",
+         f"#define ART_SND_N {len(sounds)}", ""]
+    for k, ch in enumerate(art.order):
+        if ch in art.names:
+            h.append(f"#define COL_{art.names[ch]} {art.first + k}")
+    if art.names:
+        h.append("")
+    for n, (name, _) in enumerate(art.tiles):
+        h.append(f"#define TILE_{name} {n}")
+    if art.tiles:
+        h.append("")
+    for name, _ in art.sprites:
+        x, y, w, ht = places[name]
+        h.append(f"#define SPR_{name}_X {sx + x}")
+        h.append(f"#define SPR_{name}_Y {sy + y}")
+        h.append(f"#define SPR_{name}_W {w}")
+        h.append(f"#define SPR_{name}_H {ht}")
+    if art.sprites:
+        h.append("")
+    for n, (name, _, _) in enumerate(sounds):
+        h.append(f"#define SND_{name} {n}")
+    h += ["", "extern const unsigned short art_pal[];",
+          "extern const unsigned short art_sheet[];",
+          "extern const unsigned short art_snd_off[], art_snd_len[], art_snd_rate[];",
+          "extern const unsigned short art_snd[];", "", "#endif", ""]
+    offs, data = [], bytearray()
+    for name, rate, s in sounds:
+        offs.append(len(data))
+        data += s
+        data += b"\0" * (len(data) & 1)     # (each on a word)
+    c = [f"/* {base}.c - GENERATED by tools/pixart.py from {src}: do not edit by hand. */",
+         f'#include "{base}.h"', "",
+         "const unsigned short art_pal[] = {",
+         ",\n".join(f"    0{rgb555(*art.colours[ch]):o}" for ch in art.order) or "    0",
+         "};", "", "const unsigned short art_sheet[] = {", c_words(pix), "};", "",
+         "const unsigned short art_snd_off[] = { " +
+         (", ".join(str(o) for o in offs) or "0") + " };",
+         "const unsigned short art_snd_len[] = { " +
+         (", ".join(str(len(s)) for _, _, s in sounds) or "0") + " };",
+         "const unsigned short art_snd_rate[] = { " +
+         (", ".join(str(r) for _, r, _ in sounds) or "0") + " };",
+         "const unsigned short art_snd[] = {", c_words(data) or "    0", "};", ""]
+    for path, text in ((out + ".h", h), (out + ".c", c)):
+        with open(path, "w", encoding="utf-8", newline="\n") as f:
+            f.write("\n".join(text))
+    return height, pix, sounds
+
+
+def write_png(art, height, pix, path, scale=3):
+    from PIL import Image
+    pal = [(0, 0, 0)] * 256
+    pal[0] = (255, 0, 255)                  # the transparent colour, to see it
+    for k, ch in enumerate(art.order):
+        pal[art.first + k] = art.colours[ch]
+    img = Image.new("RGB", (SHEET_W * scale, height * scale))
+    px = img.load()
+    for y in range(height):
+        for x in range(SHEET_W):
+            col = pal[pix[y * SHEET_W + x]]
+            for dy in range(scale):
+                for dx in range(scale):
+                    px[x * scale + dx, y * scale + dy] = col
+    img.save(path)
+
+
+def write_wav(sounds, d):
+    os.makedirs(d, exist_ok=True)
+    for name, rate, s in sounds:
+        data = bytes((b + 128) & 0xFF for b in s)          # signed to WAV's unsigned
+        with open(os.path.join(d, name.lower() + ".wav"), "wb") as f:
+            f.write(b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt " +
+                    struct.pack("<IHHIIHH", 16, 1, 1, rate, rate, 1, 8) +
+                    b"data" + struct.pack("<I", len(data)) + data)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Pixel art and sounds as text to C tables.")
+    ap.add_argument("art")
+    ap.add_argument("-o", "--out")
+    ap.add_argument("--png")
+    ap.add_argument("--wav")
+    a = ap.parse_args(argv)
+    out = a.out or os.path.splitext(a.art)[0]
+    try:
+        art = read(a.art)
+        height, pix, sounds = write(art, out, os.path.basename(a.art))
+    except (ArtError, OSError, ValueError) as e:
+        print(f"pixart: {e}", file=sys.stderr)
+        return 1
+    if a.png:
+        write_png(art, height, pix, a.png)
+    if a.wav:
+        write_wav(sounds, a.wav)
+    snd = sum(len(s) for _, _, s in sounds)
+    print(f"{out}.c: {len(art.tiles)} tiles, {len(art.sprites)} sprites, {len(art.order)} colours,"
+          f" sheet {SHEET_W} x {height} ({SHEET_W * height} bytes), {len(sounds)} sounds"
+          f" ({snd} bytes)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

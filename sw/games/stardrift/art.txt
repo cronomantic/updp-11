@@ -1,0 +1,119 @@
+; art.txt - Stardrift's pictures and sounds, for tools/pixart.py
+;
+; The tiles of the terrain are drawn for the ground (its surface on top); the
+; ceiling is the same tiles flipped vertically, and a slope down is a slope up
+; flipped horizontally (TILEMAP's flips, docs/gpu.md section 5).
+
+palette 16
+sheet 1024 0
+
+; the rock
+colour k 140c1c         ; the darkest, the cracks
+colour r 3c2450         ; rock, dark
+colour R 5c3a78         ; rock
+colour m 7a5296         ; rock, light
+colour h b98ad6         ; the lit edge
+colour g 2e8a6a         ; moss
+colour G 5cc495         ; moss, lit
+
+; the stars (drawn by the program, not in a picture)
+colour 1 303048 STAR1
+colour 2 585878 STAR2
+colour 3 9090b0 STAR3
+colour 4 d8d8f0 STAR4
+
+; ---------------------------------------------------------------- tiles
+; tile 0 is the sky: nothing drawn
+
+tile EMPTY
+........
+........
+........
+........
+........
+........
+........
+........
+
+tile ROCK
+RrRRRmRR
+rRRrRRRr
+RRmRrRRR
+RrRRRRrR
+RRrRRmRR
+rRRRrRRr
+RmRRRRrR
+RrRrRRRR
+
+tile ROCK2
+RRrRRRRr
+RkrRmRRR
+RRkrRRrR
+rRRkRRRR
+RRRrkRrR
+RmRRrRRR
+RRrRRRmR
+rRRRrRRr
+
+tile FLAT
+GgGhGGgG
+gRgmRgRm
+RRmRRRRR
+rRRRrRmR
+RRrRRRRr
+RmRRRrRR
+RRRrRRRR
+rRRRRmRr
+
+tile FLAT2
+hhGGgGhh
+mRRgRRmR
+RRRRRrRR
+RrRmRRRR
+RRRRRRrR
+rRRrRmRR
+RRmRRRRr
+RrRRrRRR
+
+tile UP
+.......h
+......hm
+.....hmR
+....hmRR
+...hmRrR
+..GmRRRR
+.gRRRmRR
+hmRrRRRr
+
+tile PEAK
+...hh...
+..hmmh..
+.hmRRmh.
+hmRRrRmh
+mRRRRRRm
+RRrRRmRR
+RRRRRRrR
+rRmRRRRR
+
+; ------------------------------------------------------------- sprites
+
+sprite SHIP
+.....hhh................
+....hmmmhh..............
+...hmRRRmmhh............
+..hmRrrRRRmmhhh.........
+.hmRRrkkrRRRmmmhhhh.....
+hmRRrkkkkrRRRRRmmmmhhh..
+GGGgggrrrrRRRRRRRRRmmmhh
+.hmRRrkkkkrRRRRRmmmmhh..
+..hmRRrkkrRRRmmmhhh.....
+...hmRrrRRmmhh..........
+....hmRRmhh.............
+.....hhhh...............
+
+; -------------------------------------------------------------- sounds
+
+sound LASER 11025 0.12
+wave square
+freq 1800 400
+volume 0.7
