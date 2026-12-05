@@ -8,6 +8,8 @@ line: -o FILE.px names the executable, -D NAME[=VALUE] passes a macro to
 cc11 (again for more), --png PICTURE draws the characters.
 """
 import argparse
+import contextlib
+import io
 import os
 import subprocess
 import sys
@@ -29,8 +31,10 @@ def build(game_dir, sources, px=None, defines=(), png=None, quiet=False, out=Non
     os.makedirs(out, exist_ok=True)
     px = px or os.path.join(out, name + ".px")
     art = ["--png", png] if png else []
-    if pixart.main([os.path.join(game_dir, "art.txt"), "-o", os.path.join(out, "art")] + art):
-        raise RuntimeError("pixart failed")
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said) if quiet else contextlib.nullcontext():
+        if pixart.main([os.path.join(game_dir, "art.txt"), "-o", os.path.join(out, "art")] + art):
+            raise RuntimeError("pixart failed")
     cmd = [CC11, "--board", BOARD, "-I", out, "-I", game_dir, "-I", HERE, "-o", px]
     cmd += [f"-D{d}" for d in defines]
     cmd += [os.path.join(game_dir, s) for s in sources]

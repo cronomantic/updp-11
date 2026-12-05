@@ -330,6 +330,11 @@ def post_stardrift():
     return stardrift_check.check(os.path.join(BUILD, "stardrift"))
 
 
+def post_gemfall():
+    import gemfall_check
+    return gemfall_check.check(os.path.join(BUILD, "gemfall"))
+
+
 def post_picolibc():
     import picolibc_check
     return picolibc_check.check(os.path.join(BUILD, "picolibc"))
@@ -553,6 +558,8 @@ TESTS = {
     "picolibc": (None, [], None, [], post_picolibc),
     # Stardrift, the game of sw/games/stardrift, on the emulator's Tang Nano 20K: its demonstration
     "stardrift": (None, [], None, [], post_stardrift),
+    # Gemfall, the game of sw/games/gemfall: one executable, the same game on the three boards
+    "gemfall": (None, [], None, [], post_gemfall),
     # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
     "cc11_diff": (None, [], None, [], post_cc11_diff),
     "assets": (None, [], None, [], post_assets),

@@ -223,8 +223,13 @@ int main(void)
     tg_chars(art_chars, ART_CHARS_N);
     title();
     for (;;) {
-        for (unsigned n = tg_frame(); n--; )    /* every frame, even one missed */
+        for (unsigned n = tg_frame(); n--; ) {  /* every frame, even one missed */
             update(++frame);
+#ifdef FRAMES
+            if (frame >= FRAMES)
+                break;
+#endif
+        }
 #ifdef DEBUG
         {                       /* the games, the deaths by cause (rock, enemy, time),
                                    the cave, the turns, the frames dropped */
