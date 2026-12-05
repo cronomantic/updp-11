@@ -161,16 +161,80 @@ void lanes_draw(unsigned t)
     }
 }
 
+/* ---------------------------------------------------------------- what is where */
+
+int slot_row(int slot)
+{
+    return slot == 0 ? ROW_PAVE : slot < SLOT_BANK ? ROW_ROAD + 2 * (SLOT_BANK - 1 - slot) :
+           slot == SLOT_BANK ? ROW_BANK : slot < SLOT_DOCKS ? ROW_RIVER + 2 * (SLOT_DOCKS - 1 - slot) :
+           ROW_DOCKS;
+}
+
+struct lane *slot_lane(int slot)
+{
+    if (slot >= 1 && slot < SLOT_BANK)
+        return &lanes[8 - slot];
+    if (slot > SLOT_BANK && slot < SLOT_DOCKS)
+        return &lanes[9 - slot];
+    return 0;
+}
+
+static int span_of(const struct lane *l)        /* a thing's dots */
+{
+    return 8 * (l->length ? l->length : l->w);
+}
+
+/* Do dots a..a+n-1 and b..b+m-1 of the ring meet? */
+static int meet(int a, int n, int b, int m)
+{
+    int d = (a - b) % RING;
+    if (d < 0)
+        d += RING;
+    return d < m || RING - d < n;
+}
+
+/* A thing (but its outer dot each side) in dots x0..x1-1 at frame t */
+int lane_hits(const struct lane *l, unsigned t, int x0, int x1)
+{
+    int lx = lane_x(l, t), w = span_of(l);
+    for (int i = 0; i < l->n; i++)
+        if (meet(x0, x1 - x0, 8 * l->at[i] + lx + 1, w - 2))
+            return 1;
+    return 0;
+}
+
+/* Something to stand on at dot x (turtles not under) */
+int lane_carries(const struct lane *l, unsigned t, int x)
+{
+    return lane_frame(l, t) != 2 && lane_hits(l, t, x, x + 1);
+}
+
+int lane_step(const struct lane *l, unsigned t)
+{
+    int d = lane_x(l, t) - lane_x(l, t - 1);
+    return d > RING / 2 ? d - RING : d < -RING / 2 ? d + RING : d;
+}
+
 /* ---------------------------------------------------------------- the rest */
 
-#define BAYS 5
-static const unsigned char bay_x[BAYS] = { 3, 11, 19, 27, 35 };
+const unsigned char bay_x[BAYS] = { 3, 11, 19, 27, 35 };
+unsigned char bay_full[BAYS];
+
+void bays_draw(void)
+{
+    for (int i = 0; i < BAYS; i++) {
+        tg_fill(bay_x[i], ROW_DOCKS, 2, 2, ' ' | TG_COLOUR(15, 1) << 8);
+        if (bay_full[i]) {
+            TG_CELL(bay_x[i], ROW_DOCKS) = CELL_HOME_T;
+            TG_CELL(bay_x[i], ROW_DOCKS + 1) = CELL_HOME_B;
+        }
+    }
+}
 
 void scene_draw(void)
 {
     tg_fill(0, ROW_DOCKS, TG_COLS, 2, CELL_HEDGE);
-    for (int i = 0; i < BAYS; i++)
-        tg_fill(bay_x[i], ROW_DOCKS, 2, 2, ' ' | TG_COLOUR(15, 1) << 8);
+    bays_draw();
     tg_fill(0, ROW_BANK, TG_COLS, 2, CELL_GRASS);
     tg_fill(0, ROW_PAVE, TG_COLS, 2, CELL_PAVE);
     tg_fill(0, ROW_GROUND, TG_COLS, TG_ROWS - ROW_GROUND, CELL_GRASS);
