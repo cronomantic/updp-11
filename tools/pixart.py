@@ -26,6 +26,10 @@ The art file is text; ';' starts a comment, blank lines separate entries.
                             follow, 8 dots each, '#' the ink and '.' the
                             paper; INK and PAPER are the text's colours
                             (0-15; 15 and 0 by default), for its CELL_NAME
+  bits NAME                 a bitmap for a program to shift and draw into
+                            characters itself: the rows that follow, up to a
+                            blank line, '#' and '.', as wide as a multiple
+                            of 8
   tone NAME                 a sound for the square-wave voice (docs/soc.md
                             section 8.8): the lines that follow, up to a
                             blank line, each a step of it:
@@ -67,6 +71,12 @@ place added); for each sound, SND_NAME (its number), and the tables:
                                             word in the same way, one after
                                             the other, each from a word
                                             (art_snd_off: in bytes)
+  ART_BITS_N, art_bits[]                    the bitmaps: each row's bytes in
+                                            turn, the leftmost dot in bit 7;
+                                            BITS_NAME is the bitmap
+                                            (art_bits + its start),
+                                            BITS_NAME_W its bytes a row and
+                                            BITS_NAME_H its rows
   ART_TONES_N, art_tones[]                  the tones: steps of three words
                                             (FRQ, VOL, frames), each tone
                                             ending in 0, 0, 0; TONE_NAME is
@@ -110,6 +120,7 @@ class Art:
         self.sounds = []            # (name, rate, seconds, {key: [values]})
         self.chars = []             # (name, rows, ink, paper)
         self.tones = []             # (name, [(frq, vol, frames)])
+        self.bits = []              # (name, rows)
 
 
 def c_name(name, where):
@@ -192,6 +203,16 @@ def read(path):
             if len(art.chars) == CHARS:
                 raise ArtError(f"{where}: more than {CHARS} characters")
             art.chars.append((name, rows, ink, paper))
+        elif w[0] == "bits" and len(w) == 2:
+            name = c_name(w[1], where)
+            if ("bits", name) in names:
+                raise ArtError(f"{where}: {name} again")
+            names.add(("bits", name))
+            rows, i = block(i, where)
+            if (len(rows[0]) % 8 or any(len(r) != len(rows[0]) for r in rows) or
+                    any(set(r) - set("#.") for r in rows)):
+                raise ArtError(f"{where}: {name}: rows of '#' and '.', as wide as a multiple of 8")
+            art.bits.append((name, rows))
         elif w[0] == "tone" and len(w) == 2:
             name = c_name(w[1], where)
             if ("tone", name) in names:
@@ -436,7 +457,7 @@ def write(art, out, src):
         h += [f"#define ART_SHEET_X {sx}", f"#define ART_SHEET_Y {sy}",
               f"#define ART_SHEET_W {SHEET_W}", f"#define ART_SHEET_H {height}"]
     h += [f"#define ART_SND_N {len(sounds)}", f"#define ART_CHARS_N {len(art.chars)}",
-          f"#define ART_TONES_N {len(art.tones)}", ""]
+          f"#define ART_TONES_N {len(art.tones)}", f"#define ART_BITS_N {len(art.bits)}", ""]
     for k, ch in enumerate(art.order):
         if ch in art.names:
             h.append(f"#define COL_{art.names[ch]} {art.first + k}")
@@ -466,6 +487,17 @@ def write(art, out, src):
                  f"/* {cell:04X}: ink {ink}, paper {paper} */")
     if art.chars:
         h.append("")
+    bits_at, bdata = [], bytearray()
+    for name, rows in art.bits:
+        bits_at.append(len(bdata))
+        for r in rows:
+            bdata += char_bytes([r[k:k + 8] for k in range(0, len(r), 8)])
+    for (name, rows), at in zip(art.bits, bits_at):
+        h.append(f"#define BITS_{name} (art_bits + {at})")
+        h.append(f"#define BITS_{name}_W {len(rows[0]) // 8}")
+        h.append(f"#define BITS_{name}_H {len(rows)}")
+    if art.bits:
+        h.append("")
     tone_at, words = [], []
     for name, steps in art.tones:
         tone_at.append(len(words))
@@ -488,6 +520,8 @@ def write(art, out, src):
         h.append("extern const unsigned char art_chars[];")
     if art.tones:
         h.append("extern const unsigned short art_tones[];")
+    if art.bits:
+        h.append("extern const unsigned char art_bits[];")
     h += ["", "#endif", ""]
     offs, data = [], bytearray()
     for name, rate, s in sounds:
@@ -513,6 +547,14 @@ def write(art, out, src):
         for name, r, _, _ in art.chars:
             rows.append("    " + ", ".join(f"0{b:o}" for b in char_bytes(r)) + f",   /* {name} */")
         c += ["const unsigned char art_chars[] = {", "\n".join(rows), "};", ""]
+    if art.bits:
+        rows = []
+        for (name, r), at in zip(art.bits, bits_at):
+            n = len(r) * len(r[0]) // 8
+            vals = [f"0{b:o}" for b in bdata[at:at + n]]
+            rows.append(f"    /* {name} */\n" + ",\n".join(
+                "    " + ", ".join(vals[k:k + 12]) for k in range(0, len(vals), 12)) + ",")
+        c += ["const unsigned char art_bits[] = {", "\n".join(rows), "};", ""]
     if art.tones:
         rows = []
         for (name, steps), at in zip(art.tones, tone_at):
@@ -594,7 +636,7 @@ def main(argv=None):
     snd = sum(len(s) for _, _, s in sounds)
     print(f"{out}.c: {len(art.tiles)} tiles, {len(art.sprites)} sprites, {len(art.order)} colours,"
           f" sheet {SHEET_W} x {height} ({SHEET_W * height} bytes), {len(sounds)} sounds"
-          f" ({snd} bytes), {len(art.chars)} characters, {len(art.tones)} tones")
+          f" ({snd} bytes), {len(art.chars)} characters, {len(art.tones)} tones, {len(art.bits)} bitmaps")
     return 0
 
 
