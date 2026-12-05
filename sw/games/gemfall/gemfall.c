@@ -17,10 +17,14 @@ int got;
 int time_left;
 unsigned turn;
 
-enum { S_PLAY, S_DEAD, S_CLEAR };
+#define TITLE_FRAMES 420         /* the title, 7 s */
+#define OVER_FRAMES 300          /* GAME OVER, 5 s */
+
+enum { S_TITLE, S_PLAY, S_DEAD, S_CLEAR, S_OVER };
 static int state;
-static unsigned wait;           /* frames left in S_DEAD */
-static unsigned games;          /* (with DEBUG: the games played) */
+static unsigned wait;           /* frames left in S_TITLE, S_DEAD, S_OVER */
+static unsigned games;          /* the games played */
+static unsigned long hi;        /* the high score, while the program runs */
 
 static const unsigned char *gem_rows[4] = {
     art_chars + (CH_GEM - 0300) * 8, art_chars + (CH_GEM2 - 0300) * 8,
@@ -44,6 +48,63 @@ static void board(void)
     tg_number(33, 0, (unsigned long)lives, 1, TG_COLOUR(15, 0));
 }
 
+/* ---------------------------------------------------------------- the title */
+
+/* GEMFALL in letters of gems: each letter 5 rows, its columns' dots */
+static const char *const logo[5] = {
+    ".###.####.#...#.####..##..#....#...",
+    "#....#....##.##.#....#..#.#....#...",
+    "#.##.###..#.#.#.###..####.#....#...",
+    "#..#.#....#...#.#....#..#.#....#...",
+    ".###.####.#...#.#....#..#.####.####",
+};
+#define LOGO_ROW 3
+
+static void legend(int col, int row, uint16_t cell, const char *s)
+{
+    TG_CELL(col, row) = cell;
+    tg_text(col + 2, row, s, TG_COLOUR(15, 0));
+}
+
+static void title(void)
+{
+    tg_clear(' ');
+    tg_fill(0, 1, TG_COLS, 1, CELL_STEEL);
+    tg_fill(0, 28, TG_COLS, 1, CELL_STEEL);
+    tg_fill(0, 2, 1, 26, CELL_STEEL);
+    tg_fill(39, 2, 1, 26, CELL_STEEL);
+    for (int r = 0; r < 5; r++)
+        for (int c = 0; logo[r][c]; c++)
+            if (logo[r][c] == '#')
+                TG_CELL(3 + c, LOGO_ROW + r) = CELL_GEM;
+    tg_centre(10, "DIG FOR GEMS UNDER THE FALLING ROCKS", TG_COLOUR(15, 0));
+    legend(4, 13, CELL_GEM, "GEM");
+    legend(11, 13, CELL_ROCK, "ROCK");
+    legend(19, 13, CELL_BEETLE, "BEETLE");
+    legend(29, 13, CELL_WISP, "WISP");
+    tg_centre(16, "ENOUGH GEMS, AND THE EXIT OPENS", TG_COLOUR(7, 0));
+    tg_text(11, 19, "HIGH SCORE", TG_COLOUR(14, 0));
+    tg_number(22, 19, hi, 6, TG_COLOUR(14, 0));
+    tg_centre(23, "THE MINER PLAYS BY ITSELF", TG_COLOUR(7, 0));
+    tg_centre(26, "ESC: BACK TO THE BASIC", TG_COLOUR(8, 0));
+    tg_music(TONE_TITLE, 1);
+    state = S_TITLE;
+    wait = TITLE_FRAMES;
+}
+
+static void game_over(void)
+{
+    games++;
+    if (score > hi)
+        hi = score;
+    tg_fill(12, 12, 16, 5, CELL_STEEL);
+    tg_fill(13, 13, 14, 3, ' ');
+    tg_centre(14, "GAME OVER", TG_COLOUR(12, 0));
+    tg_music(TONE_OVER, 0);
+    state = S_OVER;
+    wait = OVER_FRAMES;
+}
+
 /* ---------------------------------------------------------------- the game */
 
 static void cave_start(void)
@@ -56,10 +117,13 @@ static void cave_start(void)
     turn = 0;
     state = S_PLAY;
     tg_fill(0, 0, TG_COLS, 1, ' ');
+    tg_sound(TONE_START, 3);
 }
 
 static void game_start(void)
 {
+    tg_music(0, 0);
+    tg_clear(' ');
     level = 0;
     score = 0;
     lives = LIVES;
@@ -79,25 +143,49 @@ static void turn_once(void)
     }
     if (state == S_PLAY && miner.out)
         state = S_CLEAR;
+    if (events & EV_BOOM)                   /* the turn's loudest */
+        tg_sound(TONE_BOOM, 4);
+    else if (events & EV_EXIT)
+        tg_sound(TONE_EXIT, 3);
+    else if (events & EV_GEM)
+        tg_sound(TONE_GEM, 2);
+    else if (events & EV_CLINK)
+        tg_sound(TONE_CLINK, 1);
+    else if (events & EV_ROCK)
+        tg_sound(TONE_ROCK, 1);
+    events = 0;
 }
 
 /* One frame */
 static void update(unsigned frame)
 {
+    tg_sound_tick();
     if (frame % 8 == 0)
         tg_char(CH_GEM, gem_rows[frame / 8 % 4]);
     switch (state) {
+    case S_TITLE:
+        if (--wait == 0)
+            game_start();
+        return;
+    case S_OVER:
+        if (--wait == 0)
+            title();
+        return;
     case S_PLAY:
-        if (frame % 60 == 0 && --time_left <= 0)
-            miner_die();
+        if (frame % 60 == 0) {
+            if (--time_left <= 0)
+                miner_die();
+            else if (time_left <= 10)
+                tg_sound(TONE_TICK, 1);
+        }
         break;
     case S_DEAD:
         if (--wait == 0) {
             if (--lives > 0)
                 cave_start();
             else {
-                games++;
-                game_start();
+                board();
+                game_over();
             }
             return;
         }
@@ -106,6 +194,8 @@ static void update(unsigned frame)
         if (time_left > 0) {
             time_left--;
             score += 1;
+            if (frame & 1)
+                tg_sound(TONE_COUNT, 1);
         } else {
             level++;
             cave_start();
@@ -118,6 +208,7 @@ static void update(unsigned frame)
         cave_draw(turn);
     }
     board();
+    tg_text(36, 29, frame & 32 ? "DEMO" : "    ", TG_COLOUR(14, 0));
 }
 
 int main(void)
@@ -130,7 +221,7 @@ int main(void)
     kb_break = 0;
     tg_clear(' ');
     tg_chars(art_chars, ART_CHARS_N);
-    game_start();
+    title();
     for (;;) {
         for (unsigned n = tg_frame(); n--; )    /* every frame, even one missed */
             update(++frame);
@@ -157,6 +248,7 @@ int main(void)
 #endif
 #ifdef FRAMES
         if (frame >= FRAMES) {          /* the screen held as it is, until Esc */
+            tg_quiet();
             while (!kb_break)
                 ;
             break;
@@ -166,6 +258,7 @@ int main(void)
             break;
     }
     kb_break = 0;
+    tg_quiet();
     tg_end();
     return 0;
 }

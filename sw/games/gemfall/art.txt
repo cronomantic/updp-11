@@ -234,3 +234,38 @@ char BOOM3 12 4
 .#.#.#.#
 #.#.#.#.
 .#.#.#.#
+
+; ---------------------------------------------------------------- the sounds
+; (the square-wave voice: frequencies in Hz, frames of 1/60 s, volumes 0-15)
+
+tone GEM                ; a gem collected
+note 1319 2 11
+note 1976 5 11
+
+tone ROCK               ; a rock lands
+noise 70 140 5 9 2
+
+tone CLINK              ; a gem lands
+sweep 2637 2093 4 8 2
+
+tone BOOM               ; an explosion
+noise 45 320 40 15 0
+
+tone EXIT               ; the exit opens
+mml T240 O5 L16 V12 CEG>CEG>C
+
+tone START              ; a cave begins
+mml T200 O4 L16 V11 G>CEG4
+
+tone TICK               ; the last seconds
+note 988 2 8
+
+tone COUNT              ; the time left, to the score
+note 1760 1 6
+
+tone TITLE              ; the title's tune, round and round
+mml T150 O4 L8 V10 EBGB EBGB DBGB DBGB CAEA CAEA <B>F#D#F# <B>F#D#F#
+mml T150 O5 L4 V11 ED8C8<B2> CD8E8D2 EG8F#8ED8C8 <B2.R4>
+
+tone OVER               ; the game's end
+mml T100 O4 L4 V12 ED8C8<B>C <A2.R4

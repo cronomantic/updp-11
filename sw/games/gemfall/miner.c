@@ -55,8 +55,11 @@ void miner_move(int dir)
     case K_GEM:
         got++;
         score += got > info.need ? 20 : 10;
-        if (got == info.need)
+        events |= EV_GEM;
+        if (got == info.need) {
             exit_open = 1;
+            events |= EV_EXIT;
+        }
         go(x, y);
         break;
     case K_EXIT:

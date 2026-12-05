@@ -35,6 +35,16 @@ void tg_text(int col, int row, const char *s, int colour);
 void tg_centre(int row, const char *s, int colour);
 void tg_number(int col, int row, unsigned long n, int digits, int colour);
 
+/* The square-wave voice. A tone is steps of three words, FRQ, VOL (0-15) and
+   frames, ending in a step of 0 frames (tools/pixart.py's "tone"). The music
+   goes on under an effect, which covers it while it lasts; an effect cuts
+   one of the same or lower priority short, not one of higher. */
+void tg_music(const uint16_t *tune, int loop);  /* 0: none */
+void tg_sound(const uint16_t *tone, int priority);
+void tg_sound_tick(void);                       /* every frame */
+void tg_quiet(void);                            /* silence, the music too */
+int tg_music_on(void);                          /* the music still playing */
+
 /* a 16-bit xorshift: never 0 (seed it with something else) */
 unsigned tg_rnd(void);
 void tg_seed(unsigned s);

@@ -72,6 +72,13 @@ void physics_box(int x0, int y0, int x1, int y1);
 void explode(int x, int y, int gems);
 extern unsigned char turn_bit;
 enum { DIE_ROCK, DIE_ENEMY, DIE_TIME };
+/* What happened in the turn, for the sound */
+#define EV_GEM 01               /* a gem collected */
+#define EV_ROCK 02              /* a rock landed */
+#define EV_CLINK 04             /* a gem landed */
+#define EV_BOOM 010             /* an explosion */
+#define EV_EXIT 020             /* the exit opened */
+extern unsigned events;
 extern int cause;               /* why the next explosion goes off */
 extern unsigned deaths[3];      /* the miner's, by cause */
 

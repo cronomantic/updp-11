@@ -92,6 +92,7 @@ static int bx0, by0, bx1, by1;
 static struct {
     struct miner m;
     int got, exit_open, cause;
+    unsigned events;
     unsigned long score;
     unsigned deaths[3];
     unsigned char turn_bit;
@@ -111,6 +112,7 @@ static void save(void)
     keep.got = got;
     keep.exit_open = exit_open;
     keep.cause = cause;
+    keep.events = events;
     keep.score = score;
     for (int i = 0; i < 3; i++)
         keep.deaths[i] = deaths[i];
@@ -127,6 +129,7 @@ static void restore(void)
     got = keep.got;
     exit_open = keep.exit_open;
     cause = keep.cause;
+    events = keep.events;
     score = keep.score;
     for (int i = 0; i < 3; i++)
         deaths[i] = keep.deaths[i];

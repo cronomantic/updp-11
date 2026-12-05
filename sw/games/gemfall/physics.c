@@ -9,6 +9,7 @@ const signed char dir_y[5] = { -1, 0, 1, 0, 0 };
 unsigned char turn_bit;         /* this turn's TICKBIT */
 int cause;
 unsigned deaths[3];
+unsigned events;
 
 static int round_top(unsigned c)        /* things roll off it */
 {
@@ -18,6 +19,7 @@ static int round_top(unsigned c)        /* things roll off it */
 
 void explode(int cx, int cy, int gems)
 {
+    events |= EV_BOOM;
     for (int y = cy - 1; y <= cy + 1; y++)
         for (int x = cx - 1; x <= cx + 1; x++) {
             if (x < 0 || y < 0 || x >= CAVE_W || y >= CAVE_H)
@@ -65,6 +67,8 @@ static void fall(int x, int y, unsigned c)
             return;
         }
     }
+    if (c & FALLING)
+        events |= k == K_ROCK ? EV_ROCK : EV_CLINK;
     *here = (unsigned char)(k | turn_bit);          /* at rest */
 }
 

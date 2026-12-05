@@ -81,6 +81,79 @@ void tg_number(int col, int row, unsigned long n, int digits, int colour)
     }
 }
 
+/* ---------------------------------------------------------------- the voice */
+
+struct track {
+    const uint16_t *start, *p;  /* the tone, and its step (0: none) */
+    unsigned left;              /* frames left of the step */
+};
+static struct track music, effect;
+static int music_loop, effect_prio;
+static uint16_t out_frq, out_vol = 0xFFFF;
+
+static void track_start(struct track *t, const uint16_t *tone)
+{
+    t->start = t->p = tone;
+    t->left = tone ? tone[2] : 0;
+}
+
+/* a frame of the track: 0 when it has ended */
+static int track_step(struct track *t, int loop)
+{
+    if (!t->p)
+        return 0;
+    while (t->left == 0) {
+        t->p += 3;
+        if (t->p[2] == 0) {
+            if (!loop) {
+                t->p = 0;
+                return 0;
+            }
+            t->p = t->start;
+        }
+        t->left = t->p[2];
+    }
+    t->left--;
+    return 1;
+}
+
+void tg_music(const uint16_t *tune, int loop)
+{
+    track_start(&music, tune);
+    music_loop = loop;
+}
+
+void tg_sound(const uint16_t *tone, int priority)
+{
+    if (effect.p && priority < effect_prio)
+        return;
+    track_start(&effect, tone);
+    effect_prio = priority;
+}
+
+int tg_music_on(void)
+{
+    return music.p != 0;
+}
+
+void tg_sound_tick(void)
+{
+    int mon = track_step(&music, music_loop);   /* (the music goes on under it) */
+    int eon = track_step(&effect, 0);
+    const uint16_t *s = eon ? effect.p : mon ? music.p : 0;
+    uint16_t f = s ? s[0] : out_frq, v = s ? s[1] : 0;
+    if (v && f != out_frq)
+        SOUND_FRQ = out_frq = f;
+    if (v != out_vol)
+        SOUND_VOL = out_vol = v;
+}
+
+void tg_quiet(void)
+{
+    music.p = effect.p = 0;
+    SOUND_VOL = out_vol = 0;
+}
+
 static unsigned rng = 0xACE1;
 
 unsigned tg_rnd(void)

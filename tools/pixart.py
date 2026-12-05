@@ -26,6 +26,20 @@ The art file is text; ';' starts a comment, blank lines separate entries.
                             follow, 8 dots each, '#' the ink and '.' the
                             paper; INK and PAPER are the text's colours
                             (0-15; 15 and 0 by default), for its CELL_NAME
+  tone NAME                 a sound for the square-wave voice (docs/soc.md
+                            section 8.8): the lines that follow, up to a
+                            blank line, each a step of it:
+      note F FRAMES [V]       F Hz for FRAMES 60ths of a second, volume V
+                              (0-15, 12 by default)
+      sweep F0 F1 FRAMES [V0 [V1]]   sliding from F0 to F1 (exponentially),
+                              the volume from V0 to V1
+      noise F0 F1 FRAMES [V0 [V1]]   a random F0-F1 every frame (the square
+                              wave's noise), the volume from V0 to V1
+      rest FRAMES             silence
+      mml TEXT                notes as BASIC's PLAY has them (docs/basic.md):
+                              T tempo, O octave, L length, V volume (0-15),
+                              < >, A-G with # + -, a length and dots, R; each
+                              note sounds 7/8 of its length
   sound NAME RATE SECONDS   a sound by synthesis: the lines that follow, each
                             "key value...", up to a blank line:
       wave square|saw|triangle|sine|noise   (square by default)
@@ -53,6 +67,10 @@ place added); for each sound, SND_NAME (its number), and the tables:
                                             word in the same way, one after
                                             the other, each from a word
                                             (art_snd_off: in bytes)
+  ART_TONES_N, art_tones[]                  the tones: steps of three words
+                                            (FRQ, VOL, frames), each tone
+                                            ending in 0, 0, 0; TONE_NAME is
+                                            the tone (art_tones + its start)
   ART_CHARS_N, art_chars[]                  the characters: 8 bytes each,
                                             the top row first, the leftmost
                                             dot in bit 7 (as UDAT takes them)
@@ -73,6 +91,7 @@ SHEET_W = 256
 TILE = 8
 CHAR0, CHARS = 0o300, 64
 WAVES = ("square", "saw", "triangle", "sine", "noise")
+STEP_HZ = 1562500               # the square voice: f = STEP_HZ / (FRQ + 1)
 
 
 class ArtError(Exception):
@@ -90,6 +109,7 @@ class Art:
         self.sprites = []           # (name, rows)
         self.sounds = []            # (name, rate, seconds, {key: [values]})
         self.chars = []             # (name, rows, ink, paper)
+        self.tones = []             # (name, [(frq, vol, frames)])
 
 
 def c_name(name, where):
@@ -172,6 +192,13 @@ def read(path):
             if len(art.chars) == CHARS:
                 raise ArtError(f"{where}: more than {CHARS} characters")
             art.chars.append((name, rows, ink, paper))
+        elif w[0] == "tone" and len(w) == 2:
+            name = c_name(w[1], where)
+            if ("tone", name) in names:
+                raise ArtError(f"{where}: {name} again")
+            names.add(("tone", name))
+            rows, i = block(i, where)
+            art.tones.append((name, tone_steps(rows, len(art.tones), f"{where}: {name}")))
         elif w[0] == "sound" and len(w) == 4:
             name = c_name(w[1], where)
             if ("sound", name) in names:
@@ -196,6 +223,115 @@ def read(path):
     if art.first + len(art.order) > 256:
         raise ArtError(f"{path}: {len(art.order)} colours from {art.first}: past 255")
     return art
+
+
+def frq(f):
+    """The square voice's FRQ for f Hz (0: silence, with volume 0)."""
+    return max(0, min(65535, round(STEP_HZ / f) - 1)) if f > 0 else 0
+
+
+NOTES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+
+
+def mml_steps(text, where):
+    """PLAY's notes as (Hz, volume, frames) steps."""
+    t = text.upper().replace(" ", "")
+    tempo, octave, length, vol = 120, 4, 4, 12
+    steps, i, frac = [], 0, 0.0
+
+    def number(default):
+        nonlocal i
+        j = i
+        while i < len(t) and t[i].isdigit():
+            i += 1
+        return int(t[j:i]) if i > j else default
+
+    while i < len(t):
+        c = t[i]
+        i += 1
+        if c in "TOLV":
+            n = number(None)
+            if n is None:
+                raise ArtError(f"{where}: {c} wants a number")
+            if c == "T":
+                tempo = n
+            elif c == "O":
+                octave = n
+            elif c == "L":
+                length = n
+            else:
+                vol = n
+        elif c in "<>":
+            octave += 1 if c == ">" else -1
+        elif c in NOTES or c == "R":
+            semi = NOTES.get(c, 0)
+            if c != "R" and i < len(t) and t[i] in "#+-":
+                semi += -1 if t[i] == "-" else 1
+                i += 1
+            n = number(length)
+            dots = 0
+            while i < len(t) and t[i] == ".":
+                dots += 1
+                i += 1
+            secs = 240.0 / tempo / n * (2 - 0.5 ** dots)
+            frac += secs * 60
+            frames = int(frac)
+            frac -= frames
+            if c == "R":
+                steps.append((0, 0, frames))
+            else:
+                hz = 440.0 * 2 ** ((12 * (octave + 1) + semi - 69) / 12)
+                on = max(1, frames * 7 // 8)
+                steps.append((hz, vol, on))
+                steps.append((0, 0, frames - on))
+        else:
+            raise ArtError(f"{where}: {c!r} in the MML")
+    return steps
+
+
+def tone_steps(rows, seed, where):
+    """A tone's lines as (FRQ, VOL, frames) steps, the like ones together."""
+    rnd = random.Random(seed + 1)
+    steps = []
+    for r in rows:
+        w = r.split()
+        try:
+            if w[0] == "note" and len(w) in (3, 4):
+                steps.append((float(w[1]), int(w[3]) if len(w) == 4 else 12, int(w[2])))
+            elif w[0] in ("sweep", "noise") and 4 <= len(w) <= 6:
+                f0, f1, n = float(w[1]), float(w[2]), int(w[3])
+                v0 = int(w[4]) if len(w) > 4 else 12
+                v1 = int(w[5]) if len(w) > 5 else v0
+                for k in range(n):
+                    u = k / max(n - 1, 1)
+                    v = round(v0 + (v1 - v0) * u)
+                    if w[0] == "sweep":
+                        f = f0 * (f1 / f0) ** u
+                    else:
+                        f = f0 * (f1 / f0) ** rnd.random()
+                    steps.append((f, v, 1))
+            elif w[0] == "rest" and len(w) == 2:
+                steps.append((0, 0, int(w[1])))
+            elif w[0] == "mml":
+                steps += mml_steps(r[3:], where)
+            else:
+                raise ArtError(f"{where}: {r!r}?")
+        except ValueError:
+            raise ArtError(f"{where}: {r!r}: numbers?")
+    out = []
+    for f, v, n in steps:
+        if n <= 0:
+            continue
+        if not 0 <= v <= 15:
+            raise ArtError(f"{where}: volume 0-15")
+        s = (frq(f), v, n) if v else (0, 0, n)
+        if out and out[-1][:2] == s[:2] and out[-1][2] + n < 65536:
+            out[-1] = (s[0], s[1], out[-1][2] + n)
+        else:
+            out.append(s)
+    if not out:
+        raise ArtError(f"{where}: no steps")
+    return out
 
 
 def char_bytes(rows):
@@ -299,7 +435,8 @@ def write(art, out, src):
     if height:
         h += [f"#define ART_SHEET_X {sx}", f"#define ART_SHEET_Y {sy}",
               f"#define ART_SHEET_W {SHEET_W}", f"#define ART_SHEET_H {height}"]
-    h += [f"#define ART_SND_N {len(sounds)}", f"#define ART_CHARS_N {len(art.chars)}", ""]
+    h += [f"#define ART_SND_N {len(sounds)}", f"#define ART_CHARS_N {len(art.chars)}",
+          f"#define ART_TONES_N {len(art.tones)}", ""]
     for k, ch in enumerate(art.order):
         if ch in art.names:
             h.append(f"#define COL_{art.names[ch]} {art.first + k}")
@@ -329,6 +466,17 @@ def write(art, out, src):
                  f"/* {cell:04X}: ink {ink}, paper {paper} */")
     if art.chars:
         h.append("")
+    tone_at, words = [], []
+    for name, steps in art.tones:
+        tone_at.append(len(words))
+        for st in steps:
+            words += list(st)
+        words += [0, 0, 0]
+    for (name, steps), at in zip(art.tones, tone_at):
+        h.append(f"#define TONE_{name} (art_tones + {at})".ljust(40) +
+                 f"/* {sum(n for _, _, n in steps)} frames */")
+    if art.tones:
+        h.append("")
     if art.order:
         h.append("extern const unsigned short art_pal[];")
     if height:
@@ -338,6 +486,8 @@ def write(art, out, src):
               "extern const unsigned short art_snd[];"]
     if art.chars:
         h.append("extern const unsigned char art_chars[];")
+    if art.tones:
+        h.append("extern const unsigned short art_tones[];")
     h += ["", "#endif", ""]
     offs, data = [], bytearray()
     for name, rate, s in sounds:
@@ -363,6 +513,13 @@ def write(art, out, src):
         for name, r, _, _ in art.chars:
             rows.append("    " + ", ".join(f"0{b:o}" for b in char_bytes(r)) + f",   /* {name} */")
         c += ["const unsigned char art_chars[] = {", "\n".join(rows), "};", ""]
+    if art.tones:
+        rows = []
+        for (name, steps), at in zip(art.tones, tone_at):
+            vals = [f"{f}, {v}, {n}" for f, v, n in steps] + ["0, 0, 0"]
+            rows.append(f"    /* {name} */\n" + ",\n".join(
+                "    " + ", ".join(vals[k:k + 4]) for k in range(0, len(vals), 4)) + ",")
+        c += ["const unsigned short art_tones[] = {", "\n".join(rows), "};", ""]
     for path, text in ((out + ".h", h), (out + ".c", c)):
         with open(path, "w", encoding="utf-8", newline="\n") as f:
             f.write("\n".join(text))
@@ -437,7 +594,7 @@ def main(argv=None):
     snd = sum(len(s) for _, _, s in sounds)
     print(f"{out}.c: {len(art.tiles)} tiles, {len(art.sprites)} sprites, {len(art.order)} colours,"
           f" sheet {SHEET_W} x {height} ({SHEET_W * height} bytes), {len(sounds)} sounds"
-          f" ({snd} bytes), {len(art.chars)} characters")
+          f" ({snd} bytes), {len(art.chars)} characters, {len(art.tones)} tones")
     return 0
 
 
