@@ -15,6 +15,9 @@ static unsigned fine;           /* pixels of it already gone (0-7) */
 static unsigned made;           /* columns with their heights */
 static unsigned written;        /* columns in the map */
 
+#define AHEAD 44                /* columns past the left edge kept in the map */
+#define X_MAX (AHEAD * 8 - 8)          /* the last x the queries take */
+
 /* The height after h: one less, the same or one more, in 1..TERR_MAX */
 static int walk(int h)
 {
@@ -69,13 +72,14 @@ static void write_column(unsigned c)
     gpu_write(MAP_X + 2 * (i + TERR_COLS), MAP_Y, 2, TERR_ROWS, e);
 }
 
-/* The columns up to the one past the screen's right edge in the map (each
- * needs its right neighbour's height); WRITE is clipped, so the clip goes to
- * the whole VRAM first (the frame sets its own again) */
+/* The columns up to AHEAD past the screen's left edge in the map (each needs
+ * its right neighbour's height): 41 are on the screen, and the rest let the
+ * turrets find their place before they come in. WRITE is clipped, so the
+ * clip goes to the whole VRAM first (the frame sets its own again) */
 static void fill(void)
 {
     int clip = 1;
-    while ((unsigned)(written - col) <= SCR_W / 8) {
+    while ((unsigned)(written - col) <= AHEAD) {
         if (clip) {
             gpu_clip(0, 0, 2047, 1023);
             clip = 0;
@@ -112,19 +116,51 @@ static int pixels(int h, int hl, int hr)
     return h * 8 - (hl < h || hr < h ? 4 : 0);
 }
 
-/* The bottom of the ceiling at x of the screen (0-319) */
+/* The column at x of the screen; x from 0 up to X_MAX, as far as there are
+ * columns with both neighbours */
+static unsigned column(int x)
+{
+    if (x < 0)
+        x = 0;
+    if (x > X_MAX)
+        x = X_MAX;
+    return col + (unsigned)(x + fine) / 8;
+}
+
+/* The bottom of the ceiling at x of the screen */
 int terrain_ceil(int x)
 {
-    unsigned c = col + (unsigned)(x + fine) / 8;
+    unsigned c = column(x);
     return pixels(top[c % TERR_COLS], top[(c - 1) % TERR_COLS], top[(c + 1) % TERR_COLS]);
 }
 
 /* The top of the ground at x of the screen */
 int terrain_floor(int x)
 {
-    unsigned c = col + (unsigned)(x + fine) / 8;
+    unsigned c = column(x);
     return SCR_H - pixels(bot[c % TERR_COLS], bot[(c - 1) % TERR_COLS],
                           bot[(c + 1) % TERR_COLS]);
+}
+
+/* The pixels from x to the start of the next column (0-7) */
+int terrain_align(int x)
+{
+    return (8 - (x + fine) % 8) % 8;
+}
+
+/* If the columns under x to x + w - 1 are flat and of one height, the top of
+ * the ground there (or with ceil, the bottom of the ceiling); else -1 */
+int terrain_flat(int x, int w, int ceil)
+{
+    const uint8_t *hs = ceil ? top : bot;
+    unsigned c0 = column(x), c1 = column(x + w - 1);
+    int h = hs[c0 % TERR_COLS];
+    if (hs[(c0 - 1) % TERR_COLS] < h || hs[(c1 + 1) % TERR_COLS] < h)
+        return -1;
+    for (unsigned c = c0 + 1; c != c1 + 1; c++)
+        if (hs[c % TERR_COLS] != h)
+            return -1;
+    return ceil ? h * 8 : SCR_H - h * 8;
 }
 
 /* Whether the rectangle (x0, y0)-(x1, y1) of the screen touches the rock */

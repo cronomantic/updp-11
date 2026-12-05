@@ -97,6 +97,10 @@ int main(void)
 
     setup();
     player_init();
+    enemies_init();
+#ifdef DEBUG
+    unsigned frm0 = VGA_FRM;
+#endif
     gpu_fence(0);
     while (GPU_FENCE != 0)
         ;
@@ -107,23 +111,42 @@ int main(void)
         terrain_scroll(1);
         pilot(&in);
         player_update(&in);
+        enemies_update();
 
         gpu_wait(frame - 1);
         gpu_clip(0, py, SCR_W - 1, py + SCR_H - 1);
         stars_draw(py);
         terrain_draw(py);
+        enemies_draw(py);
         player_draw(py);
         gpu_show(0, py);
         gpu_waitvbl();
         gpu_fence(frame);
         frame++;
 #ifdef DEBUG
-        {                                       /* the rock touched, at the bottom */
-            static char b[] = "HITS     ";
-            unsigned v = player.hits;
-            for (int k = 8; k > 4; k--, v /= 10)
+        {                       /* the score, the deaths and the level, at the bottom */
+            static char b[] = "000000 D000 L00";
+            unsigned long s = score;
+            unsigned v = player.deaths;
+            for (int k = 5; k >= 0; k--, s /= 10)
+                b[k] = '0' + (int)(s % 10);
+            for (int k = 10; k > 7; k--, v /= 10)
                 b[k] = '0' + v % 10;
+            b[13] = '0' + level / 10 % 10;
+            b[14] = '0' + level % 10;
             text_at(0, 29, b, 14);
+            static char w[] = "R00 E00 B00";
+            for (int k = 0; k < 3; k++) {
+                w[k * 4 + 1] = '0' + player.why[k] / 10 % 10;
+                w[k * 4 + 2] = '0' + player.why[k] % 10;
+            }
+            text_at(20, 29, w, 14);
+            static char f[] = "F0000";              /* frames dropped */
+            int d2 = (int)(VGA_FRM - frm0 - frame);
+            unsigned v2 = d2 < 0 ? 0 : d2;
+            for (int k = 4; k > 0; k--, v2 /= 10)
+                f[k] = '0' + v2 % 10;
+            text_at(34, 29, f, 14);
         }
 #endif
 #ifdef FRAMES

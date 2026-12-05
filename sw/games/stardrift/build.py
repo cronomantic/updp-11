@@ -17,7 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 OUT = os.path.join(ROOT, "build", "games", "stardrift")
 CC11 = os.path.join(ROOT, "toolchain", "build", "cc11" + (".exe" if os.name == "nt" else ""))
-SOURCES = ["stardrift.c", "terrain.c", "player.c", "pilot.c", "gpu.c"]
+SOURCES = ["stardrift.c", "terrain.c", "player.c", "pilot.c", "enemy.c", "gpu.c"]
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pixart  # noqa: E402

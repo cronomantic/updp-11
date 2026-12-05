@@ -31,6 +31,8 @@ void terrain_draw(int py);
 int terrain_ceil(int x);
 int terrain_floor(int x);
 int terrain_hit(int x0, int y0, int x1, int y1);
+int terrain_align(int x);
+int terrain_flat(int x, int w, int ceil);
 
 /* What moves the ship: from the autopilot (pilot.c) or a player */
 typedef struct {
@@ -46,9 +48,20 @@ typedef struct {
 typedef struct {
     int x, y;
     int cool;                   /* frames until it can fire again */
-    int flash;                  /* frames it blinks after touching the rock */
-    unsigned hits;              /* times it touched the rock */
+    int flash;                  /* frames it blinks, and nothing hurts it */
+    int dead;                   /* frames until it comes back (0: it flies) */
+    int lives;
+    unsigned deaths;
+    unsigned why[3];            /* deaths by cause (DIE_...) */
 } player_t;
+
+enum { DIE_ROCK, DIE_ENEMY, DIE_BULLET };
+
+/* The part of the ship that counts for a hit, from its top left corner */
+#define HIT_X0 2
+#define HIT_Y0 3
+#define HIT_X1 21
+#define HIT_Y1 8
 
 typedef struct {
     int x, y, on;
@@ -60,7 +73,42 @@ extern shot_t shots[SHOTS];
 void player_init(void);
 void player_update(const input_t *in);
 void player_draw(int py);
+void player_die(int cause);
 void pilot(input_t *in);
+
+/* The enemies (enemy.c) */
+#define ENEMIES 12
+#define BULLETS 12
+#define BOOMS   12
+
+enum { E_DART, E_WAVER, E_SWOOP, E_TURRET };
+
+typedef struct {
+    int on, type;
+    int x, y;                   /* the sprite's top left corner */
+    int w, h;
+    int base;                   /* the waver's middle */
+    unsigned t;                 /* frames since it came */
+    int hp, cool;
+    int ceil;                   /* a turret on the ceiling */
+} enemy_t;
+
+typedef struct {
+    int on;
+    int x, y;                   /* in sixteenths of a pixel: its top left corner */
+    int vx, vy;                 /* sixteenths of a pixel a frame */
+} bullet_t;
+
+extern const signed char sine[64];   /* amplitude 20 */
+extern enemy_t enemies[ENEMIES];
+extern bullet_t bullets[BULLETS];
+extern unsigned long score;
+extern int level;
+
+void enemies_init(void);
+void enemies_update(void);
+void enemies_draw(int py);
+void boom(int x, int y);
 
 extern unsigned frame;          /* the frame being made (stardrift.c) */
 unsigned rnd(void);

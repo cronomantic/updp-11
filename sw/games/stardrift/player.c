@@ -4,20 +4,39 @@
 player_t player;
 shot_t shots[SHOTS];
 
-/* The part of the ship that counts for a hit, from its top left corner */
-#define HIT_X0 2
-#define HIT_Y0 3
-#define HIT_X1 21
-#define HIT_Y1 8
+#define LIVES   3
+#define RESPAWN 90              /* frames from an explosion to the next ship */
+#define SAFE    120             /* frames a new ship blinks, and nothing hurts it */
+
+/* The new ship: at the left, in the middle of the cave there */
+static void place(void)
+{
+    player.x = 40;
+    player.y = (terrain_ceil(player.x + 12) + terrain_floor(player.x + 12) - SPR_SHIP_H) / 2;
+    player.cool = 0;
+}
 
 void player_init(void)
 {
-    player.x = 40;
-    player.y = SCR_H / 2 - SPR_SHIP_H / 2;
-    player.cool = player.flash = 0;
-    player.hits = 0;
+    place();
+    player.flash = player.dead = 0;
+    player.lives = LIVES;
+    player.deaths = player.why[DIE_ROCK] = player.why[DIE_ENEMY] = player.why[DIE_BULLET] = 0;
     for (int i = 0; i < SHOTS; i++)
         shots[i].on = 0;
+}
+
+void player_die(int cause)
+{
+    player.why[cause]++;
+    int cx = player.x + SPR_SHIP_W / 2, cy = player.y + SPR_SHIP_H / 2;
+    boom(cx, cy);
+    boom(cx - 8, cy - 4);
+    boom(cx + 8, cy + 4);
+    player.dead = RESPAWN;
+    player.deaths++;
+    if (player.lives)
+        player.lives--;
 }
 
 static void fire(void)
@@ -32,8 +51,29 @@ static void fire(void)
         }
 }
 
+static void move_shots(void)
+{
+    for (int i = 0; i < SHOTS; i++) {
+        shot_t *s = &shots[i];
+        if (!s->on)
+            continue;
+        s->x += SHOT_SPEED;
+        if (s->x >= SCR_W ||
+            terrain_hit(s->x + 2, s->y, s->x + SPR_SHOT_W - 1, s->y + SPR_SHOT_H - 1))
+            s->on = 0;
+    }
+}
+
 void player_update(const input_t *in)
 {
+    move_shots();
+    if (player.dead) {
+        if (--player.dead == 0) {
+            place();
+            player.flash = SAFE;
+        }
+        return;
+    }
     player.x += in->dx * SHIP_SPEED;
     player.y += in->dy * SHIP_SPEED;
     if (player.x < 8)
@@ -50,23 +90,11 @@ void player_update(const input_t *in)
     else if (in->fire)
         fire();
 
-    for (int i = 0; i < SHOTS; i++) {
-        shot_t *s = &shots[i];
-        if (!s->on)
-            continue;
-        s->x += SHOT_SPEED;
-        if (s->x >= SCR_W ||
-            terrain_hit(s->x + 2, s->y, s->x + SPR_SHOT_W - 1, s->y + SPR_SHOT_H - 1))
-            s->on = 0;
-    }
-
     if (player.flash)
         player.flash--;
     else if (terrain_hit(player.x + HIT_X0, player.y + HIT_Y0,
-                         player.x + HIT_X1, player.y + HIT_Y1)) {
-        player.hits++;
-        player.flash = 60;
-    }
+                         player.x + HIT_X1, player.y + HIT_Y1))
+        player_die(DIE_ROCK);
 }
 
 void player_draw(int py)
@@ -75,7 +103,7 @@ void player_draw(int py)
         if (shots[i].on)
             gpu_blit(SPR_SHOT_X, SPR_SHOT_Y, shots[i].x, py + shots[i].y,
                      SPR_SHOT_W, SPR_SHOT_H, BL_TRANS);
-    if (player.flash & 4)
+    if (player.dead || (player.flash & 4))
         return;                         /* blinking: not drawn every other 4 frames */
     if (frame & 2)
         gpu_blit(SPR_FLAME1_X, SPR_FLAME1_Y, player.x - SPR_FLAME1_W + 1,
