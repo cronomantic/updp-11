@@ -39,11 +39,13 @@ Unix V6): ya hay muchos proyectos que lo hacen.
 
 **Pendiente**, en este orden:
 
-1. Programas de C con picolibc en la placa (cc11 frente a GCC con programas aleatorios:
-   **hecho**, la prueba `cc11_diff`, [cc11.md](cc11.md) §8).
-2. Un conector para mando y LEDs WS2812.
-3. Oír el amplificador de la Tang Nano 20K (I2S, un altavoz en la placa). El sonido por HDMI
-   se oye en las dos Tang Nano, y las dos arrancan solas desde su flash.
+1. Programas de C con picolibc en la placa: **hecho** (en la Tang Nano 9K, que destapó dos
+   fallos de libsys, [cc11.md](cc11.md) §8; cc11 frente a GCC con programas aleatorios, la
+   prueba `cc11_diff`).
+2. Un conector para mando y LEDs WS2812: **aparcado** hasta que haya una placa base con sus
+   conectores (las placas están desnudas).
+3. Oír el amplificador de la Tang Nano 20K (I2S): **aparcado** hasta que haya un altavoz.
+   El sonido por HDMI se oye en las dos Tang Nano, y las dos arrancan solas desde su flash.
 
 **La Xyloni está llena.** Con el micro y la flash: 7.286 de 7.384 LEs (99 %), los 24 bloques de
 RAM (la caché es ya de 4 KB) y 25 MHz con un máximo de ~26,5. Para lo que venga, primero se mide; si hace

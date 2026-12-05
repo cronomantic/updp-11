@@ -39,11 +39,13 @@ Unix V6): there are already many projects that do that.
 
 **Pending**, in this order:
 
-1. C programs with picolibc on the board (cc11 against GCC on random programs: **done**,
-   the test `cc11_diff`, [cc11.md](cc11.md) §8).
-2. A gamepad connector and WS2812 LEDs.
-3. Hearing the Tang Nano 20K's amplifier (I2S, a speaker on the board). The HDMI sound is
-   heard on both Tang Nanos, and both boot by themselves from their flash.
+1. C programs with picolibc on the board: **done** (on the Tang Nano 9K, which found two
+   bugs of libsys, [cc11.md](cc11.md) §8; cc11 against GCC on random programs, the test
+   `cc11_diff`).
+2. A gamepad connector and WS2812 LEDs: **parked** until there is a base board with their
+   connectors (the boards are bare).
+3. Hearing the Tang Nano 20K's amplifier (I2S): **parked** until there is a speaker for it.
+   The HDMI sound is heard on both Tang Nanos, and both boot by themselves from their flash.
 
 **The Xyloni is full.** With the micro and the flash: 7,286 of 7,384 LEs (99 %), all 24 RAM
 blocks (the cache is already down to 4 KB) and 25 MHz with a maximum of ~26.5. For whatever
