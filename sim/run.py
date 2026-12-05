@@ -325,6 +325,11 @@ def post_cc11px():
     return cc11px_check.check(os.path.join(BUILD, "cc11px"))
 
 
+def post_stardrift():
+    import stardrift_check
+    return stardrift_check.check(os.path.join(BUILD, "stardrift"))
+
+
 def post_picolibc():
     import picolibc_check
     return picolibc_check.check(os.path.join(BUILD, "picolibc"))
@@ -546,6 +551,8 @@ TESTS = {
     "cc11px": (None, [], None, [], post_cc11px),
     # picolibc built by cc11: its own tests and the evaluation's on the ISA model
     "picolibc": (None, [], None, [], post_picolibc),
+    # Stardrift, the game of sw/games/stardrift, on the emulator's Tang Nano 20K: its demonstration
+    "stardrift": (None, [], None, [], post_stardrift),
     # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
     "cc11_diff": (None, [], None, [], post_cc11_diff),
     "assets": (None, [], None, [], post_assets),

@@ -35,6 +35,7 @@ Documentation:
 - [docs/tang20k.md](docs/tang20k.md) — the micro on the Tang Nano 20K: the SDRAM controller, the sound to the speaker (I2S), what the bigger FPGA gives.
 - [docs/gpu.md](docs/gpu.md) — the 2D GPU of the Tang Nano 20K: the VRAM, the bitmap with the text over it, the palette, the blitter's commands.
 - [docs/audio.md](docs/audio.md) — the sound by samples of the Tang Nano 20K: 8 voices from the VRAM, stereo, buffers as the Amiga's Paula.
+- [docs/stardrift.md](docs/stardrift.md) — Stardrift, a side-scrolling shooter in C for the Tang Nano 20K that plays itself; `tools/pixart.py`, pixel art and sounds as text to C tables.
 
 ## Structure
 
@@ -103,6 +104,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `cc11_diff` | cc11 against GCC pdp11 on 12 random C programs ([sim/cc11_diff.py](sim/cc11_diff.py)): GCC at `-O0` and `-Os`, cc11 with and without its optimizer, run on the ISA model, the same output |
 | `cc11px` | C programs as executables (cc11's driver, run-time and C library, [docs/cc11.md](docs/cc11.md)) in the emulator, on the Xyloni and the Tang Nano 20K: the C library checks itself (memory, files, libsys from C, floating point), exit codes, a trap and data in page 5 from the BASIC's `RUN`, the examples of `sw/cc11/examples` |
 | `picolibc` | picolibc built by cc11 ([docs/cc11.md](docs/cc11.md) §5): 18 of its own tests and the evaluation's common test on the ISA model, each exiting with 0 as with GCC |
+| `stardrift` | The game of [docs/stardrift.md](docs/stardrift.md) on the emulator's Tang Nano 20K, playing its demonstration: the title, a game at 40 s (the scoreboard, no frame dropped, the ship, the rock and the stars in the picture, the effects on both sides of the sound), and with one ship a game played to its end |
 | `softfp` | `float` and `double` in software (`sw/cc11/libcc11/fp.s`, [docs/cc11.md](docs/cc11.md)): its model in C against the PC's FPU, bit for bit, and `fp.s` on the ISA model against the PC |
 | `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |

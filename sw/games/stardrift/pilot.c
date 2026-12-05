@@ -140,7 +140,9 @@ static int lasts(int dx, int dy, int lo, int hi)
     return NK + 1;
 }
 
+#ifndef LAPSE
 #define LAPSE 2048              /* a lapse: (level + 2) in LAPSE each frame */
+#endif
 
 static input_t last;
 static int lapse;

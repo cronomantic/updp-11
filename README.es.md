@@ -33,6 +33,7 @@ Documentación:
 - [docs/es/tang20k.md](docs/es/tang20k.md) — el micro en la Tang Nano 20K: el controlador de la SDRAM, el sonido al altavoz (I2S), lo que da la FPGA mayor.
 - [docs/es/gpu.md](docs/es/gpu.md) — la GPU 2D de la Tang Nano 20K: la VRAM, el mapa de bits con el texto encima, la paleta, las órdenes del blitter.
 - [docs/es/audio.md](docs/es/audio.md) — el sonido por muestras de la Tang Nano 20K: 8 voces de la VRAM, estéreo, búferes como los de Paula, la del Amiga.
+- [docs/es/stardrift.md](docs/es/stardrift.md) — Stardrift, un matamarcianos de desplazamiento lateral en C para la Tang Nano 20K que juega solo; `tools/pixart.py`, dibujos de píxeles y sonidos en texto a tablas de C.
 
 ## Estructura
 
@@ -101,6 +102,7 @@ está instalada la toolchain ([docs/es/c.md](docs/es/c.md) §2). Nada más del p
 | `cc11_diff` | cc11 frente al GCC pdp11 con 12 programas de C aleatorios ([sim/cc11_diff.py](sim/cc11_diff.py)): GCC con `-O0` y `-Os`, cc11 con y sin su optimizador, en el modelo de la ISA, la misma salida |
 | `cc11px` | Programas de C como ejecutables (el programa principal, el entorno y la biblioteca de C de cc11, [docs/es/cc11.md](docs/es/cc11.md)) en el emulador, en la Xyloni y la Tang Nano 20K: la biblioteca de C se comprueba a sí misma (memoria, ficheros, libsys desde C, coma flotante), códigos de salida, un error de bus y datos en la página 5 desde el `RUN` del BASIC, los ejemplos de `sw/cc11/examples` |
 | `picolibc` | picolibc construida por cc11 ([docs/es/cc11.md](docs/es/cc11.md) §5): 18 de sus propias pruebas y la prueba común de la evaluación en el modelo de la ISA, cada una sale con 0 como con GCC |
+| `stardrift` | El juego de [docs/es/stardrift.md](docs/es/stardrift.md) en la Tang Nano 20K del emulador, jugando su demostración: el título, una partida a los 40 s (el marcador, ningún fotograma perdido, la nave, la roca y las estrellas en la imagen, los efectos a los dos lados del sonido) y, con una sola nave, una partida jugada hasta el final |
 | `softfp` | `float` y `double` por software (`sw/cc11/libcc11/fp.s`, [docs/es/cc11.md](docs/es/cc11.md)): su modelo en C contra la FPU del PC, bit a bit, y `fp.s` en el modelo de la ISA contra el PC |
 | `exec` | El cargador en la Xyloni y la Tang Nano 20K del emulador ([docs/es/loader.md](docs/es/loader.md)): un programa en ensamblador enlazado con libsys, lanzado desde un programa de BASIC con `RUN "SD:PROG"` y de vuelta (sus variables, `EXITCODE`, un fichero que escribió en el disco RAM), uno que lanza otro, los errores y `--exec` |
 | `emu_sample`, `assets` | El sonido por muestras del BASIC en la Tang Nano 20K del emulador (SLOAD, SPLAY, el sonido grabado comparado muestra a muestra), y `tools/assets.py` con PLOAD y GLOAD (imágenes y WAV desde el PC; necesita Pillow y numpy) |

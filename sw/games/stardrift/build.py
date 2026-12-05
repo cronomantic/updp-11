@@ -4,8 +4,13 @@ Usage:
   python sw/games/stardrift/build.py [-o FILE.px] [-D NAME=VALUE]... [--png SHEET.png]
 
 The executable goes to build/games/stardrift/stardrift.px unless -o names
-another; the generated art.c and art.h go next to it. -D passes a macro to
-cc11 (FRAMES=n: the game ends after n frames, for the tests).
+another; the generated art.c and art.h go to build/games/stardrift. -D passes
+a macro to cc11:
+  DEBUG       the line above the bottom shows the games played, the deaths by
+              cause, the level and the frames dropped
+  FRAMES=n    the game ends after n frames
+  LIVES=n     ships a game (3)
+  LAPSE=n     the autopilot lapses (level + 2) times in n frames (2048)
 """
 
 import argparse
@@ -23,16 +28,17 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pixart  # noqa: E402
 
 
-def build(px=None, defines=(), png=None, quiet=False):
-    """Builds it; returns the executable's path (raises on an error)."""
-    os.makedirs(OUT, exist_ok=True)
-    px = px or os.path.join(OUT, "stardrift.px")
+def build(px=None, defines=(), png=None, quiet=False, out=OUT):
+    """Builds it, the generated art in out; returns the executable's path
+    (raises on an error)."""
+    os.makedirs(out, exist_ok=True)
+    px = px or os.path.join(out, "stardrift.px")
     art = ["--png", png] if png else []
-    if pixart.main([os.path.join(HERE, "art.txt"), "-o", os.path.join(OUT, "art")] + art):
+    if pixart.main([os.path.join(HERE, "art.txt"), "-o", os.path.join(out, "art")] + art):
         raise RuntimeError("pixart failed")
-    cmd = [CC11, "--board", "tang20k", "--needs", "gpu,audio", "-I", OUT, "-I", HERE,
+    cmd = [CC11, "--board", "tang20k", "--needs", "gpu,audio", "-I", out, "-I", HERE,
            "-o", px] + [f"-D{d}" for d in defines]
-    cmd += [os.path.join(HERE, s) for s in SOURCES] + [os.path.join(OUT, "art.c")]
+    cmd += [os.path.join(HERE, s) for s in SOURCES] + [os.path.join(out, "art.c")]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"cc11 failed:\n{r.stdout}{r.stderr}")

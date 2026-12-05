@@ -4,7 +4,9 @@
 player_t player;
 shot_t shots[SHOTS];
 
+#ifndef LIVES
 #define LIVES   3
+#endif
 #define RESPAWN 90              /* frames from an explosion to the next ship */
 #define SAFE    120             /* frames a new ship blinks, and nothing hurts it */
 
