@@ -134,17 +134,24 @@ int main(void)
         for (unsigned n = tg_frame(); n--; )    /* every frame, even one missed */
             update(++frame);
 #ifdef DEBUG
-        {                       /* the games, the cave, the turns, the frames dropped */
+        {                       /* the games, the deaths by cause (rock, enemy, time),
+                                   the cave, the turns, the frames dropped */
             int c = TG_COLOUR(14, 0);
             tg_text(0, 29, "G", c);
             tg_number(1, 29, games, 2, c);
-            tg_text(4, 29, "L", c);
-            tg_number(5, 29, (unsigned long)level, 2, c);
-            tg_text(8, 29, "T", c);
-            tg_number(9, 29, turn, 5, c);
+            tg_text(4, 29, "R", c);
+            tg_number(5, 29, deaths[DIE_ROCK], 2, c);
+            tg_text(8, 29, "E", c);
+            tg_number(9, 29, deaths[DIE_ENEMY], 2, c);
+            tg_text(12, 29, "T", c);
+            tg_number(13, 29, deaths[DIE_TIME], 2, c);
+            tg_text(16, 29, "L", c);
+            tg_number(17, 29, (unsigned long)level, 2, c);
+            tg_text(20, 29, "N", c);
+            tg_number(21, 29, turn, 5, c);
             int d = (int)(VGA_FRM - frm0 - frame);
-            tg_text(15, 29, "F", c);
-            tg_number(16, 29, (unsigned long)(d < 0 ? 0 : d), 4, c);
+            tg_text(27, 29, "F", c);
+            tg_number(28, 29, (unsigned long)(d < 0 ? 0 : d), 4, c);
         }
 #endif
 #ifdef FRAMES

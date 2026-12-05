@@ -69,6 +69,9 @@ void miner_die(void);
 /* The cave's things (physics.c) */
 void physics_turn(void);
 void explode(int x, int y, int gems);
+enum { DIE_ROCK, DIE_ENEMY, DIE_TIME };
+extern int cause;               /* why the next explosion goes off */
+extern unsigned deaths[3];      /* the miner's, by cause */
 
 /* The driver (pilot.c): where the miner goes this turn */
 int pilot(void);

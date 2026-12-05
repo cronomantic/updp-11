@@ -19,6 +19,7 @@ void miner_start(void)
 
 void miner_die(void)
 {
+    cause = DIE_TIME;
     if (miner.alive)
         explode(miner.x, miner.y, 0);
     miner.alive = 0;

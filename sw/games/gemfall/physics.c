@@ -1,11 +1,14 @@
 /* physics.c - Gemfall: the cave's turn. Rocks and gems fall, roll off what
-   is round under them and crush what they fall on; explosions burn out. */
+   is round under them and crush what they fall on; the enemies follow the
+   walls; explosions burn out. */
 #include "game.h"
 
 const signed char dir_x[5] = { 0, 1, 0, -1, 0 };
 const signed char dir_y[5] = { -1, 0, 1, 0, 0 };
 
 unsigned char turn_bit;         /* this turn's TICKBIT */
+int cause;
+unsigned deaths[3];
 
 static int round_top(unsigned c)        /* things roll off it */
 {
@@ -22,8 +25,10 @@ void explode(int cx, int cy, int gems)
             int k = KIND(cave[y][x]);
             if (k == K_STEEL || k == K_EXIT)
                 continue;
-            if (k == K_MINER)
+            if (k == K_MINER && miner.alive) {
                 miner.alive = 0;
+                deaths[cause]++;
+            }
             cave[y][x] = (unsigned char)(K_BOOM | (gems ? GEMS_AFTER : 0) | turn_bit);
         }
 }
@@ -43,6 +48,7 @@ static void fall(int x, int y, unsigned c)
     if (c & FALLING) {
         int b = KIND(below);
         if (b == K_MINER || b == K_BEETLE || b == K_WISP) {
+            cause = DIE_ROCK;
             explode(x, y + 1, b == K_WISP);
             return;
         }
@@ -62,6 +68,34 @@ static void fall(int x, int y, unsigned c)
     *here = (unsigned char)(k | turn_bit);          /* at rest */
 }
 
+/* An enemy (c) at x, y: the beetle keeps the wall on its left (it turns
+   left when it can, else goes on, else turns right), the wisp on its right.
+   Beside the miner it explodes, and he with it; the wisp leaves gems. */
+static void enemy(int x, int y, unsigned c)
+{
+    static const short step[4] = { -CAVE_W, 1, CAVE_W, -1 };
+    unsigned char *here = &cave[y][x];
+    int k = KIND(c), wisp = k == K_WISP;
+
+    for (int d = 0; d < 4; d++)
+        if (KIND(here[step[d]]) == K_MINER) {
+            cause = DIE_ENEMY;
+            explode(x, y, wisp);
+            return;
+        }
+    int d = DIR(c);
+    int side = wisp ? (d + 1) & 3 : (d + 3) & 3;
+    int other = wisp ? (d + 3) & 3 : (d + 1) & 3;
+    if (KIND(here[step[side]]) == K_EMPTY)
+        d = side;
+    else if (KIND(here[step[d]]) != K_EMPTY) {
+        *here = (unsigned char)(k | other << DIR_SHIFT | turn_bit);     /* turns */
+        return;
+    }
+    *here = K_EMPTY;
+    here[step[d]] = (unsigned char)(k | d << DIR_SHIFT | turn_bit);
+}
+
 void physics_turn(void)
 {
     turn_bit ^= TICKBIT;
@@ -74,6 +108,10 @@ void physics_turn(void)
             case K_ROCK:
             case K_GEM:
                 fall(x, y, c);
+                break;
+            case K_BEETLE:
+            case K_WISP:
+                enemy(x, y, c);
                 break;
             case K_BOOM:
                 if (STAGE(c) < 2)
