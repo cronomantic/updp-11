@@ -110,6 +110,15 @@ void enemies_update(void);
 void enemies_draw(int py);
 void boom(int x, int y);
 
+/* The sound (sfx.c): an effect, from x of the screen */
+enum { SFX_LASER, SFX_EFIRE, SFX_TICK, SFX_BOOM, SFX_BLAST, SFX_LEVEL };
+
+void sfx_init(void);
+void sfx(int what, int x);
+void sfx_stop(void);
+void music_on(int on);
+void music_tick(void);
+
 extern unsigned frame;          /* the frame being made (stardrift.c) */
 unsigned rnd(void);
 

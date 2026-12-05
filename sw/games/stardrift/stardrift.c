@@ -82,6 +82,7 @@ static void setup(void)
     gpu_fill(0, 0, SCR_W, 2 * SCR_H, 0);
     stars_init();
     terrain_init();
+    sfx_init();
     gpu_show(0, 0);
     GPU_DCTL = GPU_BMP | GPU_TXT | GPU_TRN;     /* the text over the picture, its
                                                    background 0 transparent */
@@ -104,6 +105,7 @@ int main(void)
     gpu_fence(0);
     while (GPU_FENCE != 0)
         ;
+    music_on(1);
     for (;;) {
         int py = (frame & 1) * SCR_H;
 
@@ -112,6 +114,7 @@ int main(void)
         pilot(&in);
         player_update(&in);
         enemies_update();
+        music_tick();
 
         gpu_wait(frame - 1);
         gpu_clip(0, py, SCR_W - 1, py + SCR_H - 1);
@@ -157,6 +160,7 @@ int main(void)
             break;
     }
     gpu_wait(frame - 1);
+    sfx_stop();
     kb_break = 0;
     GPU_DCTL = GPU_TXT | GPU_TRN;               /* the screen as after a reset */
     text_clear();

@@ -33,6 +33,7 @@ void player_die(int cause)
     boom(cx, cy);
     boom(cx - 8, cy - 4);
     boom(cx + 8, cy + 4);
+    sfx(SFX_BLAST, cx);
     player.dead = RESPAWN;
     player.deaths++;
     if (player.lives)
@@ -47,6 +48,7 @@ static void fire(void)
             shots[i].x = player.x + SPR_SHIP_W - 4;
             shots[i].y = player.y + SPR_SHIP_H / 2 - SPR_SHOT_H / 2;
             player.cool = 8;
+            sfx(SFX_LASER, player.x);
             return;
         }
 }

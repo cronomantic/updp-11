@@ -294,7 +294,44 @@ x..............x
 
 ; -------------------------------------------------------------- sounds
 
-sound LASER 11025 0.12
+; the ship's shot
+sound LASER 11025 0.10
 wave square
-freq 1800 400
-volume 0.7
+freq 1600 420
+volume 0.45
+
+; an enemy's shot
+sound EFIRE 8000 0.14
+wave triangle
+freq 520 900
+volume 0.6
+
+; an enemy hit but still whole
+sound TICK 8000 0.04
+wave square
+freq 300 200
+volume 0.5
+
+; an enemy's explosion
+sound BOOM 8000 0.45
+wave noise
+crush 2
+volume 0.9
+seed 7
+
+; the ship's explosion
+sound BLAST 6000 1.1
+wave square
+freq 110 30
+noise 0.75
+crush 3
+volume 1
+seed 11
+
+; a new level
+sound LEVEL 8000 0.35
+wave sine
+freq 660 1320
+attack 0.02
+decay linear
+volume 0.6

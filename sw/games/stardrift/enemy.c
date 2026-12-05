@@ -151,7 +151,8 @@ static void waves(void)
     if (!wave_left) {
         if (++wave_i == SCRIPT_N) {
             wave_i = 0;
-            level++;
+            if (++level > 0)
+                sfx(SFX_LEVEL, SCR_W / 2);
         }
         if (level < 0)
             level = 0;
@@ -184,6 +185,7 @@ static void aim(int x, int y)
             b->y = (y - SPR_BULLET1_H / 2) * 16;
             b->vx = dx * 24 / m;
             b->vy = dy * 24 / m;
+            sfx(SFX_EFIRE, x);
             return;
         }
 }
@@ -197,6 +199,7 @@ static void kill(enemy_t *e)
 {
     e->on = 0;
     boom(e->x + e->w / 2, e->y + e->h / 2);
+    sfx(SFX_BOOM, e->x + e->w / 2);
     score += kinds[e->type].points;
 }
 
@@ -282,6 +285,8 @@ void enemies_update(void)
                 sh->on = 0;
                 if (--e->hp == 0)
                     kill(e);
+                else
+                    sfx(SFX_TICK, e->x);
                 break;
             }
         }
