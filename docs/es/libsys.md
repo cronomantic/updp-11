@@ -79,7 +79,8 @@ Los nombres en `código` son entradas (`jsr pc, nombre`); «→» es lo que vuel
 ### ficheros (`stcore.s`) — como estaba, los errores por `sys_err`
 
 La flash, la tarjeta SD y el disco RAM, en las ranuras de docs/basic.md §7: `st_ready`,
-`st_find` (C = 1 no encontrado), `st_create`, `st_kill`, `st_ropen`, `st_getc` (C = 1 fin),
+`st_find` (C = 1 no encontrado; R1 la ranura), `st_create`, `st_kill` (R1 la ranura que dio
+`st_find`), `st_ropen`, `st_getc` (C = 1 fin),
 `st_rclose`, `st_wopen`, `st_putc` (también gancho de salida: conserva todos los registros),
 `st_wclose`, `st_sname`, `st_used`, los `rd_*` del disco RAM. El único cambio: donde antes
 saltaban a `e_device`, `e_full`, `e_long`, `e_value`, dan `ER_DEVICE`, `ER_FULL`, `ER_LONG`,
@@ -89,11 +90,11 @@ saltaban a `e_device`, `e_full`, `e_long`, `e_value`, dan `ER_DEVICE`, `ER_FULL`
 
 | Entrada | Entra | Sale |
 |---|---|---|
-| `xm_init` | | la paginación encendida (páginas 0–6 en sus marcos), ningún banco, el disco RAM comprobado |
+| `xm_init` | | la paginación encendida (páginas 0–6 en sus marcos; un programa que lanzó `exec` conserva los marcos que recibió), ningún banco, el disco RAM comprobado; el marco de la página 5 guardado para `xm_off` |
 | `xm_bank` | R0 banco (−1: ninguno, la memoria propia de la CPU) | `ER_VALUE` pasado el último |
 | `xm_peek`, `xm_deek` | R0 dirección | → R0 byte / palabra del banco (`ER_BUS` dirección impar) |
 | `xm_poke`, `xm_doke` | R0 dirección, R1 valor | |
-| `xm_win`, `xm_off` | R0 marco / | ese marco en la página 5; la página 5 de vuelta |
+| `xm_win`, `xm_off` | R0 marco / | ese marco en la página 5; la página 5 de vuelta en su propio marco (el que vio `xm_init`) |
 | `xm_free` | | → R0 los bloques libres de 512 bytes bajo las matrices grandes |
 | `bank`, `rd_top` | (variables) el banco elegido; el primer bloque por encima del disco RAM | |
 

@@ -799,7 +799,9 @@ xm_win: mov r1, -(sp)
         add #XM_PAGE, r1
         rts pc
 
-xm_off: mov #XM_ID5, @#KISAR5
+; Page 5 back on its frame: its own (XM_ID5), or for a program that exec
+; started, the frame it was given (xm_init keeps it in xm_p5)
+xm_off: mov xm_p5, @#KISAR5
         .if df MAPX
         clr @#MAPX5
         .endc
@@ -1028,6 +1030,7 @@ magic:  .ascii /uPB1/                   ; (st_wtype 0)
         .ascii /uPD1/                   ; (st_wtype 1)
         .ascii /uPX1/                   ; (st_wtype 2)
 st_dev: .word 0                 ; 0 flash, 1 SD, 2 RAM
+xm_p5:  .word XM_ID5            ; page 5's frame between windows (xm_off)
 st_slot: .word 0
 st_pos: .word 0                 ; bytes read or written
 st_len: .word 0                 ; length (reading)

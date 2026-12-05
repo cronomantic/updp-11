@@ -3,11 +3,14 @@ library (docs/cc11.md sections 5 and 6) in the emulator, on the Xyloni and the
 Tang Nano 20K.
 
   - CTEST (below), with --exec: the C library checks itself (malloc, setjmp,
-    files on the RAM disk and their errors, libsys from C, floating point,
-    sprintf) and prints "CTEST PASS 0" (then waits for Enter);
+    files on the RAM disk and their errors, unlink on the flash deleting that
+    file and not another, libsys from C, floating point, sprintf) and prints
+    "CTEST PASS 0" (then waits for Enter);
   - from the BASIC: RUN "SD:CEXIT" exits with 42 leaving a file open: EXITCODE
     is 42 and exit() closed the file (DIR shows it, 10 bytes); RUN "SD:CTRAP",
-    a bus error: its message, and the exit code 255;
+    a bus error: its message, and the exit code 255; RUN "SD:CPAGE5", its
+    initialized data in page 5 still there after libsys used the RAM disk
+    (page 5 back on the program's frame, not the BASIC's): the exit code 5;
   - the examples of sw/cc11/examples build (graphics on the 20K, with its GPU)
     and hello prints what it should.
 
@@ -89,6 +92,18 @@ int main(void)
     CHECK(fopen("RAM:X", "a") == 0 && errno == EINVAL);
     CHECK(read(3, buf, 1) == -1 && errno == EBADF);
 
+    /* the flash (no device: the default): unlink deletes that file, not another */
+    f = fopen("UNL1", "w");
+    CHECK(f && fputs("one", f) >= 0 && fclose(f) == 0);
+    f = fopen("UNL2", "w");
+    CHECK(f && fputs("two", f) >= 0 && fclose(f) == 0);
+    CHECK(unlink("UNL2") == 0 && fopen("UNL2", "r") == 0 && errno == ENOENT);
+    f = fopen("UNL1", "r");
+    CHECK(f && fgets(buf, 8, f) && !strcmp(buf, "one"));
+    if (f)
+        fclose(f);
+    CHECK(unlink("UNL1") == 0 && fopen("UNL1", "r") == 0);
+
     CHECK(k_key() == -1);
     CHECK(xm_bank(999) == -1 && errno == EINVAL);
     CHECK(xm_bank(-1) == 0);
@@ -127,6 +142,27 @@ int main(void)
 {
     volatile int *p = (int *)1;
     return *p;
+}
+"""
+
+CPAGE5 = """/* cpage5.c: initialized data in page 5 (120000 up), run from the BASIC
+ * (its frames are not the BASIC's): libsys's start and the RAM disk put page 5
+ * back on the program's frame (sim/cc11px_check.py). Exit code 5 if right. */
+#include <stdio.h>
+
+struct { char pad[27000]; int tail[4]; } s = { { 1 }, { 11, 22, 33, 44 } };
+
+int main(void)
+{
+    FILE *f = fopen("RAM:P5", "w");
+    if (f) {
+        fputs("x", f);
+        fclose(f);
+    }
+    remove("RAM:P5");
+    if ((unsigned)&s.tail[0] < 0120000u)
+        return 7;                               /* (the test itself is wrong) */
+    return s.tail[0] == 11 && s.tail[3] == 44 ? 5 : 6;
 }
 """
 
@@ -187,6 +223,7 @@ def check_board(board, d):
         ctest = cc11(board, os.path.join(d, "ctest.px"), [src("ctest.c", CTEST)])
         cexit = cc11(board, os.path.join(d, "cexit.px"), [src("cexit.c", CEXIT)])
         ctrap = cc11(board, os.path.join(d, "ctrap.px"), [src("ctrap.c", CTRAP)])
+        cpage5 = cc11(board, os.path.join(d, "cpage5.px"), [src("cpage5.c", CPAGE5)])
         ex = {}
         for e in sorted(os.listdir(EXAMPLES)):
             if not e.endswith(".c") or (e == "graphics.c" and board != "tang20k"):
@@ -209,13 +246,15 @@ def check_board(board, d):
     img = os.path.join(d, "card.img")
     if os.path.exists(img):
         os.remove(img)
-    for s in (["create", img, "8"], [img, "put", cexit, "CEXIT"], [img, "put", ctrap, "CTRAP"]):
+    for s in (["create", img, "8"], [img, "put", cexit, "CEXIT"], [img, "put", ctrap, "CTRAP"],
+              [img, "put", cpage5, "CPAGE5"]):
         if sdcard.main(s):
             bad.append(f"sdcard {' '.join(s[1:])}")
-    keys = ('RUN "SD:CEXIT":A=EXITCODE:RUN "SD:CTRAP":PRINT "CODES";A;EXITCODE\n',
+    keys = ('RUN "SD:CEXIT":A=EXITCODE:RUN "SD:CTRAP":B=EXITCODE\n',   # (80 at most)
+            'RUN "SD:CPAGE5":PRINT "CODES";A;B;EXITCODE\n',
             'DIR "RAM:"\n')                     # (the BASIC clears the screen after a RUN)
-    r, lines = emulate(board, d, ["--sd", img], keys, seconds=12)
-    m = missing(lines, ["CODES 42  255", '^"LEFT"'])
+    r, lines = emulate(board, d, ["--sd", img], keys, seconds=14)
+    m = missing(lines, ["CODES 42  255  5", '^"LEFT"'])
     if m or not any(x.startswith('"LEFT"') and x.endswith("10 DATA") for x in lines):
         bad.append(f"exit codes: missing {m or 'LEFT, 10 bytes'!r}:\n    " +
                    "\n    ".join(x for x in lines if x.strip()))

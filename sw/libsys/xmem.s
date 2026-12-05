@@ -19,7 +19,8 @@
 ; Mapping on, every page on its own frame (page 7 on the I/O page); no bank; the
 ; RAM: chain checked (it survives the reset button if it looks right). A program
 ; started by exec keeps the mapping it was given, and its rd_top is the bottom of
-; its frames (the system block: docs/loader.md).
+; its frames (the system block: docs/loader.md); xm_off puts its page 5 back on
+; its own frame, not on frame 5 (the BASIC's).
 xm_init:
         mov #-1, bank
         mov #RD_BLKS, rd_top
@@ -30,7 +31,8 @@ xm_init:
         mov @#SA_BLK+SB_RDTOP, rd_top
         br  2$
 1$:     jsr pc, xm_map
-2$:     jmp rd_check
+2$:     mov @#KISAR5, xm_p5    ; page 5's frame, for xm_off
+        jmp rd_check
 
 ; The bank R0 (-1: none); ER_VALUE past XM_LAST
 xm_bank:

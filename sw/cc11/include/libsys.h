@@ -85,7 +85,7 @@ int st_name(const char *name);                                /* stname and the 
 int st_ready(void);
 int st_find(void);                                            /* the slot of the file stname (its header in hdbuf), or -1 if it is not there */
 int st_create(void);                                          /* the slot to write stname in */
-int st_kill(void);                                            /* the file found goes */
+int st_kill(int slot);                                        /* the file at that slot (st_find's) goes, its header in hdbuf */
 int st_ropen(void);                                           /* reading the slot st_slot (st_len set) */
 int st_getc(void);                                            /* a byte, or -1 at the end */
 int st_rclose(void);

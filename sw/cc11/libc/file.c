@@ -133,10 +133,11 @@ int unlink(const char *name)
     if (st_name(name) < 0 || st_ready() < 0)
         return -1;
     errno = 0;
-    if (st_find() < 0) {
+    int slot = st_find();
+    if (slot < 0) {
         if (!errno)
             errno = ENOENT;
         return -1;
     }
-    return st_kill() < 0 ? -1 : 0;
+    return st_kill(slot) < 0 ? -1 : 0;
 }

@@ -79,7 +79,8 @@ Names in `code` are entries (`jsr pc, name`); "→" is what comes back.
 ### files (`stcore.s`) — as today, the errors through `sys_err`
 
 The flash, the SD card and the RAM disk, in the slots of docs/basic.md §7: `st_ready`,
-`st_find` (C = 1 not found), `st_create`, `st_kill`, `st_ropen`, `st_getc` (C = 1 end),
+`st_find` (C = 1 not found; R1 the slot), `st_create`, `st_kill` (R1 the slot `st_find`
+gave), `st_ropen`, `st_getc` (C = 1 end),
 `st_rclose`, `st_wopen`, `st_putc` (also an output hook: keeps every register),
 `st_wclose`, `st_sname`, `st_used`, the RAM disk's `rd_*`. The only change: where they jumped
 to `e_device`, `e_full`, `e_long`, `e_value` before, they raise `ER_DEVICE`, `ER_FULL`,
@@ -89,11 +90,11 @@ to `e_device`, `e_full`, `e_long`, `e_value` before, they raise `ER_DEVICE`, `ER
 
 | Entry | In | Out |
 |---|---|---|
-| `xm_init` | | the mapping on (pages 0–6 on their frames), no bank, the RAM disk checked |
+| `xm_init` | | the mapping on (pages 0–6 on their frames; a program that `exec` started keeps the frames it was given), no bank, the RAM disk checked; page 5's frame kept for `xm_off` |
 | `xm_bank` | R0 bank (−1: none, the CPU's own memory) | `ER_VALUE` past the last one |
 | `xm_peek`, `xm_deek` | R0 address | → R0 byte / word of the bank (`ER_BUS` odd address) |
 | `xm_poke`, `xm_doke` | R0 address, R1 value | |
-| `xm_win`, `xm_off` | R0 frame / | that frame on page 5; page 5 back |
+| `xm_win`, `xm_off` | R0 frame / | that frame on page 5; page 5 back on its own frame (the one `xm_init` saw) |
 | `xm_free` | | → R0 the free 512-byte blocks under the big arrays |
 | `bank`, `rd_top` | (variables) the bank chosen; the first block above the RAM disk | |
 
