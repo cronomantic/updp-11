@@ -53,7 +53,7 @@ extern const unsigned char bay_x[BAYS];
 extern unsigned char bay_full[BAYS];
 void bays_draw(void);
 
-void lanes_level(int level);            /* the lanes of that level */
+void lanes_level(int level, unsigned game);  /* the lanes of that level (of that game) */
 void lanes_draw(unsigned t);            /* as they are at the level's frame t */
 int lane_x(const struct lane *l, unsigned t);   /* its dot (0-319) at frame t */
 int lane_frame(const struct lane *l, unsigned t); /* (turtles) 0 up, 1 half under, 2 under */

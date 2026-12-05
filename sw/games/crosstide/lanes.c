@@ -60,10 +60,10 @@ static int chars_of(const struct lane *l)
     return l->length ? 6 : 2 * (l->w + 1);
 }
 
-void lanes_level(int level)
+void lanes_level(int level, unsigned game)
 {
     int base = CHAR0;
-    tg_seed(0x3C5Au + (unsigned)level * 0x1F3u);
+    tg_seed(0x3C5Au + (unsigned)level * 0x1F3u + game * 0x2B9u);
     for (int k = 0; k < LANES; k++) {
         const struct plan *p = k < 4 ? &river[k] : &road[k - 4];
         struct lane *l = &lanes[k];

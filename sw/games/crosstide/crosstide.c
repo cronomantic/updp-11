@@ -51,7 +51,7 @@ static void crossing(void)
 
 static void level_start(void)
 {
-    lanes_level(level);
+    lanes_level(level, games);
     for (int i = 0; i < BAYS; i++)
         bay_full[i] = 0;
     t = 0;
@@ -118,7 +118,12 @@ int main(void)
     tg_chars(art_chars, ART_CHARS_N);
     game_start();
     for (;;) {
-        for (unsigned n = tg_frame(); n--; ) {      /* every frame, even one missed */
+        unsigned n = tg_frame();
+        hiker_undraw();                 /* the drawing first, early in the frame */
+        lanes_draw(t);
+        hiker_draw();
+        board();
+        while (n--) {                   /* then every frame gone by, even one missed */
             update();
             ++frame;
 #ifdef FRAMES
@@ -126,10 +131,6 @@ int main(void)
                 break;
 #endif
         }
-        hiker_undraw();
-        lanes_draw(t);
-        hiker_draw();
-        board();
 #ifdef DEBUG
         {                       /* the games, the deaths (road, water, edge, hedge,
                                    time), the level, the frames dropped */
