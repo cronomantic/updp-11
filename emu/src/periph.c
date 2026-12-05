@@ -303,9 +303,10 @@ static void screen_wr(machine_t *m, device_t *d, uint32_t off, int sel, uint16_t
     lanes(&((vga_t *)d->st)->screen[off >> 1], sel, v);
 }
 
-/* CGA-style palette with 2 bits per component, as the RTL (0-3 -> 0-255) */
+/* CGA-style palette with 2 bits per component, as the RTL: RRGGBB, each 0-3
+   (-> 0-255) */
 static const uint8_t PAL[16] = {
-    000, 002, 020, 022, 040, 042, 041, 052, 025, 027, 035, 037, 065, 067, 075, 077
+    000, 002, 010, 012, 040, 042, 044, 052, 025, 027, 035, 037, 065, 067, 075, 077
 };
 
 static uint32_t pal_rgb(int c)

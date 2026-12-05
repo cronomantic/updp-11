@@ -527,7 +527,7 @@ def write(art, out, src):
 
 
 # The text's 16 colours as the VGA makes them: 2 bits a component (RRGGBB)
-TEXT_PAL = [0o00, 0o02, 0o20, 0o22, 0o40, 0o42, 0o41, 0o52,
+TEXT_PAL = [0o00, 0o02, 0o10, 0o12, 0o40, 0o42, 0o44, 0o52,
             0o25, 0o27, 0o35, 0o37, 0o65, 0o67, 0o75, 0o77]
 
 
