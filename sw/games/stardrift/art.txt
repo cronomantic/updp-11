@@ -16,6 +16,14 @@ colour h b98ad6         ; the lit edge
 colour g 2e8a6a         ; moss
 colour G 5cc495         ; moss, lit
 
+; the ship and its shots
+colour b 1c3c74         ; dark blue
+colour C 2c8cd0         ; blue
+colour c 78d8ff         ; light blue
+colour w ffffff         ; white
+colour o ff8a20         ; the flame, orange
+colour y fff070         ; the flame, yellow
+
 ; the stars (drawn by the program, not in a picture)
 colour 1 303048 STAR1
 colour 2 585878 STAR2
@@ -98,18 +106,36 @@ rRmRRRRR
 ; ------------------------------------------------------------- sprites
 
 sprite SHIP
-.....hhh................
-....hmmmhh..............
-...hmRRRmmhh............
-..hmRrrRRRmmhhh.........
-.hmRRrkkrRRRmmmhhhh.....
-hmRRrkkkkrRRRRRmmmmhhh..
-GGGgggrrrrRRRRRRRRRmmmhh
-.hmRRrkkkkrRRRRRmmmmhh..
-..hmRRrkkrRRRmmmhhh.....
-...hmRrrRRmmhh..........
-....hmRRmhh.............
-.....hhhh...............
+.......cc...............
+......cCCc..............
+.....bCwwCcc............
+....bCCwwwCCccc.........
+.bbbCCCCCCCCCCCcccc.....
+bCCCCCbbbbbCCCCCCCCcwwc.
+bCCCCCbbbbbCCCCCCCCcwwwc
+.bbbCCCCCCCCCCCcccc.....
+....bCCCCCCCCcc.........
+.....bCCCCcc............
+......cCCc..............
+.......cc...............
+
+; the engine's flame, behind the ship (two frames, in turn)
+sprite FLAME1
+..yoo
+oyyyw
+oyyyw
+..yoo
+
+sprite FLAME2
+....o
+.oyyw
+.oyyw
+....o
+
+sprite SHOT
+.ccwwwww..
+cwwwwwwwwy
+.ccwwwww..
 
 ; -------------------------------------------------------------- sounds
 

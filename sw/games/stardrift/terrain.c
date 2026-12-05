@@ -105,6 +105,45 @@ void terrain_scroll(int px)
     fill();
 }
 
+/* The height in pixels of a column h tiles high between columns hl and hr:
+ * its surface tile counts as half where it is a slope or a peak */
+static int pixels(int h, int hl, int hr)
+{
+    return h * 8 - (hl < h || hr < h ? 4 : 0);
+}
+
+/* The bottom of the ceiling at x of the screen (0-319) */
+int terrain_ceil(int x)
+{
+    unsigned c = col + (unsigned)(x + fine) / 8;
+    return pixels(top[c % TERR_COLS], top[(c - 1) % TERR_COLS], top[(c + 1) % TERR_COLS]);
+}
+
+/* The top of the ground at x of the screen */
+int terrain_floor(int x)
+{
+    unsigned c = col + (unsigned)(x + fine) / 8;
+    return SCR_H - pixels(bot[c % TERR_COLS], bot[(c - 1) % TERR_COLS],
+                          bot[(c + 1) % TERR_COLS]);
+}
+
+/* Whether the rectangle (x0, y0)-(x1, y1) of the screen touches the rock */
+int terrain_hit(int x0, int y0, int x1, int y1)
+{
+    if (x0 < 0)
+        x0 = 0;
+    if (x1 > SCR_W - 1)
+        x1 = SCR_W - 1;
+    for (int x = x0; ; x += 8) {
+        if (x > x1)
+            x = x1;
+        if (y0 < terrain_ceil(x) || y1 >= terrain_floor(x))
+            return 1;
+        if (x == x1)
+            return 0;
+    }
+}
+
 /* Draws the ceiling and the ground on the page at row py of the VRAM */
 void terrain_draw(int py)
 {

@@ -89,12 +89,14 @@ static void setup(void)
     text_at(15, 0, "STARDRIFT", 15);
 }
 
+unsigned frame = 1;
+
 int main(void)
 {
-    unsigned frame = 1;
-    int bob = 0, dir = 1;
+    input_t in;
 
     setup();
+    player_init();
     gpu_fence(0);
     while (GPU_FENCE != 0)
         ;
@@ -103,19 +105,27 @@ int main(void)
 
         stars_move();
         terrain_scroll(1);
-        bob += dir;
-        if (bob == 20 || bob == -20)
-            dir = -dir;
+        pilot(&in);
+        player_update(&in);
 
         gpu_wait(frame - 1);
         gpu_clip(0, py, SCR_W - 1, py + SCR_H - 1);
         stars_draw(py);
         terrain_draw(py);
-        gpu_blit(SPR_SHIP_X, SPR_SHIP_Y, 40, py + 114 + bob, SPR_SHIP_W, SPR_SHIP_H, BL_TRANS);
+        player_draw(py);
         gpu_show(0, py);
         gpu_waitvbl();
         gpu_fence(frame);
         frame++;
+#ifdef DEBUG
+        {                                       /* the rock touched, at the bottom */
+            static char b[] = "HITS     ";
+            unsigned v = player.hits;
+            for (int k = 8; k > 4; k--, v /= 10)
+                b[k] = '0' + v % 10;
+            text_at(0, 29, b, 14);
+        }
+#endif
 #ifdef FRAMES
         if (frame > FRAMES)
             break;

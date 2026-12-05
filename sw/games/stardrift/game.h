@@ -28,7 +28,41 @@
 void terrain_init(void);
 void terrain_scroll(int px);
 void terrain_draw(int py);
+int terrain_ceil(int x);
+int terrain_floor(int x);
+int terrain_hit(int x0, int y0, int x1, int y1);
 
+/* What moves the ship: from the autopilot (pilot.c) or a player */
+typedef struct {
+    int dx, dy;                 /* -1, 0 or 1 */
+    int fire;
+} input_t;
+
+/* The ship (player.c): its place is its sprite's top left corner */
+#define SHIP_SPEED 2
+#define SHOTS      6
+#define SHOT_SPEED 6
+
+typedef struct {
+    int x, y;
+    int cool;                   /* frames until it can fire again */
+    int flash;                  /* frames it blinks after touching the rock */
+    unsigned hits;              /* times it touched the rock */
+} player_t;
+
+typedef struct {
+    int x, y, on;
+} shot_t;
+
+extern player_t player;
+extern shot_t shots[SHOTS];
+
+void player_init(void);
+void player_update(const input_t *in);
+void player_draw(int py);
+void pilot(input_t *in);
+
+extern unsigned frame;          /* the frame being made (stardrift.c) */
 unsigned rnd(void);
 
 #endif
