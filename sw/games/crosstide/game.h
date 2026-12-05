@@ -70,7 +70,15 @@ struct hiker {
     int best;                   /* the highest slot of this crossing */
     int home;                   /* it reached a bay */
     int step;                   /* (the drawing) its walking frame */
+    int cause;                  /* how it died */
+    int hidden;                 /* not drawn (the title, the game's end) */
 };
+/* What happened in the frame, for the sound */
+#define EV_HOP 01
+#define EV_SQUASH 02
+#define EV_SPLASH 04
+#define EV_HOME 010
+extern unsigned events;
 extern struct hiker hiker;
 extern unsigned deaths[5];
 extern unsigned long score;

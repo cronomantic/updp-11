@@ -5,6 +5,7 @@
 
 struct hiker hiker;
 unsigned deaths[5];
+unsigned events;
 
 #define START_X 152             /* the middle of the pavement */
 #define INK 14                  /* the hiker's colour */
@@ -18,13 +19,16 @@ void hiker_start(void)
     hiker.best = 0;
     hiker.home = 0;
     hiker.step = 0;
+    hiker.hidden = 0;
 }
 
 void hiker_die(int cause)
 {
     if (hiker.alive) {
         hiker.alive = 0;
+        hiker.cause = cause;
         deaths[cause]++;
+        events |= cause == DIE_WATER || cause == DIE_EDGE ? EV_SPLASH : EV_SQUASH;
     }
 }
 
@@ -36,6 +40,7 @@ static void docks(void)
         if (mid >= 8 * bay_x[i] && mid < 8 * bay_x[i] + 16 && !bay_full[i]) {
             bay_full[i] = 1;
             hiker.home = 1;
+            events |= EV_HOME;
             return;
         }
     hiker_die(DIE_HEDGE);
@@ -62,6 +67,7 @@ void hiker_frame(unsigned t, int move)
     if (l && hiker.slot > SLOT_BANK) {              /* carried by the river */
         hiker.x += lane_step(l, t);
         if (hiker.x < 0 || hiker.x > 312) {
+            hiker.x = hiker.x < 0 ? 0 : 312;        /* (drawn at the edge) */
             hiker_die(DIE_EDGE);
             return;
         }
@@ -81,6 +87,7 @@ void hiker_frame(unsigned t, int move)
             hiker.x = x;
             hiker.wait = HOP_FRAMES;
             hiker.step ^= 1;
+            events |= EV_HOP;
             if (slot > hiker.best) {
                 hiker.best = slot;
                 score += 10;
@@ -116,8 +123,12 @@ void hiker_undraw(void)
    the paper under it (on what floats, the colour of what it rides) */
 void hiker_draw(void)
 {
+    if (hiker.hidden)
+        return;
     int c = hiker.x >> 3, s = hiker.x & 7, row = slot_row(hiker.slot);
-    const unsigned char *b = hiker.step ? BITS_HIKER2 : BITS_HIKER;
+    int wet = !hiker.alive && (hiker.cause == DIE_WATER || hiker.cause == DIE_EDGE);
+    const unsigned char *b = wet ? BITS_RIPPLE : !hiker.alive ? BITS_SPLAT
+                           : hiker.step ? BITS_HIKER2 : BITS_HIKER;
     struct lane *l = slot_lane(hiker.slot);
     under_col = c;
     under_row = row;
@@ -128,8 +139,8 @@ void hiker_draw(void)
         under[3] = TG_CELL(c + 1, row + 1);
     }
     int paper = l && hiker.slot > SLOT_BANK ? l->ink : (under[0] >> 12) & 15;
-    if (!hiker.alive)
-        paper = 4;                                  /* (red: it is done for) */
+    if (wet)
+        paper = 1;                                  /* (the water) */
     VGA_UADR = (CHAR_HIKER - 0300) * 8;
     for (int h = 0; h < 2; h++)
         for (int j = 0; j < 2; j++)

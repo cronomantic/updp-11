@@ -11,6 +11,8 @@
 #endif
 #define TIME_FRAMES 1800        /* a crossing, 30 s */
 #define DEAD_FRAMES 60
+#define TITLE_FRAMES 420        /* the title, 7 s */
+#define OVER_FRAMES 300         /* GAME OVER, 5 s */
 
 unsigned long score;
 int level;
@@ -18,8 +20,9 @@ static int lives;
 static unsigned t;              /* the level's frame */
 static int time_left;           /* frames */
 static unsigned games;
+static unsigned long hi;        /* the high score, while the program runs */
 
-enum { S_PLAY, S_DEAD };
+enum { S_TITLE, S_PLAY, S_DEAD, S_OVER };
 static int state;
 static unsigned wait;
 
@@ -37,6 +40,55 @@ static void board(void)
     int c = TG_COLOUR(time_left < TIME_FRAMES / 4 ? 12 : 10, 0);
     for (int x = 0; x < TG_COLS; x++)
         TG_CELL(x, ROW_TIME) = (uint16_t)((x < n ? 0177 : ' ') | c << 8);
+}
+
+/* ---------------------------------------------------------------- the title */
+
+/* CROSSTIDE in blocks on the ground: each letter 3 columns, 5 rows */
+static const char *const logo[5] = {
+    "### ##  ### ### ### ### ### ##  ###",
+    "#   # # # # #   #    #   #  # # #  ",
+    "#   ##  # # ### ###  #   #  # # ## ",
+    "#   # # # #   #   #  #   #  # # #  ",
+    "### # # ### ### ###  #  ### ##  ###",
+};
+
+static void title(void)
+{
+    games += state != S_TITLE;          /* (not at the start) */
+    lanes_level(0, games);
+    for (int i = 0; i < BAYS; i++)
+        bay_full[i] = 0;
+    t = 0;
+    hiker_undraw();
+    hiker.hidden = 1;
+    tg_clear(' ');
+    scene_draw();
+    for (int r = 0; r < 5; r++)
+        for (int c = 0; logo[r][c]; c++)
+            if (logo[r][c] == '#')
+                TG_CELL(2 + c, ROW_GROUND + r) = 0177 | TG_COLOUR(14, 2) << 8;
+    tg_centre(ROW_BOARD, "CROSS THE ROAD AND THE RIVER", TG_COLOUR(15, 0));
+    tg_text(1, ROW_TIME, "HI", TG_COLOUR(14, 0));
+    tg_number(4, ROW_TIME, hi, 6, TG_COLOUR(14, 0));
+    tg_text(17, ROW_TIME, "ESC: BACK TO THE BASIC", TG_COLOUR(8, 0));
+    tg_centre(29, "THE HIKER CROSSES BY ITSELF", TG_COLOUR(15, 2));
+    tg_music(TONE_TITLE, 1);
+    state = S_TITLE;
+    wait = TITLE_FRAMES;
+}
+
+static void game_over(void)
+{
+    if (score > hi)
+        hi = score;
+    hiker_undraw();
+    hiker.hidden = 1;
+    tg_centre(ROW_BANK, "           ", TG_COLOUR(12, 0));
+    tg_centre(ROW_BANK + 1, " GAME OVER ", TG_COLOUR(12, 0));
+    tg_music(TONE_OVER, 0);
+    state = S_OVER;
+    wait = OVER_FRAMES;
 }
 
 /* ---------------------------------------------------------------- the game */
@@ -61,6 +113,7 @@ static void level_start(void)
 
 static void game_start(void)
 {
+    tg_music(0, 0);
     tg_clear(' ');
     score = 0;
     level = 0;
@@ -68,15 +121,39 @@ static void game_start(void)
     level_start();
 }
 
+/* The frame's loudest */
+static void sounds(void)
+{
+    if (events & (EV_SQUASH | EV_SPLASH))
+        tg_sound(events & EV_SQUASH ? TONE_SQUASH : TONE_SPLASH, 4);
+    else if (events & EV_HOME)
+        tg_sound(TONE_HOME, 3);
+    else if (events & EV_HOP)
+        tg_sound(TONE_HOP, 1);
+    events = 0;
+}
+
 /* One frame */
 static void update(void)
 {
     t++;
+    tg_sound_tick();
     switch (state) {
+    case S_TITLE:
+        if (--wait == 0)
+            game_start();
+        break;
+    case S_OVER:
+        if (--wait == 0)
+            title();
+        break;
     case S_PLAY:
         hiker_frame(t, hiker.wait ? STILL : pilot(t));
         if (--time_left <= 0)
             hiker_die(DIE_TIME);
+        else if (time_left < 300 && time_left % 60 == 0)
+            tg_sound(TONE_TICK, 1);
+        sounds();
         if (!hiker.alive) {
             state = S_DEAD;
             wait = DEAD_FRAMES;
@@ -87,6 +164,7 @@ static void update(void)
             for (int i = 0; i < BAYS; i++)
                 full &= bay_full[i];
             if (full) {
+                tg_sound(TONE_LEVEL, 3);
                 score += 1000;
                 level++;
                 level_start();
@@ -99,8 +177,8 @@ static void update(void)
             if (--lives > 0)
                 crossing();
             else {
-                games++;
-                game_start();
+                board();
+                game_over();
             }
         }
         break;
@@ -116,13 +194,16 @@ int main(void)
 
     kb_break = 0;
     tg_chars(art_chars, ART_CHARS_N);
-    game_start();
+    title();
     for (;;) {
         unsigned n = tg_frame();
         hiker_undraw();                 /* the drawing first, early in the frame */
         lanes_draw(t);
         hiker_draw();
-        board();
+        if (state == S_PLAY || state == S_DEAD) {
+            board();
+            tg_text(18, ROW_GROUND + 2, t & 32 ? "DEMO" : "    ", TG_COLOUR(14, 2));
+        }
         while (n--) {                   /* then every frame gone by, even one missed */
             update();
             ++frame;
