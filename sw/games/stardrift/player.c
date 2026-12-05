@@ -71,6 +71,10 @@ void player_update(const input_t *in)
     move_shots();
     if (player.dead) {
         if (--player.dead == 0) {
+            if (!player.lives) {    /* the game is over: it stays gone */
+                player.dead = 1;
+                return;
+            }
             place();
             player.flash = SAFE;
         }

@@ -7,6 +7,9 @@
  * brings it nearest to where it wants to be: in line with the nearest enemy
  * ahead (not too near the rock), or else weaving along the corridor. It
  * fires when an enemy is in line.
+ *
+ * Now and then it lapses: for a moment it keeps its last move without
+ * looking, more often as the levels go up, so that a game comes to an end.
  */
 #include "game.h"
 
@@ -137,8 +140,20 @@ static int lasts(int dx, int dy, int lo, int hi)
     return NK + 1;
 }
 
+#define LAPSE 2048              /* a lapse: (level + 2) in LAPSE each frame */
+
+static input_t last;
+static int lapse;
+
 void pilot(input_t *in)
 {
+    if (lapse) {
+        lapse--;
+        *in = last;
+        return;
+    }
+    if (rnd() % LAPSE < (unsigned)level + 2)
+        lapse = 16 + rnd() % 24;
     int lo = 0, hi = SCR_H;
     int end = player.x + SPR_SHIP_W + AHEAD;
     for (int x = player.x - 8; x <= end; x += 8) {
@@ -212,4 +227,5 @@ void pilot(input_t *in)
         }
     in->dx = best_dx;
     in->dy = best_dy;
+    last = *in;
 }
