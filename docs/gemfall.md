@@ -152,7 +152,8 @@ The tones are steps of FRQ, volume and frames (`art_tones[]`, `TONE_NAME`), for
 Test `gemfall` ([sim/gemfall_check.py](../sim/gemfall_check.py)), on the emulator:
 - the title on the Tang Nano 9K: its texts and the logo's gems;
 - the game built with `DEBUG` and held at its frame 1800 (30 s), on the Xyloni, the Tang
-  Nano 9K and the Tang Nano 20K: the same screen on the three (but the frames dropped), the
+  Nano 9K and the Tang Nano 20K: the same screen and picture on the three (but the frames
+  dropped), the
   scoreboard with points, rock, dirt and gems in the picture;
 - the sound of that run on the 9K: loud in the title's tune and in the game's effects;
 - with one life and a careless pilot, a game played to its end on the Tang Nano 20K.

@@ -37,6 +37,7 @@ Documentation:
 - [docs/audio.md](docs/audio.md) — the sound by samples of the Tang Nano 20K: 8 voices from the VRAM, stereo, buffers as the Amiga's Paula.
 - [docs/stardrift.md](docs/stardrift.md) — Stardrift, a side-scrolling shooter in C for the Tang Nano 20K that plays itself; `tools/pixart.py`, pixel art and sounds as text to C tables.
 - [docs/gemfall.md](docs/gemfall.md) — Gemfall, a cave of falling rocks on the text screen: one executable for the Xyloni and the Tang Nano 9K and 20K that plays itself; the common base of the text-screen games.
+- [docs/crosstide.md](docs/crosstide.md) — Crosstide, across a road and a river: lanes moving dot by dot in user-defined characters, a hiker and its autopilot; one executable for every board.
 
 ## Structure
 
@@ -107,6 +108,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `picolibc` | picolibc built by cc11 ([docs/cc11.md](docs/cc11.md) §5): 18 of its own tests and the evaluation's common test on the ISA model, each exiting with 0 as with GCC |
 | `stardrift` | The game of [docs/stardrift.md](docs/stardrift.md) on the emulator's Tang Nano 20K, playing its demonstration: the title, a game at 40 s (the scoreboard, no frame dropped, the ship, the rock and the stars in the picture, the effects on both sides of the sound), and with one ship a game played to its end |
 | `gemfall` | The game of [docs/gemfall.md](docs/gemfall.md), one executable: the title, the same game on the emulator's Xyloni, Tang Nano 9K and 20K (held at its frame 1800: the same screen on the three, the scoreboard, rock, dirt and gems), the sound of the tune and the effects, and with one life a game played to its end |
+| `crosstide` | The game of [docs/crosstide.md](docs/crosstide.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen, the scoreboard, logs, water and cars), the sound, the autopilot past the first level, and with one hiker a game played to its end |
 | `softfp` | `float` and `double` in software (`sw/cc11/libcc11/fp.s`, [docs/cc11.md](docs/cc11.md)): its model in C against the PC's FPU, bit for bit, and `fp.s` on the ISA model against the PC |
 | `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |

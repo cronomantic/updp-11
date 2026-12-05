@@ -156,8 +156,8 @@ sus colores). Los tonos son pasos de FRQ, volumen y fotogramas (`art_tones[]`,
 Prueba `gemfall` ([sim/gemfall_check.py](../../sim/gemfall_check.py)), en el emulador:
 - el título en la Tang Nano 9K: sus textos y las gemas del logotipo;
 - el juego compilado con `DEBUG` y detenido en su fotograma 1800 (30 s), en la Xyloni, la
-  Tang Nano 9K y la Tang Nano 20K: la misma pantalla en las tres (salvo los fotogramas
-  perdidos), el marcador con puntos, roca, tierra y gemas en la imagen;
+  Tang Nano 9K y la Tang Nano 20K: la misma pantalla y la misma imagen en las tres (salvo
+  los fotogramas perdidos), el marcador con puntos, roca, tierra y gemas en la imagen;
 - el sonido de esa ejecución en la 9K: fuerte en la melodía del título y en los efectos del
   juego;
 - con una vida y un piloto descuidado, una partida jugada hasta el final en la Tang Nano 20K.

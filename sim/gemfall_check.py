@@ -4,8 +4,8 @@ itself.
 
   - the title, on the Tang Nano 9K at 4 s: its texts, the logo's gems;
   - built with -D DEBUG and FRAMES=1800 (the game held at its frame 1800,
-    30 s): the same screen on the Xyloni and the Tang Nano 9K and 20K (but
-    the frames dropped, which each board has its own), the scoreboard with
+    30 s): the same screen and picture on the Xyloni and the Tang Nano 9K and
+    20K (but the frames dropped, which each board has its own), the scoreboard with
     points, rock, dirt and gems in the picture; the sound (on the 9K) loud
     in the title's tune and in the game's effects;
   - built with LIVES=1 and LAPSE=48 (one life, a careless pilot), on the
@@ -25,7 +25,6 @@ ROOT = os.path.join(HERE, "..")
 GAME = os.path.join(ROOT, "sw", "games", "gemfall")
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-sys.path.insert(0, GAME)
 
 BOARDS = ("xyloni", "tang9k", "tang20k")
 HOLD = 1800                     # the frame the game is held at
@@ -79,11 +78,31 @@ def debug_line(lines):
 def peak(vals):
     return max((abs(v) for v in vals), default=0)
 
+def same_pictures(d, prefix, bad):
+    """The boards' pictures of the held game, all but the bottom line (the
+    frames dropped): the user-defined characters do not show in the text"""
+    first = read_bmp(os.path.join(d, f"{prefix}_{BOARDS[0]}.bmp"))[:29 * 16]
+    for board in BOARDS[1:]:
+        rows = read_bmp(os.path.join(d, f"{prefix}_{board}.bmp"))[:29 * 16]
+        if rows != first:
+            y = next(i for i, (a, b) in enumerate(zip(first, rows)) if a != b)
+            bad.append(f"game: {board}'s picture is not the {BOARDS[0]}'s (from its row {y})")
+
+
+def game_build(game):
+    """The game's build.py, by its path (every game has one: not just "build")"""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        os.path.basename(game) + "_build", os.path.join(game, "build.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
 
 def check(d):
     import asm11
-    import build
     import images
+    build = game_build(GAME)
     os.makedirs(d, exist_ok=True)
     asm11.tool("cc11")
     images.build("xyloni")                      # (with cc11's run-time)
@@ -119,6 +138,7 @@ def check(d):
         if a != b:
             k = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
             bad.append(f"game: {board}'s screen is not the {BOARDS[0]}'s (line {k})")
+    same_pictures(d, "game", bad)
     lines = screens["tang9k"]
     m = re.match(r".(\d\d)\s+CAVE (\d\d)\s+(\d{6})\s+TIME (\d{3})", lines[0] if lines else "")
     if not m or int(m.group(3)) == 0:
