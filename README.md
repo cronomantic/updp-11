@@ -187,3 +187,18 @@ runs it on every boot; with BTN2 held down at boot, or after `python tools/flash
 erase`, it enters the monitor ([docs/soc.md](docs/soc.md) §8.9). The micro's firmware, with the
 console on the screen and the keyboard and the BASIC (built from `sw/basic` and `sw/libsys`):
 `python tools/flash.py program` ([docs/firmware.md](docs/firmware.md), [docs/basic.md](docs/basic.md)).
+
+## Licence
+
+The uPDP-11 (the RTL, the software, the tools and the documentation) is under the **MIT
+licence**: [LICENSE](LICENSE). What comes from elsewhere keeps its own:
+
+- `toolchain/src/cc11`: cc11 starts from chibicc by Rui Ueyama, MIT
+  ([LICENSE](toolchain/src/cc11/LICENSE), [NOTICE.md](toolchain/src/cc11/NOTICE.md)).
+- `sw/cc11/picolibc`: picolibc, under BSD-like and MIT-like licences
+  ([COPYING.picolibc](sw/cc11/picolibc/COPYING.picolibc), [NOTICE.md](sw/cc11/picolibc/NOTICE.md)).
+  This software includes code developed at Cygnus Support, Inc., by the University of
+  California, Berkeley and its contributors, by Sun Microsystems, Inc., and by the other
+  authors named in COPYING.picolibc.
+- `tools/gcc/patches`: the patches to GCC (optional) are under GCC's licence, GPL-3.0 or
+  later ([NOTICE.md](tools/gcc/patches/NOTICE.md)).
