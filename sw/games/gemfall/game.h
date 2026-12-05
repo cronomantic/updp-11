@@ -18,10 +18,16 @@ enum {
 };
 #define KIND(c) ((c) & 017)
 #define FALLING 020             /* a rock or a gem on its way down */
+#define GEMS_AFTER 020          /* (an explosion) it leaves gems */
 #define DIR_SHIFT 5             /* an enemy's heading (0 up, 1 right, 2 down, 3 left) */
 #define DIR(c) (((c) >> DIR_SHIFT) & 3)
 #define STAGE(c) (((c) >> DIR_SHIFT) & 3)   /* an explosion's stage (0-2) */
-#define GEMS_AFTER 0200         /* an explosion that leaves gems */
+#define TICKBIT 0200            /* the parity of the turn the cell last moved in: a
+                                   thing moved down or right is not moved again */
+
+/* Ways to go (an enemy's heading too) */
+enum { UP, RIGHT, DOWN, LEFT, STILL };
+extern const signed char dir_x[5], dir_y[5];
 
 extern unsigned char cave[CAVE_H][CAVE_W];
 
@@ -37,6 +43,35 @@ extern struct cave_info info;
 
 extern int exit_open;
 extern uint16_t miner_look;     /* the miner's character (facing, walking) */
+
+/* The game */
+extern int level;
+extern unsigned long score;
+extern int lives;
+extern int got;                 /* the gems collected in this cave */
+extern int time_left;           /* seconds */
+extern unsigned turn;           /* the cave's turns (TURN_FRAMES each) */
+#define TURN_FRAMES 7
+
+/* The miner (miner.c) */
+struct miner {
+    int x, y;
+    int alive;
+    int out;                    /* through the exit */
+    int face;                   /* LEFT or RIGHT */
+    int push;                   /* turns pushing the same rock */
+};
+extern struct miner miner;
+void miner_start(void);
+void miner_move(int dir);       /* one turn's move */
+void miner_die(void);
+
+/* The cave's things (physics.c) */
+void physics_turn(void);
+void explode(int x, int y, int gems);
+
+/* The driver (pilot.c): where the miner goes this turn */
+int pilot(void);
 
 void cave_make(int level);
 void cave_draw(unsigned tick);  /* the cells that changed (tick: the animations) */

@@ -25,10 +25,15 @@ void tg_end(void)
 }
 
 static unsigned last_frm;
+static int started;
 
 unsigned tg_frame(void)
 {
     unsigned now;
+    if (!started) {             /* the first: the frame after this one */
+        started = 1;
+        last_frm = VGA_FRM;
+    }
     while ((now = VGA_FRM) == last_frm)
         ;
     unsigned n = now - last_frm;
