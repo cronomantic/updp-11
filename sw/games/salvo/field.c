@@ -67,6 +67,15 @@ void field_dirty(int row)
         dirty[row] = 1;
 }
 
+void field_lost(int row)
+{
+    if (row < 0 || row >= ROWS)
+        return;
+    for (int c = 0; c < COLS; c++)
+        shown[row][c] = 0xFFFF;
+    dirty[row] = 1;
+}
+
 void field_redraw(void)
 {
     for (int r = 0; r < ROWS; r++) {

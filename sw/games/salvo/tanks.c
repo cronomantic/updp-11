@@ -61,6 +61,23 @@ void tanks_draw(void)
     }
 }
 
+void tank_hurt(struct tank *t, int points)
+{
+    t->health -= points;
+    if (t->health < 0)
+        t->health = 0;
+}
+
+void tanks_landed(void)
+{
+    for (int k = 0; k < 2; k++) {
+        struct tank *t = &tanks[k];
+        if (t->alive && t->fall > 2)
+            tank_hurt(t, 2 * (t->fall - 2));
+        t->fall = 0;
+    }
+}
+
 int tanks_fall(void)
 {
     int moved = 0;

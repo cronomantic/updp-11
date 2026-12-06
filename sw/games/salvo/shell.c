@@ -84,20 +84,46 @@ static int inside(int dx, int dy, int r)
 
 #define STAGES 16
 
-void blast_start(int x, int y)
+static int br;                  /* the blast's radius */
+
+void blast_start(int x, int y, int r)
 {
     bx = x;
     by = y;
+    br = r;
     stage = 0;
-    int ry = BLAST * 3 / 2;
+    int ry = r * 3 / 2;
     for (int dy = -ry; dy <= ry; dy++)
-        for (int dx = -BLAST; dx <= BLAST; dx++)
-            if (inside(dx, dy, BLAST))
+        for (int dx = -r; dx <= r; dx++)
+            if (inside(dx, dy, r))
                 ground_set(x + dx, y + dy, 0);
-    if (x - BLAST < fall_x0)
-        fall_x0 = x - BLAST < 0 ? 0 : x - BLAST;
-    if (x + BLAST > fall_x1)
-        fall_x1 = x + BLAST >= W ? W - 1 : x + BLAST;
+    if (x - r < fall_x0)
+        fall_x0 = x - r < 0 ? 0 : x - r;
+    if (x + r > fall_x1)
+        fall_x1 = x + r >= W ? W - 1 : x + r;
+}
+
+/* Up to 50 points to a tank whose middle is within twice the radius (less
+   with the distance, as the screen measures it), 30 more for a direct hit */
+int blast_damage(int x, int y, int r, int direct)
+{
+    int hit = 0;
+    long reach = (long)(2 * r * 12) * (2 * r * 12);
+    for (int k = 0; k < 2; k++) {
+        struct tank *t = &tanks[k];
+        if (!t->alive)
+            continue;
+        int dx = t->x + TANK_W / 2 - x, dy = t->y + 1 - y;
+        long d = (long)(dx * 12) * (dx * 12) + (long)(dy * 8) * (dy * 8);
+        int points = d < reach ? (int)(50 * (reach - d) / reach) : 0;
+        if (direct && tank_hit(t, x, y))
+            points += 30;
+        if (points) {
+            tank_hurt(t, points);
+            hit = 1;
+        }
+    }
+    return hit;
 }
 
 int blast_frame(void)
@@ -112,9 +138,9 @@ void blast_draw(void)
 {
     if (stage >= STAGES)
         return;
-    int r = 1 + stage * BLAST / (STAGES - 4);   /* a ring growing to the radius */
-    if (r > BLAST)
-        r = BLAST;
+    int r = 1 + stage * br / (STAGES - 4);      /* a ring growing to the radius */
+    if (r > br)
+        r = br;
     int ry = r * 3 / 2;
     for (int dy = -ry; dy <= ry; dy++)
         for (int dx = -r; dx <= r; dx++)
