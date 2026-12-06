@@ -467,6 +467,9 @@ EIS = ["rtl/core/updp11_eis.v", "sim/tb/tb_updp11_eis.v"]
 EIS_TOP = "tb_updp11_eis"
 
 # name -> (top, sources, optional preparation, extra iverilog arguments[, post check])
+DDR3_SRC = ("rtl/ddr3/ddr3_afifo.v", "rtl/ddr3/ddr3_ctrl.v", "rtl/ddr3/ddr3_gw2a_phy.v",
+            "rtl/ddr3/ddr3_gw2a.v", "rtl/ddr3/ddr3_updp11.v", "sim/tb/ddr3_model.v")
+
 TESTS = {
     "alu": ("tb_alu", ["rtl/core/updp11_alu.v", "sim/tb/tb_alu.v"], prep_alu, []),
     "regfile": ("tb_regfile", ["rtl/core/updp11_regfile.v", "sim/tb/tb_regfile.v"], None, []),
@@ -665,6 +668,14 @@ TESTS = {
                                 "sim/tb/tb_updp11_hdmi.v"], prep_hdmi, ["-g2012"]),
     # The emulator's cycle model (exact mode) against the RTL, cycle by cycle
     "cc": (None, [], None, [], post_cc),
+ # The DDR3 controller of rtl/ddr3 (Gowin GW2A) on Gowin's models of its primitives
+    # (from the installed IDE: skipped without it; sim/gowin_sim.py) against a model of a
+    # DDR3: random reads and writes on its user's side (ddr3), and uPDP-11's four clients
+    # at once through its adapter (ddr3_updp11). Slow (minutes): only when named.
+    "ddr3": ("tb_ddr3_gw2a", ("gowin",) + DDR3_SRC + ("sim/tb/tb_ddr3_gw2a.v",), None,
+             ["-g2012"]),
+    "ddr3_updp11": ("tb_ddr3_updp11", ("gowin",) + DDR3_SRC + ("sim/tb/tb_ddr3_updp11.v",),
+                    None, ["-g2012"]),
     # Same tests with updp11_core_unified (a single bus port)
     "unified_core": ("tb_updp11_core", CORE_U_SRC, prep_core, ["-DUNIFIED"], post_core),
     "unified_core_fast": ("tb_updp11_core", CORE_U_SRC, prep_core,
@@ -732,6 +743,14 @@ def run(name):
     elif srcs == "firmware_tang9k":
         import firmware_check
         srcs = firmware_check.sources("tang9k")
+    elif isinstance(srcs, tuple) and srcs[0] == "gowin":
+        import gowin_sim
+        prim = gowin_sim.prim_fast(BUILD)
+        if prim is None:
+            print("no Gowin IDE (its simulation models): skipped")
+            return None
+        srcs = list(srcs[1:]) + [os.path.relpath(prim, ROOT)]
+        cmd.remove("-Wall")             # (Gowin's models: many)
     cmd += [os.path.join(ROOT, s) for s in srcs]
     comp = subprocess.run(cmd, capture_output=True, text=True)
     if comp.returncode != 0:
@@ -763,8 +782,11 @@ def cc_available():
     return _cc_ok
 
 
+# Tests run only when named, by their whole name (too slow for every run)
+ON_REQUEST = {"ddr3", "ddr3_updp11"}
+
 # Long tests first, to spread the parallel work better
-SLOW = ["diag", "gcc", "firmware", "firmware_tang9k", "firmware_tang20k", "maindec", "unified_core", "core", "unified_directed",
+SLOW = ["ddr3_updp11", "ddr3", "diag", "gcc", "firmware", "firmware_tang9k", "firmware_tang20k", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 
@@ -820,8 +842,9 @@ def main():
         else:
             jobs, args = int(args[0][2:]), args[1:]
     names = []
-    for arg in args or list(TESTS):
-        match = [t for t in TESTS if t == arg or (not child and t.startswith(arg))]
+    for arg in args or [t for t in TESTS if t not in ON_REQUEST]:
+        match = [t for t in TESTS if t == arg or (not child and t.startswith(arg)
+                                                  and t not in ON_REQUEST)]
         if not match:
             print(f"Unknown test: {arg} (available: {', '.join(TESTS)})")
             return 2
