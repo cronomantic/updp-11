@@ -8,6 +8,7 @@
 
 #define TURN_FRAMES 8           /* a turn: the hero's move, then the rest */
 #define ROW_MSG 28              /* the two messages' rows */
+#define REGEN 12                /* turns for a point of health */
 
 static unsigned frame;
 static unsigned wait;           /* frames after the hero's death */
@@ -124,11 +125,15 @@ static void update(void)
         return;
     }
     if (frame % TURN_FRAMES == 0) {
+        static unsigned turns;
+        if (++turns % REGEN == 0 && hero.hp < hero.max_hp)
+            hero.hp++;                          /* (slowly, he heals) */
         hero_move(pilot());
         monsters_turn();
         fog_update(hero.x, hero.y);
         if (!hero.alive) {
             msg_num("SLAIN ON FLOOR ", hero.depth, "");
+            depths += (unsigned)hero.depth;
             wait = 180;
         }
     }
@@ -160,6 +165,8 @@ int main(void)
 #ifdef DEBUG
         {
             int c = TG_COLOUR(14, 0), d = (int)(VGA_FRM - frm0 - frame);
+            tg_text(20, 28, "S", c);
+            tg_number(21, 28, depths, 3, c);
             tg_text(26, 28, "B", c);
             tg_number(27, 28, (unsigned long)deepest, 2, c);
             tg_text(30, 28, "G", c);

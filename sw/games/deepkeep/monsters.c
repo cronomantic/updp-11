@@ -64,11 +64,11 @@ void monsters_place(void)
         struct monster *m = &monsters[i];
         spot(&m->x, &m->y);
         m->kind = k;
-        m->hp = kinds[k].hp + kinds[k].hp * (d - 1) / 5;   /* (they grow with the depth) */
+        m->hp = kinds[k].hp + kinds[k].hp * (d - 1) / 6;   /* (they grow with the depth) */
         m->awake = 0;
         m->alive = 1;
     }
-    for (int i = 0, n = rnd_in(2, 4); i < n; i++) {
+    for (int i = 0, n = rnd_in(3, 5); i < n; i++) {
         struct item *it = &items[i];
         int r = rnd_in(0, 9);
         it->kind = r < 4 ? I_POTION : r < 7 ? I_GOLD : r == 7 ? I_SWORD : r == 8 ? I_ARMOUR : I_SCROLL;
@@ -78,6 +78,16 @@ void monsters_place(void)
 }
 
 /* ---------------------------------------------------------------- fights */
+
+int monster_atk(const struct monster *m)
+{
+    return kinds[m->kind].atk + (hero.depth - 1) / 4;
+}
+
+int monster_def(const struct monster *m)
+{
+    return kinds[m->kind].def + (hero.depth - 1) / 4;
+}
 
 int xp_next(void)
 {
@@ -90,8 +100,7 @@ static void level_up(void)
         hero.level++;
         hero.max_hp += 3;
         hero.hp += 3;
-        if (!(hero.level & 1))
-            hero.atk++;
+        hero.atk++;
         if (hero.level % 3 == 0)
             hero.def++;
         msg_num("YOU REACH LEVEL ", hero.level, "");
@@ -120,7 +129,7 @@ void hero_attacks(struct monster *m)
         say("YOU MISS THE ", k->name, "");
         return;
     }
-    int dmg = hero.atk + rnd_in(0, 2) - (k->def + (hero.depth - 1) / 4);
+    int dmg = hero.atk + rnd_in(0, 2) - monster_def(m);
     m->hp -= dmg < 1 ? 1 : dmg;
     if (m->hp <= 0) {
         m->alive = 0;
@@ -134,7 +143,7 @@ void hero_attacks(struct monster *m)
 static void attacks_hero(struct monster *m)
 {
     const struct kind *k = &kinds[m->kind];
-    int dmg = tg_rnd() % 5u == 0 ? 0 : k->atk + (hero.depth - 1) / 3 + rnd_in(0, 1) - hero.def;
+    int dmg = tg_rnd() % 5u == 0 ? 0 : monster_atk(m) + rnd_in(0, 1) - hero.def;
     if (dmg <= 0) {
         say("THE ", k->name, " MISSES");
         return;

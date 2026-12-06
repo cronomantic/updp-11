@@ -4,12 +4,13 @@
 struct hero hero;
 unsigned game_no;
 int deepest;
+unsigned depths;
 const signed char dir_x[5] = { 0, 1, 0, -1, 0 };
 const signed char dir_y[5] = { -1, 0, 1, 0, 0 };
 
 void hero_start(void)
 {
-    hero.max_hp = hero.hp = 12;
+    hero.max_hp = hero.hp = 16;
     hero.atk = 2;
     hero.def = 1;
     hero.level = 1;

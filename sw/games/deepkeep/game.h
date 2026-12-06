@@ -58,6 +58,7 @@ void hero_move(int dir);                /* a turn's move (or DRINK) */
 void floor_enter(void);                 /* the hero on a new floor (hero.depth) */
 extern unsigned game_no;                /* the games played: each its own floors */
 extern int deepest;                     /* (with DEBUG) the deepest floor reached */
+extern unsigned depths;                 /* (with DEBUG) the floors the games ended on, summed */
 
 /* Monsters and things (monsters.c) */
 enum { M_RAT, M_BAT, M_GOBLIN, M_SKELETON, M_SLIME, M_OGRE, KINDS };
@@ -81,6 +82,8 @@ void hero_attacks(struct monster *m);
 void hero_picks(struct item *it);
 void monsters_turn(void);
 int xp_next(void);                      /* the experience for the next level */
+int monster_atk(const struct monster *m);   /* as deep as it is */
+int monster_def(const struct monster *m);
 
 /* The messages (deepkeep.c): the last two at the bottom */
 void msg(const char *s);
