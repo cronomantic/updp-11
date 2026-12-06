@@ -12,6 +12,8 @@
 
 enum { S_AIM, S_FLY, S_BOOM, S_SETTLE, S_ROUND, S_MATCH };
 static int state, turn, first;
+int shooter;                    /* (whose shell it is) */
+static unsigned shots;
 static int aim_to;
 static unsigned wait;
 static int wins[2], round_no;
@@ -44,9 +46,9 @@ static void board(void)
         tg_text(11, 0, "   ", 0);
     tg_text(15, 0, on ? "P" : " ", TG_COLOUR(t->ink, 0));
     if (on)
-        tg_number(16, 0, (unsigned long)t->power, 2, TG_COLOUR(15, 0));
+        tg_number(16, 0, (unsigned long)t->power, 3, TG_COLOUR(15, 0));
     else
-        tg_text(16, 0, "  ", 0);
+        tg_text(16, 0, "   ", 0);
     tg_text(20, 0, "WIND", TG_COLOUR(7, 0));
     char arrows[6];
     int n = wind < 0 ? -wind : wind;
@@ -69,9 +71,8 @@ static void next_turn(void)
 {
     turn ^= 1;
     struct tank *t = &tanks[turn];
-    aim_to = turn == 0 ? 20 + (int)(tg_rnd() % 60u) : 100 + (int)(tg_rnd() % 60u);
-    t->power = 35 + (int)(tg_rnd() % 50u);
     wind = (int)(tg_rnd() % 9u) - 4;
+    gunner_aim(turn, &aim_to, &t->power);
     state = S_AIM;
     wait = 20;
 }
@@ -85,6 +86,7 @@ static void round_start(void)
         tanks[k].angle = k ? 135 : 45;
     }
     tanks_place();
+    gunner_round();
     turn = first ^ 1;                   /* (next_turn turns it) */
     first ^= 1;
     next_turn();
@@ -142,12 +144,16 @@ static void update(void)
         if (t->angle != aim_to)
             t->angle += t->angle < aim_to ? 1 : -1;
         else if (--wait == 0) {
+            shooter = turn;
+            shots++;
             shell_fire(t);
             state = S_FLY;
         }
         break;
     case S_FLY: {
         int r = shell_frame();
+        if (r != FLYING)
+            gunner_saw(turn, shell_x, shell_y, r == LOST);
         if (r == LANDED) {
             blast_start(shell_x, shell_y, BLAST);
             blast_damage(shell_x, shell_y, BLAST, 1);
@@ -233,6 +239,12 @@ int main(void)
             int d = (int)(VGA_FRM - frm0 - frame);
             tg_text(8, 29, "F", c);
             tg_number(9, 29, (unsigned long)(d < 0 ? 0 : d), 4, c);
+            tg_text(14, 29, "S", c);
+            tg_number(15, 29, shots, 4, c);
+            for (int k = 0; k < 4; k++) {       /* damage: enemy, own, falls, wrecks */
+                tg_text(20 + 5 * k, 29, k == 0 ? "E" : k == 1 ? "O" : k == 2 ? "P" : "W", c);
+                tg_number(21 + 5 * k, 29, hurt[k], 4, c);
+            }
         }
 #endif
 #ifdef FRAMES

@@ -56,6 +56,9 @@ void tanks_draw(void);                  /* (over the ground) */
 int tanks_fall(void);                   /* a dot down where nothing holds them: 1 if any moved */
 void tanks_landed(void);                /* the falls' damage, once they stand */
 void tank_hurt(struct tank *t, int points);
+enum { HURT_ENEMY, HURT_OWN, HURT_FALL, HURT_WRECK };
+extern int hurt_by;                     /* who does the next damage */
+extern unsigned hurt[4];                /* (with DEBUG) the damage done, by whom */
 int tank_hit(const struct tank *t, int x, int y);   /* is the dot on the tank? */
 void barrel_end(const struct tank *t, int *x, int *y);  /* where the shell leaves (1/256 dots) */
 
@@ -75,5 +78,10 @@ int blast_damage(int x, int y, int r, int direct);  /* to the tanks; 1 if one wa
 int blast_frame(void);                  /* 1 while it goes on */
 void blast_draw(void);
 int ground_settle(void);                /* a dot down where it hangs: 1 if any moved */
+
+/* The gunners (gunner.c) */
+void gunner_round(void);
+void gunner_aim(int k, int *angle, int *power);
+void gunner_saw(int k, int x, int y, int lost);
 
 #endif

@@ -18,7 +18,7 @@ void shell_fire(const struct tank *t)
     barrel_end(t, &x, &y);
     sx = x;
     sy = y;
-    int v = t->power * 768 / 100;               /* up to 3 dots a frame */
+    int v = (int)((long)t->power * 768 / 100);  /* up to 3 dots a frame (16-bit int: in long) */
     vx = (int)((long)v * cos256(t->angle) / 256);
     vy = -(int)((long)v * sin256(t->angle) / 256);
     trail_n = 0;
@@ -103,8 +103,8 @@ void blast_start(int x, int y, int r)
         fall_x1 = x + r >= W ? W - 1 : x + r;
 }
 
-/* Up to 50 points to a tank whose middle is within twice the radius (less
-   with the distance, as the screen measures it), 30 more for a direct hit */
+/* Up to 35 points to a tank whose middle is within twice the radius (less
+   with the distance, as the screen measures it), 25 more for a direct hit */
 int blast_damage(int x, int y, int r, int direct)
 {
     int hit = 0;
@@ -115,9 +115,11 @@ int blast_damage(int x, int y, int r, int direct)
             continue;
         int dx = t->x + TANK_W / 2 - x, dy = t->y + 1 - y;
         long d = (long)(dx * 12) * (dx * 12) + (long)(dy * 8) * (dy * 8);
-        int points = d < reach ? (int)(50 * (reach - d) / reach) : 0;
+        int points = d < reach ? (int)(35 * (reach - d) / reach) : 0;
         if (direct && tank_hit(t, x, y))
-            points += 30;
+            points += 25;
+        extern int shooter;
+        hurt_by = !direct ? HURT_WRECK : t == &tanks[shooter] ? HURT_OWN : HURT_ENEMY;
         if (points) {
             tank_hurt(t, points);
             hit = 1;
