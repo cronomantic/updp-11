@@ -17,8 +17,10 @@ is a **DDR3** on the core board. The port goes in steps (phase 13 of the [plan](
 2. **The DDR3** (this one): our own controller ([rtl/ddr3](../rtl/ddr3/README.md)), with the
    same four clients as the SDRAM one (the cache, the video, the sound, the blitter): the
    RAM goes to the DDR3, behind a 32 KB cache, with 23-bit mapping (8 MB). **Tested on the
-   board**: 8 MB written and read back through the cache (43 passes, no errors); 18 loads of
-   19 calibrated (the one that did not, the first, is unexplained: watch it); the firmware and the BASIC on it, not yet (only in simulation).
+   board**: 8 MB written and read back through the cache (43 passes, no errors); the
+   firmware from the flash and the BASIC on it (36198 bytes free; a `DIM BANK` array of
+   1501 × 1501, 4.5 MB, written and read back; `BANK 127`); 18 loads of 19 calibrated (the
+   one that did not, the first, is unexplained: watch it).
 3. The 2D GPU ([gpu.md](gpu.md)) and the sound by samples ([audio.md](audio.md)), as on the
    Tang Nano 20K.
 4. A USB keyboard, through the Dock's USB3317 (the Dock has no PS/2).

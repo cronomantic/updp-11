@@ -18,8 +18,9 @@ memoria es una **DDR3** en la placa núcleo. El port va por pasos (fase 13 del [
    cuatro clientes que el de la SDRAM (la caché, el vídeo, el sonido, el blitter): la RAM pasa
    a la DDR3, detrás de una caché de 32 KB, con mapeo de 23 bits (8 MB). **Probado en la
    placa**: 8 MB escritos y leídos de nuevo a través de la caché (43 pasadas, sin errores);
-   18 cargas de 19 calibradas (la que no, la primera, sin explicar: hay que vigilarlo); el firmware y el BASIC sobre ella, todavía no (solo en
-   simulación).
+   el firmware desde la flash y el BASIC sobre ella (36198 bytes libres; una matriz
+   `DIM BANK` de 1501 × 1501, 4,5 MB, escrita y leída de nuevo; `BANK 127`); 18 cargas de 19
+   calibradas (la que no, la primera, sin explicar: hay que vigilarlo).
 3. La GPU 2D ([gpu.md](gpu.md)) y el sonido por muestras ([audio.md](audio.md)), como en la
    Tang Nano 20K.
 4. Un teclado USB, por el USB3317 del Dock (el Dock no tiene PS/2).
