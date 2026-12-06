@@ -206,6 +206,15 @@ module ddr3_ctrl #(
             c_ba[BANK_W * sl +: BANK_W] <= b;
         end
     endtask
+    task cmdn(input integer sl, input [3:0] c, input [BANK_W-1:0] b);   // (the address: apart)
+        begin
+            c_cs_n[sl]  <= c[3];
+            c_ras_n[sl] <= c[2];
+            c_cas_n[sl] <= c[1];
+            c_we_n[sl]  <= c[0];
+            c_ba[BANK_W * sl +: BANK_W] <= b;
+        end
+    endtask
     function [15:0] col_a(input [CBW-1:0] c);       // a burst's column, A12 high (BL8)
         col_a = {3'b000, 1'b1, 2'b00, {(10 - COL_W){1'b0}}, c, 3'b000};
     endfunction
@@ -389,7 +398,12 @@ module ddr3_ctrl #(
     // the head's waits, a cycle late (a decision is never taken the cycle after a command
     // or after a new head: by then these are up to date, or late by a cycle, never early)
     reg  r_col, r_pre, r_act, r_any, r_allpre, r_allact;
+    reg  [AW-1:0] r_a0;                         // slot 0's address for the head: PRE (A10 low) or ACT
+    wire [15:0]   hd_ra = hd_row;
+    wire [15:0]   hd_ca = col_a(hd_col);
+    wire [15:0]   pre_all = 16'h0400;
     always @(posedge clk) begin
+        r_a0     <= bopen[hd_bk] ? {AW{1'b0}} : hd_ra[AW-1:0];
         r_col    <= colz[hd_bk] && (hd_we ? g_wr == 0 : g_rd == 0);
         r_pre    <= prez[hd_bk];
         r_act    <= actz[hd_bk] && faw[0] >= D_RRD - 1 && faw[3] >= D_FAW - 1;
@@ -455,6 +469,10 @@ module ddr3_ctrl #(
     reg  [5:0]  st, st_ret, st_after;
     reg         running = 1'b0;                 // st is S_RUN (a cycle late)
     reg  [23:0] cnt;
+    reg         cz = 1'b0;                     // cnt is 0 (a register: cnt's compare is too slow)
+    task setc(input [23:0] v);                  // cnt (and cz) set
+        begin cnt <= v; cz <= (v == 24'd0); end
+    endtask
     reg  [2:0]  mri;                            // the mode register being set
     reg  [7:0]  wsv;                            // WSTEP being tried
     reg  [3:0]  wn;                             // a step's pulses
@@ -519,13 +537,13 @@ module ddr3_ctrl #(
     endfunction
     (* syn_ramstyle = "registers" *) reg  [2:0] cmax [0:LN-1], ca [0:LN-1], cb [0:LN-1];
     (* syn_ramstyle = "registers" *) reg  [4:0] dbest [0:LN-1];
-    (* syn_ramstyle = "registers" *) reg  [2:0] csr [0:LN-1], glo [0:LN-1];
-    (* syn_ramstyle = "registers" *) reg  [3:0] glen [0:LN-1], gend [0:LN-1];
+    (* syn_ramstyle = "registers" *) reg  [2:0] csr [0:LN-1];
+    (* syn_ramstyle = "registers" *) reg  [39:0] gcv [0:LN-1];             // S_GCH3's candidates
     (* syn_ramstyle = "registers" *) reg  [3:0] lbest [0:LN-1];
     reg  [2:0] cs, ccnt;
     reg  [6:0] rr7;
     reg  [3:0] gsi;
-    integer    dd;
+    reg  [4:0] dda, ddb, dd;                   // |2 c + 1 - (first + end)|: how centred
     function [2:0] kdist(input [2:0] kx);
         kdist = (kx > KN / 2) ? kx - KN / 2 : KN / 2 - kx;
     endfunction
@@ -565,7 +583,7 @@ module ddr3_ctrl #(
         lmax <= lm;                             // (static while it matters)
         for (l = 0; l < LN; l = l + 1)
             lsel[l] <= (lm != lat[l]);
-        if (cnt != 24'd0) cnt <= cnt - 24'd1;
+        if (!cz) begin cnt <= cnt - 24'd1; cz <= (cnt == 24'd1); end
         dq_s1 <= dq_in; dq_s2 <= dq_s1;
         running <= (st == S_RUN) && run_ok;
 
@@ -629,21 +647,21 @@ module ddr3_ctrl #(
         S_LOCK: begin
             phy_rst  <= 1'b0;
             lane_rst <= {LN{1'b0}};
-            cnt <= D_RST;
+            setc(D_RST);
             st  <= S_RST;
         end
-        S_RST: if (cnt == 0) begin
+        S_RST: if (cz) begin
             reset_n <= 1'b1;
-            cnt <= D_CKE;
+            setc(D_CKE);
             st  <= S_CKE;
         end
-        S_CKE: if (cnt == 0) begin
+        S_CKE: if (cz) begin
             cke <= 1'b1;
-            cnt <= D_XPR;
+            setc(D_XPR);
             mri <= 3'd0;
             st  <= S_MR;
         end
-        S_MR: if (cnt == 0) begin               // MR2, MR3, MR1, MR0
+        S_MR: if (cz) begin               // MR2, MR3, MR1, MR0
             case (mri)
             3'd0: cmd(0, C_MRS, MR2, 2);
             3'd1: cmd(0, C_MRS, 16'h0000, 3);
@@ -651,17 +669,17 @@ module ddr3_ctrl #(
             default: cmd(0, C_MRS, MR0, 0);
             endcase
             mri <= mri + 3'd1;
-            cnt <= (mri == 3'd3) ? D_MOD : 1;
+            setc((mri == 3'd3) ? D_MOD : 1);
             if (mri == 3'd3) st <= S_ZQ;
         end
-        S_ZQ: if (cnt == 0) begin
+        S_ZQ: if (cz) begin
             cmd(0, C_ZQ, 16'h0400, 0);          // ZQCL
-            cnt <= D_ZQ + 4;                    // (tDLLK too)
+            setc(D_ZQ + 4);                    // (tDLLK too)
             st  <= S_WL;
         end
 
         // ------------------------------------------------ write leveling
-        S_WL: if (cnt == 0) begin
+        S_WL: if (cz) begin
             cmd(0, C_MRS, MR1_WL, 1);
             rsp <= 2'd0;
             rloadn <= {LN{1'b0}};
@@ -671,30 +689,30 @@ module ddr3_ctrl #(
                 ws[l] <= 8'd0; wl_z[l] <= 2'd0; wl_o[l] <= 2'd0; wl_c[l] <= 8'd0;
             end
             wl_done <= {LN{1'b0}};
-            cnt <= D_WLMRD;
+            setc(D_WLMRD);
             st  <= S_WLS;
         end
-        S_WLS: if (cnt == 0) begin              // a step: WSTEP applied in reset
+        S_WLS: if (cz) begin              // a step: WSTEP applied in reset
             for (l = 0; l < LN; l = l + 1)
                 if (!wl_done[l]) ws[l] <= wsv;
             lane_rst <= {LN{1'b1}};
             wn  <= 4'd0;
             wl_all1 <= {LN{1'b1}};
             wl_all0 <= {LN{1'b1}};
-            cnt <= 3;
+            setc(3);
             st  <= S_WLP;
         end
-        S_WLP: if (cnt == 0) begin              // a pulse of DQS
+        S_WLP: if (cz) begin              // a pulse of DQS
             lane_rst <= {LN{1'b0}};
             st <= S_WLL;
-            cnt <= 6;
+            setc(6);
         end
-        S_WLL: if (cnt == 0) begin
+        S_WLL: if (cz) begin
             // DQS is driven low all along (the stream's DQS, forced below); one clock high
-            cnt <= D_WLO;
+            setc(D_WLO);
             st  <= S_WLE;
         end
-        S_WLE: if (cnt == 0) begin              // the answer
+        S_WLE: if (cz) begin              // the answer
             for (l = 0; l < LN; l = l + 1) begin
                 if (!dq_s2[8 * l]) wl_all1[l] <= 1'b0;
                 if (dq_s2[8 * l])  wl_all0[l] <= 1'b0;
@@ -703,7 +721,7 @@ module ddr3_ctrl #(
             if (wn == WL_N - 1)
                 st <= S_WLX;
             else begin
-                cnt <= 2;
+                setc(2);
                 st  <= S_WLL;
             end
         end
@@ -725,7 +743,7 @@ module ddr3_ctrl #(
                 end
             if (&wl_done || wsv == WS_MAX) begin
                 cmd(0, C_MRS, MR1, 1);          // out of write leveling
-                cnt <= D_MOD;
+                setc(D_MOD);
                 for (l = 0; l < LN; l = l + 1)
                     if (!wl_done[l]) ws[l] <= 8'd0;
                 lane_rst <= {LN{1'b1}};
@@ -739,14 +757,14 @@ module ddr3_ctrl #(
                 fin <= 1'b0;
             end else begin
                 wsv <= wsv + 8'd1;
-                cnt <= 1;
+                setc(1);
                 st  <= S_WLS;
             end
         end
 
         // ------------------------------------------------ the ramp: write and read timing
         // a DQS position: the ramp written at bank 0, row 0, column 0
-        S_K: if (cnt == 0) begin
+        S_K: if (cz) begin
             lane_rst <= {LN{1'b0}};
             for (l = 0; l < LN; l = l + 1) begin
                 sq[l] <= fin ? sq[l] : S0C - KN / 2 + ki;
@@ -758,14 +776,14 @@ module ddr3_ctrl #(
         S_KA: begin                             // (the row open; tRCD after it)
             cmd(0, C_ACT, 16'd0, 0);
             bopen[0] <= 1'b1;
-            cnt <= D_RCD;
+            setc(D_RCD);
             st  <= S_KW;
         end
-        S_KW: if (cnt == 0) begin
+        S_KW: if (cz) begin
             cmd(2, C_WR, col_a(0), 0);
             w1 <= 1'b1;
             c1 <= 1'b1;
-            cnt <= 14;                          // (its data out of the PHY before a lane reset)
+            setc(14);                          // (its data out of the PHY before a lane reset)
             gi  <= 6'd0;
             for (l = 0; l < LN; l = l + 1) begin
                 if (!fin) begin gcur[l] <= 32'd0; kb_n[l] <= 6'd0; kb_s[l] <= 6'd0; end
@@ -773,21 +791,21 @@ module ddr3_ctrl #(
             st  <= S_G;
         end
         // a gate position (or the last try's): applied with the lanes in reset
-        S_G: if (cnt == 0) begin
+        S_G: if (cz) begin
             for (l = 0; l < LN; l = l + 1)
                 gq[l] <= fin ? gq[l] : gi;
             lane_rst <= {LN{1'b1}};
             ri  <= 4'd0;
             tp  <= {LN{1'b1}};
-            cnt <= 3;
+            setc(3);
             st  <= S_GR;
         end
-        S_GR: if (cnt == 0) begin
+        S_GR: if (cz) begin
             lane_rst <= {LN{1'b0}};
-            cnt <= 10;
+            setc(10);
             st  <= S_GRD;
         end
-        S_GRD: if (cnt == 0) begin
+        S_GRD: if (cz) begin
             if (ref_due) begin                  // a refresh first (the row closed, reopened)
                 st_ret <= S_RA;
                 st <= S_PRE;
@@ -809,7 +827,7 @@ module ddr3_ctrl #(
         S_RA: begin                             // the row again after a refresh
             cmd(0, C_ACT, 16'd0, 0);
             bopen[0] <= 1'b1;
-            cnt <= D_RCD;
+            setc(D_RCD);
             st  <= S_GRD;
         end
         S_LOOK: begin                           // rd: the word tn cycles after the READ
@@ -844,7 +862,7 @@ module ddr3_ctrl #(
             tp <= tpn;
             if (ri != CAL_RD - 1 && (!fin || rsp == 2'd1)) begin
                 ri  <= ri + 4'd1;
-                cnt <= 2;
+                setc(2);
                 st  <= S_GRD;
             end else if (fin && rsp == 2'd1)
                 st <= S_RSE;
@@ -859,7 +877,7 @@ module ddr3_ctrl #(
                 else begin
                     st <= S_V;
                     vi <= 3'd0;
-                    cnt <= 2;
+                    setc(2);
                 end
             end else
                 st <= S_GEND2;
@@ -872,7 +890,7 @@ module ddr3_ctrl #(
                     st <= S_GCH;
                 else begin
                     gi  <= gi + 6'd1;
-                    cnt <= 1;
+                    setc(1);
                     st  <= S_G;
                 end
             end
@@ -913,27 +931,34 @@ module ddr3_ctrl #(
         end
         S_GCH25: begin                          // the middle clock of the most taken
             for (l = 0; l < LN; l = l + 1)
-                csr[l] <= (ca[l] + cb[l]) >> 1;
+                csr[l] <= ({1'b0, ca[l]} + {1'b0, cb[l]}) >> 1;   // (4 bits: clocks up to 7)
             st <= S_GCH3;
         end
-        S_GCH3: begin                           // an RCLKSEL every two cycles: the one most centred
+        // The RCLKSEL most centred on that clock: the four candidates at once into gcv (each
+        // {it takes the clock, how centred, its run's length}), then one a cycle off its low
+        // end (constant indices only: GowinSynthesis got the variable ones wrong here).
+        S_GCH3: begin
             for (l = 0; l < LN; l = l + 1) begin
-                if (!gsi[0]) begin              // its run, out of the four
-                    glo[l] <= gr[l][gsi[2:1]][6:4];
-                    glen[l] <= gr[l][gsi[2:1]][3:0];
-                    gend[l] <= ge[l][gsi[2:1]];
-                end else if (csr[l] >= glo[l] && {1'b0, csr[l]} < gend[l]) begin
-                    dd = 2 * csr[l] + 1 - glo[l] - gend[l];
-                    dd = (dd < 0) ? -dd : dd;
-                    if (dd < dbest[l] || (dd == dbest[l] && glen[l] > lbest[l])) begin
-                        dbest[l] <= dd; lbest[l] <= glen[l];
-                        kb_s[l]  <= {1'b0, csr[l], gsi[2:1]};
+                if (gsi == 4'd0) begin
+                    for (kk = 0; kk < 4; kk = kk + 1) begin
+                        dda = {1'b0, csr[l], 1'b1};
+                        ddb = {2'b00, gr[l][kk][6:4]} + {1'b0, ge[l][kk]};
+                        dd  = (dda >= ddb) ? dda - ddb : ddb - dda;
+                        gcv[l][10 * kk +: 10] <= {csr[l] >= gr[l][kk][6:4] && {1'b0, csr[l]} < ge[l][kk],
+                                                  dd, gr[l][kk][3:0]};
                     end
+                    kb_n[l] <= gr[l][0][3:0] + gr[l][1][3:0] + gr[l][2][3:0] + gr[l][3][3:0];
+                end else begin                  // RCLKSEL gsi - 1
+                    if (gcv[l][9] && (gcv[l][8:4] < dbest[l] ||
+                                      (gcv[l][8:4] == dbest[l] && gcv[l][3:0] > lbest[l]))) begin
+                        dbest[l] <= gcv[l][8:4]; lbest[l] <= gcv[l][3:0];
+                        kb_s[l]  <= {1'b0, csr[l], gsi[1:0] - 2'd1};
+                    end
+                    gcv[l] <= gcv[l] >> 10;
                 end
-                kb_n[l] <= gr[l][0][3:0] + gr[l][1][3:0] + gr[l][2][3:0] + gr[l][3][3:0];
             end
             gsi <= gsi + 4'd1;
-            if (gsi == 4'd7) st <= S_KEND;
+            if (gsi == 4'd4) st <= S_KEND;
         end
         S_KEND: begin                           // the next DQS position (the row closed first)
             // the best so far: the longest run, or as long and nearer the nominal position
@@ -959,7 +984,7 @@ module ddr3_ctrl #(
                 gq[l] <= kss[l];
             end
             fin <= 1'b1;
-            cnt <= 2;
+            setc(2);
             st  <= S_K;
         end
 
@@ -979,18 +1004,18 @@ module ddr3_ctrl #(
             end
             rdir <= {LN{1'b1}};                 // (to -RS)
             st <= S_RLD;
-            cnt <= 2;
+            setc(2);
         end
         S_RLD: begin                            // the DLL's step loaded, then the moves
             rloadn <= {LN{1'b0}};
             rmh <= 1'b0;
-            if (cnt == 0) begin
+            if (cz) begin
                 rloadn <= {LN{1'b1}};
-                cnt <= 2;
+                setc(2);
                 st  <= S_RMV;
             end
         end
-        S_RMV: if (cnt == 0) begin              // a step a lane still has, a falling edge each
+        S_RMV: if (cz) begin              // a step a lane still has, a falling edge each
             rmh <= ~rmh;
             for (l = 0; l < LN; l = l + 1)
                 if (rmc[l] != 0) begin
@@ -1002,7 +1027,7 @@ module ddr3_ctrl #(
             for (l = 0; l < LN; l = l + 1)
                 if (rmc[l] > 7'd1) rmore = 1'b1;
             if (rmh && !rmore) begin
-                cnt <= 3;
+                setc(3);
                 st  <= S_G;                     // (a try at the gate position chosen)
             end
         end
@@ -1030,7 +1055,7 @@ module ddr3_ctrl #(
                 for (l = 0; l < LN; l = l + 1)
                     rmc[l] <= (rtgt >= RS) ? rtgt - RS : RS - rtgt;
                 rdir <= (rtgt >= RS) ? {LN{1'b0}} : {LN{1'b1}};
-                cnt <= 2;
+                setc(2);
                 st  <= S_RLD;
             end
         end
@@ -1042,31 +1067,31 @@ module ddr3_ctrl #(
                 rdir[l] <= (rtgt < RS);
             end
             rsp <= 2'd2;
-            cnt <= 2;
+            setc(2);
             st  <= S_RLD;                       // then the last try there (fin, rsp 2)
         end
 
         // ------------------------------------------------ the check
-        S_V: if (cnt == 0) begin                // NV bursts written back to back (row open)
+        S_V: if (cz) begin                // NV bursts written back to back (row open)
             cmd(2, C_WR, col_a(vi + 1), 0);
             w1  <= 1'b1;
             wd1 <= vpat(vi, vseed);
             wm1 <= {8*LN{1'b0}};
             vi  <= vi + 3'd1;
             if (vi == NV - 1) begin
-                cnt <= D_WTR;
+                setc(D_WTR);
                 st  <= S_VW;
                 vi  <= 3'd0;
                 rcv <= 4'd0;
                 v_bad <= {LN{1'b0}};
             end
         end
-        S_VW: if (cnt == 0) begin               // read back to back
+        S_VW: if (cz) begin               // read back to back
             cmd(2, C_RD, col_a(vi + 1), 0);
             rhist[0] <= 1'b1;
             vi <= vi + 3'd1;
             if (vi == NV - 1) begin
-                cnt <= 20;
+                setc(20);
                 st  <= S_VR;
             end
         end
@@ -1084,7 +1109,7 @@ module ddr3_ctrl #(
                             v_bad[l] <= 1'b1;
                 rcv <= rcv + 4'd1;
             end
-            if (cnt == 0) st <= S_VEND;
+            if (cz) st <= S_VEND;
         end
         S_VEND: begin
 `ifdef DDR3_DEBUG
@@ -1104,30 +1129,30 @@ module ddr3_ctrl #(
         end
 
         // ------------------------------------------------ the row closed; a refresh if due
-        S_PRE: if (cnt == 0 && g_any == 0) begin
+        S_PRE: if (cz && g_any == 0) begin
             cmd(0, C_PRE, 16'h0400, 0);         // all banks
             bopen <= {NB{1'b0}};
-            cnt <= D_RP;                        // (tWR, tRTP: waited for by the tries)
+            setc(D_RP);                        // (tWR, tRTP: waited for by the tries)
             st  <= S_TRY;
         end
-        S_TRY: if (cnt == 0) begin              // a refresh if due, then st_ret
+        S_TRY: if (cz) begin              // a refresh if due, then st_ret
             if (ref_due) begin
                 cmd(0, C_REF, 16'd0, 0);
                 ref_due <= 1'b0;
-                cnt <= D_RFC;
+                setc(D_RFC);
                 st  <= S_REF2;
             end else begin
                 st <= st_ret;
-                cnt <= 0;
+                setc(0);
             end
         end
-        S_REF2: if (cnt == 0) st <= st_ret;
-        S_WAIT: if (cnt == 0) begin
+        S_REF2: if (cz) st <= st_ret;
+        S_WAIT: if (cz) begin
             st <= st_after;
             if (st_after == S_RUN)
                 cal_done <= 1'b1;
             if (st_after == S_WL) begin         // a new attempt
-                cnt <= 2;
+                setc(2);
             end
         end
 
@@ -1137,16 +1162,20 @@ module ddr3_ctrl #(
 
         // ------------------------------------------------ running (a register: not st's decode)
         if (running) begin
+            // the addresses every cycle (a NOP ignores them): what a command there would take,
+            // decided ahead of it (the decision then sets only CS, RAS, CAS, WE and BA)
+            c_a[0 +: AW]      <= ref_due ? pre_all[AW-1:0] : r_a0;  // PRE all (and REF) / PRE / ACT
+            c_a[2 * AW +: AW] <= hd_ca[AW-1:0];                     // READ / WRITE
             if (ref_due) begin
                 if (bopen != 0) begin
                     if (r_allpre && r_any && &c_cs_n) begin
-                        cmd(0, C_PRE, 16'h0400, 0);
+                        cmdn(0, C_PRE, 0);
                         bopen <= {NB{1'b0}};
                         for (k = 0; k < NB; k = k + 1)
                             c_act[k] <= D_RP - 1;
                     end
                 end else if (r_allact && r_any && &c_cs_n) begin
-                    cmd(0, C_REF, 16'd0, 0);
+                    cmdn(0, C_REF, 0);
                     g_any   <= D_RFC - 1;
                     ref_due <= 1'b0;
                     if (HOLD_REF && rhist == 16'd0 && !w1 && !w2 && !w3)
@@ -1156,14 +1185,14 @@ module ddr3_ctrl #(
                 if (hd_hit) begin
                     if (r_col) begin
                         if (hd_we) begin
-                            cmd(2, C_WR, col_a(hd_col), hd_bk);
+                            cmdn(2, C_WR, hd_bk);
                             w1  <= 1'b1;
                             wd1 <= hd_wd;
                             wm1 <= hd_wm;
                             if (c_pre[hd_bk] < D_WTP - 1) c_pre[hd_bk] <= D_WTP - 1;
                             g_rd <= D_WTR - 1;
                         end else begin
-                            cmd(2, C_RD, col_a(hd_col), hd_bk);
+                            cmdn(2, C_RD, hd_bk);
                             rhist[0] <= 1'b1;
                             if (c_pre[hd_bk] < D_RTP - 1) c_pre[hd_bk] <= D_RTP - 1;
                             g_wr <= D_RTW - 1;
@@ -1172,12 +1201,12 @@ module ddr3_ctrl #(
                     end
                 end else if (bopen[hd_bk]) begin
                     if (r_pre) begin
-                        cmd(0, C_PRE, 16'h0000, hd_bk);
+                        cmdn(0, C_PRE, hd_bk);
                         bopen[hd_bk] <= 1'b0;
                         if (c_act[hd_bk] < D_RP - 1) c_act[hd_bk] <= D_RP - 1;
                     end
                 end else if (r_act) begin
-                    cmd(0, C_ACT, hd_row, hd_bk);
+                    cmdn(0, C_ACT, hd_bk);
                     bopen[hd_bk] <= 1'b1;
                     brow[hd_bk]  <= hd_row;
                     c_col[hd_bk] <= D_RCD - 1;
@@ -1191,7 +1220,7 @@ module ddr3_ctrl #(
         // write leveling: DQS low and driven from the MRS to its end, one pulse at a time
         if (st >= S_WLS && st <= S_WLX) begin
             dqs_oe <= {4*LN{1'b1}};
-            dqs_d  <= (st == S_WLL && cnt == 0) ? {LN{8'b00000110}} : {8*LN{1'b0}};
+            dqs_d  <= (st == S_WLL && cz) ? {LN{8'b00000110}} : {8*LN{1'b0}};
             dq_oe  <= {4*LN{1'b0}};
         end
 

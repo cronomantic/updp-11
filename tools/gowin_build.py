@@ -1,7 +1,7 @@
 """Build a board's bitstream with the Gowin IDE (gw_sh, full flow).
 
 Usage:
-  python tools/gowin_build.py [tang9k | tang20k | primer20k_ddr3test] [--s2]
+  python tools/gowin_build.py [tang9k | tang20k | primer20k | primer20k_ddr3test] [--s2]
 
 Steps, in boards/<board>/:
   1. Assemble the ROM (monitor_lo.hex / monitor_hi.hex) with the SoC's symbols,
@@ -24,9 +24,9 @@ S2 is always gpio0[4] (pin 87, MODE1: regular IO once configured).
 Looks for the Gowin IDE in GOWIN_HOME or in the most recent version in C:\\Gowin
 (1.9.12.04 or later: see step 3).
 Load the bitstream with openFPGALoader -b tangnano9k [-f] boards/tang9k/impl/pnr/updp11_tang9k.fs
-(-b tangnano20k and boards/tang20k/... for the Tang Nano 20K), or with the Gowin
-programmer: programmer_cli --device <GW1NR-9C | GW2AR-18C> --run 2 --fsFile <the .fs>
-(2: into the SRAM).
+(-b tangnano20k and boards/tang20k/... for the Tang Nano 20K, -b tangprimer20k
+and boards/primer20k/... for the Tang Primer 20K), or with the Gowin programmer:
+programmer_cli --device GW2A-18C --run 2 --fsFile <the .fs> (2: into the SRAM).
 """
 
 import argparse
@@ -56,6 +56,13 @@ BOARDS = {
                 "rtl": ["rtl/periph/updp11_hdmi_out.v", "rtl/periph/updp11_i2s_out.v"],
                 # the buttons are on MODE0/MODE1
                 "options": ["set_option -use_mode_as_gpio 1"]},
+    "primer20k": {"project": "updp11_primer20k", "part": "GW2A-LV18PG256C8/I7",
+                  "device": "GW2A-18C",
+                  "soc": "socs/primer20k.toml",
+                  "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/primer20k"]),
+                  "rtl": ["rtl/periph/updp11_hdmi_out.v", "rtl/periph/updp11_i2s_out.v",
+                          "rtl/ddr3/ddr3_afifo.v", "rtl/ddr3/ddr3_ctrl.v",
+                          "rtl/ddr3/ddr3_gw2a_phy.v", "rtl/ddr3/ddr3_gw2a.v"]},
     # the DDR3 controller (rtl/ddr3) tested on its own: no SoC, no ROM
     "primer20k_ddr3test": {"project": "ddr3test", "part": "GW2A-LV18PG256C8/I7",
                            "device": "GW2A-18C",

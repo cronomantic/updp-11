@@ -55,13 +55,13 @@ reset_pc = 0o174000             # dentro de la ROM
 
 [memory]
 sram       = true               # HAS_SRAM: RAM en la SRAM serie con caché
-sram_type  = "sqi"              # "sqi": una 23AA02M (updp11_sqi); "psram": una PSRAM HyperBus (updp11_psram); "sdram": una SDRAM SDR de 32 bits (updp11_sdram)
+sram_type  = "sqi"              # "sqi": una 23AA02M (updp11_sqi); "psram": una PSRAM HyperBus (updp11_psram); "sdram": una SDRAM SDR de 32 bits (updp11_sdram); "ddr3": una DDR3 (rtl/ddr3)
 ram_kb     = 8                  # RAM de bloques (sin SRAM): hasta 32 KB; con mapeo, 64 KB o más (toda la RAM, desde la física 0)
 cache_kb   = 8                  # caché de la SRAM: 1 a 32 KB
 sram_top   = 0o160000           # fin de la RAM con SRAM (el resto, E/S y ROM)
 sqi_half   = 1
 mapping    = false              # registros de mapeo: direcciones físicas de 18 bits
-phys_bits  = 18                 # con mapeo: 18 (256 KB), 22 (4 MB) o 23 (8 MB); 22 y 23 necesitan sram_type = "psram"
+phys_bits  = 18                 # con mapeo: 18 (256 KB), 22 (4 MB) o 23 (8 MB); 22 y 23 necesitan sram_type = "psram", "sdram" o "ddr3"
 
 [rom]
 base    = 0o174000
@@ -162,6 +162,15 @@ la placa da a la SDRAM `clk` invertido como reloj y pone los búferes de DQ. Los
 `SDRAM_INIT` (la espera de arranque, 204 µs) y `SDRAM_REF` (ciclos entre refrescos, 15,2 µs)
 salen de `CLK_HZ`; un banco de pruebas que cambia `CLK_HZ` (como para la UART) los fija.
 
+**Con `sram_type = "ddr3"`** la RAM externa es una DDR3 (la de la Tang Primer 20K,
+[primer20k.md](primer20k.md)), a través del controlador de [rtl/ddr3](ddr3.md): el SoC lleva
+su adaptador `ddr3_updp11` (los mismos cuatro clientes que `updp11_sdram`) y da el lado de
+usuario del controlador a la placa, que lleva `ddr3_gw2a` con los pines y los relojes de la
+DDR3. Sus puertos, con el reloj del sistema: `ddr_ready` (calibrada: hasta entonces la caché
+espera), `ddr_cmd_valid`, `ddr_cmd_ready`, `ddr_cmd_we`, `ddr_cmd_addr[27:0]`,
+`ddr_cmd_len[7:0]`, `ddr_wr_valid`, `ddr_wr_ready`, `ddr_wr_data[31:0]`, `ddr_wr_mask[3:0]`,
+`ddr_rd_valid` y `ddr_rd_data[31:0]`: los de `ddr3_gw2a` con `UW` 32 y `LEN_W` 8.
+
 **La sección `[flash]`** da los símbolos `FLASH_FW` y `FLASH_SLOTS` (los bits 23–16 de la
 dirección: unidades de 64 KB) y `FLASH_NSLOTS`, que usan la ROM
 ([sw/monitor/xyloni.s](../../sw/monitor/xyloni.s)) y la capa de ficheros del firmware
@@ -183,7 +192,7 @@ descripción.
 | `ps2` | teclado PS/2 (§8.7) | bloque | flotante, BR4 | — | `n_clk`, `n_dat` |
 | `sound` | una voz de onda cuadrada con volumen (§8.8), en pasos de unos 25 MHz sea cual sea el reloj (`PRE` a partir de `CLK_HZ`) | bloque | — | `level` (`false`): la onda y el volumen también como puertos, para una salida de audio digital | `n_out`; con `level`, `n_wave`, `n_vol` (4 bits) |
 | `audio` | el sonido por muestras ([audio.md](audio.md)): 8 voces de la VRAM de la GPU, mezcladas en estéreo a 48 kHz con la onda cuadrada de un `sound` con `level` (si lo hay); necesita la `gpu` | bloque (32 bytes) | flotante, BR4 | — | `n_l`, `n_r` (16 bits, con signo): la mezcla, una pareja nueva cada `CLK_HZ / 48000` ciclos, con `n_t` cambiando |
-| `gpu` | la GPU 2D ([gpu.md](gpu.md)): el mapa de bits de la VRAM, los 2 MB de arriba de la SDRAM desde `sram_top` (6 MB como mucho), con el texto de un `vga` (con `pixel_hz`) encima; necesita `sram_type = "sdram"` y 23 bits | bloque (16 bytes) | flotante, BR4 | — | `n_r`, `n_g`, `n_b` (8 bits), `n_hs`, `n_vs`: la imagen, con el reloj de píxel del vga |
+| `gpu` | la GPU 2D ([gpu.md](gpu.md)): el mapa de bits de la VRAM, los 2 MB de arriba de la SDRAM desde `sram_top` (6 MB como mucho), con el texto de un `vga` (con `pixel_hz`) encima; necesita `sram_type = "sdram"` o `"ddr3"` y 23 bits | bloque (16 bytes) | flotante, BR4 | — | `n_r`, `n_g`, `n_b` (8 bits), `n_hs`, `n_vs`: la imagen, con el reloj de píxel del vga |
 
 - **Direcciones**: los de DEC van en la suya; los propios, en el bloque desde `io_block`,
   8 bytes cada uno y en el orden de la descripción. Se puede fijar `base`.

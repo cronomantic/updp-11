@@ -634,11 +634,15 @@ class Soc:
         self.sram = m.get("sram", False)
         # The external RAM: "sqi" (a 23AA02M serial SRAM, updp11_sqi), "psram" (a
         # HyperBus PSRAM, updp11_psram; its pins through updp11_psram_phy, in the board)
-        # or "sdram" (a 32-bit SDR SDRAM, updp11_sdram, on the system's clock)
+        # or "sdram" (a 32-bit SDR SDRAM, updp11_sdram, on the system's clock), or "ddr3"
+        # (a DDR3 through rtl/ddr3: the SoC has ddr3_updp11, the same four clients as
+        # updp11_sdram, and gives its user's side to the board, which has ddr3_gw2a with
+        # the memory's clocks and pins)
         self.sram_type = m.get("sram_type", "sqi")
-        if self.sram_type not in ("sqi", "psram", "sdram"):
-            raise SocError('[memory]: sram_type = "sqi", "psram" or "sdram"')
-        self.ext = {"sqi": "serial SRAM", "psram": "PSRAM", "sdram": "SDRAM"}[self.sram_type]
+        if self.sram_type not in ("sqi", "psram", "sdram", "ddr3"):
+            raise SocError('[memory]: sram_type = "sqi", "psram", "sdram" or "ddr3"')
+        self.ext = {"sqi": "serial SRAM", "psram": "PSRAM", "sdram": "SDRAM",
+                    "ddr3": "DDR3"}[self.sram_type]
         self.ram_kb = m.get("ram_kb", 8)
         self.cache_kb = m.get("cache_kb", 8)
         # Mapping registers (updp11_map): 18-bit physical addresses (256 KB), 22
@@ -658,7 +662,8 @@ class Soc:
         # sram_top, less: from there to the I/O page the CPU finds nothing (a bus
         # error), as the top 2 MB of the Tang Nano 20K's SDRAM, the GPU's
         # Without SRAM, with mapping: the block RAM is the whole RAM, at physical 0 (64
-        # KB or more: the BASIC's 56 KB and the rest through the mapping registers)
+        # KB or more: the BASIC's 56 KB and the rest through the mapping registers, as
+        # on the Tang Primer 20K before its DDR3)
         if not self.sram and self.mapping:
             self.sram_top = m.get("sram_top", self.ram_kb * 1024)
             if self.sram_top != self.ram_kb * 1024:
@@ -673,7 +678,7 @@ class Soc:
             raise SocError("with mapping, sram_top is a multiple of 8 KB, 56 KB at least")
         if self.paw >= 22 and self.sram_type == "sqi":
             raise SocError(f"{self.paw}-bit mapping needs a larger RAM than the 23AA02M "
-                           "(sram_type = \"psram\" or \"sdram\")")
+                           "(sram_type = \"psram\", \"sdram\" or \"ddr3\")")
 
         r = self.sec("rom", {"base", "kb", "file"})
         self.rom_base = r.get("base", 0o174000)
@@ -739,8 +744,9 @@ class Soc:
             vg = [d for d in self.devs if isinstance(d, VGA) and d.pixel_hz]
             if len(gp) > 1:
                 raise SocError("there can only be one GPU")
-            if not self.sram or self.sram_type != "sdram":
-                raise SocError("gpu: needs the SDRAM (sram = true, sram_type = \"sdram\")")
+            if not self.sram or self.sram_type not in ("sdram", "ddr3"):
+                raise SocError("gpu: needs the SDRAM or the DDR3 (sram = true, sram_type = "
+                               "\"sdram\" or \"ddr3\")")
             if not vg:
                 raise SocError("gpu: needs a vga with pixel_hz (its text and its pixel clock)")
             if self.sram_top + (2 << 20) > (8 << 20) or self.paw != 23:
@@ -882,7 +888,8 @@ class Soc:
             f += [x for x in d.rtl if x not in f]
         f += ["rtl/soc/updp11_dbg.v", "rtl/soc/updp11_cache.v",
               {"sqi": "rtl/periph/updp11_sqi.v", "psram": "rtl/periph/updp11_psram.v",
-               "sdram": "rtl/periph/updp11_sdram.v"}[self.sram_type]]
+               "sdram": "rtl/periph/updp11_sdram.v",
+               "ddr3": "rtl/ddr3/ddr3_updp11.v"}[self.sram_type]]
         if self.mapping:
             f.append("rtl/soc/updp11_map.v")
         f.append(os.path.relpath(self.outputs()["verilog"], ROOT).replace("\\", "/"))
@@ -969,6 +976,19 @@ SDRAM_CTRL = """        updp11_sdram #(.AW(@QAW@), .INIT_CYC(SDRAM_INIT), .REF_C
             .sd_addr(sdram_addr), .sd_ba(sdram_ba), .sd_dq_o(sdram_dq_o), .sd_dq_oe(sdram_dq_oe),
             .sd_dq_i(sdram_dq_i)
         );"""
+DDR3_CTRL = """        ddr3_updp11 #(.AW(@QAW@), .RAW(21), .ADDR_W(28)) ddr3 (
+            .clk(clk), .rst(rst), .busy(q_busy),
+            .start(q_start), .we(q_we), .addr(q_addr), .wdata(q_wdata), .wnext(q_wnext),
+            .rdata(q_rdata), .rvalid(q_rvalid),
+@VPORT@
+            .m_cmd_valid(ddr_cmd_valid), .m_cmd_ready(ddr_cmd_ready), .m_cmd_we(ddr_cmd_we),
+            .m_cmd_addr(ddr_cmd_addr), .m_cmd_len(ddr_cmd_len), .m_wr_valid(ddr_wr_valid),
+            .m_wr_ready(ddr_wr_ready), .m_wr_data(ddr_wr_data), .m_wr_mask(ddr_wr_mask),
+            .m_rd_valid(ddr_rd_valid), .m_rd_data(ddr_rd_data)
+        );
+        assign q_ready = ddr_ready;"""
+DDR3_IDLE = """        assign ddr_cmd_valid = 1'b0, ddr_cmd_we = 1'b0, ddr_cmd_addr = 28'd0, ddr_cmd_len = 8'd0,
+               ddr_wr_valid = 1'b0, ddr_wr_data = 32'd0, ddr_wr_mask = 4'd0;"""
 SDRAM_IDLE = """        assign sdram_cke = 1'b0, sdram_cs_n = 1'b1, sdram_ras_n = 1'b1, sdram_cas_n = 1'b1,
                sdram_we_n = 1'b1, sdram_dqm = 4'hF, sdram_addr = 11'd0, sdram_ba = 2'd0,
                sdram_dq_o = 32'd0, sdram_dq_oe = 1'b0;"""
@@ -1025,6 +1045,13 @@ def gen_verilog(s):
           "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. The SDRAM\n"
           "// controller (updp11_sdram) runs on clk; the board gives the SDRAM clk inverted as\n"
           "// its clock and the DQ buffers. With HAS_SRAM = 0 the pins stay inactive.\n\n")
+    elif s.sram_type == "ddr3":
+        a("//\n"
+          "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
+          "// it serves the RAM itself and passes the rest (ROM, I/O) to the decoder. Its line\n"
+          "// requests and the GPU's and the sound's runs go to ddr3_updp11 (rtl/ddr3), whose\n"
+          "// user's side (ddr_*, on clk) the board gives to ddr3_gw2a, with the DDR3's clocks\n"
+          "// and pins. With HAS_SRAM = 0 the ddr_* outputs stay inactive.\n\n")
     else:
         a("//\n"
           "// With HAS_SRAM the cache (updp11_cache) sits between the arbiter and the decoder:\n"
@@ -1049,7 +1076,7 @@ def gen_verilog(s):
                    ("parameter SQI_INIT = CLK_HZ / 5000", "initial SRAM wait (200 us)")]
     elif s.sram_type == "psram":
         params += [("parameter PSRAM_INIT = 10000", "initial PSRAM wait, psram_clk cycles (159 us at 63 MHz)")]
-    else:
+    elif s.sram_type == "sdram":
         params += [("parameter SDRAM_INIT = CLK_HZ / 4900 + 1", "initial SDRAM wait, cycles (204 us)"),
                    ("parameter SDRAM_REF = CLK_HZ / 66000", "cycles between refreshes (15.2 us)")]
     a(_decl(params))
@@ -1073,6 +1100,15 @@ def gen_verilog(s):
                   ("output wire [10:0] sdram_addr", ""), ("output wire [1:0]  sdram_ba", ""),
                   ("output wire [31:0] sdram_dq_o", ""), ("output wire        sdram_dq_oe", ""),
                   ("input  wire [31:0] sdram_dq_i", "")]
+    elif s.sram_type == "ddr3":
+        ports += [("// DDR3: ddr3_gw2a's user's side (UW 32, LEN_W 8), on clk (rtl/ddr3/README.md)", None),
+                  ("input  wire        ddr_ready", "calibrated"),
+                  ("output wire        ddr_cmd_valid", ""), ("input  wire        ddr_cmd_ready", ""),
+                  ("output wire        ddr_cmd_we", ""), ("output wire [27:0] ddr_cmd_addr", ""),
+                  ("output wire [7:0]  ddr_cmd_len", ""), ("output wire        ddr_wr_valid", ""),
+                  ("input  wire        ddr_wr_ready", ""), ("output wire [31:0] ddr_wr_data", ""),
+                  ("output wire [3:0]  ddr_wr_mask", ""), ("input  wire        ddr_rd_valid", ""),
+                  ("input  wire [31:0] ddr_rd_data", "")]
     else:
         nd = s.dies
 
@@ -1348,9 +1384,12 @@ def gen_verilog(s):
 @IDLE@
     end endgenerate
 
-""".replace("@EXT@", {"sqi": "Serial SRAM", "psram": "PSRAM", "sdram": "SDRAM"}[s.sram_type]).replace(
-        "@CTRL@", {"sqi": SQI_CTRL, "psram": PSRAM_CTRL, "sdram": SDRAM_CTRL}[s.sram_type]).replace(
-        "@IDLE@", {"sqi": SQI_IDLE, "psram": PSRAM_IDLE, "sdram": SDRAM_IDLE}[s.sram_type]
+""".replace("@EXT@", {"sqi": "Serial SRAM", "psram": "PSRAM", "sdram": "SDRAM",
+                     "ddr3": "DDR3"}[s.sram_type]).replace(
+        "@CTRL@", {"sqi": SQI_CTRL, "psram": PSRAM_CTRL, "sdram": SDRAM_CTRL,
+                   "ddr3": DDR3_CTRL}[s.sram_type]).replace(
+        "@IDLE@", {"sqi": SQI_IDLE, "psram": PSRAM_IDLE, "sdram": SDRAM_IDLE,
+                   "ddr3": DDR3_IDLE}[s.sram_type]
         + idle_gpu).replace("@VPORT@", vport))
 
     # Decoder

@@ -75,7 +75,7 @@ en que lo hace el hardware. Tarda los mismos ciclos que el RTL (la prueba `cc`, 
 ## 2. Perfiles e imágenes
 
 Un **perfil** es una descripción de SoC, `socs/<perfil>.toml` (`xyloni`, `tang9k`, `tang20k`,
-`pdp11_classic`). Su fichero de máquina, `emu/socs/<perfil>.emu`, dice qué
+`primer20k`, `pdp11_classic`). Su fichero de máquina, `emu/socs/<perfil>.emu`, dice qué
 hardware monta el emulador y nombra las **imágenes compiladas** del perfil, las mismas que usa
 la placa:
 

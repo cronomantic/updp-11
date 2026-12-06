@@ -73,7 +73,7 @@ about 4–5 MHz of emulated clock.
 ## 2. Profiles and images
 
 A **profile** is a SoC description, `socs/<profile>.toml` (`xyloni`, `tang9k`, `tang20k`,
-`pdp11_classic`). Its machine file, `emu/socs/<profile>.emu`, says which
+`primer20k`, `pdp11_classic`). Its machine file, `emu/socs/<profile>.emu`, says which
 hardware the emulator puts together and names the profile's **compiled images**, the same
 ones the board uses:
 

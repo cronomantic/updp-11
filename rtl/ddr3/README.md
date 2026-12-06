@@ -164,7 +164,8 @@ programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k_ddr3test/impl
   (the ones next to it read nothing: the sweep is no formality), a clock or two before the
   models' nominal one depending on the build (where the IO logic's counters start after a
   reset is a race of the routing; the calibration finds it every time); the read gate open
-  at all four RCLKSELs of one clock and at none of the clocks next to it; a read delay run
+  at all four RCLKSELs of one clock, or (in other builds) at two RCLKSELs of one clock and
+  the other two of the next, at clock 3 or 4 from `RT_LO`; a read delay run
   of 24 to 28 steps (about a quarter of a clock), its middle 4 or 5 steps below the DLL's.
 - Passes: every 16-byte burst of the 128 MB written and read back in commands of 1 KB, then
   written again with byte masks and read back, a burst per command, all over the memory in
@@ -173,6 +174,11 @@ programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k_ddr3test/impl
 - Speed (the tester's side at 49.78 MHz, 128-bit words): some 395 MB/s in long commands
   (the user's side takes a burst every other cycle), 200 MB/s a burst at a time to random
   addresses (each one another row: PRECHARGE, ACTIVE).
+- In uPDP-11's SoC for the board (`python tools/gowin_build.py primer20k`,
+  [docs/primer20k.md](../../docs/primer20k.md)), its user's side on the system clock (50.4
+  MHz, unrelated to the controller's): 8 MB written and read back through the cache by the
+  CPU, 43 passes with no error; 18 loads of 19 calibrated (the first did not, cause
+  unknown).
 
 ## 6. Simulation
 
@@ -189,3 +195,10 @@ RCLKSEL's bit 1 hardly moves the gate and its order depends on WSTEP, and DQS la
 clock or two before where the models put it. In the models the DQ eye is ideal. The DDR3
 model loses a burst whose first DQS edge is half a clock or more from where it should be, as
 the board's DDR3 does.
+
+GowinSynthesis does not always build what the RTL says: the gate choice once read its
+candidates from a two-dimensional array with a variable index (`gr[l][gsi[2:1]]`), and the
+netlist chose a gate the RTL would not (the board then failed to calibrate in some builds;
+simulating GowinSynthesis's netlist, `.vg`, with the same test bench and Gowin's models showed
+it). The code now indexes such arrays with constants only. When a build behaves unlike the
+simulation, simulating its netlist is the quickest way to tell.

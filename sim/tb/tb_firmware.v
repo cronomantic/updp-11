@@ -14,7 +14,10 @@
 // Tang Nano 20K SoC (socs/tang20k.toml): the RAM in the model of the GW2AR-18's
 // SDRAM (its real start-up wait too), the firmware at 0x200000 in an 8 MB flash,
 // the system clock at 50.4 MHz and the picture on a pixel clock of its own (25.2
-// MHz, out of phase), as on the board.
+// MHz, out of phase), as on the board. With PRIMER20K, the Tang Primer 20K SoC
+// (socs/primer20k.toml): the RAM in the DDR3, here a stand-in for its controller's
+// user's side (ddr3_user_model: the controller is simulated on its own), the
+// firmware at 0x200000 in a 4 MB flash, the clocks as the Tang Nano 20K's.
 `timescale 1ns/1ps
 
 module tb_firmware;
@@ -22,6 +25,10 @@ module tb_firmware;
     parameter CLK_HZ  = 50400000;
     localparam FW = 24'h200000;
     localparam FL_SIZE = 8 * 1024 * 1024;
+`elsif PRIMER20K
+    parameter CLK_HZ  = 50400000;
+    localparam FW = 24'h200000;
+    localparam FL_SIZE = 4 * 1024 * 1024;
 `elsif TANG9K
     parameter CLK_HZ  = 25200000;
     localparam FW = 24'h000000;
@@ -82,6 +89,40 @@ module tb_firmware;
     sdram_gw2ar sdram (
         .clk(sclk), .cke(sd_cke), .cs_n(sd_cs_n), .ras_n(sd_ras_n), .cas_n(sd_cas_n),
         .we_n(sd_we_n), .dqm(sd_dqm), .addr(sd_a), .ba(sd_ba), .dq(sd_dq)
+    );
+`elsif PRIMER20K
+    wire        d_ready, d_cmd_valid, d_cmd_ready, d_cmd_we, d_wr_valid, d_wr_ready, d_rd_valid;
+    wire [27:0] d_cmd_addr;
+    wire [7:0]  d_cmd_len;
+    wire [31:0] d_wr_data, d_rd_data;
+    wire [3:0]  d_wr_mask;
+    // The pixel clock (25.2 MHz) and its reset, as the board makes them
+    reg       pclk = 1'b0;
+    initial #2.3 forever #19.841 pclk = ~pclk;
+    reg [1:0] prst_s = 2'b11;
+    always @(posedge pclk) prst_s <= {prst_s[0], rst};
+
+    updp11_soc_primer20k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
+                           .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
+        .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
+        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
+        .ddr_ready(d_ready), .ddr_cmd_valid(d_cmd_valid), .ddr_cmd_ready(d_cmd_ready),
+        .ddr_cmd_we(d_cmd_we), .ddr_cmd_addr(d_cmd_addr), .ddr_cmd_len(d_cmd_len),
+        .ddr_wr_valid(d_wr_valid), .ddr_wr_ready(d_wr_ready), .ddr_wr_data(d_wr_data),
+        .ddr_wr_mask(d_wr_mask), .ddr_rd_valid(d_rd_valid), .ddr_rd_data(d_rd_data),
+        .gpio0_i(5'b00000), .gpio0_o(g_o), .gpio0_oe(g_oe),
+        .tim0_out(),
+        .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
+        .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
+        .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
+        .vga_pclk(pclk), .vga_prst(prst_s[1]),
+        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(), .sound_wave(), .sound_vol()
+    );
+    ddr3_user_model ddr (
+        .clk(clk), .rst(rst), .ready(d_ready), .cmd_valid(d_cmd_valid), .cmd_ready(d_cmd_ready),
+        .cmd_we(d_cmd_we), .cmd_addr(d_cmd_addr), .cmd_len(d_cmd_len), .wr_valid(d_wr_valid),
+        .wr_ready(d_wr_ready), .wr_data(d_wr_data), .wr_mask(d_wr_mask),
+        .rd_valid(d_rd_valid), .rd_data(d_rd_data)
     );
 `elsif TANG9K
     reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later

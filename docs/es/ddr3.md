@@ -173,7 +173,8 @@ programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k_ddr3test/impl
   relojes antes de la nominal de los modelos según la compilación (en qué flanco arrancan
   los contadores de la lógica de E/S al salir del reset es una carrera del rutado; la
   calibración lo encuentra cada vez); la puerta de lectura abierta con los cuatro RCLKSEL de
-  un reloj y con ninguno de los relojes de al lado; una racha del retardo de lectura de 24 a
+  un reloj, o (en otras compilaciones) con dos RCLKSEL de un reloj y los otros dos del
+  siguiente, en el reloj 3 o 4 desde `RT_LO`; una racha del retardo de lectura de 24 a
   28 pasos (más o menos un cuarto de reloj), con el centro 4 o 5 pasos por debajo del de la
   DLL.
 - Pasadas: cada ráfaga de 16 bytes de los 128 MB escrita y leída en órdenes de 1 KB, después
@@ -184,6 +185,11 @@ programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k_ddr3test/impl
 - Velocidad (el lado del probador a 49,78 MHz, palabras de 128 bits): unos 395 MB/s en órdenes
   largas (el lado del usuario toma una ráfaga cada dos ciclos), 200 MB/s ráfaga a ráfaga en
   direcciones al azar (cada una en otra fila: PRECHARGE, ACTIVE).
+- En el SoC del uPDP-11 para la placa (`python tools/gowin_build.py primer20k`,
+  [primer20k.md](primer20k.md)), con su lado de usuario en el reloj del sistema (50,4 MHz,
+  sin relación con los del controlador): 8 MB escritos y leídos de nuevo por la CPU a
+  través de la caché, 43 pasadas sin ningún error; 18 cargas de 19 calibradas (la primera
+  no, por causa desconocida).
 
 ## 6. Simulación
 
@@ -200,3 +206,11 @@ bit 1 de RCLKSEL apenas mueve la puerta y su orden depende de WSTEP, y DQS cae u
 relojes antes de donde lo ponen los modelos. En los modelos el ojo de DQ es ideal. El modelo
 de DDR3 pierde una ráfaga cuyo primer flanco de DQS está a medio reloj o más de su sitio,
 como hace la DDR3 de la placa.
+
+GowinSynthesis no siempre construye lo que dice el RTL: la elección de la puerta leía antes
+sus candidatas de una matriz de dos dimensiones con un índice variable (`gr[l][gsi[2:1]]`), y
+el netlist elegía una puerta que el RTL no elegiría (la placa dejaba entonces de calibrarse
+en algunas compilaciones; simular el netlist de GowinSynthesis, `.vg`, con el mismo banco de
+pruebas y los modelos de Gowin lo mostró). El código indexa ahora esas matrices solo con
+constantes. Cuando una compilación se porta distinto que la simulación, simular su netlist
+es la forma más rápida de saberlo.

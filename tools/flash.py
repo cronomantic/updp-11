@@ -5,8 +5,8 @@ flash) the bitstream takes the start; the firmware booted by the ROM
 (sw/monitor/xyloni.s) goes at FL_FW = 0x200000, with the header from
 tools/firmware.py. On the Tang Nano 9K (--board tang9k: 32 Mbit, all ours) it
 goes at 0; on the Tang Nano 20K (--board tang20k: 64 Mbit, the configuration
-flash) at 0x200000, as on the Xyloni. The addresses come from the SoC
-description ([flash]). To use it, the tool halts the CPU, loads
+flash) at 0x200000, as on the Xyloni, and on the Tang Primer 20K (--board
+primer20k: 32 Mbit, the configuration flash) too. The addresses come from the SoC description ([flash]). To use it, the tool halts the CPU, loads
 sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
 
   python tools/flash.py [-p COMn] id                 manufacturer, type and capacity
