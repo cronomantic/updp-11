@@ -3,6 +3,7 @@
 
 struct hero hero;
 unsigned game_no;
+int deepest;
 const signed char dir_x[5] = { 0, 1, 0, -1, 0 };
 const signed char dir_y[5] = { -1, 0, 1, 0, 0 };
 
@@ -17,6 +18,7 @@ void hero_start(void)
     hero.depth = 1;
     hero.alive = 1;
     hero.step = 0;
+    hero.potions = 0;
 }
 
 void floor_enter(void)
@@ -24,21 +26,44 @@ void floor_enter(void)
     floor_make(hero.depth, game_no);
     hero.x = start_x;
     hero.y = start_y;
+    monsters_place();
     fog_update(hero.x, hero.y);
 }
 
+#define HEAL 8                  /* a potion: that, and 2 a floor */
+
 void hero_move(int dir)
 {
+    if (dir == DRINK) {
+        if (hero.potions) {
+            hero.potions--;
+            hero.hp += HEAL + 2 * hero.depth;
+            if (hero.hp > hero.max_hp)
+                hero.hp = hero.max_hp;
+            msg("YOU DRINK A POTION");
+        }
+        return;
+    }
     if (dir == STILL)
         return;
     int x = hero.x + dir_x[dir], y = hero.y + dir_y[dir];
+    struct monster *m = monster_at(x, y);
+    if (m) {                                    /* into a monster: a blow */
+        hero_attacks(m);
+        return;
+    }
     if (!walkable(x, y))
         return;
     hero.x = x;
     hero.y = y;
     hero.step ^= 1;
+    struct item *it = item_at(x, y);
+    if (it)
+        hero_picks(it);
     if (map[y][x] == T_STAIRS) {
         hero.depth++;
+        if (hero.depth > deepest)
+            deepest = hero.depth;
         floor_enter();
         msg_num("YOU GO DOWN TO FLOOR ", hero.depth, "");
         return;

@@ -48,12 +48,39 @@ struct hero {
     int depth;
     int alive;
     int step;                   /* (the drawing) its walking frame */
+    int potions;
+    int killer;                 /* what killed him (a monster's kind) */
 };
 extern struct hero hero;
 void hero_start(void);
-void hero_move(int dir);                /* a turn's move */
+void hero_move(int dir);                /* a turn's move (or DRINK) */
+#define DRINK 5
 void floor_enter(void);                 /* the hero on a new floor (hero.depth) */
 extern unsigned game_no;                /* the games played: each its own floors */
+extern int deepest;                     /* (with DEBUG) the deepest floor reached */
+
+/* Monsters and things (monsters.c) */
+enum { M_RAT, M_BAT, M_GOBLIN, M_SKELETON, M_SLIME, M_OGRE, KINDS };
+struct kind {
+    const char *name;
+    unsigned char ch, ink;
+    unsigned char hp, atk, def, xp, depth;
+};
+extern const struct kind kinds[KINDS];
+#define MONSTERS 14
+struct monster { int x, y, kind, hp, awake, alive; };
+extern struct monster monsters[MONSTERS];
+enum { I_POTION, I_GOLD, I_SWORD, I_ARMOUR, I_SCROLL };
+#define ITEMS 6
+struct item { int x, y, kind, alive; };
+extern struct item items[ITEMS];
+void monsters_place(void);              /* on a new floor */
+struct monster *monster_at(int x, int y);
+struct item *item_at(int x, int y);
+void hero_attacks(struct monster *m);
+void hero_picks(struct item *it);
+void monsters_turn(void);
+int xp_next(void);                      /* the experience for the next level */
 
 /* The messages (deepkeep.c): the last two at the bottom */
 void msg(const char *s);

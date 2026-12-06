@@ -10,16 +10,30 @@
 #define ROW_MSG 28              /* the two messages' rows */
 
 static unsigned frame;
+static unsigned wait;           /* frames after the hero's death */
 
 /* ---------------------------------------------------------------- the screen */
+
+static const unsigned char item_char[5] = { CH_POTION, CH_GOLD, CH_SWORD, CH_ARMOUR, CH_SCROLL };
+static const unsigned char item_ink[5] = { 13, 14, 15, 11, 15 };
 
 uint16_t thing_at(int x, int y)
 {
     if (x == hero.x && y == hero.y)
-        return hero.step ? CELL_HERO2 : CELL_HERO;
+        return (uint16_t)((hero.step ? CH_HERO2 : CH_HERO) | (hero.alive ? 15 : 4) << 8);
+    struct monster *m = monster_at(x, y);
+    if (m) {
+        const struct kind *k = &kinds[m->kind];
+        int ch = m->kind == M_BAT && (frame & 8) ? CH_BAT2 : k->ch;
+        return (uint16_t)(ch | k->ink << 8);
+    }
+    struct item *it = item_at(x, y);
+    if (it)
+        return (uint16_t)(item_char[it->kind] | item_ink[it->kind] << 8);
     return 0;
 }
 
+/* FL01 HP012/012 L01 X000 A02 D01 !0 $0000 */
 static void status(void)
 {
     int c = TG_COLOUR(7, 0), v = TG_COLOUR(15, 0);
@@ -30,14 +44,16 @@ static void status(void)
     tg_number(7, 0, (unsigned long)hero.hp, 3, TG_COLOUR(hc, 0));
     tg_text(10, 0, "/", c);
     tg_number(11, 0, (unsigned long)hero.max_hp, 3, v);
-    tg_text(15, 0, "LV", c);
-    tg_number(17, 0, (unsigned long)hero.level, 2, v);
-    tg_text(20, 0, "XP", c);
-    tg_number(22, 0, (unsigned long)hero.xp, 4, v);
-    tg_text(27, 0, "A", c);
-    tg_number(28, 0, (unsigned long)hero.atk, 2, v);
-    tg_text(31, 0, "D", c);
-    tg_number(32, 0, (unsigned long)hero.def, 2, v);
+    tg_text(15, 0, "L", c);
+    tg_number(16, 0, (unsigned long)hero.level, 2, v);
+    tg_text(19, 0, "X", c);
+    tg_number(20, 0, (unsigned long)hero.xp, 3, v);
+    tg_text(24, 0, "A", c);
+    tg_number(25, 0, (unsigned long)hero.atk, 2, v);
+    tg_text(28, 0, "D", c);
+    tg_number(29, 0, (unsigned long)hero.def, 2, v);
+    tg_text(32, 0, "!", TG_COLOUR(13, 0));
+    tg_number(33, 0, (unsigned long)hero.potions, 1, v);
     tg_text(35, 0, "$", TG_COLOUR(14, 0));
     tg_number(36, 0, hero.gold, 4, v);
 }
@@ -100,8 +116,22 @@ static void update(void)
 {
     frame++;
     tg_sound_tick();
-    if (frame % TURN_FRAMES == 0)
+    if (!hero.alive) {                  /* (for now) a while, then another game */
+        if (--wait == 0) {
+            game_no++;
+            game_start();
+        }
+        return;
+    }
+    if (frame % TURN_FRAMES == 0) {
         hero_move(pilot());
+        monsters_turn();
+        fog_update(hero.x, hero.y);
+        if (!hero.alive) {
+            msg_num("SLAIN ON FLOOR ", hero.depth, "");
+            wait = 180;
+        }
+    }
 }
 
 int main(void)
@@ -130,6 +160,10 @@ int main(void)
 #ifdef DEBUG
         {
             int c = TG_COLOUR(14, 0), d = (int)(VGA_FRM - frm0 - frame);
+            tg_text(26, 28, "B", c);
+            tg_number(27, 28, (unsigned long)deepest, 2, c);
+            tg_text(30, 28, "G", c);
+            tg_number(31, 28, game_no, 2, c);
             tg_text(36, 28, "F", c);
             tg_number(37, 28, (unsigned long)(d < 0 ? 0 : d), 3, c);
         }
