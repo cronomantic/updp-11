@@ -40,7 +40,8 @@ python tools/sdcard.py serial:PORT put build/games/crosstide/crosstide.px CROSST
 python tools/sdcard.py serial:PORT quit
 ```
 
-and `RUN "SD:CROSSTIDE"`. Tried so on the Tang Nano 9K: the picture and the sound through HDMI
+and `RUN "SD:CROSSTIDE"`. Tried so on the Tang Nano 9K, and on the 20K from its flash (`flash.py basic put`: it has
+no card): the picture and the sound through HDMI
 as on the emulator.
 
 ## 2. The game

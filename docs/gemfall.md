@@ -45,7 +45,8 @@ and `RUN "SD:GEMFALL"` ([loader.md](loader.md)). It can also go on the flash:
 `python tools/flash.py --board BOARD -p PORT basic put build/games/gemfall/gemfall.px GEMFALL`,
 then `RUN "GEMFALL"`.
 
-Tried so on the Tang Nano 9K, through the card and SERVE: the picture and the sound through
+Tried so on the Tang Nano 9K, through the card and SERVE, and on the 20K from its flash (it has
+no card): the picture and the sound through
 HDMI as on the emulator.
 
 ## 2. The game

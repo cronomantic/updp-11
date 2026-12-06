@@ -38,7 +38,8 @@ python tools/sdcard.py serial:PUERTO put build/games/deepkeep/deepkeep.px DEEPKE
 python tools/sdcard.py serial:PUERTO quit
 ```
 
-y `RUN "SD:DEEPKEEP"`. Probado así en la Tang Nano 9K: la imagen y el sonido por HDMI, como en
+y `RUN "SD:DEEPKEEP"`. Probado así en la Tang Nano 9K, y en la 20K desde su flash (`flash.py basic put`: no tiene
+tarjeta): la imagen y el sonido por HDMI, como en
 el emulador.
 
 ## 2. El juego
