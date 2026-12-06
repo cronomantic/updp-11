@@ -62,7 +62,9 @@ IO_LOC "fl_miso" 62;
 IO_PORT "fl_miso" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 
 // PS/2 keyboard (the dividers bring the keyboard's 5 V down)
+// The keyboard's lines pulled up: with no keyboard they would float, and noise
+// could make keys nobody typed
 IO_LOC "kbd_clk" 25;
-IO_PORT "kbd_clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "kbd_clk" IO_TYPE=LVCMOS33 PULL_MODE=UP;
 IO_LOC "kbd_dat" 26;
-IO_PORT "kbd_dat" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_PORT "kbd_dat" IO_TYPE=LVCMOS33 PULL_MODE=UP;

@@ -75,7 +75,8 @@ UART.
 | Teclado PS/2 | reloj 25, datos 26 | en el conector lateral (líneas del conector del LCD) |
 
 Todo va a 3,3 V: un teclado PS/2 de 5 V necesita los mismos divisores que en la Xyloni y en
-la Tang Nano 9K ([tang9k.md](tang9k.md) §2).
+la Tang Nano 9K ([tang9k.md](tang9k.md) §2), cuyas resistencias débiles de subida también
+tiene activadas esta placa.
 
 ## 3. La RAM: la SDRAM
 

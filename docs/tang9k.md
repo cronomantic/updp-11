@@ -81,7 +81,10 @@ The LEDs and the buttons are in bank 3, at 1.8 V; the rest, at 3.3 V. **The PS/2
 works at 5 V**: its lines must not reach the pins at 5 V. As on the Xyloni ([soc.md](soc.md)
 §5.2), with the keyboard's (or an adapter's) pull-ups to 5 V, a 15 kΩ resistor from each
 line to ground divides them down to about 3 V; or pull-ups to 3.3 V if nothing pulls them
-up to 5 V (PS/2 lines are open collector).
+up to 5 V (PS/2 lines are open collector). The two pins have the FPGA's own weak pull-ups
+to 3.3 V on (`PULL_MODE=UP`): with no keyboard the lines do not float, where noise could
+make a key nobody typed (two once came out after `SERVE`, and could not be made again);
+with the dividers the line rests a little over its 3 V.
 
 ## 3. RAM: the PSRAM
 

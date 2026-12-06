@@ -83,7 +83,11 @@ Los LED y los botones están en el banco 3, a 1,8 V; el resto, a 3,3 V. **El tec
 funciona a 5 V**: sus líneas no deben llegar a los pines a 5 V. Como en la Xyloni
 ([soc.md](soc.md) §5.2), con las resistencias a 5 V del teclado (o de un adaptador), una
 de 15 kΩ de cada línea a masa las divide hasta unos 3 V; o resistencias a 3,3 V si nada
-las sube a 5 V (las líneas PS/2 son de colector abierto).
+las sube a 5 V (las líneas PS/2 son de colector abierto). Los dos pines tienen activadas las
+resistencias débiles a 3,3 V de la propia FPGA (`PULL_MODE=UP`): sin teclado las líneas no
+quedan al aire, donde el ruido podría dar una tecla que nadie pulsó (salieron dos una vez
+tras `SERVE`, y no se pudo repetir); con los divisores la línea queda un poco por encima de
+sus 3 V.
 
 ## 3. La RAM: la PSRAM
 

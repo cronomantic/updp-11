@@ -75,7 +75,7 @@ files, as on the other boards. Without firmware the ROM enters the monitor on th
 | PS/2 keyboard | clock 25, data 26 | on the side header (lines of the LCD connector) |
 
 Everything is at 3.3 V: a 5 V PS/2 keyboard needs the same dividers as on the Xyloni and the
-Tang Nano 9K ([tang9k.md](tang9k.md) §2).
+Tang Nano 9K ([tang9k.md](tang9k.md) §2), whose weak pull-ups this board has on too.
 
 ## 3. RAM: the SDRAM
 
