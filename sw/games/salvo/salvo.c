@@ -6,7 +6,9 @@
 #include <libsys.h>
 #include "game.h"
 
+#ifndef WINS
 #define WINS 3                  /* rounds to win a match */
+#endif
 #define WRECK 8                 /* a tank's explosion, its radius */
 #define BANNER_ROW 4            /* (the screen's) */
 

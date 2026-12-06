@@ -340,6 +340,11 @@ def post_crosstide():
     return crosstide_check.check(os.path.join(BUILD, "crosstide"))
 
 
+def post_salvo():
+    import salvo_check
+    return salvo_check.check(os.path.join(BUILD, "salvo"))
+
+
 def post_picolibc():
     import picolibc_check
     return picolibc_check.check(os.path.join(BUILD, "picolibc"))
@@ -567,6 +572,8 @@ TESTS = {
     "gemfall": (None, [], None, [], post_gemfall),
     # Crosstide, the game of sw/games/crosstide: one executable, the same game on the three boards
     "crosstide": (None, [], None, [], post_crosstide),
+    # Salvo, the game of sw/games/salvo, in sextants: the same game on the three boards
+    "salvo": (None, [], None, [], post_salvo),
     # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
     "cc11_diff": (None, [], None, [], post_cc11_diff),
     "assets": (None, [], None, [], post_assets),
