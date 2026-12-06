@@ -42,6 +42,7 @@ void hero_move(int dir)
             if (hero.hp > hero.max_hp)
                 hero.hp = hero.max_hp;
             msg("YOU DRINK A POTION");
+            events |= EV_DRINK;
         }
         return;
     }
@@ -63,6 +64,7 @@ void hero_move(int dir)
         hero_picks(it);
     if (map[y][x] == T_STAIRS) {
         hero.depth++;
+        events |= EV_DOWN;
         if (hero.depth > deepest)
             deepest = hero.depth;
         floor_enter();

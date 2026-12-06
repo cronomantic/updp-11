@@ -13,6 +13,7 @@ const struct kind kinds[KINDS] = {
 };
 
 struct monster monsters[MONSTERS];
+unsigned events;
 struct item items[ITEMS];
 
 static int rnd_in(int lo, int hi)
@@ -104,6 +105,7 @@ static void level_up(void)
         if (hero.level % 3 == 0)
             hero.def++;
         msg_num("YOU REACH LEVEL ", hero.level, "");
+        events |= EV_LEVEL;
     }
 }
 
@@ -127,6 +129,7 @@ void hero_attacks(struct monster *m)
     m->awake = 1;
     if (tg_rnd() % 5u == 0) {
         say("YOU MISS THE ", k->name, "");
+        events |= EV_MISS;
         return;
     }
     int dmg = hero.atk + rnd_in(0, 2) - monster_def(m);
@@ -135,9 +138,12 @@ void hero_attacks(struct monster *m)
         m->alive = 0;
         hero.xp += k->xp;
         say("YOU KILL THE ", k->name, "");
+        events |= EV_KILL;
         level_up();
-    } else
+    } else {
         say("YOU HIT THE ", k->name, "");
+        events |= EV_HIT;
+    }
 }
 
 static void attacks_hero(struct monster *m)
@@ -146,20 +152,24 @@ static void attacks_hero(struct monster *m)
     int dmg = tg_rnd() % 5u == 0 ? 0 : monster_atk(m) + rnd_in(0, 1) - hero.def;
     if (dmg <= 0) {
         say("THE ", k->name, " MISSES");
+        events |= EV_MISS;
         return;
     }
     hero.hp -= dmg;
     say("THE ", k->name, " HITS YOU");
+    events |= EV_HURT;
     if (hero.hp <= 0) {
         hero.hp = 0;
         hero.alive = 0;
         hero.killer = m->kind;
+        events |= EV_DEATH;
     }
 }
 
 void hero_picks(struct item *it)
 {
     it->alive = 0;
+    events |= EV_PICK;
     switch (it->kind) {
     case I_POTION:
         hero.potions++;

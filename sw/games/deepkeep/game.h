@@ -85,6 +85,18 @@ int xp_next(void);                      /* the experience for the next level */
 int monster_atk(const struct monster *m);   /* as deep as it is */
 int monster_def(const struct monster *m);
 
+/* What happened in the turn, for the sound */
+#define EV_MISS 01
+#define EV_HIT 02
+#define EV_HURT 04
+#define EV_PICK 010
+#define EV_DRINK 020
+#define EV_KILL 040
+#define EV_DOWN 0100
+#define EV_LEVEL 0200
+#define EV_DEATH 0400
+extern unsigned events;
+
 /* The messages (deepkeep.c): the last two at the bottom */
 void msg(const char *s);
 void msg_num(const char *a, int n, const char *b);

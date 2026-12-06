@@ -221,3 +221,37 @@ char TORCH2 12 0
 ...##...
 ...#....
 ...#....
+
+; ---------------------------------------------------------------- the sounds
+
+tone HIT                ; the hero's blow lands
+noise 150 420 4 11 4
+
+tone MISS               ; a blow misses
+sweep 900 600 3 6 3
+
+tone HURT               ; the hero is hit
+noise 80 200 6 13 4
+
+tone KILL               ; a monster dies
+sweep 700 140 12 12 2
+
+tone PICK               ; a thing picked up
+note 1568 2 10
+note 2093 4 10
+
+tone DRINK              ; a potion
+sweep 380 1250 10 9 6
+
+tone DOWN               ; the stairs
+mml T200 O4 L16 V11 GEC<G8
+
+tone LEVEL              ; a level up
+mml T220 O5 L16 V12 CEG>C8
+
+tone DEATH              ; the end
+mml T80 O3 L8 V12 EDC<BA4. R4
+
+tone TITLE              ; the title's tune, round and round
+mml T96 L8 V10 O3AO4CEC O3AO4CEC O3GBO4DO3B O3GBO4DO3B O3FAO4CO3A O3FAO4CO3A O3EG#BG# O3EG#BG#
+mml T96 O4 L4 V11 A8B8>C <B8A8 G#2 A8B8>C D8C8 <B2 >C8D8E D8C8 <B A8G#8A2.R4

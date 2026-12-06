@@ -11,7 +11,15 @@
 #define REGEN 12                /* turns for a point of health */
 
 static unsigned frame;
-static unsigned wait;           /* frames after the hero's death */
+static unsigned wait;           /* frames left in S_TITLE, S_DYING, S_OVER */
+
+enum { S_TITLE, S_PLAY, S_DYING, S_OVER };
+static int state;
+static int best_floor;          /* while the program runs */
+static unsigned long best_score;
+#define TITLE_FRAMES 420
+#define DYING_FRAMES 60
+#define OVER_FRAMES 300
 
 /* ---------------------------------------------------------------- the screen */
 
@@ -102,25 +110,126 @@ void msg_num(const char *a, int n, const char *b)
     msg(s);
 }
 
+/* ---------------------------------------------------------------- the title */
+
+/* DEEPKEEP in wall: each letter 3 cells, 5 rows */
+static const char *const logo[5] = {
+    "##. ### ### ##. #.# ### ### ##.",
+    "#.# #.. #.. #.# #.# #.. #.. #.#",
+    "#.# ##. ##. ##. ##. ##. ##. ##.",
+    "#.# #.. #.. #.. #.# #.. #.. #..",
+    "##. ### ### #.. #.# ### ### #..",
+};
+
+static void legend(int col, int row, int k)
+{
+    TG_CELL(col, row) = (uint16_t)(kinds[k].ch | kinds[k].ink << 8);
+    tg_text(col + 2, row, kinds[k].name, TG_COLOUR(7, 0));
+}
+
+static void torches(void)
+{
+    uint16_t t = (uint16_t)((frame & 8 ? CH_TORCH2 : CH_TORCH1) | (frame & 16 ? 14 : 12) << 8);
+    TG_CELL(1, 5) = TG_CELL(38, 5) = t;
+}
+
+static void title(void)
+{
+    state = S_TITLE;
+    wait = TITLE_FRAMES;
+    tg_clear(' ');
+    for (int r = 0; r < 5; r++)
+        for (int c = 0; logo[r][c]; c++)
+            if (logo[r][c] == '#')
+                TG_CELL(4 + c, 3 + r) = CELL_WALL;
+    tg_centre(10, "HOW DEEP CAN A HERO GO?", TG_COLOUR(15, 0));
+    legend(6, 13, M_RAT);
+    legend(14, 13, M_BAT);
+    legend(22, 13, M_GOBLIN);
+    legend(6, 15, M_SKELETON);
+    legend(19, 15, M_SLIME);
+    legend(28, 15, M_OGRE);
+    tg_text(6, 18, "BEST: FLOOR", TG_COLOUR(14, 0));
+    tg_number(18, 18, (unsigned long)best_floor, 2, TG_COLOUR(14, 0));
+    tg_text(22, 18, "SCORE", TG_COLOUR(14, 0));
+    tg_number(28, 18, best_score, 6, TG_COLOUR(14, 0));
+    tg_centre(21, "THE HERO PLAYS ALONE", TG_COLOUR(7, 0));
+    tg_centre(24, "ESC: BACK TO THE BASIC", TG_COLOUR(8, 0));
+    tg_music(TONE_TITLE, 1);
+}
+
+/* The end: who killed him, on which floor, the score */
+static void game_over(void)
+{
+    static const char *const by[KINDS] = {
+        "BY A RAT", "BY A BAT", "BY A GOBLIN", "BY A SKELETON", "BY A SLIME", "BY AN OGRE"
+    };
+    unsigned long score = hero.gold + 100UL * (unsigned long)hero.depth + (unsigned long)hero.xp;
+    if (hero.depth > best_floor)
+        best_floor = hero.depth;
+    if (score > best_score)
+        best_score = score;
+    for (int r = 10; r <= 17; r++)              /* a box over the map */
+        for (int c = 8; c <= 31; c++)
+            TG_CELL(c, r) = r == 10 || r == 17 || c == 8 || c == 31 ? CELL_WALL : ' ';
+    tg_text(12, 12, "SLAIN ON FLOOR", TG_COLOUR(12, 0));
+    tg_number(27, 12, (unsigned long)hero.depth, 2, TG_COLOUR(12, 0));
+    tg_centre(13, by[hero.killer], TG_COLOUR(12, 0));
+    tg_text(14, 15, "SCORE", TG_COLOUR(15, 0));
+    tg_number(20, 15, score, 6, TG_COLOUR(15, 0));
+    state = S_OVER;
+    wait = OVER_FRAMES;
+}
+
 /* ---------------------------------------------------------------- the game */
 
 static void game_start(void)
 {
+    tg_music(0, 0);
     tg_clear(' ');
     lines[0][0] = lines[1][0] = 0;
     hero_start();
     floor_enter();
     msg("YOU ENTER THE KEEP");
+    state = S_PLAY;
+}
+
+/* The turn's loudest */
+static void sounds(void)
+{
+    static const unsigned short ev[9] = {
+        EV_DEATH, EV_LEVEL, EV_DOWN, EV_KILL, EV_HURT, EV_DRINK, EV_PICK, EV_HIT, EV_MISS
+    };
+    static const unsigned short *const tone[9] = {
+        TONE_DEATH, TONE_LEVEL, TONE_DOWN, TONE_KILL, TONE_HURT, TONE_DRINK, TONE_PICK,
+        TONE_HIT, TONE_MISS
+    };
+    for (int i = 0; i < 9; i++)
+        if (events & ev[i]) {
+            tg_sound(tone[i], 9 - i);
+            break;
+        }
+    events = 0;
 }
 
 static void update(void)
 {
     frame++;
     tg_sound_tick();
-    if (!hero.alive) {                  /* (for now) a while, then another game */
+    switch (state) {
+    case S_TITLE:
+        torches();
+        if (--wait == 0)
+            game_start();
+        return;
+    case S_DYING:
+        if (--wait == 0)
+            game_over();
+        return;
+    case S_OVER:
         if (--wait == 0) {
             game_no++;
-            game_start();
+            title();
         }
         return;
     }
@@ -131,10 +240,12 @@ static void update(void)
         hero_move(pilot());
         monsters_turn();
         fog_update(hero.x, hero.y);
+        sounds();
         if (!hero.alive) {
             msg_num("SLAIN ON FLOOR ", hero.depth, "");
             depths += (unsigned)hero.depth;
-            wait = 180;
+            state = S_DYING;
+            wait = DYING_FRAMES;
         }
     }
 }
@@ -147,13 +258,16 @@ int main(void)
 
     kb_break = 0;
     tg_chars(art_chars, ART_CHARS_N);
-    game_start();
+    title();
     for (;;) {
         unsigned n = tg_frame();
-        map_draw();
-        status();
+        if (state == S_PLAY || state == S_DYING) {
+            map_draw();
+            status();
+        }
 #ifndef DEBUG
-        tg_text(36, 29, frame & 32 ? "DEMO" : "    ", TG_COLOUR(14, 0));
+        if (state != S_TITLE)
+            tg_text(36, 29, frame & 32 ? "DEMO" : "    ", TG_COLOUR(14, 0));
 #endif
         while (n--) {
             update();
@@ -177,8 +291,10 @@ int main(void)
 #endif
 #ifdef FRAMES
         if (frame >= FRAMES) {
-            map_draw();
-            status();
+            if (state == S_PLAY || state == S_DYING) {
+                map_draw();
+                status();
+            }
             tg_quiet();
             while (!kb_break)
                 ;
