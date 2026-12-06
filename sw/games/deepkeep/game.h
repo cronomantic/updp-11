@@ -36,4 +36,30 @@ uint16_t thing_at(int x, int y);
 void map_draw(void);
 void map_redraw(void);
 
+/* The hero (hero.c) */
+enum { UP, RIGHT, DOWN, LEFT, STILL };
+extern const signed char dir_x[5], dir_y[5];
+struct hero {
+    int x, y;
+    int hp, max_hp;
+    int atk, def;
+    int level, xp;
+    unsigned gold;
+    int depth;
+    int alive;
+    int step;                   /* (the drawing) its walking frame */
+};
+extern struct hero hero;
+void hero_start(void);
+void hero_move(int dir);                /* a turn's move */
+void floor_enter(void);                 /* the hero on a new floor (hero.depth) */
+extern unsigned game_no;                /* the games played: each its own floors */
+
+/* The messages (deepkeep.c): the last two at the bottom */
+void msg(const char *s);
+void msg_num(const char *a, int n, const char *b);
+
+/* The autopilot (pilot.c) */
+int pilot(void);
+
 #endif
