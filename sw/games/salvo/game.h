@@ -33,4 +33,42 @@ extern int pad_x[2], pad_y[2];          /* the tanks' flat places: left dot, top
 void terrain_make(unsigned seed);
 int surface(int x);                     /* the top dot of the ground at column x (H: none) */
 
+/* Angles in degrees (0 right, 90 up, 180 left); sines and cosines in 1/256 */
+int sin256(int deg);
+int cos256(int deg);
+
+/* The tanks (tanks.c): 6 x 3 dots, a barrel of 4 from the turret */
+#define TANK_W 6
+#define TANK_H 3
+struct tank {
+    int x, y;                   /* the body's top left dot */
+    int angle, power;           /* degrees; 0-100 */
+    int ink;
+    int health;                 /* 0-100 */
+    int alive;
+    int fall;                   /* dots fallen since it stood */
+};
+extern struct tank tanks[2];
+void tanks_place(void);                 /* on their flat places */
+void tanks_draw(void);                  /* (over the ground) */
+int tanks_fall(void);                   /* a dot down where nothing holds them: 1 if any moved */
+int tank_hit(const struct tank *t, int x, int y);   /* is the dot on the tank? */
+void barrel_end(const struct tank *t, int *x, int *y);  /* where the shell leaves (1/256 dots) */
+
+/* The shell (shell.c) */
+#define GRAVITY 10              /* 1/256 dot a frame, each frame */
+extern int wind;                /* 1/256 dot a frame, each frame (+ right) */
+enum { FLYING, LANDED, LOST };
+void shell_fire(const struct tank *t);
+int shell_frame(void);                  /* FLYING, LANDED (where: shell_x, shell_y) or LOST */
+extern int shell_x, shell_y;            /* (dots) */
+void shell_draw(void);
+
+/* The explosion: a crater, a ring; then the ground that hangs falls */
+#define BLAST 5                         /* its radius in dots */
+void blast_start(int x, int y);
+int blast_frame(void);                  /* 1 while it goes on */
+void blast_draw(void);
+int ground_settle(void);                /* a dot down where it hangs: 1 if any moved */
+
 #endif

@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "common"))
 import gamebuild  # noqa: E402
 
-SOURCES = ["salvo.c", "field.c", "terrain.c"]
+SOURCES = ["salvo.c", "field.c", "terrain.c", "tanks.c", "shell.c"]
 
 
 def build(px=None, defines=(), png=None, quiet=False, out=None):
