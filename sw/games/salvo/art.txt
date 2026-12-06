@@ -1,0 +1,2 @@
+; Salvo has no characters of its own: it draws with the ROM's sextants.
+; Its sounds, for the square-wave voice, come in step 5.
