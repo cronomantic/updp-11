@@ -345,6 +345,11 @@ def post_salvo():
     return salvo_check.check(os.path.join(BUILD, "salvo"))
 
 
+def post_deepkeep():
+    import deepkeep_check
+    return deepkeep_check.check(os.path.join(BUILD, "deepkeep"))
+
+
 def post_picolibc():
     import picolibc_check
     return picolibc_check.check(os.path.join(BUILD, "picolibc"))
@@ -574,6 +579,8 @@ TESTS = {
     "crosstide": (None, [], None, [], post_crosstide),
     # Salvo, the game of sw/games/salvo, in sextants: the same game on the three boards
     "salvo": (None, [], None, [], post_salvo),
+    # Deepkeep, the game of sw/games/deepkeep: the same game on the three boards
+    "deepkeep": (None, [], None, [], post_deepkeep),
     # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
     "cc11_diff": (None, [], None, [], post_cc11_diff),
     "assets": (None, [], None, [], post_assets),

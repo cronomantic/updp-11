@@ -1,6 +1,10 @@
 /* hero.c - Deepkeep: the hero, his moves and the stairs */
 #include "game.h"
 
+#ifndef START
+#define START 1                 /* the floor a game begins on */
+#endif
+
 struct hero hero;
 unsigned game_no;
 int deepest;
@@ -16,7 +20,7 @@ void hero_start(void)
     hero.level = 1;
     hero.xp = 0;
     hero.gold = 0;
-    hero.depth = 1;
+    hero.depth = START;
     hero.alive = 1;
     hero.step = 0;
     hero.potions = 0;

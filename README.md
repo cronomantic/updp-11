@@ -39,6 +39,7 @@ Documentation:
 - [docs/gemfall.md](docs/gemfall.md) — Gemfall, a cave of falling rocks on the text screen: one executable for the Xyloni and the Tang Nano 9K and 20K that plays itself; the common base of the text-screen games.
 - [docs/crosstide.md](docs/crosstide.md) — Crosstide, across a road and a river: lanes moving dot by dot in user-defined characters, a hiker and its autopilot; one executable for every board.
 - [docs/salvo.md](docs/salvo.md) — Salvo, an artillery duel drawn in the ROM's sextants (80 x 84 dots): ground that the shells dig away and that falls, two gunners that correct their aim; one executable for every board.
+- [docs/deepkeep.md](docs/deepkeep.md) — Deepkeep, down a keep floor by floor: generated floors in the dark, monsters, things and levels, a hero and his autopilot; one executable for every board.
 
 ## Structure
 
@@ -111,6 +112,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `gemfall` | The game of [docs/gemfall.md](docs/gemfall.md), one executable: the title, the same game on the emulator's Xyloni, Tang Nano 9K and 20K (held at its frame 1800: the same screen on the three, the scoreboard, rock, dirt and gems), the sound of the tune and the effects, and with one life a game played to its end |
 | `crosstide` | The game of [docs/crosstide.md](docs/crosstide.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen, the scoreboard, logs, water and cars), the sound, the autopilot past the first level, and with one hiker a game played to its end |
 | `salvo` | The game of [docs/salvo.md](docs/salvo.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen and picture, shots, the ground and both tanks), the sound, and a one-round match played to its end with the damage done by the enemy |
+| `deepkeep` | The game of [docs/deepkeep.md](docs/deepkeep.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen and picture, walls and the hero, the autopilot gone down or fought), the sound, and from floor 9 a game played to its end |
 | `softfp` | `float` and `double` in software (`sw/cc11/libcc11/fp.s`, [docs/cc11.md](docs/cc11.md)): its model in C against the PC's FPU, bit for bit, and `fp.s` on the ISA model against the PC |
 | `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |

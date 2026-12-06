@@ -285,8 +285,8 @@ int main(void)
             tg_number(27, 28, (unsigned long)deepest, 2, c);
             tg_text(30, 28, "G", c);
             tg_number(31, 28, game_no, 2, c);
-            tg_text(36, 28, "F", c);
-            tg_number(37, 28, (unsigned long)(d < 0 ? 0 : d), 3, c);
+            tg_text(36, 29, "F", c);       /* (row 29: each board its own) */
+            tg_number(37, 29, (unsigned long)(d < 0 ? 0 : d), 3, c);
         }
 #endif
 #ifdef FRAMES
