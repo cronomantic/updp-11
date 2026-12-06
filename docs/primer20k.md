@@ -58,8 +58,14 @@ BL702), or into the flash:
 
 ```
 programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k/impl/pnr/updp11_primer20k.fs
-openFPGALoader -b tangprimer20k -f boards/primer20k/impl/pnr/updp11_primer20k.fs   # into the flash
+programmer_cli --device GW2A-18C --run 37 --fsFile boards/primer20k/impl/pnr/updp11_primer20k.fs   # into the flash
+openFPGALoader -b tangprimer20k -f boards/primer20k/impl/pnr/updp11_primer20k.fs   # the same, not tried here
 ```
+
+Into the flash, Gowin's programmer has to go **through its GAO bridge** (`--run 37`: erase,
+program and verify through the GAO bridge; 36 without verifying): straight to the external
+flash (`--run 9`) it reads a wrong flash ID, and what it writes does not boot. The
+bitstream takes the flash up to 0x0DD000; the firmware at 0x200000 stays.
 
 On a Dock older than V3714, switch 1 of the DIP switch has to be down for the debugger to
 reach the core board (Sipeed's notes). Then the firmware, through the debugger on the UART

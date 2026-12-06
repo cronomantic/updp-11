@@ -58,8 +58,14 @@ BL702), o en la flash:
 
 ```
 programmer_cli --device GW2A-18C --run 2 --fsFile boards/primer20k/impl/pnr/updp11_primer20k.fs
-openFPGALoader -b tangprimer20k -f boards/primer20k/impl/pnr/updp11_primer20k.fs   # en la flash
+programmer_cli --device GW2A-18C --run 37 --fsFile boards/primer20k/impl/pnr/updp11_primer20k.fs   # en la flash
+openFPGALoader -b tangprimer20k -f boards/primer20k/impl/pnr/updp11_primer20k.fs   # lo mismo, no probado aquí
 ```
+
+Para la flash, el programador de Gowin tiene que ir **a través de su puente GAO** (`--run 37`:
+borrar, programar y verificar a través del puente GAO; 36 sin verificar): directamente a la
+flash externa (`--run 9`) lee mal el ID de la flash, y lo que escribe no arranca. El
+bitstream ocupa la flash hasta 0x0DD000; el firmware en 0x200000 se queda.
 
 En un Dock anterior a la V3714, el interruptor 1 del DIP tiene que estar abajo para que el
 depurador llegue a la placa núcleo (notas de Sipeed). Después el firmware, por el depurador en
