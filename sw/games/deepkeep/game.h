@@ -1,0 +1,39 @@
+/* game.h - Deepkeep: what its files share */
+#ifndef GAME_H
+#define GAME_H
+
+#include "textgame.h"
+#include "art.h"
+
+/* The map: 40 x 27 cells on the screen's rows 1-27 (row 0 the status, rows
+   28-29 the messages) */
+#define MAP_W 40
+#define MAP_H 27
+#define MAP_ROW 1
+
+enum { T_ROCK, T_WALL, T_FLOOR, T_CORR, T_DOOR, T_STAIRS };
+extern unsigned char map[MAP_H][MAP_W];
+
+/* What the hero sees: bit 0 seen once (remembered), bit 1 lit now */
+#define SEEN 1
+#define LIT 2
+extern unsigned char sight[MAP_H][MAP_W];
+
+#define ROOMS 9
+struct room { int x0, y0, x1, y1; };    /* its walls */
+extern struct room rooms[ROOMS];
+extern int nrooms;
+extern int start_x, start_y;
+
+int walkable(int x, int y);
+int room_of(int x, int y);              /* the room (walls too) at a cell, or -1 */
+void floor_make(int depth, unsigned game);
+void fog_update(int hx, int hy);        /* what the hero at hx, hy sees */
+void fog_clear_all(int lit);            /* everything seen (and lit, if lit) */
+
+/* What stands on a cell, drawn over it when lit: its screen word, or 0 */
+uint16_t thing_at(int x, int y);
+void map_draw(void);
+void map_redraw(void);
+
+#endif
