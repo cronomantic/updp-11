@@ -24,6 +24,15 @@ void shell_fire(const struct tank *t)
     trail_n = 0;
 }
 
+void shell_launch(long x, long y, int ux, int uy)       /* (the title's) */
+{
+    sx = x;
+    sy = y;
+    vx = ux;
+    vy = uy;
+    trail_n = 0;
+}
+
 static int dot(long p)          /* (1/256 to dots, negative stays negative) */
 {
     return p >= 0 ? (int)(p >> 8) : -1 - (int)((-p - 1) >> 8);
@@ -72,7 +81,6 @@ void shell_draw(void)
 
 /* ---------------------------------------------------------------- the blast */
 
-static int bx, by, stage;
 static int fall_x0 = W, fall_x1 = -1;  /* the columns where ground may hang */
 
 /* Is (dx, dy) inside radius r? A dot is 4 pixels wide and about 2.7 high:
@@ -83,6 +91,7 @@ static int inside(int dx, int dy, int r)
 }
 
 #define STAGES 16
+static int bx, by, stage = STAGES;    /* (none at first) */
 
 static int br;                  /* the blast's radius */
 

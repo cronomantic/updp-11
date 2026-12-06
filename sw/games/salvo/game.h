@@ -29,6 +29,7 @@ void field_dirty(int row);              /* a row to draw again */
 void field_draw(void);                  /* the rows that changed */
 void field_redraw(void);                /* all of them, next field_draw */
 void field_lost(int row);               /* a row written over (a banner): drawn again in full */
+void stars_make(void);                  /* a few stars high in the sky */
 
 /* The terrain (terrain.c) */
 extern int pad_x[2], pad_y[2];          /* the tanks' flat places: left dot, top */
@@ -67,6 +68,7 @@ void barrel_end(const struct tank *t, int *x, int *y);  /* where the shell leave
 extern int wind;                /* 1/256 dot a frame, each frame (+ right) */
 enum { FLYING, LANDED, LOST };
 void shell_fire(const struct tank *t);
+void shell_launch(long x, long y, int vx, int vy);   /* (1/256 dot, and a frame) */
 int shell_frame(void);                  /* FLYING, LANDED (where: shell_x, shell_y) or LOST */
 extern int shell_x, shell_y;            /* (dots) */
 void shell_draw(void);

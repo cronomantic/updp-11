@@ -8,7 +8,6 @@ int pad_x[2], pad_y[2];
 #define LOW 78                  /* the lowest */
 #define PAD 6                   /* a flat place's width in dots (3 cells) */
 
-void stars_make(void);
 
 int surface(int x)
 {

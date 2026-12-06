@@ -1,2 +1,27 @@
 ; Salvo has no characters of its own: it draws with the ROM's sextants.
-; Its sounds, for the square-wave voice, come in step 5.
+; Its sounds, for the square-wave voice (tools/pixart.py "tone").
+
+tone FIRE               ; a shot
+noise 55 180 9 14 4
+
+tone WHISTLE            ; the shell in the air, falling
+sweep 2200 520 160 5 8
+
+tone QUIET              ; (the whistle cut, the shell gone off the side)
+rest 1
+
+tone BOOM               ; it lands
+noise 40 300 38 15 0
+
+tone WRECK              ; a tank goes up
+noise 30 220 70 15 0
+
+tone ROUND              ; a round won
+mml T180 O4 L16 V12 GB>D8<B>D4
+
+tone MATCH              ; the match won
+mml T150 O4 L8 V12 G>C E G4 E8 G2 R8 C D E D C<B>C2
+
+tone TITLE              ; the title's march, round and round
+mml T132 O3 L8 V11 D D16D16 D A F D <A4> D D16D16 D A F D A4 B- A G F E F G E
+mml T132 O3 L8 V11 D D16D16 D A F D <A4> D F A >D< A F E C D4 R4

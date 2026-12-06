@@ -10,8 +10,11 @@
 #define WRECK 8                 /* a tank's explosion, its radius */
 #define BANNER_ROW 4            /* (the screen's) */
 
-enum { S_AIM, S_FLY, S_BOOM, S_SETTLE, S_ROUND, S_MATCH };
+enum { S_TITLE, S_AIM, S_FLY, S_BOOM, S_SETTLE, S_ROUND, S_MATCH };
 static int state, turn, first;
+static unsigned flown;          /* frames of the shell's flight */
+static unsigned frame;          /* the game's frames */
+static int won[2];              /* matches won, while the program runs */
 int shooter;                    /* (whose shell it is) */
 static unsigned shots;
 static int aim_to;
@@ -65,6 +68,53 @@ static void banner(const char *s, int ink)
     tg_centre(BANNER_ROW, s, TG_COLOUR(ink, 0));
 }
 
+/* ---------------------------------------------------------------- the title */
+
+/* SALVO in letters of ground: 5 x 7, each dot doubled */
+static const char *const logo[7] = {
+    ".###. .###. #.... #...# .###.",
+    "#...# #...# #.... #...# #...#",
+    "#.... #...# #.... #...# #...#",
+    ".###. ##### #.... #...# #...#",
+    "....# #...# #.... .#.#. #...#",
+    "#...# #...# #.... .#.#. #...#",
+    ".###. #...# ##### ..#.. .###.",
+};
+#define TITLE_FRAMES 420
+#define LOGO_X 11
+#define LOGO_Y 16
+
+static void title(void)
+{
+    state = S_TITLE;
+    wait = TITLE_FRAMES;
+    tanks[0].alive = tanks[1].alive = 0;
+    wind = 0;
+    tg_clear(' ');
+    for (int r = 0; r < ROWS; r++)
+        for (int c = 0; c < COLS; c++)
+            ground[r][c] = 0;
+    for (int r = 0; r < 7; r++)
+        for (int c = 0; logo[r][c]; c++)
+            if (logo[r][c] == '#')
+                for (int k = 0; k < 4; k++)
+                    ground_set(LOGO_X + 2 * c + (k & 1), LOGO_Y + 2 * r + (k >> 1), 1);
+    for (int y = H - 6; y < H; y++)             /* a strip of ground at the bottom */
+        for (int x = 0; x < W; x++)
+            ground_set(x, y, 1);
+    stars_make();
+    field_redraw();
+    field_draw();
+    tg_centre(13, "TWO TANKS, ONE FIELD, NO MERCY", TG_COLOUR(15, 0));
+    tg_text(12, 16, "RED", TG_COLOUR(tanks[0].ink, 0));
+    tg_number(16, 16, won[0], 2, TG_COLOUR(15, 0));
+    tg_text(21, 16, "CYAN", TG_COLOUR(tanks[1].ink, 0));
+    tg_number(26, 16, won[1], 2, TG_COLOUR(15, 0));
+    tg_centre(19, "THE GUNNERS FIRE BY THEMSELVES", TG_COLOUR(7, 0));
+    tg_centre(23, "ESC: BACK TO THE BASIC", TG_COLOUR(8, 0));
+    tg_music(TONE_TITLE, 1);
+}
+
 /* ---------------------------------------------------------------- the match */
 
 static void next_turn(void)
@@ -94,6 +144,8 @@ static void round_start(void)
 
 static void match_start(void)
 {
+    tg_music(0, 0);
+    tg_clear(' ');
     wins[0] = wins[1] = 0;
     round_no = 0;
     first = (int)(matches & 1);
@@ -108,6 +160,7 @@ static int wreck(void)
         if (t->alive && t->health == 0) {
             int x = t->x + TANK_W / 2, y = t->y + 1;
             t->alive = 0;
+            tg_sound(TONE_WRECK, 4);
             blast_start(x, y, WRECK);
             blast_damage(x, y, WRECK, 0);
             return 1;
@@ -122,6 +175,11 @@ static void round_end(void)
     static char text[24];
     if (w >= 0) {
         wins[w]++;
+        if (wins[w] == WINS) {
+            won[w]++;
+            tg_music(TONE_MATCH, 0);
+        } else
+            tg_sound(TONE_ROUND, 3);
         const char *p = names[w], *q = wins[w] == WINS ? " WINS THE MATCH" : " WINS THE ROUND";
         int i = 0;
         while (*p)
@@ -139,7 +197,26 @@ static void round_end(void)
 static void update(void)
 {
     struct tank *t = &tanks[turn];
+    frame++;
+    tg_sound_tick();
     switch (state) {
+    case S_TITLE:                       /* a shell into the logo, from the left */
+        if (wait == TITLE_FRAMES - 90) {
+            shell_launch(0, 12L * 256, 300, -150);
+            flown = 1;
+        } else if (flown) {
+            int r = shell_frame();
+            if (r == LANDED) {
+                blast_start(shell_x, shell_y, 4);
+                tg_sound(TONE_BOOM, 4);
+                flown = 0;
+            } else if (r == LOST)
+                flown = 0;
+        }
+        blast_frame();
+        if (--wait == 0)
+            match_start();
+        break;
     case S_AIM:                         /* the barrel turns, a pause, then fire */
         if (t->angle != aim_to)
             t->angle += t->angle < aim_to ? 1 : -1;
@@ -147,19 +224,26 @@ static void update(void)
             shooter = turn;
             shots++;
             shell_fire(t);
+            tg_sound(TONE_FIRE, 2);
+            flown = 0;
             state = S_FLY;
         }
         break;
     case S_FLY: {
+        if (++flown == 10)
+            tg_sound(TONE_WHISTLE, 1);
         int r = shell_frame();
         if (r != FLYING)
             gunner_saw(turn, shell_x, shell_y, r == LOST);
         if (r == LANDED) {
             blast_start(shell_x, shell_y, BLAST);
             blast_damage(shell_x, shell_y, BLAST, 1);
+            tg_sound(TONE_BOOM, 3);
             state = S_BOOM;
-        } else if (r == LOST)
+        } else if (r == LOST) {
+            tg_sound(TONE_QUIET, 2);
             state = S_SETTLE;
+        }
         break;
     }
     case S_BOOM:
@@ -183,7 +267,7 @@ static void update(void)
             field_lost(BANNER_ROW - FIELD_ROW);
             if (state == S_MATCH) {
                 matches++;
-                match_start();
+                title();
             } else {
                 round_no++;
                 round_start();
@@ -197,18 +281,22 @@ static void draw(void)
 {
     over_clear();
     tanks_draw();
-    if (state == S_FLY)
+    if (state == S_FLY || (state == S_TITLE && flown))
         shell_draw();
-    if (state == S_BOOM)
+    if (state == S_BOOM || state == S_TITLE)
         blast_draw();
     if (state != S_ROUND && state != S_MATCH)
         field_draw();
-    board();
+    if (state != S_TITLE) {
+        board();
+#ifndef DEBUG
+        tg_text(18, 29, frame & 32 ? "DEMO" : "    ", TG_COLOUR(14, 0));
+#endif
+    }
 }
 
 int main(void)
 {
-    unsigned frame = 0;
 #ifdef DEBUG
     unsigned frm0 = VGA_FRM;
 #endif
@@ -217,13 +305,12 @@ int main(void)
     tg_end();                           /* the ROM's characters: the sextants */
     tanks[0].ink = 12;
     tanks[1].ink = 11;
-    match_start();
+    title();
     for (;;) {
         unsigned n = tg_frame();
         draw();
         while (n--) {
             update();
-            ++frame;
 #ifdef FRAMES
             if (frame >= FRAMES)
                 break;
