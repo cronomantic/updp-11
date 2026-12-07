@@ -659,7 +659,7 @@ TESTS = {
                         post_firmware_tang9k),
     "firmware_tang20k": ("tb_firmware", "firmware_tang20k", prep_firmware_tang20k, ["-DTANG20K"],
                          post_firmware_tang20k),
-    # ... on the Tang Primer 20K SoC: the RAM in block RAM
+    # ... on the Tang Primer 20K SoC: the RAM in the DDR3 (a model of its controller's user side)
     "firmware_primer20k": ("tb_firmware", "firmware_primer20k", prep_firmware_primer20k,
                            ["-DPRIMER20K"], post_firmware_primer20k),
     # Python only: tools/load.py against the monitor on the ISA model
