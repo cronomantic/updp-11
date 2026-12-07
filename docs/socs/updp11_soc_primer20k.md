@@ -1,6 +1,6 @@
 # SoC `updp11_soc_primer20k`
 
-Tang Primer 20K SoC: classic profile with mapping registers, DDR3, GPIO, timer, SPI, VGA (over HDMI), keyboard and sound. **Generated** by `tools/socgen.py` from [socs/primer20k.toml](../../socs/primer20k.toml); see [socgen.md](../socgen.md).
+Tang Primer 20K SoC: classic profile with mapping registers, DDR3, GPIO, timer, SPI, VGA (over HDMI), keyboard, sound, 2D GPU and sound by samples. **Generated** by `tools/socgen.py` from [socs/primer20k.toml](../../socs/primer20k.toml); see [socgen.md](../socgen.md).
 
 | | |
 |---|---|
@@ -14,7 +14,7 @@ Tang Primer 20K SoC: classic profile with mapping registers, DDR3, GPIO, timer, 
 | Addresses | | |
 |---|---|---|
 | `000000`–`017777` | `0000`–`1FFF` | RAM, 8 KB of block RAM (HAS_SRAM = 0) |
-| `000000`–`157777` | `0000`–`DFFF` | RAM in the DDR3, with cache (HAS_SRAM = 1): 8184 KB physical, 56 KB at a time through the mapping registers |
+| `000000`–`157777` | `0000`–`DFFF` | RAM in the DDR3, with cache (HAS_SRAM = 1): 6144 KB physical, 56 KB at a time through the mapping registers |
 | `174000`–`175777` | `F800`–`FBFF` | ROM (monitor), 1 KB |
 | `172340`–`172357` | `F4E0`–`F4EF` | mapping registers KISAR0-7 |
 | `177572`–`177573` | `FF7A`–`FF7B` | SR0: enable mapping |
@@ -29,6 +29,8 @@ Tang Primer 20K SoC: classic profile with mapping registers, DDR3, GPIO, timer, 
 | `160000`–`167777` | `E000`–`EFFF` | VGA text screen 'vga': screen (40 x 30 words: character and color) |
 | `176040`–`176047` | `FC20`–`FC27` | PS/2 keyboard 'kbd'  vector 320 (D0), BR4 |
 | `176050`–`176057` | `FC28`–`FC2F` | sound 'sound' |
+| `176060`–`176077` | `FC30`–`FC3F` | 2D GPU 'gpu'  vector 324 (D4), BR4 |
+| `176100`–`176137` | `FC40`–`FC5F` | sound by samples 'audio'  vector 330 (D8), BR4 |
 | `177776`–`177777` | `FFFE`–`FFFF` | PSW (inside the core) |
 
 ## Interrupts
@@ -43,6 +45,8 @@ Tang Primer 20K SoC: classic profile with mapping registers, DDR3, GPIO, timer, 
 | spi0_irq | `000310 (00C8)` | BR4 |
 | vga_irq | `000314 (00CC)` | BR4 |
 | kbd_irq | `000320 (00D0)` | BR4 |
+| gpu_irq | `000324 (00D4)` | BR4 |
+| audio_irq | `000330 (00D8)` | BR4 |
 
 At equal priority, the one earlier in the table wins.
 
@@ -127,6 +131,38 @@ At equal priority, the one earlier in the table wins.
 | `SOUND_FRQ` | `176050 (FC28)` | note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE) |
 | `SOUND_VOL` | `176052 (FC2A)` | volume: 0 (silence) to 15 |
 
+**2D GPU 'gpu' at 176060 (FC30)**
+
+| Symbol | Value | |
+|---|---|---|
+| `GPU_CSR` | `176060 (FC30)` | 15 BUSY, 14 EMPTY, 7 FDONE (writing 0 clears it), 6 IE |
+| `GPU_CMD` | `176062 (FC32)` | the blitter's command FIFO (write); free words (read) |
+| `GPU_DCTL` | `176064 (FC34)` | 0 BMP, 1 TXT, 2 TRN, 7-4 TCOL |
+| `GPU_DISPX` | `176066 (FC36)` | x of the screen in the VRAM (0-2047), from the next retrace |
+| `GPU_DISPY` | `176070 (FC38)` | y of the screen in the VRAM (0-1023), from the next retrace |
+| `GPU_PALIDX` | `176072 (FC3A)` | palette entry (0-255); goes on after each PALDAT access |
+| `GPU_PALDAT` | `176074 (FC3C)` | the entry: red 14-10, green 9-5, blue 4-0 |
+| `GPU_FENCE` | `176076 (FC3E)` | the label of the last FENCE command |
+| `VEC_GPU` | `000324 (00D4)` | vector, BR4 |
+
+**sound by samples 'audio' at 176100 (FC40)**
+
+| Symbol | Value | |
+|---|---|---|
+| `AUDIO_CSR` | `176100 (FC40)` | 7-0: the voices' flags (a buffer taken; writing 1 clears it) |
+| `AUDIO_ON` | `176102 (FC42)` | 7-0: voice playing (0 -> 1 starts it with its ADR and LEN) |
+| `AUDIO_IE` | `176104 (FC44)` | 7-0: the flags that interrupt |
+| `AUDIO_VSEL` | `176106 (FC46)` | the voice (0-7) of the registers below |
+| `AUDIO_ADRL` | `176110 (FC48)` | next buffer: byte address in the VRAM, bits 15-0 |
+| `AUDIO_ADRH` | `176112 (FC4A)` | bits 4-0: address bits 20-16 |
+| `AUDIO_LENL` | `176114 (FC4C)` | next buffer: length in samples, bits 15-0 |
+| `AUDIO_LENH` | `176116 (FC4E)` | bits 4-0: length bits 20-16 |
+| `AUDIO_RATE` | `176120 (FC50)` | samples per output sample, 4.12 (AUDIO_R48: 48 kHz) |
+| `AUDIO_VOL` | `176122 (FC52)` | 7-0 left, 15-8 right (0-255) |
+| `AUDIO_CTL` | `176124 (FC54)` | 0 ONE: stop at the end of the buffer |
+| `AUDIO_POS` | `176126 (FC56)` | (read) bits 15-0 of the sample being played in the buffer |
+| `VEC_AUDIO` | `000330 (00D8)` | vector, BR4 |
+
 **Bits and values: GPIO**
 
 | Symbol | Value | |
@@ -200,6 +236,26 @@ At equal priority, the one earlier in the table wins.
 | `PS2_OVERRUN` | `040000 (4000)` | the previous byte was lost |
 | `PS2_FRAMING` | `020000 (2000)` | bad frame (start, parity or stop) |
 
+**Bits and values: 2D GPU**
+
+| Symbol | Value | |
+|---|---|---|
+| `GPU_BUSY` | `100000 (8000)` | CSR: the blitter works |
+| `GPU_EMPTY` | `040000 (4000)` | CSR: the command FIFO is empty |
+| `GPU_FDONE` | `000200 (0080)` | CSR: a FENCE command was reached (writing 0 clears it) |
+| `GPU_IE` | `000100 (0040)` | CSR: interrupt on FENCE |
+| `GPU_BMP` | `000001 (0001)` | DCTL: the bitmap shows |
+| `GPU_TXT` | `000002 (0002)` | DCTL: the text shows |
+| `GPU_TRN` | `000004 (0004)` | DCTL: the text's background TCOL is transparent |
+| `GPU_TCOL` | `000020 (0010)` | DCTL: TCOL (bits 7-4) is the colour x this |
+
+**Bits and values: sound by samples**
+
+| Symbol | Value | |
+|---|---|---|
+| `AUDIO_ONE` | `000001 (0001)` | CTL: stop at the end of the buffer |
+| `AUDIO_R48` | `010000 (1000)` | RATE: the sample's own rate is 48 kHz |
+
 **mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)**
 
 | Symbol | Value | |
@@ -229,7 +285,7 @@ At equal priority, the one earlier in the table wins.
 |---|---|---|
 | `MAP_EN` | `000001 (0001)` | SR0: mapping enabled |
 | `MAP_IO` | `177600 (FF80)` | KISAR of the I/O page (37760000), with its MAPX at 0 |
-| `MAP_NFR` | `001777 (03FF)` | RAM frames: 0 to 1022 (8184 KB) |
+| `MAP_NFR` | `001400 (0300)` | RAM frames: 0 to 767 (6144 KB) |
 
 **Console line speeds (XCSR bits 4-3, not DEC)**
 
@@ -270,4 +326,12 @@ At equal priority, the one earlier in the table wins.
 | sound | `output wire sound_out` |
 | sound | `output wire sound_wave` |
 | sound | `output wire [3:0] sound_vol` |
+| gpu | `output wire [7:0] gpu_r` |
+| gpu | `output wire [7:0] gpu_g` |
+| gpu | `output wire [7:0] gpu_b` |
+| gpu | `output wire gpu_hs` |
+| gpu | `output wire gpu_vs` |
+| audio | `output wire [15:0] audio_l` |
+| audio | `output wire [15:0] audio_r` |
+| audio | `output wire audio_t` |
 

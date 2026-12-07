@@ -111,22 +111,23 @@ EXPECTED = ["uPDP-11 BASIC",
 # (row, column, color)
 COLORS = [(0, 0, 0x1E), (4, 0, 0x1F)]
 
-# With a GPU (the Tang Nano 20K): drawing, and PIXEL reading it back (the
-# blitter, then a DMAOUT through the cache)
+# With a GPU (the Tang Nano 20K and the Tang Primer 20K): drawing, and PIXEL reading
+# it back (the blitter, then a DMAOUT through the cache)
+GPU_BOARDS = ("tang20k", "primer20k")
 GFX = ["BOX 9,9,20,20,77:PRINT PIXEL(15,15)", "CIRCLE 99,99,30,9:PRINT PIXEL(99,69)"]
 GFX_EXPECTED = [GFX[0], " 77", READY, GFX[1], " 9", READY]     # (the screen is full then)
 
 
 def script(board):
     s = SCRIPT
-    if board == "tang20k":
+    if board in GPU_BOARDS:
         for line in GFX:
             s = s + text(line) + key(ENTER)
     return s
 
 
 def expected(board):
-    return EXPECTED + (GFX_EXPECTED if board == "tang20k" else [])
+    return EXPECTED + (GFX_EXPECTED if board in GPU_BOARDS else [])
 
 
 def gen(d, board="xyloni"):

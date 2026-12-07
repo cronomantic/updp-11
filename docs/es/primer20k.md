@@ -14,23 +14,27 @@ memoria es una **DDR3** en la placa núcleo. El port va por pasos (fase 13 del [
    28 KB, `BANK 0`, el disco RAM), los ficheros en la flash y en la microSD, los LED de
    estado, el sonido por el jack de auriculares (aún no por HDMI: un monitor sin altavoces;
    ni la tecla S2).
-2. **La DDR3** (este): nuestro propio controlador ([rtl/ddr3](ddr3.md)), con los mismos
+2. **La DDR3**: nuestro propio controlador ([rtl/ddr3](ddr3.md)), con los mismos
    cuatro clientes que el de la SDRAM (la caché, el vídeo, el sonido, el blitter): la RAM pasa
    a la DDR3, detrás de una caché de 32 KB, con mapeo de 23 bits (8 MB). **Probado en la
    placa**: 8 MB escritos y leídos de nuevo a través de la caché (43 pasadas, sin errores);
    el firmware desde la flash y el BASIC sobre ella (36198 bytes libres; una matriz
    `DIM BANK` de 1501 × 1501, 4,5 MB, escrita y leída de nuevo; `BANK 127`); 18 cargas de 19
    calibradas (la que no, la primera, sin explicar: hay que vigilarlo).
-3. La GPU 2D ([gpu.md](gpu.md)) y el sonido por muestras ([audio.md](audio.md)), como en la
-   Tang Nano 20K.
+3. **La GPU 2D** ([gpu.md](gpu.md)) **y el sonido por muestras** ([audio.md](audio.md))
+   (este), como en la Tang Nano 20K: los 2 MB de VRAM de la GPU en la DDR3, encima de los 6 MB
+   de la CPU, y la imagen y las muestras por HDMI y al DAC del Dock. **Probado en la placa**:
+   los gráficos del BASIC (un `BOX` y un `CIRCLE` leídos de nuevo con `PIXEL`) y Stardrift
+   ([stardrift.md](stardrift.md)), el ejecutable de la Tang Nano 20K tal cual, por HDMI y con
+   sus muestras oídas por HDMI y por el jack de auriculares.
 4. Un teclado USB, por el USB3317 del Dock (el Dock no tiene PS/2).
 
-| | Tang Nano 20K | Tang Primer 20K (paso 2) |
+| | Tang Nano 20K | Tang Primer 20K (paso 3) |
 |---|---|---|
 | FPGA | GW2AR-18 (QN88) | GW2A-18 (PG256): la misma lógica, más pines |
 | RAM | la SDRAM del encapsulado (8 MB, 32 bits) | la **DDR3** de la placa núcleo (128 MB, 16 bits; la CPU ve los primeros 8 MB) |
-| Memoria del BASIC | 6144 KB, caché de 32 KB; `BANK` 0–95 | 8184 KB con mapeo de 23 bits, caché de 32 KB; `BANK` 0–127 |
-| Gráficos, sonido | la GPU 2D; muestras (8 voces) y la onda cuadrada; HDMI y el amplificador (I2S) | la pantalla de texto; la onda cuadrada; HDMI y el DAC del Dock (PT8211, el jack de auriculares) |
+| Memoria del BASIC | 6144 KB, caché de 32 KB; `BANK` 0–95 | la misma (los 2 MB de encima son de la GPU) |
+| Gráficos, sonido | la GPU 2D; muestras (8 voces) y la onda cuadrada; HDMI y el amplificador (I2S) | lo mismo; HDMI y el DAC del Dock (PT8211, el jack de auriculares) |
 | Teclado | PS/2 | todavía ninguno (USB: paso 4); las teclas entran por el depurador |
 | Flash | 8 MB: firmware en 0x200000, 80 huecos desde 0x300000 | 4 MB: firmware en 0x200000, 16 huecos desde 0x300000 |
 | Consola, depurador | la UART del BL616 | la UART del BL702 |
@@ -47,10 +51,12 @@ python tools/gowin_build.py primer20k      # boards/primer20k/impl/pnr/updp11_pr
 ```
 
 Como para las otras placas Tang (Gowin 1.9.12.04 o posterior). La flash va por los pines MSPI:
-el script los convierte en E/S normales. El diseño ocupa **el 61 % de la lógica** (unas
-12.700 LUT, una cuarta parte del GW2A-18 el controlador de la DDR3) y 23 de los 46 bloques de
-RAM. El reloj del sistema llega a 66 MHz (hacen falta 50,4); el motor de la DDR3, a 103,6 MHz
-(hacen falta 99,56). La DDR3 tiene un rPLL propio (398,25 MHz, y la cuarta parte de eso por
+el script los convierte en E/S normales. El diseño ocupa **el 86 % de la lógica** (17.648 de
+20.736; una cuarta parte del GW2A-18 es el controlador de la DDR3, y otra la GPU y el sonido),
+el 96 % de las secciones de lógica (CLS), 30 de los 46 bloques de RAM y los 8 relojes globales.
+El reloj del sistema llega a 54 MHz (hacen falta 50,4); el motor de la DDR3, a 101,2 MHz (hacen
+falta 99,56): queda poco margen, así que lo siguiente (el teclado USB) puede necesitar que se
+haga sitio. La DDR3 tiene un rPLL propio (398,25 MHz, y la cuarta parte de eso por
 CLKOUTD), colocado en `PLL_L[0]` por el `.cst`.
 
 Para cargarlo en la SRAM de la FPGA con el programador de Gowin (el USB-C del Dock junto al
@@ -72,7 +78,7 @@ depurador llegue a la placa núcleo (notas de Sipeed). Después el firmware, por
 la UART (el puerto serie del BL702):
 
 ```
-python tools/flash.py --board primer20k -p COMn program sw/firmware/firmware.s --boot
+python tools/flash.py --board primer20k -p COMn program --boot
 ```
 
 Sin teclado, el BASIC se teclea por el depurador: `python tools/typein.py -p COMn prog.bas
@@ -105,9 +111,10 @@ La RAM es la DDR3 (`sram_type = "ddr3"`, [socgen.md](socgen.md)): el SoC lleva e
 `ddr3_updp11` (la interfaz de los cuatro clientes, como `updp11_sdram`) y sus puertos `ddr_*`;
 el nivel superior de la placa les pone el controlador `ddr3_gw2a`, con su lado de usuario en
 el reloj del sistema. Tras el reset el controlador se calibra (unos milisegundos): hasta
-entonces la caché espera. La CPU ve los primeros 8 MB con el mapeo de 23 bits (MAPX):
-`MAP_NFR` = 1023 marcos, 8184 KB, como en la Tang Nano 9K; el resto de los 128 MB no se
-alcanza. Los pines de la DDR3 están en el `.cst` (del esquema de la placa núcleo, como en los
+entonces la caché espera. Como en la Tang Nano 20K, la CPU tiene los primeros 6 MB con el
+mapeo de 23 bits (MAPX, `sram_top = 0x600000`): `MAP_NFR` = 768 marcos, 6144 KB, y un error de
+bus más allá; los 2 MB siguientes son la VRAM de la GPU (su imagen, las páginas del blitter y
+las muestras). El resto de los 128 MB no se alcanza. Los pines de la DDR3 están en el `.cst` (del esquema de la placa núcleo, como en los
 ejemplos de Sipeed), SSTL15 con DQS y CK como pares diferenciales.
 
 Los resultados de la calibración están en las palabras de diagnóstico del controlador
@@ -117,8 +124,10 @@ Los resultados de la calibración están en las palabras de diagnóstico del con
 
 | Prueba | Qué comprueba |
 |---|---|
-| `firmware_primer20k` | el firmware arrancado de la flash en 0x200000 en el SoC entero, a 50,4 MHz con la imagen a 25,2, la DDR3 como un modelo del lado de usuario del controlador (`sim/tb/ddr3_user_model.v`): el BASIC tecleado en un teclado modelado, la pantalla comparada |
+| `firmware_primer20k` | el firmware arrancado de la flash en 0x200000 en el SoC entero, a 50,4 MHz con la imagen a 25,2, la DDR3 como un modelo del lado de usuario del controlador (`sim/tb/ddr3_user_model.v`): el BASIC tecleado en un teclado modelado, un `BOX` y un `CIRCLE` leídos de nuevo con `PIXEL` (el blitter, y luego un DMAOUT a través de la caché), la pantalla comparada |
 | `ddr3`, `ddr3_updp11` | el propio controlador de la DDR3 sobre los modelos de Gowin de sus primitivas ([ddr3.md](ddr3.md)); lentas, solo si se nombran |
 | `i2s_lj` | la salida al DAC, justificada a la izquierda, contra un receptor modelado |
 
-El emulador tiene la máquina como `primer20k` (`python tools/emu.py primer20k`).
+El emulador tiene la máquina como `primer20k` (`python tools/emu.py primer20k`), con la GPU
+y el sonido por muestras. Los ejecutables de la Tang Nano 20K (`--board tang20k`, como
+Stardrift) funcionan en él y en la placa tal cual: las mismas direcciones, la misma VRAM.

@@ -55,6 +55,32 @@ VEC_KBD = 0320                  / vector, BR4
 SOUND_FRQ = 0176050             / note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE)
 SOUND_VOL = 0176052             / volume: 0 (silence) to 15
 
+/ 2D GPU 'gpu' at 176060 (FC30)
+GPU_CSR = 0176060               / 15 BUSY, 14 EMPTY, 7 FDONE (writing 0 clears it), 6 IE
+GPU_CMD = 0176062               / the blitter's command FIFO (write); free words (read)
+GPU_DCTL = 0176064              / 0 BMP, 1 TXT, 2 TRN, 7-4 TCOL
+GPU_DISPX = 0176066             / x of the screen in the VRAM (0-2047), from the next retrace
+GPU_DISPY = 0176070             / y of the screen in the VRAM (0-1023), from the next retrace
+GPU_PALIDX = 0176072            / palette entry (0-255); goes on after each PALDAT access
+GPU_PALDAT = 0176074            / the entry: red 14-10, green 9-5, blue 4-0
+GPU_FENCE = 0176076             / the label of the last FENCE command
+VEC_GPU = 0324                  / vector, BR4
+
+/ sound by samples 'audio' at 176100 (FC40)
+AUDIO_CSR = 0176100             / 7-0: the voices' flags (a buffer taken; writing 1 clears it)
+AUDIO_ON = 0176102              / 7-0: voice playing (0 -> 1 starts it with its ADR and LEN)
+AUDIO_IE = 0176104              / 7-0: the flags that interrupt
+AUDIO_VSEL = 0176106            / the voice (0-7) of the registers below
+AUDIO_ADRL = 0176110            / next buffer: byte address in the VRAM, bits 15-0
+AUDIO_ADRH = 0176112            / bits 4-0: address bits 20-16
+AUDIO_LENL = 0176114            / next buffer: length in samples, bits 15-0
+AUDIO_LENH = 0176116            / bits 4-0: length bits 20-16
+AUDIO_RATE = 0176120            / samples per output sample, 4.12 (AUDIO_R48: 48 kHz)
+AUDIO_VOL = 0176122             / 7-0 left, 15-8 right (0-255)
+AUDIO_CTL = 0176124             / 0 ONE: stop at the end of the buffer
+AUDIO_POS = 0176126             / (read) bits 15-0 of the sample being played in the buffer
+VEC_AUDIO = 0330                / vector, BR4
+
 / Bits and values: GPIO
 GPIO_CHG = 0200                 / some input has changed (writing 0 clears it)
 GPIO_IE = 0100                  / interrupt on change
@@ -113,6 +139,20 @@ PS2_ERROR = 0100000             / OVERRUN or FRAMING
 PS2_OVERRUN = 040000            / the previous byte was lost
 PS2_FRAMING = 020000            / bad frame (start, parity or stop)
 
+/ Bits and values: 2D GPU
+GPU_BUSY = 0100000              / CSR: the blitter works
+GPU_EMPTY = 040000              / CSR: the command FIFO is empty
+GPU_FDONE = 0200                / CSR: a FENCE command was reached (writing 0 clears it)
+GPU_IE = 0100                   / CSR: interrupt on FENCE
+GPU_BMP = 01                    / DCTL: the bitmap shows
+GPU_TXT = 02                    / DCTL: the text shows
+GPU_TRN = 04                    / DCTL: the text's background TCOL is transparent
+GPU_TCOL = 020                  / DCTL: TCOL (bits 7-4) is the colour x this
+
+/ Bits and values: sound by samples
+AUDIO_ONE = 01                  / CTL: stop at the end of the buffer
+AUDIO_R48 = 010000              / RATE: the sample's own rate is 48 kHz
+
 / mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0)
 KISAR0 = 0172340                / page 0 (000000): 8 KB frame in bits 15-7
 KISAR1 = 0172342                / page 1 (020000): 8 KB frame in bits 15-7
@@ -136,7 +176,7 @@ MAPX7 = 0172376                 / physical address bits 22 and up of page 7
 / Mapping bits and values
 MAP_EN = 01                     / SR0: mapping enabled
 MAP_IO = 0177600                / KISAR of the I/O page (37760000), with its MAPX at 0
-MAP_NFR = 01777                 / RAM frames: 0 to 1022 (8184 KB)
+MAP_NFR = 01400                 / RAM frames: 0 to 767 (6144 KB)
 
 / Console line speeds (XCSR bits 4-3, not DEC)
 CON_SPDM = 030                  / XCSR: the speed's bits

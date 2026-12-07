@@ -4,7 +4,7 @@
 # The images: python tools/images.py primer20k (paths relative to this file).
 soc updp11_soc_primer20k clock_hz=50400000 profile=primer20k toml=socs/primer20k.toml
 cpu cpu eis=1 reset_pc=0174000
-memory ram sram=1 ram_kb=8 cache_kb=32 sram_top=037760000 sqi_half=1 mapping=1 phys_bits=23
+memory ram sram=1 ram_kb=8 cache_kb=32 sram_top=030000000 sqi_half=1 mapping=1 phys_bits=23
 rom rom base=0174000 kb=1 file=monitor image=../../build/primer20k/rom.bin sym=../../build/primer20k/rom.sym
 firmware fw image=../../build/primer20k/firmware.img sym=../../build/primer20k/fw.sym address=0x200000 flash_size=0x400000
 map map par=0172340 sr0=0177572 mapx=0172360
@@ -17,3 +17,5 @@ spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
 vga vga base=0176030 vector=0314 priority=4 irq=6 screen=0160000 font=font.hex font_image=../../build/primer20k/font.bin pixel_hz=25200000
 ps2 kbd base=0176040 vector=0320 priority=4 irq=7
 sound sound base=0176050 pre=2
+gpu gpu base=0176060 vector=0324 priority=4 irq=8
+audio audio base=0176100 vector=0330 priority=4 irq=9 vbase=06000000 square=sound

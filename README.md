@@ -33,7 +33,7 @@ Documentation:
 - [docs/conv6502.md](docs/conv6502.md) — the 6502 to PDP-11 source converter (ca65, DASM and beebasm sources, for PET and BBC Micro programs).
 - [docs/tang9k.md](docs/tang9k.md) — the Xyloni micro on the Tang Nano 9K: the PSRAM controller, picture and sound over HDMI, building with the Gowin IDE.
 - [docs/tang20k.md](docs/tang20k.md) — the micro on the Tang Nano 20K: the SDRAM controller, the sound to the speaker (I2S), what the bigger FPGA gives.
-- [docs/primer20k.md](docs/primer20k.md) — the micro on the Tang Primer 20K with its Dock: first step, the RAM in block RAM (the DDR3 to come).
+- [docs/primer20k.md](docs/primer20k.md) — the micro on the Tang Primer 20K with its Dock: the RAM in the DDR3 (our own controller), the 2D GPU and the sound by samples; the USB keyboard to come.
 - [docs/gpu.md](docs/gpu.md) — the 2D GPU of the Tang Nano 20K: the VRAM, the bitmap with the text over it, the palette, the blitter's commands.
 - [docs/audio.md](docs/audio.md) — the sound by samples of the Tang Nano 20K: 8 voices from the VRAM, stereo, buffers as the Amiga's Paula.
 - [docs/stardrift.md](docs/stardrift.md) — Stardrift, a side-scrolling shooter in C for the Tang Nano 20K that plays itself; `tools/pixart.py`, pixel art and sounds as text to C tables.
@@ -125,7 +125,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `sdram_mp` | The SDRAM controller with its four clients at once (the cache, the video, the sound, the blitter with byte masks), every word read checked against a mirror |
 | `uart_spd` | The console line's three speeds (the UART's divisors, the DL11's XCSR bits 4–3, back to 0 with RESET) |
 | `i2s`, `i2s_mono`, `i2s_lj` | The I2S output to the MAX98357A amplifier, against a modelled receiver: both channels, or `(L + R) / 2` in both ([docs/tang20k.md](docs/tang20k.md) §4); left-justified, for the PT8211 of the Tang Primer 20K's Dock |
-| `firmware_primer20k` | The firmware on the Tang Primer 20K SoC: the RAM in 64 KB of block RAM, the firmware at 0x200000 in the flash ([docs/primer20k.md](docs/primer20k.md)) |
+| `firmware_primer20k` | The firmware on the Tang Primer 20K SoC: the RAM in the DDR3 (a model of its controller's user side), the firmware at 0x200000 in the flash, the GPU's drawing read back ([docs/primer20k.md](docs/primer20k.md)) |
 | `mapping_sdram` | The 23-bit mapping on the SDRAM model, split as on the Tang Nano 20K: its 6144 KB, and a bus error past them |
 | `firmware_tang20k` | The firmware on the Tang Nano 20K SoC: the RAM in the SDRAM model, the firmware at 0x200000 in the flash |
 | `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples of both channels and their parity ([docs/tang9k.md](docs/tang9k.md) §4) |

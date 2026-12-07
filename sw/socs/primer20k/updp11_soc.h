@@ -67,6 +67,32 @@
 #define SOUND_FRQ      UPDP11_REG(0176050)    /* note: f = step / (16 x (FRQ + 1)); step about 25 MHz (clock / PRE) */
 #define SOUND_VOL      UPDP11_REG(0176052)    /* volume: 0 (silence) to 15 */
 
+/* 2D GPU 'gpu' at 176060 (FC30) */
+#define GPU_CSR        UPDP11_REG(0176060)    /* 15 BUSY, 14 EMPTY, 7 FDONE (writing 0 clears it), 6 IE */
+#define GPU_CMD        UPDP11_REG(0176062)    /* the blitter's command FIFO (write); free words (read) */
+#define GPU_DCTL       UPDP11_REG(0176064)    /* 0 BMP, 1 TXT, 2 TRN, 7-4 TCOL */
+#define GPU_DISPX      UPDP11_REG(0176066)    /* x of the screen in the VRAM (0-2047), from the next retrace */
+#define GPU_DISPY      UPDP11_REG(0176070)    /* y of the screen in the VRAM (0-1023), from the next retrace */
+#define GPU_PALIDX     UPDP11_REG(0176072)    /* palette entry (0-255); goes on after each PALDAT access */
+#define GPU_PALDAT     UPDP11_REG(0176074)    /* the entry: red 14-10, green 9-5, blue 4-0 */
+#define GPU_FENCE      UPDP11_REG(0176076)    /* the label of the last FENCE command */
+#define VEC_GPU        0324                   /* vector, BR4 */
+
+/* sound by samples 'audio' at 176100 (FC40) */
+#define AUDIO_CSR      UPDP11_REG(0176100)    /* 7-0: the voices' flags (a buffer taken; writing 1 clears it) */
+#define AUDIO_ON       UPDP11_REG(0176102)    /* 7-0: voice playing (0 -> 1 starts it with its ADR and LEN) */
+#define AUDIO_IE       UPDP11_REG(0176104)    /* 7-0: the flags that interrupt */
+#define AUDIO_VSEL     UPDP11_REG(0176106)    /* the voice (0-7) of the registers below */
+#define AUDIO_ADRL     UPDP11_REG(0176110)    /* next buffer: byte address in the VRAM, bits 15-0 */
+#define AUDIO_ADRH     UPDP11_REG(0176112)    /* bits 4-0: address bits 20-16 */
+#define AUDIO_LENL     UPDP11_REG(0176114)    /* next buffer: length in samples, bits 15-0 */
+#define AUDIO_LENH     UPDP11_REG(0176116)    /* bits 4-0: length bits 20-16 */
+#define AUDIO_RATE     UPDP11_REG(0176120)    /* samples per output sample, 4.12 (AUDIO_R48: 48 kHz) */
+#define AUDIO_VOL      UPDP11_REG(0176122)    /* 7-0 left, 15-8 right (0-255) */
+#define AUDIO_CTL      UPDP11_REG(0176124)    /* 0 ONE: stop at the end of the buffer */
+#define AUDIO_POS      UPDP11_REG(0176126)    /* (read) bits 15-0 of the sample being played in the buffer */
+#define VEC_AUDIO      0330                   /* vector, BR4 */
+
 /* Bits and values: GPIO */
 #define GPIO_CHG       0200                   /* some input has changed (writing 0 clears it) */
 #define GPIO_IE        0100                   /* interrupt on change */
@@ -125,6 +151,20 @@
 #define PS2_OVERRUN    040000                 /* the previous byte was lost */
 #define PS2_FRAMING    020000                 /* bad frame (start, parity or stop) */
 
+/* Bits and values: 2D GPU */
+#define GPU_BUSY       0100000                /* CSR: the blitter works */
+#define GPU_EMPTY      040000                 /* CSR: the command FIFO is empty */
+#define GPU_FDONE      0200                   /* CSR: a FENCE command was reached (writing 0 clears it) */
+#define GPU_IE         0100                   /* CSR: interrupt on FENCE */
+#define GPU_BMP        01                     /* DCTL: the bitmap shows */
+#define GPU_TXT        02                     /* DCTL: the text shows */
+#define GPU_TRN        04                     /* DCTL: the text's background TCOL is transparent */
+#define GPU_TCOL       020                    /* DCTL: TCOL (bits 7-4) is the colour x this */
+
+/* Bits and values: sound by samples */
+#define AUDIO_ONE      01                     /* CTL: stop at the end of the buffer */
+#define AUDIO_R48      010000                 /* RATE: the sample's own rate is 48 kHz */
+
 /* mapping registers at 172340 (F4E0) and 177572 (FF7A), 172360 (F4F0) */
 #define KISAR0         UPDP11_REG(0172340)    /* page 0 (000000): 8 KB frame in bits 15-7 */
 #define KISAR1         UPDP11_REG(0172342)    /* page 1 (020000): 8 KB frame in bits 15-7 */
@@ -148,7 +188,7 @@
 /* Mapping bits and values */
 #define MAP_EN         01                     /* SR0: mapping enabled */
 #define MAP_IO         0177600                /* KISAR of the I/O page (37760000), with its MAPX at 0 */
-#define MAP_NFR        01777                  /* RAM frames: 0 to 1022 (8184 KB) */
+#define MAP_NFR        01400                  /* RAM frames: 0 to 767 (6144 KB) */
 
 /* Console line speeds (XCSR bits 4-3, not DEC) */
 #define CON_SPDM       030                    /* XCSR: the speed's bits */

@@ -1,5 +1,5 @@
-# primer20k.toml - Tang Primer 20K (with its Dock) SoC, second stage: the micro of the
-# Tang Nano 20K without its GPU and its sound by samples yet, the RAM in the DDR3 through
+# primer20k.toml - Tang Primer 20K (with its Dock) SoC, third stage: the micro of the
+# Tang Nano 20K, with its GPU and its sound by samples, the RAM in the DDR3 through
 # the controller of rtl/ddr3 (docs/socgen.md, docs/primer20k.md)
 #
 #   python tools/socgen.py socs/primer20k.toml
@@ -8,6 +8,7 @@
 #   gpio0[3:0]  the Dock's LEDs 2-5, shared with the status (see the board top level)
 #   gpio0[4]    key 1 (S2 on the Dock; 1 = pressed)
 #   sound       HDMI audio and the PT8211 DAC (to the headphone jack): wave and volume
+#               (level = true), mixed by audio
 #   spi0        CS0: the core board's microSD in SPI mode (CS D3 N11, MOSI CMD R14,
 #               SCLK N10, MISO D0 M8)
 #               CS1: the core board's 32 Mbit SPI flash (CS M9, CLK L10, DI R10, DO P10)
@@ -15,12 +16,15 @@
 #               pixel clock (vga_pclk, 25.2 MHz) and its reset (vga_prst)
 #   kbd         no PS/2 on the Dock: idle for now (a USB keyboard comes later); the
 #               keys go in through the debugger (tools/typein.py)
+#   gpu         the picture to HDMI: the bitmap with vga's text over it, 8 bits a
+#               component (gpu_r, gpu_g, gpu_b, gpu_hs, gpu_vs, on the pixel clock)
+#   audio       the stereo mix (audio_l, audio_r, a new pair as audio_t toggles)
 # The same peripherals at the same addresses as the Xyloni and the Tang boards: the
 # same ROM and the same firmware, assembled with this SoC's symbols.
 
 [soc]
 module      = "updp11_soc_primer20k"
-description = "Tang Primer 20K SoC: classic profile with mapping registers, DDR3, GPIO, timer, SPI, VGA (over HDMI), keyboard and sound"
+description = "Tang Primer 20K SoC: classic profile with mapping registers, DDR3, GPIO, timer, SPI, VGA (over HDMI), keyboard, sound, 2D GPU and sound by samples"
 clock_hz    = 50400000          # rPLL 252 MHz / 5, as the Tang Nano 20K; the picture at 25.2
 
 [cpu]
@@ -33,6 +37,8 @@ sram_type = "ddr3"              # ddr3_updp11 here and ddr3_gw2a in the board's 
 cache_kb  = 32                  # the block RAM is plentiful here (46 blocks of 2 KB)
 mapping   = true                # mapping registers...
 phys_bits = 23                  # ...with 23-bit physical addresses (MAPX): 8 MB
+sram_top  = 0x600000            # the CPU's RAM: the first 6 MB; the next 2 MB are the
+                                # GPU's (a bus error for the CPU), as on the Tang Nano 20K
 
 [rom]
 base    = 0o174000
@@ -76,11 +82,19 @@ type = "ps2"                    # keyboard: 176040, vector 320 (idle until the U
 
 [[device]]
 type  = "sound"                 # 176050: one voice with volume
-level = true                    # the wave and the volume: HDMI audio and the PT8211
+level = true                    # the wave and the volume: mixed by audio
+
+[[device]]
+type = "gpu"                    # 176060 (16 bytes), vector 324: the 2D GPU, its VRAM the 2 MB
+                                # of the DDR3 above the CPU's, the text of vga over its picture
+
+[[device]]
+type = "audio"                  # 176100 (32 bytes), vector 330: 8 voices of samples from the
+                                # VRAM with the sound's square wave, stereo (HDMI and the PT8211)
 
 [emulator]
 rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
-firmware = "sw/firmware/firmware.s"  # into the flash at 0x200000 (tools/firmware.py)
+firmware = "sw/basic"          # the boot image: the BASIC (tools/firmware.py), into the flash at 0x200000
 spi0     = ["sd", "flash"]         # CS0 microSD, CS1 flash
 gpio0    = ["led", "led", "led", "led", "button"]
 
