@@ -17,7 +17,11 @@
 // MHz, out of phase), as on the board. With PRIMER20K, the Tang Primer 20K SoC
 // (socs/primer20k.toml): the RAM in the DDR3, here a stand-in for its controller's
 // user's side (ddr3_user_model: the controller is simulated on its own), the
-// firmware at 0x200000 in a 4 MB flash, the clocks as the Tang Nano 20K's.
+// firmware at 0x200000 in a 4 MB flash, the clocks as the Tang Nano 20K's, and the
+// keyboard a USB one: the reports of usb.hex (the same keys) given by a keyboard behind a
+// ULPI PHY (ulpi_kbd_model, full speed) to the host of rtl/usb (ulpi_kbd_host, its
+// millisecond shortened to 50 us and its PS/2 bit to 4 us), whose PS/2 lines go to the
+// SoC's keyboard, as on the board; each report once the previous one's codes are out.
 `timescale 1ns/1ps
 
 module tb_firmware;
@@ -102,6 +106,19 @@ module tb_firmware;
     reg [1:0] prst_s = 2'b11;
     always @(posedge pclk) prst_s <= {prst_s[0], rst};
 
+    // the USB keyboard: the PHY and the keyboard, the host, hid2ps2
+    wire        u_clk, u_dir, u_nxt, u_stp, u_oe, k_clk, k_dat;
+    wire [7:0]  u_pd, u_ld;
+    ulpi_kbd_model #(.LS(0), .MPS0(64), .NAK_PCT(10), .FRAME(3000)) um (
+        .clk(u_clk), .dir(u_dir), .nxt(u_nxt), .dout(u_pd), .lin(u_ld), .loe(u_oe), .stp(u_stp),
+        .attached(1'b1)
+    );
+    ulpi_kbd_host #(.CLK_HZ(3000000), .BIT_HZ(12500)) uh (       // (bits: 3e6 / 12500 / 4
+        .clk(u_clk), .rst(rst), .dir(u_dir), .nxt(u_nxt), .data_i(u_pd), .ineg(1'b1), .data_o(u_ld),   // = 60
+        .data_oe(u_oe), .stp(u_stp), .ps2_clk(k_clk), .ps2_dat(k_dat), .diag()   // cycles a quarter)
+    );
+    wire usb_quiet = um.rq_r == um.rq_w && uh.f_empty && uh.nb == 0 && uh.rest == 0;
+
     updp11_soc_primer20k #(.CLK_HZ(CLK_HZ), .BAUD(BAUD),
                            .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
@@ -116,7 +133,7 @@ module tb_firmware;
         .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
         .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
         .vga_pclk(pclk), .vga_prst(prst_s[1]),
-        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out(), .sound_wave(), .sound_vol()
+        .kbd_clk(k_clk), .kbd_dat(k_dat), .sound_out(), .sound_wave(), .sound_vol()
     );
     ddr3_user_model ddr (
         .clk(clk), .rst(rst), .ready(d_ready), .cmd_valid(d_cmd_valid), .cmd_ready(d_cmd_ready),
@@ -219,6 +236,16 @@ module tb_firmware;
     endtask
 
     reg [7:0] keys [0:4095];
+`ifdef PRIMER20K
+    reg [63:0] urep [0:4095];
+    integer    nu;
+    initial begin
+        for (nu = 0; nu < 4096; nu = nu + 1) urep[nu] = 64'hx;
+        $readmemh("usb.hex", urep);
+        nu = 0;
+        while (nu < 4096 && urep[nu] !== 64'hx) nu = nu + 1;
+    end
+`endif
     integer   fo, f, c, boot_max;
     initial begin
         for (i = 0; i < 4096; i = i + 1) keys[i] = 8'hxx;
@@ -246,10 +273,25 @@ module tb_firmware;
             end
         end
         repeat (ESPERA) @(posedge clk);
+`ifdef PRIMER20K
+        f = 0;
+        while (!um.boot && f < 4000000) begin @(posedge clk); f = f + 1; end
+        if (!um.boot) $display("FAIL: the USB keyboard is not enumerated");
+        $display("USB keyboard enumerated (%0d)", um.enumerations);
+        for (i = 0; i < nu; i = i + 1) begin
+            while (!usb_quiet) @(posedge clk);
+            repeat (PAUSA) @(posedge clk);
+            um.push_report(urep[i]);
+            @(posedge clk);
+        end
+        while (!usb_quiet) @(posedge clk);
+        if (um.errors != 0) $display("FAIL: %0d errors in the USB keyboard model", um.errors);
+`else
         for (i = 0; i < n; i = i + 1) begin
             ps2(keys[i]);
             repeat (PAUSA) @(posedge clk);
         end
+`endif
         repeat (FIN) @(posedge clk);
         fo = $fopen("screen.txt", "w");
         for (f = 0; f < 30; f = f + 1)

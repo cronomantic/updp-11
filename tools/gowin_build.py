@@ -62,7 +62,8 @@ BOARDS = {
                   "rom": ("sw/monitor/xyloni.s", 0o174000, 512, "monitor", ["sw/socs/primer20k"]),
                   "rtl": ["rtl/periph/updp11_hdmi_out.v", "rtl/periph/updp11_i2s_out.v",
                           "rtl/ddr3/ddr3_afifo.v", "rtl/ddr3/ddr3_ctrl.v",
-                          "rtl/ddr3/ddr3_gw2a_phy.v", "rtl/ddr3/ddr3_gw2a.v"]},
+                          "rtl/ddr3/ddr3_gw2a_phy.v", "rtl/ddr3/ddr3_gw2a.v",
+                          "rtl/usb/ulpi_kbd_host.v", "rtl/usb/usbkbd_rom.v"]},
     # the DDR3 controller (rtl/ddr3) tested on its own: no SoC, no ROM
     "primer20k_ddr3test": {"project": "ddr3test", "part": "GW2A-LV18PG256C8/I7",
                            "device": "GW2A-18C",

@@ -480,6 +480,10 @@ EIS_TOP = "tb_updp11_eis"
 DDR3_SRC = ("rtl/ddr3/ddr3_afifo.v", "rtl/ddr3/ddr3_ctrl.v", "rtl/ddr3/ddr3_gw2a_phy.v",
             "rtl/ddr3/ddr3_gw2a.v", "rtl/ddr3/ddr3_updp11.v", "sim/tb/ddr3_model.v")
 
+# the USB keyboard (rtl/usb): the host with its micro-program, a ULPI PHY with a keyboard
+USBKBD = ["rtl/usb/ulpi_kbd_host.v", "rtl/usb/usbkbd_rom.v", "sim/tb/ulpi_kbd_model.v",
+          "sim/tb/tb_ulpi_kbd_host.v"]
+
 TESTS = {
     "alu": ("tb_alu", ["rtl/core/updp11_alu.v", "sim/tb/tb_alu.v"], prep_alu, []),
     "regfile": ("tb_regfile", ["rtl/core/updp11_regfile.v", "sim/tb/tb_regfile.v"], None, []),
@@ -605,6 +609,8 @@ TESTS = {
     "sound_pre": ("tb_updp11_sound", ["rtl/periph/updp11_sound.v", "sim/tb/tb_updp11_sound.v"], None,
                   ["-Ptb_updp11_sound.PRE=2"]),
     "ps2": ("tb_updp11_ps2", ["rtl/periph/updp11_ps2.v", "sim/tb/tb_updp11_ps2.v"], None, []),
+    "usbkbd_ls": ("tb_ulpi_kbd_host", USBKBD, None, ["-Ptb_ulpi_kbd_host.LS=1"]),
+    "usbkbd_fs": ("tb_ulpi_kbd_host", USBKBD, None, ["-Ptb_ulpi_kbd_host.LS=0"]),
     "sdspi_hc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=1"]),
     "sdspi_sc": ("tb_updp11_sdspi", SDSPI, None, ["-Ptb_updp11_sdspi.HC=0"]),
     "wb_dec_var": (DEC_TOP, DEC, None, [f"-P{DEC_TOP}.VAR2=1"]),

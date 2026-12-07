@@ -48,7 +48,8 @@ def sources(board="xyloni"):
     mem = {"xyloni": ["sim/tb/sram_23aa02m.v"],
            "tang9k": ["rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v"],
            "tang20k": ["sim/tb/sdram_gw2ar.v"],
-           "primer20k": ["sim/tb/ddr3_user_model.v"]}[board]
+           "primer20k": ["sim/tb/ddr3_user_model.v", "rtl/usb/ulpi_kbd_host.v",
+                         "rtl/usb/usbkbd_rom.v", "sim/tb/ulpi_kbd_model.v"]}[board]
     return socgen.Soc(soc(board)).rtl_files() + mem + ["sim/tb/spi_flash_model.v",
                                                        "sim/tb/tb_firmware.v"]
 
@@ -118,6 +119,42 @@ GFX = ["BOX 9,9,20,20,77:PRINT PIXEL(15,15)", "CIRCLE 99,99,30,9:PRINT PIXEL(99,
 GFX_EXPECTED = [GFX[0], " 77", READY, GFX[1], " 9", READY]     # (the screen is full then)
 
 
+# ------------------------------------------------------------ the USB keyboard (Primer 20K)
+def usb_reports(codes):
+    """The PS/2 bytes as the reports of a USB keyboard that would give them through
+    rtl/usb's host (its own table, read from rtl/usb/usbkbd.s): one report per key
+    pressed or released."""
+    import re
+    src = open(os.path.join(ROOT, "rtl", "usb", "usbkbd.s"), encoding="utf-8").read()
+    inv = {}
+    for u, v in re.findall(r"^\.tab\s+0x([0-9A-F]{2}),\s*0x([0-9A-F]{3})", src, re.M):
+        if int(u, 16) < 0xE0:
+            inv.setdefault(int(v, 16), int(u, 16))
+    mods = {0x014: 0, 0x012: 1, 0x011: 2, 0x11F: 3, 0x114: 4, 0x059: 5, 0x111: 6, 0x127: 7}
+    out, held, m, ext, brk = [], [], 0, False, False
+    for b in codes:
+        if b == 0xE0:
+            ext = True
+            continue
+        if b == 0xF0:
+            brk = True
+            continue
+        c = (0x100 if ext else 0) | b
+        ext = False
+        if c in mods:
+            m = (m & ~(1 << mods[c])) if brk else (m | (1 << mods[c]))
+        else:
+            u = inv[c]
+            if brk:
+                held.remove(u)
+            elif u not in held:
+                held.append(u)
+        brk = False
+        k = (held + [0] * 6)[:6]
+        out.append(m | sum(x << (16 + 8 * i) for i, x in enumerate(k)))
+    return out
+
+
 def script(board):
     s = SCRIPT
     if board in GPU_BOARDS:
@@ -138,6 +175,9 @@ def gen(d, board="xyloni"):
         f.write("".join(f"{b:02x}\n" for b in img))
     with open(os.path.join(d, "keys.hex"), "w", newline="\n") as f:
         f.write("".join(f"{b:02x}\n" for b in script(board)))
+    if board == "primer20k":
+        with open(os.path.join(d, "usb.hex"), "w", newline="\n") as f:
+            f.write("".join(f"{r:016x}\n" for r in usb_reports(script(board))))
     data, _ = font.read()
     font.write_hex(os.path.join(d, "font.hex"), data)
     print(f"firmware: {len(img) - 10} bytes; {len(script(board))} keyboard bytes")
