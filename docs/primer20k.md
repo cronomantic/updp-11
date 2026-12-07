@@ -35,7 +35,7 @@ is a **DDR3** on the core board. The port goes in steps (phase 13 of the [plan](
 | RAM | the SDRAM in the package (8 MB, 32 bits) | the **DDR3** on the core board (128 MB, 16 bits; the CPU sees the first 8 MB) |
 | BASIC memory | 6144 KB, 32 KB cache; `BANK` 0–95 | the same (the 2 MB above them are the GPU's) |
 | Graphics, sound | the 2D GPU; samples (8 voices) and the square wave; HDMI and the amplifier (I2S) | the same; HDMI and the Dock's DAC (PT8211, the headphone jack) |
-| Keyboard | PS/2 | none yet (USB: step 4); the keys go in through the debugger |
+| Keyboard | PS/2 | none yet (USB: step 4, parked in the branch `primer20k-usbkbd`); the keys go in through the debugger |
 | Flash | 8 MB: firmware at 0x200000, 80 slots from 0x300000 | 4 MB: firmware at 0x200000, 16 slots from 0x300000 |
 | Console, debugger | the BL616's UART | the BL702's UART |
 

@@ -35,7 +35,7 @@ memoria es una **DDR3** en la placa núcleo. El port va por pasos (fase 13 del [
 | RAM | la SDRAM del encapsulado (8 MB, 32 bits) | la **DDR3** de la placa núcleo (128 MB, 16 bits; la CPU ve los primeros 8 MB) |
 | Memoria del BASIC | 6144 KB, caché de 32 KB; `BANK` 0–95 | la misma (los 2 MB de encima son de la GPU) |
 | Gráficos, sonido | la GPU 2D; muestras (8 voces) y la onda cuadrada; HDMI y el amplificador (I2S) | lo mismo; HDMI y el DAC del Dock (PT8211, el jack de auriculares) |
-| Teclado | PS/2 | todavía ninguno (USB: paso 4); las teclas entran por el depurador |
+| Teclado | PS/2 | todavía ninguno (USB: paso 4, aparcado en la rama `primer20k-usbkbd`); las teclas entran por el depurador |
 | Flash | 8 MB: firmware en 0x200000, 80 huecos desde 0x300000 | 4 MB: firmware en 0x200000, 16 huecos desde 0x300000 |
 | Consola, depurador | la UART del BL616 | la UART del BL702 |
 
