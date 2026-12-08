@@ -507,8 +507,15 @@ static void load_at(Type *ty, char *base, int off) {
     return;
   }
   if (ty->size == 1) {
-    println("\tmovb\t%s,r0", at(base, off));
-    if (ty->is_unsigned || ty->kind == TY_BOOL)
+    char *o = at(base, off);
+    bool uns = ty->is_unsigned || ty->kind == TY_BOOL;
+    if (uns && opt_optimize && !strstr(o, "r0")) {
+      println("\tclr\tr0");                 // (a word less than MOVB and BIC)
+      println("\tbisb\t%s,r0", o);
+      return;
+    }
+    println("\tmovb\t%s,r0", o);
+    if (uns)
       println("\tbic\t#177400,r0");
   } else {
     println("\tmov\t%s,r0", at(base, off));
@@ -1078,6 +1085,12 @@ static void gen_cond(Node *node, bool t, char *label) {
     char *lbo = lb ? lv_op(lb) : NULL;
     if (lb && !lbo)
       lbo = auto_op(lb);
+    // (a byte at a computed address against a constant: CMPB k(r0),#c)
+    bool via = lb && !lbo && (lb->kind == ND_DEREF || (lb->kind == ND_MEMBER && !lb->member->is_bitfield)) &&
+               cfold(r, &v) &&
+               (lb->ty->is_unsigned || lb->ty->kind == TY_BOOL ? v >= 0 && v <= 255 : v >= -128 && v <= 127);
+    if (via)
+      lbo = at("r0", addr_off(lb));
     if (lbo) {
       bool bu = lb->ty->is_unsigned || lb->ty->kind == TY_BOOL;
       char *rbo = NULL;
@@ -1129,6 +1142,10 @@ static void gen_cond(Node *node, bool t, char *label) {
   char *o = is_byte(node->ty) ? lv_op(node) : val_op(node);
   if (!o && (is_byte(node->ty) || is_word(node->ty)))
     o = auto_op(node);
+  // (a byte or a word at a computed address: TST k(r0))
+  if (!o && (is_byte(node->ty) || is_word(node->ty)) &&
+      (node->kind == ND_DEREF || (node->kind == ND_MEMBER && !node->member->is_bitfield)))
+    o = at("r0", addr_off(node));
   if (o) {
     println("\ttst%s\t%s", is_byte(node->ty) ? "b" : "", o);
   } else {
@@ -1225,9 +1242,16 @@ static void bin16(Node *node, char *src) {
         }
         return;
       }
-      if (strcmp(src, "r1"))
-        println("\tmov\t%s,r1", src);
-      call_lib("__udiv");                   // R0 / R1: quotient R0, remainder R1
+      if (c && k >= 2 && k <= 32767) {
+        // (DIV with a high word of 0: the quotient fits, at most 32767)
+        println("\tmov\tr0,r1");
+        println("\tclr\tr0");
+        println("\tdiv\t%s,r0", src);
+      } else {
+        if (strcmp(src, "r1"))
+          println("\tmov\t%s,r1", src);
+        call_lib("__udiv");                 // R0 / R1: quotient R0, remainder R1
+      }
     } else {
       if (!strcmp(src, "r1")) {
         println("\tmov\tr1,-(sp)");
@@ -3252,6 +3276,10 @@ static bool peephole_round(Lines *L) {
         bool same = !strcmp(dst, in.a) && (pbyte == tbyte || (pbyte && is_reg(dst) && !tbyte));
         bool ok = (in_list(pi.op, SETS_NZV0) && in_list(nx.op, SIGNED_JUMPS)) ||
                   (in_list(pi.op, SETS_NZ) && in_list(nx.op, ZN_JUMPS));
+        // (a byte instruction into a register: only MOVB extends the sign, so
+        // only Z is the word's after the others)
+        if (pbyte && !tbyte && strcmp(pi.op, "movb") && strcmp(nx.op, "jeq") && strcmp(nx.op, "jne"))
+          ok = false;
         if (same && ok && strcmp(pi.op, "tst") && strcmp(pi.op, "tstb")) {
           L->v[i] = NULL;
           changed = true;
