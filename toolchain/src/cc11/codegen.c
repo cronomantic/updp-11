@@ -263,6 +263,9 @@ static void gen_addr(Node *node);
 static void load(Type *ty, Token *tok);
 static void cmp_zero(Type *ty, Token *tok);
 static char *auto_op(Node *n);
+static bool is_long(Type *ty);
+static bool lop(Node *n, char **hi, char **lo);
+static bool is_zero_op(char *o);
 
 // A word: an integer of two bytes or a pointer; a byte: an integer of one
 static bool is_word(Type *ty) {
@@ -636,6 +639,127 @@ static bool gen_rmw(Node *node, char *d) {
   }
 }
 
+// ---- Longs with operands (stage 5): a long that needs no code is the two
+// operands of the instructions that use it, and R2-R4 stay free for the
+// locals of the function.
+
+static bool is_long(Type *ty) {
+  return is_integer(ty) && ty->size == 4;
+}
+
+static bool is_zero_op(char *o) {
+  return !strcmp(o, "#0.");
+}
+
+// mov src,dst (clr dst for #0)
+static void mov_word(char *src, char *dst) {
+  if (is_zero_op(src))
+    println("\tclr\t%s", dst);
+  else
+    println("\tmov\t%s,%s", src, dst);
+}
+
+// The operands of the high and the low word of a long value that needs no
+// code: a constant, a variable or a member of one (what a pointer in a
+// register points to), or an unsigned word made a long
+static bool lop(Node *n, char **hi, char **lo) {
+  int64_t v;
+  char *base;
+  int off;
+  if (!opt_optimize || !n->ty || !is_long(n->ty))
+    return false;
+  while (n->kind == ND_CAST && n->lhs->ty && is_long(n->lhs->ty))
+    n = n->lhs;                           // (the usual conversions: long to long)
+  if (cfold(n, &v)) {
+    *hi = format("#%s", num((int16_t)(v >> 16)));
+    *lo = format("#%s", num((int16_t)v));
+    return true;
+  }
+  switch (n->kind) {
+  case ND_VAR:
+  case ND_MEMBER:
+  case ND_DEREF:
+    if (n->kind == ND_MEMBER && n->member->is_bitfield)
+      return false;
+    if (!mem_base(n, &base, &off))
+      return false;
+    *hi = at(base, off);
+    *lo = at(base, off + 2);
+    return true;
+  case ND_CAST: {
+    Type *f = n->lhs->ty;
+    char *o;
+    if (is_word(f) && (f->is_unsigned || f->kind == TY_PTR) && (o = val_op(n->lhs))) {
+      *hi = "#0.";
+      *lo = o;
+      return true;
+    }
+    return false;
+  }
+  }
+  return false;
+}
+
+// `x = x op y` for a long x at base + off, in place: ADD/ADC, SUB/SBC, BIS,
+// BIC (a constant). y goes through R0:R1 unless it is a constant (it may be
+// x itself, or share its memory). False if it is not such a form.
+static bool gen_rmw_long(Node *node, char *base, int off) {
+  Node *r = node->rhs;
+  while (r->kind == ND_CAST && r->lhs->ty && is_long(r->lhs->ty))
+    r = r->lhs;
+  Node *x = r->lhs;
+  while (x && x->kind == ND_CAST && x->lhs->ty && is_long(x->lhs->ty))
+    x = x->lhs;
+  if (!(r->kind == ND_ADD || r->kind == ND_SUB || r->kind == ND_BITOR || r->kind == ND_BITAND) ||
+      !is_long(r->ty) || !same_lv(x, node->lhs) || !r->rhs->ty || !is_long(r->rhs->ty))
+    return false;
+  char *dh = at(base, off), *dl = at(base, off + 2);
+  bool add = r->kind == ND_ADD;
+  int64_t k;
+  if (cfold(r->rhs, &k)) {
+    int h = (int16_t)(k >> 16), l = (int16_t)k;
+    switch (r->kind) {
+    case ND_ADD:
+    case ND_SUB:
+      if (l) {
+        println("\t%s\t#%s,%s", add ? "add" : "sub", num(l), dl);
+        println("\t%s\t%s", add ? "adc" : "sbc", dh);
+      }
+      if (h)
+        println("\t%s\t#%s,%s", add ? "add" : "sub", num(h), dh);
+      return true;
+    case ND_BITOR:
+      if (h)
+        println("\tbis\t#%s,%s", num(h), dh);
+      if (l)
+        println("\tbis\t#%s,%s", num(l), dl);
+      return true;
+    default:
+      if (!h)
+        println("\tclr\t%s", dh);
+      else if (h != -1)
+        println("\tbic\t#%s,%s", num((int16_t)~h), dh);
+      if (!l)
+        println("\tclr\t%s", dl);
+      else if (l != -1)
+        println("\tbic\t#%s,%s", num((int16_t)~l), dl);
+      return true;
+    }
+  }
+  if (r->kind == ND_BITAND)
+    return false;
+  gen_expr(r->rhs);
+  if (r->kind == ND_BITOR) {
+    println("\tbis\tr0,%s", dh);
+    println("\tbis\tr1,%s", dl);
+    return true;
+  }
+  println("\t%s\tr1,%s", add ? "add" : "sub", dl);
+  println("\t%s\t%s", add ? "adc" : "sbc", dh);
+  println("\t%s\tr0,%s", add ? "add" : "sub", dh);
+  return true;
+}
+
 // An assignment (not of a structure nor a bitfield): its value left in
 // R0... only if `keep`
 static void gen_assign(Node *node, bool keep) {
@@ -710,6 +834,39 @@ static void gen_assign(Node *node, bool keep) {
     pop("r1");
     println("\tmov%s\tr0,%s", b, at("r1", off));
     return;
+  }
+
+  // a long (or a float: two words) without R2: changed in place, its words
+  // moved from their operands, or through the stack to an address in R0
+  // (the rhs first)
+  if (n == 2) {
+    char *hi, *lo;
+    bool m = mem_base(lhs, &base, &off);
+    if (m && is_long(ty) && gen_rmw_long(node, base, off)) {
+      if (keep)
+        load_at(ty, base, off);
+      return;
+    }
+    if (!keep && lop(rhs, &hi, &lo)) {
+      if (!m) {
+        off = addr_off(lhs);
+        base = "r0";
+      }
+      mov_word(hi, at(base, off));
+      mov_word(lo, at(base, off + 2));
+      return;
+    }
+    if (!m) {
+      gen_expr(rhs);
+      push_words(2);
+      off = addr_off(lhs);
+      println("\tmov\t(sp)+,%s", at("r0", off));
+      println("\tmov\t(sp)+,%s", at("r0", off + 2));
+      depth -= 2;
+      if (keep)
+        load_at(ty, "r0", off);
+      return;
+    }
   }
 
   // wider: R0-R1 or R0-R3 (to a variable straight; through an address in
@@ -819,6 +976,40 @@ static void cond_value(Node *node) {
   println("L.c%d:", e);
 }
 
+// A comparison of longs whose rhs needs no code (lop): the jumps straight
+// from the CMPs of the high words and of the low ones
+static bool gen_cond_long(Node *node, bool t, char *label) {
+  Node *l = node->lhs, *r = node->rhs;
+  char *hi, *lo;
+  int64_t k;
+  if (!is_long(l->ty) || !is_long(r->ty) || !lop(r, &hi, &lo))
+    return false;
+  bool eq = node->kind == ND_EQ || node->kind == ND_NE;
+  gen_expr(l);
+  if (eq && cfold(r, &k) && !k) {
+    println("\tbis\tr1,r0");
+    println("\t%s\t%s", cmp_branch(node->kind, false, t), label);
+    return true;
+  }
+  char *skip = format("L.c%d", count());
+  if (eq) {
+    bool j = (node->kind == ND_EQ) == t;  // (jump when they are equal)
+    println("\tcmp\tr0,%s", hi);
+    println("\tjne\t%s", j ? skip : label);
+    println("\tcmp\tr1,%s", lo);
+    println("\t%s\t%s", j ? "jeq" : "jne", label);
+  } else {
+    bool uns = l->ty->is_unsigned;
+    println("\tcmp\tr0,%s", hi);
+    println("\t%s\t%s", uns ? "jlo" : "jlt", t ? label : skip);
+    println("\t%s\t%s", uns ? "jhi" : "jgt", t ? skip : label);
+    println("\tcmp\tr1,%s", lo);
+    println("\t%s\t%s", cmp_branch(node->kind, true, t), label);
+  }
+  println("%s:", skip);
+  return true;
+}
+
 // Jump to label if the truth of the condition is t (falls through if not)
 static void gen_cond(Node *node, bool t, char *label) {
   int64_t v;
@@ -902,6 +1093,8 @@ static void gen_cond(Node *node, bool t, char *label) {
         return;
       }
     }
+    if (gen_cond_long(node, t, label))
+      return;
     if (!is_word(l->ty) || !is_word(r->ty))
       break;
     bool uns = l->ty->is_unsigned || l->ty->kind == TY_PTR;
@@ -1432,6 +1625,14 @@ static int push_args(Node *node) {
       bytes += 2;
       continue;
     }
+    char *hi, *lo;
+    if (lop(arg, &hi, &lo)) {               // (a long without code: its two words)
+      println(is_zero_op(lo) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", lo);
+      println(is_zero_op(hi) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", hi);
+      depth += 2;
+      bytes += 4;
+      continue;
+    }
     gen_expr(arg);
     if (is_aggregate(arg->ty)) {
       int size = align_to(arg->ty->size, 2);
@@ -1533,21 +1734,23 @@ static void gen_binary16(Node *node) {
   error_tok(node->tok, "invalid expression");
 }
 
-// R0:R1 = R0:R1 op R2:R3, for longs
-static void gen_binary32(Node *node) {
+// R0:R1 = R0:R1 op hi:lo, for longs: hi and lo are R2 and R3, or the
+// operands of a long without code (lop; k its value if it is a constant, as
+// BITAND needs: BIC takes the complement; XOR, registers)
+static void gen_binary32(Node *node, char *hi, char *lo, int64_t *k) {
   bool uns = node->lhs->ty->is_unsigned;
+  bool add = node->kind == ND_ADD;
   int t, f, e;
 
   switch (node->kind) {
   case ND_ADD:
-    println("\tadd\tr3,r1");
-    println("\tadc\tr0");
-    println("\tadd\tr2,r0");
-    return;
   case ND_SUB:
-    println("\tsub\tr3,r1");
-    println("\tsbc\tr0");
-    println("\tsub\tr2,r0");
+    if (!is_zero_op(lo)) {
+      println("\t%s\t%s,r1", add ? "add" : "sub", lo);
+      println("\t%s\tr0", add ? "adc" : "sbc");
+    }
+    if (!is_zero_op(hi))
+      println("\t%s\t%s,r0", add ? "add" : "sub", hi);
     return;
   case ND_MUL:
     call_lib("__mul32");
@@ -1559,14 +1762,28 @@ static void gen_binary32(Node *node) {
     call_lib(node->ty->is_unsigned ? "__umod32" : "__mod32");
     return;
   case ND_BITAND:
+    if (k) {
+      int h = (int16_t)(*k >> 16), l = (int16_t)*k;
+      if (!h)
+        println("\tclr\tr0");
+      else if (h != -1)
+        println("\tbic\t#%s,r0", num((int16_t)~h));
+      if (!l)
+        println("\tclr\tr1");
+      else if (l != -1)
+        println("\tbic\t#%s,r1", num((int16_t)~l));
+      return;
+    }
     println("\tcom\tr2");
     println("\tcom\tr3");
     println("\tbic\tr2,r0");
     println("\tbic\tr3,r1");
     return;
   case ND_BITOR:
-    println("\tbis\tr2,r0");
-    println("\tbis\tr3,r1");
+    if (!is_zero_op(hi))
+      println("\tbis\t%s,r0", hi);
+    if (!is_zero_op(lo))
+      println("\tbis\t%s,r1", lo);
     return;
   case ND_BITXOR:
     println("\txor\tr2,r0");
@@ -1575,9 +1792,9 @@ static void gen_binary32(Node *node) {
   case ND_EQ:
   case ND_NE:
     f = count(), e = count();
-    println("\tcmp\tr0,r2");
+    println("\tcmp\tr0,%s", hi);
     println("\tjne\tL.c%d", f);
-    println("\tcmp\tr1,r3");
+    println("\tcmp\tr1,%s", lo);
     println("\tjne\tL.c%d", f);
     println("\tmov\t#%d,r0", node->kind == ND_EQ);
     println("\tjbr\tL.c%d", e);
@@ -1589,10 +1806,10 @@ static void gen_binary32(Node *node) {
   case ND_LE:
     // the high words (signed or not), then the low ones (unsigned)
     t = count(), f = count(), e = count();
-    println("\tcmp\tr0,r2");
+    println("\tcmp\tr0,%s", hi);
     println("\t%s\tL.c%d", uns ? "jlo" : "jlt", t);
     println("\t%s\tL.c%d", uns ? "jhi" : "jgt", f);
-    println("\tcmp\tr1,r3");
+    println("\tcmp\tr1,%s", lo);
     println("\t%s\tL.c%d", node->kind == ND_LT ? "jlo" : "jlos", t);
     println("L.c%d:", f);
     println("\tclr\tr0");
@@ -1860,6 +2077,68 @@ static void bitfield_store(Member *mem) {
   println("\tmov\t(sp)+,r1");
   println("\ttst\t(sp)+");
   depth--;
+}
+
+// A binary operator on longs without R2-R4 (stage 5): the rhs as operands
+// (lop) or on the stack as it is in memory; a shift by a constant as ASHC.
+// False if it is not one of those (the multiplications and divisions, AND
+// and XOR with a value, the shifts by a variable: gen_binary32, gen_shift).
+static bool gen_binary_long(Node *node) {
+  Node *l = node->lhs, *r = node->rhs;
+  int64_t k;
+  char *hi, *lo;
+  if (!l || !r || !l->ty || !r->ty || !is_long(l->ty))
+    return false;
+  switch (node->kind) {
+  case ND_SHL:
+  case ND_SHR:
+    if (!cfold(r, &k) || k < 0 || k > 31)
+      return false;
+    gen_expr(l);
+    if (!k)
+      return true;
+    if (node->kind == ND_SHL) {
+      println("\tashc\t#%s,r0", num(k));
+    } else if (!l->ty->is_unsigned) {
+      println("\tashc\t#%s,r0", num(-k));
+    } else {                              // (one bit with a 0 in, the rest as signed)
+      println("\tclc");
+      println("\tror\tr0");
+      println("\tror\tr1");
+      if (k > 1)
+        println("\tashc\t#%s,r0", num(-(k - 1)));
+    }
+    return true;
+  case ND_ADD: case ND_SUB: case ND_BITOR: case ND_BITAND:
+  case ND_EQ: case ND_NE: case ND_LT: case ND_LE:
+    break;
+  default:
+    return false;
+  }
+  if (!is_long(r->ty))
+    return false;
+  if ((node->kind == ND_ADD || node->kind == ND_BITOR) && !lop(r, &hi, &lo) && lop(l, &hi, &lo)) {
+    Node *x = l;
+    l = r;
+    r = x;
+  }
+  bool kc = cfold(r, &k);
+  if (node->kind == ND_BITAND && !kc)
+    return false;
+  if (lop(r, &hi, &lo)) {
+    gen_expr(l);
+    gen_binary32(node, hi, lo, kc ? &k : NULL);
+    return true;
+  }
+  if (node->kind == ND_ADD || node->kind == ND_SUB || node->kind == ND_BITOR) {
+    gen_expr(r);
+    push_words(2);
+    gen_expr(l);
+    gen_binary32(node, "(sp)", "2(sp)", NULL);
+    drop(2);
+    return true;
+  }
+  return false;
 }
 
 // Generate code for a given node.
@@ -2147,6 +2426,9 @@ static void gen_expr(Node *node) {
       return;
   }
 
+  if (opt_optimize && gen_binary_long(node))
+    return;
+
   // A binary operator: the rhs on the stack, the lhs in registers. A
   // constant rhs goes on the stack after the lhs: nothing of this expression
   // waits on the stack while the lhs runs (setjmp(b) == 0, which longjmp
@@ -2180,7 +2462,7 @@ static void gen_expr(Node *node) {
     wide = true;
     pop("r2");
     pop("r3");
-    gen_binary32(node);
+    gen_binary32(node, "r2", "r3", NULL);
     return;
   }
   wide = true;
@@ -2427,8 +2709,8 @@ static void mark_locals(Node *n) {
 }
 
 // ---- The optimizer, stage 3 (docs/cc11.md section 4): locals in R2-R4.
-// Only in a function without wider values (long, long long, float, double:
-// their code uses R2-R4), asm or setjmp; a word whose address is not taken,
+// Only in a function without wider values (long long, float, double, and the
+// operations on longs that use R2-R4: long_needs_regs), asm or setjmp; a word whose address is not taken,
 // by its uses (more in loops and through it as a pointer), when it saves more
 // than it costs (saving and restoring the register, loading a parameter).
 
@@ -2451,9 +2733,33 @@ static RegUse *reg_use_of(Obj *v) {
   return u;
 }
 
+// The code of a node on longs uses R2-R4 (gen_binary32 with registers,
+// gen_shift, the library, a bitfield in a long): the others have operands
+// (stage 5). A guess for alloc_regs: emit_text checks what the code did.
+static bool long_needs_regs(Node *n) {
+  Node *l = n->lhs, *r = n->rhs;
+  int64_t k;
+  char *hi, *lo;
+  switch (n->kind) {
+  case ND_MUL: case ND_DIV: case ND_MOD: case ND_BITXOR:
+    return l->ty && is_long(l->ty);
+  case ND_BITAND:
+    return l->ty && is_long(l->ty) && !cfold(r, &k);
+  case ND_SHL: case ND_SHR:
+    return l->ty && is_long(l->ty) && !(cfold(r, &k) && k >= 0 && k <= 31);
+  case ND_EQ: case ND_NE: case ND_LT: case ND_LE:
+    return l->ty && is_long(l->ty) && !lop(r, &hi, &lo);
+  case ND_MEMBER:
+    return n->member->is_bitfield && n->member->ty->size > 2;
+  }
+  return false;
+}
+
 static void scan_regs(Node *n, int loop) {
   for (; n; n = n->next) {
-    if (n->ty && (is_flonum(n->ty) || (is_integer(n->ty) && n->ty->size > 2)))
+    if (n->ty && (is_flonum(n->ty) || (is_integer(n->ty) && n->ty->size > 4)))
+      regs_ok = false;
+    if (long_needs_regs(n))
       regs_ok = false;
     switch (n->kind) {
     case ND_ASM:
@@ -2548,36 +2854,45 @@ static int regs_used(Obj *fn) {
 }
 
 // Assign offsets to the parameters (above R5) and the local variables (below)
+// of fn, with or without locals in registers
+static void layout_fn(Obj *fn, bool regs) {
+  for (Obj *var = fn->locals; var; var = var->next) {
+    var->offset = 0;
+    var->reg = NULL;
+  }
+  int top = is_aggregate(fn->ty->return_ty) ? 6 : 4;
+  for (Obj *var = fn->params; var; var = var->next) {
+    var->offset = top;
+    top += align_to(var->ty->size, 2);
+  }
+  if (regs)
+    alloc_regs(fn);
+
+  int bottom = 2 * regs_used(fn);         // (below the registers of locals, if any)
+  for (Obj *var = fn->locals; var; var = var->next) {
+    if (var->offset)
+      continue;
+    if (opt_optimize && !hashmap_get2(&used_locals, (char *)&var, sizeof(Obj *)))
+      continue;                           // (no code uses it)
+    if (var->reg)
+      continue;                           // (in a register)
+    // (arrays at even addresses, as chibicc puts those of 16 bytes on 16)
+    int align = var->ty->kind == TY_ARRAY && var->ty->size >= 2 ? 2 : var->align;
+    bottom += var->ty->size;
+    bottom = align_to(bottom, MAX(MIN(align, 2), 1));
+    var->offset = -bottom;
+  }
+
+  fn->stack_size = align_to(bottom, 2);
+}
+
 static void assign_lvar_offsets(Obj *prog) {
   for (Obj *fn = prog; fn; fn = fn->next) {
     if (!fn->is_function)
       continue;
     if (opt_optimize && fn->body)
       mark_locals(fn->body);
-
-    int top = is_aggregate(fn->ty->return_ty) ? 6 : 4;
-    for (Obj *var = fn->params; var; var = var->next) {
-      var->offset = top;
-      top += align_to(var->ty->size, 2);
-    }
-    alloc_regs(fn);
-
-    int bottom = 2 * regs_used(fn);         // (below the registers of locals, if any)
-    for (Obj *var = fn->locals; var; var = var->next) {
-      if (var->offset)
-        continue;
-      if (opt_optimize && !hashmap_get2(&used_locals, (char *)&var, sizeof(Obj *)))
-        continue;                           // (no code uses it)
-      if (var->reg)
-        continue;                           // (in a register)
-      // (arrays at even addresses, as chibicc puts those of 16 bytes on 16)
-      int align = var->ty->kind == TY_ARRAY && var->ty->size >= 2 ? 2 : var->align;
-      bottom += var->ty->size;
-      bottom = align_to(bottom, MAX(MIN(align, 2), 1));
-      var->offset = -bottom;
-    }
-
-    fn->stack_size = align_to(bottom, 2);
+    layout_fn(fn, true);
   }
 }
 
@@ -3079,21 +3394,31 @@ static void emit_text(Obj *prog) {
       continue;
 
     current_fn = fn;
-    ret_label = count();
-    wide = false;
-    int n = fn->stack_size;
+    int n;
     bool ret64 = !is_aggregate(fn->ty->return_ty) && fn->ty->return_ty->kind != TY_VOID &&
                  words(fn->ty->return_ty, fn->body->tok) == 4;
 
     // The body first, into a temporary file: whether it needs R2-R4 (and so
     // saves them) is known at its end
     FILE *out = output_file;
-    output_file = tmpfile();
-    if (!output_file)
-      error("cc11: cannot create a temporary file");
+    for (;;) {
+      ret_label = count();
+      wide = false;
+      n = fn->stack_size;
+      output_file = tmpfile();
+      if (!output_file)
+        error("cc11: cannot create a temporary file");
 
-    gen_stmt(fn->body);
-    assert(depth == 0);
+      gen_stmt(fn->body);
+      assert(depth == 0);
+
+      // (locals in registers, and the code used R2-R4 after all: again,
+      // without them)
+      if (!(wide && regs_used(fn)))
+        break;
+      fclose(output_file);
+      layout_fn(fn, false);
+    }
 
     // [https://www.sigbus.info/n1570#5.1.2.2.3p1] The C spec defines
     // a special rule for the main function. Reaching the end of the
