@@ -37,6 +37,7 @@ static int depth;
 static Obj *current_fn;
 static int ret_label;
 static bool wide;                   // the function needs R2-R4
+static bool ret_deep;               // a return with words on the stack
 
 static void gen_expr(Node *node);
 static void gen_stmt(Node *node);
@@ -2677,6 +2678,8 @@ static void gen_stmt(Node *node) {
         println("\tmov\t4(r5),r0");
       }
     }
+    if (depth)
+      ret_deep = true;
     println("\tjbr\tL.c%d", ret_label);
     return;
   case ND_EXPR_STMT:
@@ -2854,8 +2857,9 @@ static int regs_used(Obj *fn) {
 }
 
 // Assign offsets to the parameters (above R5) and the local variables (below)
-// of fn, with or without locals in registers
-static void layout_fn(Obj *fn, bool regs) {
+// of fn, with or without locals in registers; `saved`: R2-R4 saved right
+// below R5 with no locals in them (a function whose code uses them)
+static void layout_fn(Obj *fn, bool regs, bool saved) {
   for (Obj *var = fn->locals; var; var = var->next) {
     var->offset = 0;
     var->reg = NULL;
@@ -2868,7 +2872,7 @@ static void layout_fn(Obj *fn, bool regs) {
   if (regs)
     alloc_regs(fn);
 
-  int bottom = 2 * regs_used(fn);         // (below the registers of locals, if any)
+  int bottom = saved ? 6 : 2 * regs_used(fn);   // (below the registers, if any)
   for (Obj *var = fn->locals; var; var = var->next) {
     if (var->offset)
       continue;
@@ -2892,7 +2896,7 @@ static void assign_lvar_offsets(Obj *prog) {
       continue;
     if (opt_optimize && fn->body)
       mark_locals(fn->body);
-    layout_fn(fn, true);
+    layout_fn(fn, true, false);
   }
 }
 
@@ -3262,6 +3266,22 @@ static bool peephole_round(Lines *L) {
         changed = true;
         continue;
       }
+      // mov X,r0; mov r0,-(sp) -> mov X,-(sp), when R0 is written next
+      // (mov Y,r0 or clr r0, Y without R0)
+      if (has_nx && !strcmp(nx.op, "mov") && nx.nargs == 2 && !strcmp(in.b, "r0") &&
+          !strcmp(nx.a, "r0") && !strcmp(nx.b, "-(sp)") && !strstr(in.a, "sp")) {
+        int f = next_line(L, j);
+        Insn fi;
+        if (f < L->n && !line_label(L->v[f]) && parse_insn(L->v[f], &fi) &&
+            ((!strcmp(fi.op, "clr") && fi.nargs == 1 && !strcmp(fi.a, "r0")) ||
+             ((!strcmp(fi.op, "mov") || !strcmp(fi.op, "movb")) && fi.nargs == 2 &&
+              !strcmp(fi.b, "r0") && !uses_reg(fi.a, "r0")))) {
+          L->v[i] = format("\tmov\t%s,-(sp)", in.a);
+          L->v[j] = NULL;
+          changed = true;
+          continue;
+        }
+      }
       if (has_nx && !strcmp(nx.op, "mov") && nx.nargs == 2) {
         // mov X,-(sp); mov (sp)+,rY -> mov X,rY
         if (!strcmp(in.b, "-(sp)") && !strcmp(nx.a, "(sp)+") && is_reg(nx.b) &&
@@ -3323,6 +3343,15 @@ static bool peephole_round(Lines *L) {
         changed = true;
         continue;
       }
+    }
+    // tst (sp)+; mov X,-(sp) -> mov X,(sp) (a word dropped, another pushed)
+    if (!strcmp(in.op, "tst") && in.nargs == 1 && !strcmp(in.a, "(sp)+") && has_nx &&
+        ((!strcmp(nx.op, "mov") && nx.nargs == 2 && !strcmp(nx.b, "-(sp)") && !strstr(nx.a, "sp")) ||
+         (!strcmp(nx.op, "clr") && nx.nargs == 1 && !strcmp(nx.a, "-(sp)")))) {
+      L->v[i] = nx.nargs == 2 ? format("\tmov\t%s,(sp)", nx.a) : "\tclr\t(sp)";
+      L->v[j] = NULL;
+      changed = true;
+      continue;
     }
     if (!strcmp(in.op, "clr") && !strcmp(in.a, "-(sp)") && has_nx && !strcmp(nx.op, "mov") &&
         !strcmp(nx.a, "(sp)+") && is_reg(nx.b)) {
@@ -3401,9 +3430,11 @@ static void emit_text(Obj *prog) {
     // The body first, into a temporary file: whether it needs R2-R4 (and so
     // saves them) is known at its end
     FILE *out = output_file;
+    bool saved = false;
     for (;;) {
       ret_label = count();
       wide = false;
+      ret_deep = false;
       n = fn->stack_size;
       output_file = tmpfile();
       if (!output_file)
@@ -3413,11 +3444,15 @@ static void emit_text(Obj *prog) {
       assert(depth == 0);
 
       // (locals in registers, and the code used R2-R4 after all: again,
-      // without them)
-      if (!(wide && regs_used(fn)))
+      // without them). Optimizing, a function that uses R2-R4 saves them
+      // right below R5, as those with locals in them do, and returns through
+      // __cret3: again too, with its locals below (not under a long long
+      // result, which comes in R2 and R3)
+      if (!(wide && (regs_used(fn) || (opt_optimize && !ret64 && !saved))))
         break;
       fclose(output_file);
-      layout_fn(fn, false);
+      saved = opt_optimize && !ret64;
+      layout_fn(fn, false, saved);
     }
 
     // [https://www.sigbus.info/n1570#5.1.2.2.3p1] The C spec defines
@@ -3431,22 +3466,22 @@ static void emit_text(Obj *prog) {
     println("L.c%d:", ret_label);
     // (locals in registers: R2 first, saved right below R5, given back by
     // libcc11's __cretN)
-    int nregs = regs_used(fn);
-    if (wide && nregs)
-      error_tok(fn->tok, "cc11: internal error: registers for locals in a function with wider values");
+    int nregs = saved ? 3 : regs_used(fn);
     if (nregs) {
       char *cret = format("__cret%d", nregs);
       use_lib(cret);
       println("\tjmp\t%s", cret);
     }
-    if (wide) {
+    if (wide && !saved) {
       println("\tmov\t%s(r5),r4", num(-n - 6));
       if (!ret64) {
         println("\tmov\t%s(r5),r3", num(-n - 4));
         println("\tmov\t%s(r5),r2", num(-n - 2));
       }
     }
-    println("\tmov\tr5,sp");
+    // (nothing below R5, and every return with the stack as it came: SP is R5)
+    if (!(opt_optimize && n == 0 && !nregs && !wide && !ret_deep))
+      println("\tmov\tr5,sp");
     println("\tmov\t(sp)+,r5");
     println("\trts\tpc");
 
@@ -3464,7 +3499,7 @@ static void emit_text(Obj *prog) {
       println("\tmov\tr%d,-(sp)", 2 + r);
     if (n - 2 * nregs)
       println("\tsub\t#%s,sp", num(n - 2 * nregs));
-    if (wide) {
+    if (wide && !saved) {
       println("\tmov\tr2,-(sp)");
       println("\tmov\tr3,-(sp)");
       println("\tmov\tr4,-(sp)");
