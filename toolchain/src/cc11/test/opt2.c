@@ -176,8 +176,25 @@ static int consts(int k) {
   return a[1] + g2[1][2] + gsv.v[2] + *a + sum3(&a[2], 2) + sum3(a, 1);
 }
 
+// an address inside the index of another (each with its own _a(r0)): an
+// array of pointers indexed twice, a[b[i]] (found by Gemfall's logo)
+static const char *const rows[3] = {".#.##", "#...#", "####."};
+static int idx[4] = {3, 0, 2, 1};
+static int hashes(void) {
+  int n = 0;
+  for (int r = 0; r < 3; r++)
+    for (int c = 0; rows[r][c]; c++)
+      if (rows[r][c] == '#')
+        n += r * 10 + c;
+  return n;
+}
+static int nested(int i) { return arr[idx[i]] + g2[idx[i] - 1][idx[i + 1]]; }
+
 int main() {
   ASSERT(3086, calls(7));
+  ASSERT(1 + 3 + 4 + 10 + 14 + 20 + 21 + 22 + 23, hashes());
+  g2[2][0] = 9;
+  ASSERT(40 + 9, nested(0));
   ASSERT(6 + 7 + 8 + 3 + 11 + 3, consts(3));
   ASSERT(10 + 20 + 30 - 1, sum_n(arr, 3));  // (n ends at -1)
   ASSERT(-1, sum_n(arr, 0));

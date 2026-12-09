@@ -485,9 +485,8 @@ static void load_op(char *src) {
 }
 
 // The address of an lvalue as R0 plus the offset returned, maybe plus a
-// symbol (addr_sym, not NULL: a global array indexed, _a(r0)), both of which
+// symbol (*sym, not NULL: a global array indexed, _a(r0)), both of which
 // go into the instruction that uses it: 4(r0), _a+4(r0)
-static char *addr_sym;
 
 // R0 = a + b, two words (the indices of an array of arrays)
 static void gen_sum(Node *a, Node *b) {
@@ -515,13 +514,15 @@ static char *sym_of(Node *n) {
   return NULL;
 }
 
-static int addr_off_any(Node *n) {
+// (*sym: each call its own; the index computed may take another address,
+// a[b[i]] or p[i][j] with p an array of pointers, in a call of its own)
+static int addr_off_any(Node *n, char **sym) {
   if (opt_optimize) {
     int64_t k;
     char *sy;
     switch (n->kind) {
     case ND_MEMBER:
-      return addr_off_any(n->lhs) + n->member->offset;
+      return addr_off_any(n->lhs, sym) + n->member->offset;
     case ND_DEREF: {
       Node *e = n->lhs;
       if (ptr_const(e, &k)) {
@@ -532,7 +533,7 @@ static int addr_off_any(Node *n) {
         // a global array and an index: _a(r0)
         if ((sy = sym_of(e->lhs))) {
           gen_expr(e->rhs);
-          addr_sym = sy;
+          *sym = sy;
           return 0;
         }
         // an array of arrays and two indices: _a(r0), r0 their sum
@@ -545,7 +546,7 @@ static int addr_off_any(Node *n) {
           l = l->lhs;
         if (l->kind == ND_ADD && l->ty && l->ty->kind == TY_PTR && (sy = sym_of(l->lhs))) {
           gen_sum(l->rhs, e->rhs);
-          addr_sym = sy;
+          *sym = sy;
           return 0;
         }
       }
@@ -569,18 +570,17 @@ static char *at_sym(char *sym, int off) {
 
 // The operand of an lvalue at a computed address: its address into R0
 static char *addr_op(Node *n) {
-  addr_sym = NULL;
-  int off = addr_off_any(n);
-  return at_sym(addr_sym, off);
+  char *sym = NULL;
+  int off = addr_off_any(n, &sym);
+  return at_sym(sym, off);
 }
 
 // The address in R0 (the symbol, if any, added) and the offset
 static int addr_off(Node *n) {
-  addr_sym = NULL;
-  int off = addr_off_any(n);
-  if (addr_sym)
-    println("\tadd\t#%s,r0", addr_sym);
-  addr_sym = NULL;
+  char *sym = NULL;
+  int off = addr_off_any(n, &sym);
+  if (sym)
+    println("\tadd\t#%s,r0", sym);
   return off;
 }
 
