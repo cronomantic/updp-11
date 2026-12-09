@@ -7,7 +7,7 @@
 // other tools.
 //
 //   cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]
-//        [-E | -S | -c] [-O0] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]
+//        [-E | -S | -c] [-O0 | -Os] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]
 //        file.c file.s file.o lib.a...
 //
 // The executable (.px, a.px by default) is crt0.o, the inputs, libc.a,
@@ -29,6 +29,7 @@ StringArray include_paths;
 bool opt_fcommon = true;
 bool opt_fpic;
 bool opt_optimize = true;                       // (docs/cc11.md section 4: -O0 off)
+bool opt_size;                                  // (-Os: smaller, maybe slower: __csvN)
 
 static StringArray opt_include;
 static StringArray pass_args;                   // -I, -D, -U, -include as given (for the children)
@@ -45,7 +46,7 @@ static char *output_file;
 static void usage(int status) {
   fprintf(stderr,
           "usage: cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]\n"
-          "            [-E | -S | -c] [-O0] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]\n"
+          "            [-E | -S | -c] [-O0 | -Os] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]\n"
           "            file.c file.s file.o lib.a...\n");
   exit(status);
 }
@@ -90,6 +91,7 @@ static void parse_args(int argc, char **argv) {
     } else if (!strcmp(a, "-O0") || !strcmp(a, "-O") || !strcmp(a, "-O1") || !strcmp(a, "-O2") ||
                !strcmp(a, "-Os")) {
       opt_optimize = strcmp(a, "-O0") != 0;   // (optimized by default: -O0 turns it off)
+      opt_size = !strcmp(a, "-Os");
       strarray_push(&pass_args, a);
     } else if (!strcmp(a, "--board")) {
       if (++i >= argc)

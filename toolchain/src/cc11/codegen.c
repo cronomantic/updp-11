@@ -4501,11 +4501,17 @@ static void emit_text(Obj *prog) {
     if (!fn->is_static)
       println("\t%s\t%s", fn->is_weak ? ".weak" : ".globl", sym(fn->name));
     println("%s:", sym(fn->name));
-    if (!frameless) {
+    // (-Os: the frame and the registers by libcc11's __csvN, csv.s: 2 words)
+    bool csv = opt_optimize && opt_size && nregs && !frameless;
+    if (csv) {
+      char *name = format("__csv%d", nregs);
+      use_lib(name);
+      println("\tjsr\tr5,%s", name);
+    } else if (!frameless) {
       println("\tmov\tr5,-(sp)");
       println("\tmov\tsp,r5");
     }
-    for (int r = 0; r < nregs; r++)         // (the registers of locals, above them)
+    for (int r = 0; r < nregs && !csv; r++) // (the registers of locals, above them)
       println("\tmov\tr%d,-(sp)", 2 + r);
     if (n - 2 * nregs)
       println("\tsub\t#%s,sp", num(n - 2 * nregs));
