@@ -3655,6 +3655,24 @@ static bool is_reg(char *o) {
   return o[0] == 'r' && o[1] >= '0' && o[1] <= '5' && !o[2];
 }
 
+// The operand o with the register r named as `to` (where uses_reg finds it)
+static char *rename_reg(char *o, char *r, char *to) {
+  char buf[256];
+  int n = 0;
+  for (char *p = o; *p && n < (int)sizeof(buf) - 4;) {
+    if (!strncmp(p, r, 2) && (p == o || (!isalnum((unsigned char)p[-1]) && p[-1] != '_' && p[-1] != '.')) &&
+        !isalnum((unsigned char)p[2]) && p[2] != '_' && p[2] != '.') {
+      buf[n++] = to[0];
+      buf[n++] = to[1];
+      p += 2;
+    } else {
+      buf[n++] = *p++;
+    }
+  }
+  buf[n] = '\0';
+  return format("%s", buf);
+}
+
 // The label an operand names, without #, @ and an offset (for the references)
 static void note_refs(HashMap *refs, char *o) {
   while (*o == '#' || *o == '@')
@@ -3709,6 +3727,50 @@ static int after_label(Lines *L, char *name) {
     }
   }
   return -1;
+}
+
+// R0's value is not read from line k on, on every path (followed through
+// jumps a few times): it is written first (mov, movb, clr, sxt into R0, or
+// a call), not read. A return reads it (the result, unless the function is
+// void); what is not understood, too.
+static bool ret_void;                       // (the function's: no result)
+
+static bool r0_dead(Lines *L, int k, int jumps) {
+  static char *WRITES[] = {"mov", "movb", "clr", "sxt", NULL};
+  for (int n = 0; k < L->n && n < 64; k = next_line(L, k), n++) {
+    if (!L->v[k] || line_label(L->v[k]))
+      continue;
+    Insn in;
+    if (!parse_insn(L->v[k], &in))
+      return false;
+    bool src = in.nargs == 2 && uses_reg(in.a, "r0");
+    char *d = in.nargs == 2 ? in.b : in.nargs == 1 ? in.a : "";
+    if (!strcmp(in.op, "jsr"))
+      return !uses_reg(in.b, "r0");       // (R0 the result: written)
+    if (!strcmp(in.op, "rts") || (!strcmp(in.op, "jmp") && !strncmp(in.a, "__cret", 6)))
+      return ret_void;
+    if (!strcmp(in.op, "jmp") || !strcmp(in.op, "halt"))
+      return false;
+    if (!strcmp(in.op, "jbr") || !strcmp(in.op, "br")) {
+      int t = after_label(L, in.a);
+      return jumps > 0 && t >= 0 && r0_dead(L, t, jumps - 1);
+    }
+    if (opposite_jump(in.op) && in.nargs == 1) {
+      int t = after_label(L, in.a);
+      if (!(jumps > 0 && t >= 0 && r0_dead(L, t, jumps - 1)))
+        return false;
+      continue;
+    }
+    if (in.op[0] == 'j' || !strcmp(in.op, "sob") || !strcmp(in.op, "emt") || !strcmp(in.op, "trap"))
+      return false;
+    if (src)
+      return false;
+    if (!strcmp(d, "r0") && in_list(in.op, WRITES))
+      return true;
+    if (uses_reg(d, "r0"))
+      return false;                         // (read: as itself, or as a base)
+  }
+  return false;
 }
 
 static bool peephole_round(Lines *L) {
@@ -3830,21 +3892,17 @@ static bool peephole_round(Lines *L) {
         changed = true;
         continue;
       }
-      // mov X,r0; mov r0,-(sp) -> mov X,-(sp), when R0 is written next
-      // (mov Y,r0 or clr r0, Y without R0)
-      if (has_nx && !strcmp(nx.op, "mov") && nx.nargs == 2 && !strcmp(in.b, "r0") &&
-          !strcmp(nx.a, "r0") && !strcmp(nx.b, "-(sp)") && !strstr(in.a, "sp")) {
-        int f = next_line(L, j);
-        Insn fi;
-        if (f < L->n && !line_label(L->v[f]) && parse_insn(L->v[f], &fi) &&
-            ((!strcmp(fi.op, "clr") && fi.nargs == 1 && !strcmp(fi.a, "r0")) ||
-             ((!strcmp(fi.op, "mov") || !strcmp(fi.op, "movb")) && fi.nargs == 2 &&
-              !strcmp(fi.b, "r0") && !uses_reg(fi.a, "r0")))) {
-          L->v[i] = format("\tmov\t%s,-(sp)", in.a);
-          L->v[j] = NULL;
-          changed = true;
-          continue;
-        }
+      // mov X,r0; op r0,Y -> op X,Y (op: mov, add, sub, bis, bic, cmp, bit),
+      // when R0 is not read after (a word less)
+      static char *TAKES[] = {"mov", "add", "sub", "bis", "bic", "cmp", "bit", NULL};
+      if (has_nx && nx.nargs == 2 && in_list(nx.op, TAKES) && !strcmp(in.b, "r0") &&
+          !strcmp(nx.a, "r0") && !uses_reg(nx.b, "r0") && !uses_reg(in.a, "sp") &&
+          strcmp(in.a, nx.b) && r0_dead(L, next_line(L, j), 3)) {
+        // (not op X,X: mov r1,r0; mov r0,r1; sxt r0 needs N from a MOV)
+        L->v[i] = format("\t%s\t%s,%s", nx.op, in.a, nx.b);
+        L->v[j] = NULL;
+        changed = true;
+        continue;
       }
       if (has_nx && !strcmp(nx.op, "mov") && nx.nargs == 2) {
         // mov X,-(sp); mov (sp)+,rY -> mov X,rY
@@ -3903,6 +3961,58 @@ static bool peephole_round(Lines *L) {
                          (t >= 0 && parse_insn(L->v[t], &ti) && opposite_jump(ti.op)) || t < 0;
       if (!flags_after) {
         L->v[i] = format("\tjsob\t%s,%s", in.a, nx.a);
+        L->v[j] = NULL;
+        changed = true;
+        continue;
+      }
+    }
+    // mul X,r0; mov r1,r0; ... -> mul X,r0; ... with R1: the product (its
+    // low word, in R1) used where it is, through ADDs and the like into
+    // its last use (a base: movb _a(r1),r0; a source: mov r1,-(sp)), when
+    // R0 is written then (by that use or the next instruction) and nothing
+    // between reads R1 (R1 is free after a word's MUL)
+    if (!strcmp(in.op, "mul") && in.nargs == 2 && !strcmp(in.b, "r0") && !uses_reg(in.a, "r1") &&
+        has_nx && !strcmp(nx.op, "mov") && !strcmp(nx.a, "r1") && !strcmp(nx.b, "r0")) {
+      static char *ARITH[] = {"add", "sub", "bis", "bic", "ash", NULL};
+      static char *UNARY[] = {"inc", "dec", "asl", "asr", "neg", "com", NULL};
+      int k = next_line(L, j), c = -1;
+      Insn ci;
+      while (k < L->n && parse_insn(L->v[k], &ci)) {
+        if (ci.nargs == 2 && !strcmp(ci.b, "r0") && in_list(ci.op, ARITH) && !uses_reg(ci.a, "r0") &&
+            !uses_reg(ci.a, "r1")) {
+          k = next_line(L, k);
+          continue;
+        }
+        if (ci.nargs == 1 && !strcmp(ci.a, "r0") && in_list(ci.op, UNARY)) {
+          k = next_line(L, k);
+          continue;
+        }
+        c = k;
+        break;
+      }
+      bool ok = false, wdst = false;
+      if (c >= 0 && !is_jump(&ci) && strcmp(ci.op, "jsr") && strcmp(ci.op, "rts") &&
+          !(ci.nargs >= 1 && uses_reg(ci.a, "r1")) && !(ci.nargs == 2 && uses_reg(ci.b, "r1"))) {
+        // (the last use: R0 written by it, or read by it and dead after it)
+        wdst = ci.nargs == 2 && !strcmp(ci.b, "r0") &&
+               (!strcmp(ci.op, "mov") || !strcmp(ci.op, "movb")) && uses_reg(ci.a, "r0");
+        if (wdst) {
+          ok = true;
+        } else if ((ci.nargs >= 1 && uses_reg(ci.a, "r0")) ||
+                   (ci.nargs == 2 && uses_reg(ci.b, "r0") && strcmp(ci.b, "r0"))) {
+          ok = !(ci.nargs == 2 && !strcmp(ci.b, "r0")) && !(ci.nargs == 1 && !strcmp(ci.a, "r0")) &&
+               r0_dead(L, next_line(L, c), 3);
+        }
+      }
+      if (ok) {
+        for (int m = next_line(L, j); m <= c; m = next_line(L, m)) {
+          Insn mi;
+          parse_insn(L->v[m], &mi);
+          char *a = mi.nargs >= 1 ? rename_reg(mi.a, "r0", "r1") : NULL;
+          char *b = mi.nargs == 2 ? (m == c && wdst ? mi.b : rename_reg(mi.b, "r0", "r1")) : NULL;
+          L->v[m] = mi.nargs == 2 ? format("\t%s\t%s,%s", mi.op, a, b)
+                                  : format("\t%s\t%s", mi.op, a);
+        }
         L->v[j] = NULL;
         changed = true;
         continue;
@@ -4067,8 +4177,10 @@ static void copy_body(FILE *body) {
       L.v = realloc(L.v, (cap + 1) * sizeof(char *));
     L.v[L.n++] = line;
   }
-  if (opt_optimize)
+  if (opt_optimize) {
+    ret_void = current_fn->ty->return_ty->kind == TY_VOID;
     peephole(&L);
+  }
   for (int i = 0; i < L.n; i++)
     fprintf(output_file, "%s\n", L.v[i]);
 }
