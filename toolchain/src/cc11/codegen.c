@@ -3850,6 +3850,9 @@ static bool peephole_round(Lines *L) {
         if (t >= 0 && parse_insn(L->v[t], &ti) && !strcmp(ti.op, "jbr") && strcmp(ti.a, in.a)) {
           L->v[i] = format("\tjbr\t%s", ti.a);
           changed = true;
+        } else if (t >= 0 && parse_insn(L->v[t], &ti) && !strcmp(ti.op, "rts")) {
+          L->v[i] = format("\trts\t%s", ti.a);    // (a jump to a return: the return)
+          changed = true;
         }
       }
       continue;
@@ -4197,6 +4200,19 @@ static void copy_body(FILE *body) {
     fprintf(output_file, "%s\n", L.v[i]);
 }
 
+// The code written so far into f names R5 (a parameter, a local, the frame);
+// f is left at its end, to go on writing
+static bool names_r5(FILE *f) {
+  char line[512];
+  bool r = false;
+  rewind(f);
+  while (!r && fgets(line, sizeof(line), f))
+    if (line[0] != ';' && uses_reg(line, "r5"))
+      r = true;
+  fseek(f, 0, SEEK_END);
+  return r;
+}
+
 static void emit_text(Obj *prog) {
   for (Obj *fn = prog; fn; fn = fn->next) {
     if (!fn->is_function || !fn->is_definition)
@@ -4264,10 +4280,15 @@ static void emit_text(Obj *prog) {
         println("\tmov\t%s(r5),r2", num(-n - 2));
       }
     }
-    // (nothing below R5, and every return with the stack as it came: SP is R5)
-    if (!(opt_optimize && n == 0 && !nregs && !wide && !ret_deep))
+    // (nothing below R5, and every return with the stack as it came: SP is
+    // R5; and if the body never names R5, no frame at all: mov r5,-(sp),
+    // mov sp,r5 and mov (sp)+,r5 out)
+    bool flat = opt_optimize && n == 0 && !nregs && !wide && !ret_deep;
+    bool frameless = flat && !names_r5(output_file);
+    if (!flat)
       println("\tmov\tr5,sp");
-    println("\tmov\t(sp)+,r5");
+    if (!frameless)
+      println("\tmov\t(sp)+,r5");
     println("\trts\tpc");
 
     FILE *body = output_file;
@@ -4278,8 +4299,10 @@ static void emit_text(Obj *prog) {
     if (!fn->is_static)
       println("\t%s\t%s", fn->is_weak ? ".weak" : ".globl", sym(fn->name));
     println("%s:", sym(fn->name));
-    println("\tmov\tr5,-(sp)");
-    println("\tmov\tsp,r5");
+    if (!frameless) {
+      println("\tmov\tr5,-(sp)");
+      println("\tmov\tsp,r5");
+    }
     for (int r = 0; r < nregs; r++)         // (the registers of locals, above them)
       println("\tmov\tr%d,-(sp)", 2 + r);
     if (n - 2 * nregs)
