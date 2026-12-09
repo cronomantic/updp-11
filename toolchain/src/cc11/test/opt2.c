@@ -144,8 +144,20 @@ static int calls(int x) {
   return acc;                       // (GCC gives the same)
 }
 
+// x / 2 (signed: toward 0) and x % k used as an index, from R1
+static int half(int x) { return x / 2; }
+static int mod_index(int x, unsigned u) { return arr[x % 3 + 1] + arr[u % 5]; }
+
 int main() {
   ASSERT(3086, calls(7));
+  ASSERT(-1, half(-3));
+  ASSERT(0, half(-1));
+  ASSERT(1, half(3));
+  ASSERT(-16384, half(-32768));
+  ASSERT(16383, half(32767));
+  ASSERT(0, half(0));
+  ASSERT(10 + 50, mod_index(-4, 9));   // -4 % 3 = -1: arr[0]; 9 % 5: arr[4]
+  ASSERT(30 + 10, mod_index(4, 10));   // arr[2], arr[0]
   gi = 5; gu = 0x00F0; gc = 3; guc = 0x0F;
   // -5 + 0xFF0F + -3 + 0xF0 + -1 + 2 + -20: in 16 bits
   ASSERT((int)(-5 + 0xFF0F - 3 + 0xF0 - 1 + 2 - 20), neg_in_place(arr, pts));

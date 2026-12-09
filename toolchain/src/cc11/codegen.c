@@ -1632,6 +1632,17 @@ static void bin16(Node *node, char *src) {
         call_lib("__udiv");                 // R0 / R1: quotient R0, remainder R1
       }
     } else {
+      if (c && k == 2 && node->kind == ND_DIV) {
+        // (toward 0: 1 added to a negative, then a shift; no bigger than
+        // DIV, the TST often gone after the load, and faster)
+        int l = count();
+        println("\ttst\tr0");
+        println("\tjge\tL.c%d", l);
+        println("\tinc\tr0");
+        println("L.c%d:", l);
+        println("\tasr\tr0");
+        return;
+      }
       if (!strcmp(src, "r1")) {
         println("\tmov\tr1,-(sp)");
         src = "(sp)+";
@@ -3967,11 +3978,12 @@ static bool peephole_round(Lines *L) {
       }
     }
     // mul X,r0; mov r1,r0; ... -> mul X,r0; ... with R1: the product (its
-    // low word, in R1) used where it is, through ADDs and the like into
-    // its last use (a base: movb _a(r1),r0; a source: mov r1,-(sp)), when
-    // R0 is written then (by that use or the next instruction) and nothing
-    // between reads R1 (R1 is free after a word's MUL)
-    if (!strcmp(in.op, "mul") && in.nargs == 2 && !strcmp(in.b, "r0") && !uses_reg(in.a, "r1") &&
+    // low word, in R1; or DIV's remainder) used where it is, through ADDs
+    // and the like into its last use (a base: movb _a(r1),r0; a source: mov
+    // r1,-(sp)), when R0 is written by that use or dead after it, and
+    // nothing between reads R1 (free after a word's MUL or DIV)
+    if ((!strcmp(in.op, "mul") || !strcmp(in.op, "div")) && in.nargs == 2 && !strcmp(in.b, "r0") &&
+        !uses_reg(in.a, "r1") &&
         has_nx && !strcmp(nx.op, "mov") && !strcmp(nx.a, "r1") && !strcmp(nx.b, "r0")) {
       static char *ARITH[] = {"add", "sub", "bis", "bic", "ash", NULL};
       static char *UNARY[] = {"inc", "dec", "asl", "asr", "neg", "com", NULL};
