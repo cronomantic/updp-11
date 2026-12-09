@@ -410,6 +410,18 @@ static bool mem_base(Node *n, char **base, int *off) {
       *off = (int)k;
       return true;
     }
+    // an element of an array without code, at a constant index: a[2] is
+    // -4(r5) or _a+4, a[1][2], s.a[2] too (the array decays to its address)
+    Node *a = n->lhs;
+    int64_t ka = 0;
+    if (ptr_const(a, &ka))
+      a = a->lhs;
+    while (a->kind == ND_CAST && a->ty->kind == TY_PTR)
+      a = a->lhs;
+    if (a->ty && a->ty->kind == TY_ARRAY && mem_base(a, base, off)) {
+      *off += (int)ka;
+      return true;
+    }
     return false;
   }
   }
@@ -1799,6 +1811,14 @@ static bool gen_binary_word(Node *node) {
 // Compute the absolute address of a given node.
 // It's an error if a given node does not reside in memory.
 static void gen_addr(Node *node) {
+  char *b;
+  int o;
+  // (an lvalue without code in the frame: R5 plus its offset, once: &a[2])
+  if (opt_optimize && node->kind != ND_VAR && !(node->kind == ND_MEMBER && node->member->is_bitfield) &&
+      mem_base(node, &b, &o) && !strcmp(b, "r5")) {
+    frame_addr(o);
+    return;
+  }
   switch (node->kind) {
   case ND_VAR:
     if (node->var->ty->kind == TY_VLA)
@@ -3924,6 +3944,21 @@ static bool peephole_round(Lines *L) {
     if (!strcmp(in.op, "mov") && in.nargs == 2) {
       if (!strcmp(in.a, in.b) && is_reg(in.a)) {   // mov rX,rX
         L->v[i] = NULL;
+        changed = true;
+        continue;
+      }
+      // mov X,r0; op Y,r0; mov r0,-(sp) -> mov X,-(sp); op Y,(sp) (op: add,
+      // sub, bis, bic; &local as an argument), when R0 is not read after
+      static char *ON_TOP[] = {"add", "sub", "bis", "bic", NULL};
+      int j2 = has_nx ? next_line(L, j) : L->n;
+      Insn n2;
+      if (has_nx && !strcmp(in.b, "r0") && !uses_reg(in.a, "sp") && nx.nargs == 2 &&
+          in_list(nx.op, ON_TOP) && !strcmp(nx.b, "r0") && !uses_reg(nx.a, "r0") &&
+          !uses_reg(nx.a, "sp") && j2 < L->n && parse_insn(L->v[j2], &n2) && !strcmp(n2.op, "mov") &&
+          !strcmp(n2.a, "r0") && !strcmp(n2.b, "-(sp)") && r0_dead(L, next_line(L, j2), 3)) {
+        L->v[i] = format("\tmov\t%s,-(sp)", in.a);
+        L->v[j] = format("\t%s\t%s,(sp)", nx.op, nx.a);
+        L->v[j2] = NULL;
         changed = true;
         continue;
       }

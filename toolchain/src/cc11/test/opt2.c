@@ -160,8 +160,25 @@ static long wide_arg(long v, int k) { return v + k; }
 static int sum_n(int *p, int n) { int s = 0; while (n--) s += *p++; return s + n; }
 static int count_u(unsigned u) { int c = 0; while (u--) c++; return c; }
 
+// arrays at constant indices without code (a[1] is -6(r5), g[1][2] is
+// _g+12, s.v[2]), &a[2] as an argument (mov r5,-(sp); add #k,(sp))
+int g2[3][4];
+struct withv { int x; int v[3]; } gsv;
+static int sum3(int *p, int n) { int s = 0; while (n--) s += *p++; return s; }
+static int consts(int k) {
+  int a[4];
+  a[0] = k;
+  a[1] = k * 2;
+  a[2] = 5;
+  a[3] = 6;
+  g2[1][2] = 7;
+  gsv.v[2] = 8;
+  return a[1] + g2[1][2] + gsv.v[2] + *a + sum3(&a[2], 2) + sum3(a, 1);
+}
+
 int main() {
   ASSERT(3086, calls(7));
+  ASSERT(6 + 7 + 8 + 3 + 11 + 3, consts(3));
   ASSERT(10 + 20 + 30 - 1, sum_n(arr, 3));  // (n ends at -1)
   ASSERT(-1, sum_n(arr, 0));
   ASSERT(0, count_u(0));
