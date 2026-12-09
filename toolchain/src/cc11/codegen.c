@@ -362,6 +362,17 @@ static char *at(char *base, int off) {
   return off ? format("%s+%s", base, num(off)) : base;
 }
 
+// A pointer plus or minus a constant (p + k, p - k): the bytes added, as a
+// word (the parser casts the constant to the pointer's type: the usual
+// conversions)
+static bool ptr_const(Node *e, int64_t *k) {
+  if (!((e->kind == ND_ADD || e->kind == ND_SUB) && e->ty && e->ty->kind == TY_PTR && e->rhs->ty &&
+        (is_integer(e->rhs->ty) || e->rhs->ty->kind == TY_PTR) && cfold(e->rhs, k)))
+    return false;
+  *k = (int16_t)(e->kind == ND_SUB ? -*k : *k);
+  return true;
+}
+
 // An lvalue without code as a base and offset: a variable or a member of
 // one (a local from R5, a global from its symbol)
 static bool mem_base(Node *n, char **base, int *off) {
@@ -383,11 +394,8 @@ static bool mem_base(Node *n, char **base, int *off) {
     // what a pointer in a register points to, maybe plus a constant: k(rN)
     Node *e = n->lhs;
     int64_t k = 0;
-    if ((e->kind == ND_ADD || e->kind == ND_SUB) && e->ty->kind == TY_PTR && e->rhs->ty &&
-        is_integer(e->rhs->ty) && cfold(e->rhs, &k)) {
-      k = e->kind == ND_SUB ? -k : k;
+    if (ptr_const(e, &k))
       e = e->lhs;
-    }
     if (e->kind == ND_CAST && is_word(e->ty) && is_word(e->lhs->ty))
       e = e->lhs;
     if (e->kind == ND_VAR && e->var->reg && k >= -32768 && k <= 32767) {
@@ -467,10 +475,9 @@ static int addr_off(Node *n) {
       return addr_off(n->lhs) + n->member->offset;
     case ND_DEREF: {
       Node *e = n->lhs;
-      if ((e->kind == ND_ADD || e->kind == ND_SUB) && e->ty->kind == TY_PTR && e->rhs->ty &&
-          is_integer(e->rhs->ty) && cfold(e->rhs, &k) && k >= -32768 && k <= 32767) {
+      if (ptr_const(e, &k)) {
         gen_expr(e->lhs);
-        return e->kind == ND_ADD ? (int)k : -(int)k;
+        return (int)k;
       }
       gen_expr(e);
       return 0;
@@ -563,6 +570,40 @@ static bool same_lv(Node *a, Node *b) {
   return false;
 }
 
+// A word or a byte lvalue at a computed address (through a pointer that is
+// not a variable in a register, a member of one): its address is computed
+// into R0 and its operand k(r0) is the instruction's (R0 must not be needed
+// by the other operand: those of val_op and lv_op never use it)
+// (through the casts that keep the bits: a word to a word, a byte to a byte)
+static Node *same_bits(Node *n) {
+  while (n->kind == ND_CAST && n->ty->kind != TY_BOOL && n->lhs->ty->kind != TY_BOOL &&
+         ((is_word(n->ty) && is_word(n->lhs->ty)) || (is_byte(n->ty) && is_byte(n->lhs->ty))))
+    n = n->lhs;
+  return n;
+}
+
+static bool at_r0(Node *n) {
+  n = same_bits(n);
+  return opt_optimize && n->ty && (is_word(n->ty) || is_byte(n->ty)) &&
+         (n->kind == ND_DEREF || (n->kind == ND_MEMBER && !n->member->is_bitfield));
+}
+
+static char *r0_op(Node *n) {
+  return at("r0", addr_off(same_bits(n)));
+}
+
+// The source operand of a word: val_op, or k(r0) (its address computed), or
+// R0 with the value computed
+static char *word_src(Node *n) {
+  char *s = val_op(n);
+  if (s)
+    return s;
+  if (is_word(n->ty) && at_r0(n))
+    return r0_op(n);
+  gen_expr(n);
+  return "r0";
+}
+
 // `x = x op y` changing x in place at the operand d (a word or a byte lvalue
 // without code): INC, DEC, ADD, SUB, BIS, BIC, XOR. False if it is not such a form.
 static bool gen_rmw(Node *node, char *d) {
@@ -571,6 +612,34 @@ static bool gen_rmw(Node *node, char *d) {
   Node *r = node->rhs;
   if (r->kind == ND_CAST)
     r = r->lhs;
+  int64_t sk;
+  // x = -x, x = ~x: NEG, COM; x = x << 1 or 2, x = x >> 1 or 2: ASL, ASR
+  // (unsigned: CLC and ROR, once). A byte's bits come from its own sign:
+  // the promoted value is extended from it.
+  if ((r->kind == ND_NEG || r->kind == ND_BITNOT || r->kind == ND_SHL || r->kind == ND_SHR) &&
+      (is_word(r->ty) || is_byte(r->ty)) && lhs->ty->kind != TY_BOOL) {
+    Node *x = strip_casts(r->lhs);
+    if (!same_lv(x, lhs) || (!byte && !is_word(x->ty)))
+      return false;
+    char *bb = byte ? "b" : "";
+    if (r->kind == ND_NEG || r->kind == ND_BITNOT) {
+      println("\t%s%s\t%s", r->kind == ND_NEG ? "neg" : "com", bb, d);
+      return true;
+    }
+    if (!cfold(r->rhs, &sk) || sk < 1 || sk > 2)
+      return false;
+    bool uns = byte ? (x->ty->is_unsigned) : (r->lhs->ty->is_unsigned || r->lhs->ty->kind == TY_PTR);
+    if (r->kind == ND_SHR && uns) {
+      if (sk != 1)
+        return false;
+      println("\tclc");
+      println("\tror%s\t%s", bb, d);
+      return true;
+    }
+    for (int i = 0; i < sk; i++)
+      println("\t%s%s\t%s", r->kind == ND_SHL ? "asl" : "asr", bb, d);
+    return true;
+  }
   if (!(r->kind == ND_ADD || r->kind == ND_SUB || r->kind == ND_BITOR || r->kind == ND_BITAND ||
         r->kind == ND_BITXOR) || !(is_word(r->ty) || is_byte(r->ty)) || !same_lv(strip_casts(r->lhs), lhs))
     return false;
@@ -594,14 +663,7 @@ static bool gen_rmw(Node *node, char *d) {
     }
     if (byte)
       return false;
-    {
-      char *s = val_op(r->rhs);
-      if (!s) {
-        gen_expr(r->rhs);
-        s = "r0";
-      }
-      println("\t%s\t%s,%s", r->kind == ND_ADD ? "add" : "sub", s, d);
-    }
+    println("\t%s\t%s,%s", r->kind == ND_ADD ? "add" : "sub", word_src(r->rhs), d);
     return true;
   case ND_BITOR:
     if (c) {
@@ -611,14 +673,7 @@ static bool gen_rmw(Node *node, char *d) {
     }
     if (byte)
       return false;
-    {
-      char *s = val_op(r->rhs);
-      if (!s) {
-        gen_expr(r->rhs);
-        s = "r0";
-      }
-      println("\tbis\t%s,%s", s, d);
-    }
+    println("\tbis\t%s,%s", word_src(r->rhs), d);
     return true;
   case ND_BITAND:
     if (c) {
@@ -822,6 +877,13 @@ static void gen_assign(Node *node, bool keep) {
           println("\tclr%s\t%s", b, d);
         else
           println("\tmov%s\t%s,%s", b, s, d);
+        return;
+      }
+      // (from memory at a computed address: a word from a word, a byte from
+      // a word's low byte or a byte)
+      if (!keep && ty->kind != TY_BOOL && src->ty->kind != TY_BOOL && at_r0(src) &&
+          (ty->size == 1 || is_word(src->ty))) {
+        println("\tmov%s\t%s,%s", b, r0_op(src), d);
         return;
       }
       gen_expr(rhs);
@@ -1119,14 +1181,14 @@ static void gen_cond(Node *node, bool t, char *label) {
       else
         println("\tcmp\t%s,%s", lo, ro);
     } else if (ro) {
-      gen_expr(l);
+      char *lr = at_r0(l) ? r0_op(l) : (gen_expr(l), "r0");
       if (!strcmp(ro, "#0."))
-        println("\ttst\tr0");
+        println("\ttst\t%s", lr);
       else
-        println("\tcmp\tr0,%s", ro);
+        println("\tcmp\t%s,%s", lr, ro);
     } else if (lo) {
-      gen_expr(r);
-      println("\tcmp\t%s,r0", lo);
+      char *rr = at_r0(r) ? r0_op(r) : (gen_expr(r), "r0");
+      println("\tcmp\t%s,%s", lo, rr);
     } else {
       gen_expr(r);
       push_word();
@@ -2134,6 +2196,19 @@ static bool gen_binary_long(Node *node) {
         println("\tashc\t#%s,r0", num(-(k - 1)));
     }
     return true;
+  case ND_BITXOR:
+    // l ^ r: r on the stack, XOR'd from l's registers, popped
+    if (!is_long(r->ty))
+      return false;
+    gen_expr(r);
+    push_words(2);
+    gen_expr(l);
+    println("\txor\tr0,(sp)");
+    println("\txor\tr1,2(sp)");
+    println("\tmov\t(sp)+,r0");
+    println("\tmov\t(sp)+,r1");
+    depth -= 2;
+    return true;
   case ND_ADD: case ND_SUB: case ND_BITOR: case ND_BITAND:
   case ND_EQ: case ND_NE: case ND_LT: case ND_LE:
     break;
@@ -2148,14 +2223,41 @@ static bool gen_binary_long(Node *node) {
     r = x;
   }
   bool kc = cfold(r, &k);
-  if (node->kind == ND_BITAND && !kc)
-    return false;
+  char *lh, *ll;
+  if (node->kind == ND_BITAND && kc && lop(l, &lh, &ll)) {
+    // (each word: 0 cleared, all ones moved, else moved and BIC)
+    int h = (int16_t)(k >> 16), w = (int16_t)k;
+    for (int i = 0; i < 2; i++) {
+      int m = i ? w : h;
+      char *src = i ? ll : lh, *reg = i ? "r1" : "r0";
+      if (!m) {
+        println("\tclr\t%s", reg);
+        continue;
+      }
+      mov_word(src, reg);
+      if (m != -1)
+        println("\tbic\t#%s,%s", num((int16_t)~m), reg);
+    }
+    return true;
+  }
+  if (node->kind == ND_BITAND && !kc) {
+    // l & r: r complemented on the stack, BIC'd from l
+    gen_expr(r);
+    println("\tcom\tr0");
+    println("\tcom\tr1");
+    push_words(2);
+    gen_expr(l);
+    println("\tbic\t(sp)+,r0");
+    println("\tbic\t(sp)+,r1");
+    depth -= 2;
+    return true;
+  }
   if (lop(r, &hi, &lo)) {
     gen_expr(l);
     gen_binary32(node, hi, lo, kc ? &k : NULL);
     return true;
   }
-  if (node->kind == ND_ADD || node->kind == ND_SUB || node->kind == ND_BITOR) {
+  if (node->kind != ND_BITAND) {
     gen_expr(r);
     push_words(2);
     gen_expr(l);
@@ -2459,6 +2561,17 @@ static void gen_expr(Node *node) {
   // waits on the stack while the lhs runs (setjmp(b) == 0, which longjmp
   // comes back to when the stack below has been used again)
   Node *k = fold_const(node->rhs);
+  if (k && opt_optimize && node->kind != ND_SHL && node->kind != ND_SHR && !is_flonum(node->lhs->ty) &&
+      words(node->lhs->ty, node->lhs->tok) == 2) {
+    // (a long: its words into R2:R3, which gen_binary32 takes)
+    gen_expr(node->lhs);
+    wide = true;
+    uint64_t v = const_bits(k);
+    mov_word(format("#%s", num((int16_t)(v >> 16))), "r2");
+    mov_word(format("#%s", num((int16_t)v)), "r3");
+    gen_binary32(node, "r2", "r3", NULL);
+    return;
+  }
   if (k) {
     gen_expr(node->lhs);
     push_const(k);
@@ -2494,6 +2607,38 @@ static void gen_expr(Node *node) {
   gen_binary64(node);
   println("\tadd\t#8.,sp");
   depth -= 4;
+}
+
+// The condition of a for loop is true on entry: its init sets a variable
+// to a constant that the condition compares with a constant (i = 0; i < n)
+static bool first_true(Node *node) {
+  Node *in = node->init, *c = node->cond;
+  if (in && in->kind == ND_BLOCK && in->body && !in->body->next)
+    in = in->body;                        // (for (int i = 0; ...): a declaration)
+  if (!in || in->kind != ND_EXPR_STMT || in->next || in->lhs->kind != ND_ASSIGN)
+    return false;
+  Node *as = in->lhs;
+  int64_t k, m;
+  if (as->lhs->kind != ND_VAR || !(is_word(as->ty) || is_byte(as->ty)) || !cfold(as->rhs, &k))
+    return false;
+  if (!(c->kind == ND_EQ || c->kind == ND_NE || c->kind == ND_LT || c->kind == ND_LE))
+    return false;
+  k = wrap(as->ty, k);
+  Node *l = strip_casts(c->lhs), *r = strip_casts(c->rhs);
+  bool left = l->kind == ND_VAR && l->var == as->lhs->var;
+  bool right = r->kind == ND_VAR && r->var == as->lhs->var;
+  if (left == right || !cfold(left ? c->rhs : c->lhs, &m))
+    return false;
+  // (the value as the comparison sees it: of its operands' type)
+  Type *ct = c->lhs->ty;
+  int64_t a = wrap(ct, left ? k : m), b = wrap(ct, left ? m : k);
+  bool uns = ct->is_unsigned || ct->kind == TY_PTR;
+  switch (c->kind) {
+  case ND_EQ: return a == b;
+  case ND_NE: return a != b;
+  case ND_LT: return uns ? (uint64_t)a < (uint64_t)b : a < b;
+  default: return uns ? (uint64_t)a <= (uint64_t)b : a <= b;
+  }
 }
 
 // ---- The optimizer, stage 4: a switch on a word as a table of jumps, when
@@ -2564,20 +2709,34 @@ static void gen_stmt(Node *node) {
         println("L.c%d:", e);
       }
       return;
-    case ND_FOR:
+    case ND_FOR: {
       c = count();
       if (node->init)
         gen_stmt(node->init);
+      int64_t v;
+      if (!node->cond || (cfold(node->cond, &v) && v)) {
+        println("L.c%d:", c);
+        gen_stmt(node->then);
+        println("%s:", node->cont_label);
+        if (node->inc)
+          gen_void(node->inc);
+        println("\tjbr\tL.c%d", c);
+        println("%s:", node->brk_label);
+        return;
+      }
+      int t = count();
+      if (!first_true(node))
+        println("\tjbr\tL.c%d", t);
       println("L.c%d:", c);
-      if (node->cond)
-        gen_cond(node->cond, false, node->brk_label);
       gen_stmt(node->then);
       println("%s:", node->cont_label);
       if (node->inc)
         gen_void(node->inc);
-      println("\tjbr\tL.c%d", c);
+      println("L.c%d:", t);
+      gen_cond(node->cond, true, format("L.c%d", c));
       println("%s:", node->brk_label);
       return;
+    }
     case ND_DO:
       c = count();
       println("L.c%d:", c);
@@ -2768,14 +2927,10 @@ static bool long_needs_regs(Node *n) {
   int64_t k;
   char *hi, *lo;
   switch (n->kind) {
-  case ND_MUL: case ND_DIV: case ND_MOD: case ND_BITXOR:
+  case ND_MUL: case ND_DIV: case ND_MOD:
     return l->ty && is_long(l->ty);
-  case ND_BITAND:
-    return l->ty && is_long(l->ty) && !cfold(r, &k);
   case ND_SHL: case ND_SHR:
     return l->ty && is_long(l->ty) && !(cfold(r, &k) && k >= 0 && k <= 31);
-  case ND_EQ: case ND_NE: case ND_LT: case ND_LE:
-    return l->ty && is_long(l->ty) && !lop(r, &hi, &lo);
   case ND_MEMBER:
     return n->member->is_bitfield && n->member->ty->size > 2;
   }

@@ -1,0 +1,148 @@
+#include "test.h"
+
+// (cc11's own: the forms of stage 5 and after, docs/cc11.md section 4: NEG,
+// COM, ASL, ASR in place, memory as a source, longs without R2-R3, loops with
+// the condition at the bottom; checked against GCC with sim/cc11_oracle.py)
+
+int gi;
+unsigned gu;
+signed char gc;
+unsigned char guc;
+long gl, gl2;
+unsigned long gul;
+int arr[5] = {10, 20, 30, 40, 50};
+unsigned char barr[4] = {1, 0x80, 0xFE, 7};
+struct pt { int x, y; signed char c; unsigned char u; } pts[2] = {{1, 2, -3, 200}, {4, 5, 6, 7}};
+
+static int neg_in_place(int *p, struct pt *s) {
+  gi = -gi;
+  gu = ~gu;
+  gc = -gc;
+  guc = ~guc;
+  s->x = -s->x;
+  s->c = ~s->c;
+  p[1] = -p[1];
+  return gi + gu + gc + guc + s->x + s->c + p[1];
+}
+
+static int shifts(void) {
+  int r = 0;
+  gi = -7;
+  gi = gi >> 1;          // -4
+  r += gi;
+  gu = 0x8001;
+  gu = gu >> 1;          // 0x4000
+  r += gu == 0x4000;
+  gc = -128;
+  gc = gc >> 1;          // -64
+  r += gc;
+  guc = 0x81;
+  guc = guc >> 1;        // 0x40
+  r += guc;
+  guc = 0xC1;
+  guc = guc << 1;        // 0x82
+  r += guc;
+  gc = 0x41;
+  gc = gc << 2;          // 0x04
+  r += gc;
+  gi = 0x4001;
+  gi = gi << 2;          // 0x0004
+  r += gi;
+  gi = -9;
+  gi >>= 2;              // -3
+  r += gi;
+  gu = (int)0x8000 >> 1 == -0x4000;
+  r += gu;
+  return r;              // -4 + 1 - 64 + 64 + 130 + 4 + 4 - 3 + 1 = 133
+}
+
+static long id(long x) { return x; }
+static unsigned long uid(unsigned long x) { return x; }
+
+static int longs(void) {
+  int r = 0;
+  gl = 0x12345678L;
+  gl2 = 0x0F0F0F0FL;
+  r += (gl & 0xFFL) == 0x78;
+  r += (gl & 0xFFFF0000L) == 0x12340000L;
+  r += (gl & id(gl2)) == 0x02040608L;
+  r += (gl ^ id(gl2)) == 0x1D3B5977L;
+  r += (id(gl) ^ gl2) == 0x1D3B5977L;
+  r += id(gl) == id(0x12345678L);
+  r += id(gl) < id(0x12345679L);
+  r += !(id(gl) <= id(0x12345677L));
+  r += id(-1L) < id(0L);
+  gul = 0xFFFFFFFFUL;
+  r += !(uid(gul) < uid(1UL));
+  gl &= id(gl2);
+  r += gl == 0x02040608L;
+  gl ^= id(gl2);
+  r += gl == 0x0D0B0907L;
+  gl = id(gl2) * 3;
+  r += gl == 0x2D2D2D2DL;
+  gl = id(1000000L) / 7;
+  r += gl == 142857L;
+  return r;              // 14
+}
+
+static int memsrc(int *p, struct pt *s, int i) {
+  int t = 0;
+  t += p[i];
+  t += p[1];
+  t -= p[-1 + i];
+  t |= s->y << 8;
+  gi = 0;
+  gi += p[i + 1];
+  gi = p[i];
+  guc = barr[i];
+  gc = s->c;
+  return t + gi + guc + gc;
+}
+
+static int loops(void) {
+  int r = 0, i;
+  unsigned char c;
+  for (i = 0; i < 5; i++)
+    r += arr[i];
+  for (i = 5; i < 3; i++)          // never
+    r += 1000;
+  for (i = 0; i != 0; i++)         // never
+    r += 2000;
+  for (c = 250; c != 4; c++)       // 250..255, 0..3: 10 turns
+    r++;
+  for (unsigned u = 0xFFFF; u > 2; u = 0)   // once
+    r += 7;
+  i = 3;
+  while (i--)
+    r += 100;
+  for (i = 0; i < 10; i++) {
+    if (i & 1)
+      continue;
+    if (i == 8)
+      break;
+    r += i;                        // 0 2 4 6
+  }
+  return r;                        // 150 + 10 + 7 + 300 + 12 = 479
+}
+
+int main() {
+  gi = 5; gu = 0x00F0; gc = 3; guc = 0x0F;
+  // -5 + 0xFF0F + -3 + 0xF0 + -1 + 2 + -20: in 16 bits
+  ASSERT((int)(-5 + 0xFF0F - 3 + 0xF0 - 1 + 2 - 20), neg_in_place(arr, pts));
+  ASSERT(-5, gi);
+  ASSERT(-3, gc);
+  ASSERT(0xF0, guc);
+  ASSERT(-1, pts[0].x);
+  ASSERT(2, pts[0].c);
+  ASSERT(-20, arr[1]);
+  arr[1] = 20;
+  pts[0].x = 1;
+  pts[0].c = -3;
+  ASSERT(133, shifts());
+  ASSERT(14, longs());
+  // i = 2: t = 30 + 20 - 20 = 30, | 2 << 8 = 542; gi = 30; guc = 0xFE; gc = -3
+  ASSERT(542 + 30 + 0xFE - 3, memsrc(arr, pts, 2));
+  ASSERT(479, loops());
+  printf("OK\n");
+  return 0;
+}
