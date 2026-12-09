@@ -148,8 +148,21 @@ static int calls(int x) {
 static int half(int x) { return x / 2; }
 static int mod_index(int x, unsigned u) { return arr[x % 3 + 1] + arr[u % 5]; }
 
+// without a frame: the parameters from SP, past what was pushed; with one
+// when a parameter's address is taken
+struct two { int a, b; };
+static int pick(int x, int y) { return add2(y, x) + add3(x + 1, y, x); }
+static int by_value(struct two t, int k) { return t.a * k + t.b; }
+static int addr_of(int x) { int *p = &x; return *p + 1; }
+static long wide_arg(long v, int k) { return v + k; }
+
 int main() {
   ASSERT(3086, calls(7));
+  ASSERT(5 + 514, pick(4, 1));              // add2(1, 4); add3(5, 1, 4)
+  struct two t = {3, 4};
+  ASSERT(3 * 5 + 4, by_value(t, 5));
+  ASSERT(8, addr_of(7));
+  ASSERT(1, wide_arg(70000L, -1) == 69999L);
   ASSERT(-1, half(-3));
   ASSERT(0, half(-1));
   ASSERT(1, half(3));

@@ -34,6 +34,7 @@
 
 static FILE *output_file;
 static int depth;
+static bool sp_params;               // the parameters from SP: no frame
 static Obj *current_fn;
 static int ret_label;
 static bool wide;                   // the function needs R2-R4
@@ -357,7 +358,7 @@ static bool cfold(Node *n, int64_t *v) {
 
 // A memory operand: base "r0", "r5" (or another register) or a symbol, and an offset
 static char *at(char *base, int off) {
-  if (base[0] == 'r' && isdigit((unsigned char)base[1]) && !base[2])
+  if ((base[0] == 'r' && isdigit((unsigned char)base[1]) && !base[2]) || !strcmp(base, "sp"))
     return off ? format("%s(%s)", num(off), base) : format("(%s)", base);
   return off ? format("%s+%s", base, num(off)) : base;
 }
@@ -382,6 +383,12 @@ static bool mem_base(Node *n, char **base, int *off) {
   case ND_VAR:
     if (n->var->ty->kind == TY_VLA || n->var->reg)
       return false;
+    if (n->var->is_local && sp_params) {
+      // (no frame: a parameter from SP, past what the code has pushed)
+      *base = "sp";
+      *off = n->var->offset - 2 + 2 * depth;
+      return true;
+    }
     *base = n->var->is_local ? "r5" : sym(n->var->name);
     *off = n->var->is_local ? n->var->offset : 0;
     return true;
@@ -450,7 +457,7 @@ static char *val_op(Node *n) {
     return is_word(n->lhs->ty) || n->lhs->ty->kind == TY_ARRAY || n->lhs->ty->kind == TY_FUNC
            ? val_op(n->lhs) : NULL;
   case ND_ADDR:
-    if (mem_base(n->lhs, &base, &off) && base[0] != 'r')
+    if (mem_base(n->lhs, &base, &off) && base[0] != 'r' && strcmp(base, "sp"))
       return format("#%s", at(base, off));
     return NULL;
   }
@@ -569,7 +576,7 @@ static int addr_off(Node *n) {
 static void load_at(Type *ty, char *base, int off) {
   switch (ty->kind) {
   case TY_ARRAY: case TY_STRUCT: case TY_UNION: case TY_FUNC: case TY_VLA:
-    if (base[0] != 'r' || base[2])
+    if ((base[0] != 'r' || base[2]) && strcmp(base, "sp"))
       println("\tmov\t#%s,r0", at(base, off));
     else {
       if (strcmp(base, "r0"))
@@ -4200,6 +4207,22 @@ static void copy_body(FILE *body) {
     fprintf(output_file, "%s\n", L.v[i]);
 }
 
+// The body has inline asm or calls setjmp
+static bool asm_or_setjmp(Node *n) {
+  for (; n; n = n->next) {
+    if (n->kind == ND_ASM)
+      return true;
+    if (n->kind == ND_FUNCALL && n->lhs->kind == ND_VAR && strstr(n->lhs->var->name, "setjmp"))
+      return true;
+    Node *kids[] = {n->lhs, n->rhs, n->cond, n->then, n->els, n->init, n->inc, n->body, n->args,
+                    n->cas_addr, n->cas_old, n->cas_new, n->atomic_expr};
+    for (int i = 0; i < (int)(sizeof(kids) / sizeof(kids[0])); i++)
+      if (kids[i] && asm_or_setjmp(kids[i]))
+        return true;
+  }
+  return false;
+}
+
 // The code written so far into f names R5 (a parameter, a local, the frame);
 // f is left at its end, to go on writing
 static bool names_r5(FILE *f) {
@@ -4232,6 +4255,9 @@ static void emit_text(Obj *prog) {
     // saves them) is known at its end
     FILE *out = output_file;
     bool saved = false;
+    // (a function with no locals on the stack nor in registers, no asm nor
+    // setjmp, tried first without a frame: its parameters from SP)
+    sp_params = opt_optimize && fn->stack_size == 0 && !regs_used(fn) && !asm_or_setjmp(fn->body);
     for (;;) {
       ret_label = count();
       wide = false;
@@ -4243,6 +4269,14 @@ static void emit_text(Obj *prog) {
 
       gen_stmt(fn->body);
       assert(depth == 0);
+
+      // (without a frame only if the code needs none: no R2-R4, no return
+      // with words on the stack, R5 never named; again with one if not)
+      if (sp_params && (wide || ret_deep || names_r5(output_file))) {
+        fclose(output_file);
+        sp_params = false;
+        continue;
+      }
 
       // (locals in registers, and the code used R2-R4 after all: again,
       // without them). Optimizing, a function that uses R2-R4 saves them
@@ -4293,6 +4327,7 @@ static void emit_text(Obj *prog) {
 
     FILE *body = output_file;
     output_file = out;
+    sp_params = false;
 
     // Prologue
     println("\t.text");
