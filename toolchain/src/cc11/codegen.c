@@ -682,6 +682,8 @@ static char *word_src(Node *n) {
   char *s = val_op(n);
   if (s)
     return s;
+  if (is_word(n->ty) && is_word(same_bits(n)->ty) && (s = auto_op(same_bits(n))))
+    return s;                               // (*p++: (rN)+, once)
   if (is_word(n->ty) && at_r0(n))
     return r0_op(n);
   gen_expr(n);
@@ -1417,6 +1419,18 @@ static void gen_cond(Node *node, bool t, char *label) {
     if ((v != 0) == t)
       println("\tjbr\t%s", label);
     return;
+  }
+  // n-- as a condition (while (n--)): SUB #1 and a jump on its borrow (C
+  // set: the old value was 0), not the old value kept and tested
+  {
+    Node *lv;
+    int64_t st;
+    char *d;
+    if (match_postinc(node, &lv, &st) && st == -1 && (d = lv_op(lv))) {
+      println("\tsub\t#1,%s", d);
+      println("\t%s\t%s", t ? "jhis" : "jlo", label);
+      return;
+    }
   }
   switch (node->kind) {
   case ND_NOT:

@@ -156,8 +156,16 @@ static int by_value(struct two t, int k) { return t.a * k + t.b; }
 static int addr_of(int x) { int *p = &x; return *p + 1; }
 static long wide_arg(long v, int k) { return v + k; }
 
+// while (n--) as SUB #1 and a jump on the borrow; *p++ as a source (r)+
+static int sum_n(int *p, int n) { int s = 0; while (n--) s += *p++; return s + n; }
+static int count_u(unsigned u) { int c = 0; while (u--) c++; return c; }
+
 int main() {
   ASSERT(3086, calls(7));
+  ASSERT(10 + 20 + 30 - 1, sum_n(arr, 3));  // (n ends at -1)
+  ASSERT(-1, sum_n(arr, 0));
+  ASSERT(0, count_u(0));
+  ASSERT(5, count_u(5));
   ASSERT(5 + 514, pick(4, 1));              // add2(1, 4); add3(5, 1, 4)
   struct two t = {3, 4};
   ASSERT(3 * 5 + 4, by_value(t, 5));
