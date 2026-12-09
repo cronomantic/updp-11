@@ -330,6 +330,11 @@ def post_cc11_os():
     return cc11_check.check(os.path.join(BUILD, "cc11_os"), opt=["-Os"])
 
 
+def post_games_opt():
+    import games_opt_check
+    return games_opt_check.check(os.path.join(BUILD, "games_opt"))
+
+
 def post_softfp():
     import softfp_check
     return softfp_check.check()
@@ -585,6 +590,8 @@ TESTS = {
     "cc11_o0": (None, [], None, [], post_cc11_o0),
     # the same with -Os (cc11: the prologue by libcc11's __csvN)
     "cc11_os": (None, [], None, [], post_cc11_os),
+    # the games built with -O0, -O and -Os: the same screens at the same frame
+    "games_opt": (None, [], None, [], post_games_opt),
     # libcc11's float and double: its C model against the PC's FPU, fp.s against the PC on the model
     "softfp": (None, [], None, [], post_softfp),
     # C programs as executables: cc11's driver, run-time and C library in the emulator

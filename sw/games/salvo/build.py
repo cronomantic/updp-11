@@ -13,8 +13,8 @@ import gamebuild  # noqa: E402
 SOURCES = ["salvo.c", "field.c", "terrain.c", "tanks.c", "shell.c", "gunner.c"]
 
 
-def build(px=None, defines=(), png=None, quiet=False, out=None):
-    return gamebuild.build(HERE, SOURCES, px, defines, png, quiet, out)
+def build(px=None, defines=(), png=None, quiet=False, out=None, flags=()):
+    return gamebuild.build(HERE, SOURCES, px, defines, png, quiet, out, flags)
 
 
 if __name__ == "__main__":

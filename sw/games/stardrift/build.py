@@ -28,15 +28,15 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pixart  # noqa: E402
 
 
-def build(px=None, defines=(), png=None, quiet=False, out=OUT):
-    """Builds it, the generated art in out; returns the executable's path
-    (raises on an error)."""
+def build(px=None, defines=(), png=None, quiet=False, out=OUT, flags=()):
+    """Builds it, the generated art in out, with cc11's options flags (-O0,
+    -Os) if any; returns the executable's path (raises on an error)."""
     os.makedirs(out, exist_ok=True)
     px = px or os.path.join(out, "stardrift.px")
     art = ["--png", png] if png else []
     if pixart.main([os.path.join(HERE, "art.txt"), "-o", os.path.join(out, "art")] + art):
         raise RuntimeError("pixart failed")
-    cmd = [CC11, "--board", "tang20k", "--needs", "gpu,audio", "-I", out, "-I", HERE,
+    cmd = [CC11] + list(flags) + ["--board", "tang20k", "--needs", "gpu,audio", "-I", out, "-I", HERE,
            "-o", px] + [f"-D{d}" for d in defines]
     cmd += [os.path.join(HERE, s) for s in SOURCES] + [os.path.join(out, "art.c")]
     r = subprocess.run(cmd, capture_output=True, text=True)

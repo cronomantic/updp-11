@@ -23,9 +23,10 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pixart  # noqa: E402
 
 
-def build(game_dir, sources, px=None, defines=(), png=None, quiet=False, out=None):
-    """Builds it, the generated art in out (build/games/<game> by default);
-    returns the executable's path (raises on an error)."""
+def build(game_dir, sources, px=None, defines=(), png=None, quiet=False, out=None, flags=()):
+    """Builds it, the generated art in out (build/games/<game> by default),
+    with cc11's options flags (-O0, -Os) if any; returns the executable's path
+    (raises on an error)."""
     name = os.path.basename(os.path.normpath(game_dir))
     out = out or os.path.join(ROOT, "build", "games", name)
     os.makedirs(out, exist_ok=True)
@@ -35,7 +36,7 @@ def build(game_dir, sources, px=None, defines=(), png=None, quiet=False, out=Non
     with contextlib.redirect_stdout(said) if quiet else contextlib.nullcontext():
         if pixart.main([os.path.join(game_dir, "art.txt"), "-o", os.path.join(out, "art")] + art):
             raise RuntimeError("pixart failed")
-    cmd = [CC11, "--board", BOARD, "-I", out, "-I", game_dir, "-I", HERE, "-o", px]
+    cmd = [CC11] + list(flags) + ["--board", BOARD, "-I", out, "-I", game_dir, "-I", HERE, "-o", px]
     cmd += [f"-D{d}" for d in defines]
     cmd += [os.path.join(game_dir, s) for s in sources]
     cmd += [os.path.join(HERE, "textgame.c"), os.path.join(out, "art.c")]
