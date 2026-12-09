@@ -125,7 +125,27 @@ static int loops(void) {
   return r;                        // 150 + 10 + 7 + 300 + 12 = 479
 }
 
+static int acc;
+static int add1(int a) { acc += a; return a + 1; }
+static int add2(int a, int b) { acc += a * b; return a + b; }
+static int add3(int a, int b, int c) { acc += a - b + c; return a * 100 + b * 10 + c; }
+
+// the drops of calls deferred and joined (f(a); g(b);), and the calls whose
+// arguments come from other calls, in every order
+static int calls(int x) {
+  acc = 0;
+  add1(x);
+  add2(x, 2);
+  add1(add2(1, 2));
+  add3(add1(1), x, add2(2, 3));
+  int r = add3(1, add1(x), 3);
+  r += add2(add1(add1(1)), add3(x, 1, 2)) + add1(2);
+  add1(r);
+  return acc;                       // (GCC gives the same)
+}
+
 int main() {
+  ASSERT(3086, calls(7));
   gi = 5; gu = 0x00F0; gc = 3; guc = 0x0F;
   // -5 + 0xFF0F + -3 + 0xF0 + -1 + 2 + -20: in 16 bits
   ASSERT((int)(-5 + 0xFF0F - 3 + 0xF0 - 1 + 2 - 20), neg_in_place(arr, pts));

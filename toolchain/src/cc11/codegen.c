@@ -465,19 +465,70 @@ static void load_op(char *src) {
     println("\tmov\t%s,r0", src);
 }
 
-// The address of an lvalue as R0 plus the offset returned (which goes into
-// the instruction that uses it: 4(r0))
-static int addr_off(Node *n) {
+// The address of an lvalue as R0 plus the offset returned, maybe plus a
+// symbol (addr_sym, not NULL: a global array indexed, _a(r0)), both of which
+// go into the instruction that uses it: 4(r0), _a+4(r0)
+static char *addr_sym;
+
+// R0 = a + b, two words (the indices of an array of arrays)
+static void gen_sum(Node *a, Node *b) {
+  char *o = val_op(b);
+  if (o) {
+    gen_expr(a);
+    println("\tadd\t%s,r0", o);
+  } else if ((o = val_op(a))) {
+    gen_expr(b);
+    println("\tadd\t%s,r0", o);
+  } else {
+    gen_expr(b);
+    push_word();
+    gen_expr(a);
+    println("\tadd\t(sp)+,r0");
+    depth--;
+  }
+}
+
+// The symbol of a global's address (#_a, #_x+4.), or NULL
+static char *sym_of(Node *n) {
+  char *o = val_op(n);
+  if (o && o[0] == '#' && (o[1] == '_' || isalpha((unsigned char)o[1])))
+    return o + 1;
+  return NULL;
+}
+
+static int addr_off_any(Node *n) {
   if (opt_optimize) {
     int64_t k;
+    char *sy;
     switch (n->kind) {
     case ND_MEMBER:
-      return addr_off(n->lhs) + n->member->offset;
+      return addr_off_any(n->lhs) + n->member->offset;
     case ND_DEREF: {
       Node *e = n->lhs;
       if (ptr_const(e, &k)) {
         gen_expr(e->lhs);
         return (int)k;
+      }
+      if (e->kind == ND_ADD && e->ty->kind == TY_PTR) {
+        // a global array and an index: _a(r0)
+        if ((sy = sym_of(e->lhs))) {
+          gen_expr(e->rhs);
+          addr_sym = sy;
+          return 0;
+        }
+        // an array of arrays and two indices: _a(r0), r0 their sum
+        // (a[i][j]: the row a[i] is an array, its address the pointer added)
+        Node *l = e->lhs;
+        while (l->kind == ND_CAST && l->ty->kind == TY_PTR &&
+               (l->lhs->ty->kind == TY_PTR || l->lhs->ty->kind == TY_ARRAY))
+          l = l->lhs;
+        if (l->kind == ND_DEREF && l->ty->kind == TY_ARRAY)
+          l = l->lhs;
+        if (l->kind == ND_ADD && l->ty && l->ty->kind == TY_PTR && (sy = sym_of(l->lhs))) {
+          gen_sum(l->rhs, e->rhs);
+          addr_sym = sy;
+          return 0;
+        }
       }
       gen_expr(e);
       return 0;
@@ -486,6 +537,32 @@ static int addr_off(Node *n) {
   }
   gen_addr(n);
   return 0;
+}
+
+// The operand at R0 + off (+ sym)
+static char *at_sym(char *sym, int off) {
+  if (!sym)
+    return at("r0", off);
+  if (!off)
+    return format("%s(r0)", sym);
+  return format("%s%s%s(r0)", sym, off < 0 ? "-" : "+", num(off < 0 ? -off : off));
+}
+
+// The operand of an lvalue at a computed address: its address into R0
+static char *addr_op(Node *n) {
+  addr_sym = NULL;
+  int off = addr_off_any(n);
+  return at_sym(addr_sym, off);
+}
+
+// The address in R0 (the symbol, if any, added) and the offset
+static int addr_off(Node *n) {
+  addr_sym = NULL;
+  int off = addr_off_any(n);
+  if (addr_sym)
+    println("\tadd\t#%s,r0", addr_sym);
+  addr_sym = NULL;
+  return off;
 }
 
 // Load a value of type ty from base + off (R0 is loaded last: it may be the base)
@@ -589,7 +666,7 @@ static bool at_r0(Node *n) {
 }
 
 static char *r0_op(Node *n) {
-  return at("r0", addr_off(same_bits(n)));
+  return addr_op(same_bits(n));
 }
 
 // The source operand of a word: val_op, or k(r0) (its address computed), or
@@ -1070,11 +1147,11 @@ static void gen_assign(Node *node, bool keep) {
       return;
     }
     if (s && !keep) {
-      off = addr_off(lhs);
+      char *a = addr_op(lhs);
       if (!strcmp(s, "#0."))
-        println("\tclr%s\t%s", b, at("r0", off));
+        println("\tclr%s\t%s", b, a);
       else
-        println("\tmov%s\t%s,%s", b, s, at("r0", off));
+        println("\tmov%s\t%s,%s", b, s, a);
       return;
     }
     off = addr_off(lhs);
@@ -1392,7 +1469,7 @@ static void gen_cond(Node *node, bool t, char *label) {
                cfold(r, &v) &&
                (lb->ty->is_unsigned || lb->ty->kind == TY_BOOL ? v >= 0 && v <= 255 : v >= -128 && v <= 127);
     if (via)
-      lbo = at("r0", addr_off(lb));
+      lbo = addr_op(lb);
     if (lbo) {
       bool bu = lb->ty->is_unsigned || lb->ty->kind == TY_BOOL;
       char *rbo = NULL;
@@ -1447,7 +1524,7 @@ static void gen_cond(Node *node, bool t, char *label) {
   // (a byte or a word at a computed address: TST k(r0))
   if (!o && (is_byte(node->ty) || is_word(node->ty)) &&
       (node->kind == ND_DEREF || (node->kind == ND_MEMBER && !node->member->is_bitfield)))
-    o = at("r0", addr_off(node));
+    o = addr_op(node);
   if (o) {
     println("\ttst%s\t%s", is_byte(node->ty) ? "b" : "", o);
   } else {
@@ -2632,6 +2709,9 @@ static void gen_expr(Node *node) {
       }
       if (mem_base(node, &base, &off)) {
         load_at(node->ty, base, off);
+      } else if ((is_word(node->ty) || is_byte(node->ty)) &&
+                 !(node->kind == ND_MEMBER && node->member->is_bitfield)) {
+        load_at(node->ty, addr_op(node), 0);    // (one operand: _a(r0) too)
       } else {
         off = addr_off(node);
         load_at(node->ty, "r0", off);
@@ -3855,9 +3935,106 @@ static bool peephole_round(Lines *L) {
   return changed;
 }
 
+// The bytes a line takes off the stack after a call (tst (sp)+, cmp
+// (sp)+,(sp)+, add #n,sp), or 0
+static int stack_drop(char *l) {
+  Insn in;
+  if (!parse_insn(l, &in))
+    return 0;
+  if (!strcmp(in.op, "tst") && in.nargs == 1 && !strcmp(in.a, "(sp)+"))
+    return 2;
+  if (!strcmp(in.op, "cmp") && in.nargs == 2 && !strcmp(in.a, "(sp)+") && !strcmp(in.b, "(sp)+"))
+    return 4;
+  if (!strcmp(in.op, "add") && in.nargs == 2 && !strcmp(in.b, "sp") && in.a[0] == '#') {
+    char *end;
+    long v = strtol(in.a + 1, &end, 10);
+    if (*end == '.' && !end[1] && v > 0 && v % 2 == 0)
+      return (int)v;
+  }
+  return 0;
+}
+
+static char *stack_drop_line(int n) {
+  return n == 2 ? "\ttst\t(sp)+" : n == 4 ? "\tcmp\t(sp)+,(sp)+" : format("\tadd\t#%s,sp", num(n));
+}
+
+// Words left on the stack after a call taken off later, with those of the
+// next drop in the same straight code (once: f(a); g(b);), or not at all
+// before the epilogue sets SP from R5. Only while nothing between reaches
+// below what it pushed: no labels, jumps, SP as an operand but to push and
+// pop, nor more pops than pushes; the later drop must take off all that was
+// pushed since (or more: the words of both go at once), or the words it
+// leaves would be taken off with the deferred ones.
+static bool defer_pops(Lines *L) {
+  bool changed = false;
+  for (int i = 0; i < L->n; i++) {
+    int n = L->v[i] ? stack_drop(L->v[i]) : 0;
+    if (!n)
+      continue;
+    int bal = 0;                            // (words pushed since)
+    for (int j = next_line(L, i); j < L->n; j = next_line(L, j)) {
+      char *x = L->v[j];
+      Insn in;
+      if (!parse_insn(x, &in))
+        break;                              // (a label, a directive)
+      // (a drop that takes off all that was pushed since, or more: both at
+      // once; one that takes off less leaves those words on top, over the
+      // ones deferred: on)
+      int m = stack_drop(x);
+      if (m && m >= 2 * bal) {
+        L->v[i] = NULL;
+        L->v[j] = stack_drop_line(n + m);
+        changed = true;
+        break;
+      }
+      if (m) {
+        bal -= m / 2;
+        continue;
+      }
+      if ((!strcmp(in.op, "mov") && !strcmp(in.a, "r5") && !strcmp(in.b, "sp")) ||
+          (!strcmp(in.op, "jmp") && !strncmp(in.a, "__cret", 6))) {
+        L->v[i] = NULL;
+        changed = true;
+        break;
+      }
+      // (a call reads its arguments: all of them pushed since, as the drop
+      // after it says)
+      if (!strcmp(in.op, "jsr")) {
+        int k = next_line(L, j);
+        if (k < L->n && L->v[k] && stack_drop(L->v[k]) > 2 * bal)
+          break;
+      }
+      if ((in.op[0] == 'j' && strcmp(in.op, "jsr")) || !strcmp(in.op, "rts") || !strcmp(in.op, "sob") ||
+          !strcmp(in.op, "br") || !strcmp(in.op, "halt") || !strcmp(in.op, "emt") || !strcmp(in.op, "trap"))
+        break;
+      char *ops[2] = {in.a, in.b};
+      bool bad = false;
+      for (int k = 0; k < in.nargs; k++) {
+        if (!strcmp(ops[k], "-(sp)"))
+          bal++;
+        else if (!strcmp(ops[k], "(sp)+"))
+          bal--;
+        else if (!strcmp(ops[k], "(sp)") && bal > 0)
+          ;                                 // (the top word, pushed since)
+        else if (uses_reg(ops[k], "sp"))
+          bad = true;
+      }
+      if (bad || bal < 0)
+        break;
+    }
+  }
+  return changed;
+}
+
+// (the drops deferred once, in one pass from the start, when nothing more
+// changes: a call is known to read the words its drop after it takes off,
+// which a drop taken away or grown by an earlier pass would hide)
 static void peephole(Lines *L) {
   for (int round = 0; round < 50 && peephole_round(L); round++)
     ;
+  if (opt_optimize && defer_pops(L))
+    for (int round = 0; round < 50 && peephole_round(L); round++)
+      ;
 }
 
 // The body of a function, from its temporary file to the output (through
