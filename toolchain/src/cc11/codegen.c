@@ -823,6 +823,185 @@ static bool gen_rmw_long(Node *node, char *base, int off) {
   return true;
 }
 
+// ---- Long longs with operands (stage 7): as longs (stage 5), with four
+// words: a long long that needs no code is the four operands of the
+// instructions that use it, and the shifts by a constant move words.
+
+static bool is_llong(Type *ty) {
+  return is_integer(ty) && ty->size == 8;
+}
+
+// The operands of the four words of a long long value that needs no code,
+// the highest first: a constant, a variable or a member of one, an unsigned
+// word or long made a long long
+static bool lop64(Node *n, char **o) {
+  int64_t v;
+  char *base, *hi, *lo, *x;
+  int off;
+  if (!opt_optimize || !n->ty || !is_llong(n->ty))
+    return false;
+  while (n->kind == ND_CAST && n->lhs->ty && is_llong(n->lhs->ty))
+    n = n->lhs;
+  if (cfold(n, &v)) {
+    for (int i = 0; i < 4; i++)
+      o[i] = format("#%s", num((int16_t)(v >> (16 * (3 - i)))));
+    return true;
+  }
+  switch (n->kind) {
+  case ND_VAR:
+  case ND_MEMBER:
+  case ND_DEREF:
+    if (n->kind == ND_MEMBER && n->member->is_bitfield)
+      return false;
+    if (!mem_base(n, &base, &off))
+      return false;
+    for (int i = 0; i < 4; i++)
+      o[i] = at(base, off + 2 * i);
+    return true;
+  case ND_CAST: {
+    Type *f = n->lhs->ty;
+    if (is_word(f) && (f->is_unsigned || f->kind == TY_PTR) && (x = val_op(n->lhs))) {
+      o[0] = o[1] = o[2] = "#0.";
+      o[3] = x;
+      return true;
+    }
+    if (is_long(f) && f->is_unsigned && lop(n->lhs, &hi, &lo)) {
+      o[0] = o[1] = "#0.";
+      o[2] = hi;
+      o[3] = lo;
+      return true;
+    }
+    return false;
+  }
+  }
+  return false;
+}
+
+// R0-R3 shifted by a constant k (0 to 63): the whole words moved, then the
+// bits left, unrolled up to 2, else a loop with R4
+static void shift64(bool left, bool uns, int k) {
+  int q = k / 16, b = k % 16;
+  wide = true;
+  if (left && q) {
+    for (int i = 0; i < 4; i++) {
+      if (i + q < 4)
+        println("\tmov\tr%d,r%d", i + q, i);
+      else
+        println("\tclr\tr%d", i);
+    }
+  } else if (q) {
+    for (int i = 3; i >= q; i--)
+      println("\tmov\tr%d,r%d", i - q, i);
+    if (uns) {
+      for (int i = 0; i < q; i++)
+        println("\tclr\tr%d", i);
+    } else {
+      println("\ttst\tr%d", q);           // (the sign: SXT leaves N)
+      for (int i = 0; i < q; i++)
+        println("\tsxt\tr%d", i);
+    }
+  }
+  if (!b)
+    return;
+  int c = count();
+  if (b > 2) {
+    println("\tmov\t#%d.,r4", b);
+    println("L.c%d:", c);
+  }
+  for (int n = 0; n < (b > 2 ? 1 : b); n++) {
+    if (left) {                           // (the words that are not all 0)
+      println("\tasl\tr%d", 3 - q);
+      for (int i = 2 - q; i >= 0; i--)
+        println("\trol\tr%d", i);
+    } else {
+      if (uns) {
+        println("\tclc");
+        println("\tror\tr%d", q);
+      } else {
+        println("\tasr\tr%d", q);
+      }
+      for (int i = q + 1; i < 4; i++)
+        println("\tror\tr%d", i);
+    }
+  }
+  if (b > 2)
+    println("\tsob\tr4,L.c%d", c);
+}
+
+// `x = x op y` for a long long x at base + off, in place: ADD/ADC, SUB/SBC,
+// BIS, BIC, XOR. y from its operands if it is a constant, else in R0-R3 (it
+// may share x's memory). False if it is not such a form.
+static bool gen_rmw64(Node *node, char *base, int off) {
+  Node *r = node->rhs;
+  while (r->kind == ND_CAST && r->lhs->ty && is_llong(r->lhs->ty))
+    r = r->lhs;
+  Node *x = r->lhs;
+  while (x && x->kind == ND_CAST && x->lhs->ty && is_llong(x->lhs->ty))
+    x = x->lhs;
+  if (!(r->kind == ND_ADD || r->kind == ND_SUB || r->kind == ND_BITOR || r->kind == ND_BITAND ||
+        r->kind == ND_BITXOR) || !is_llong(r->ty) || !same_lv(x, node->lhs) || !r->rhs->ty ||
+      !is_llong(r->rhs->ty))
+    return false;
+  char *d[4], *o[4];
+  for (int i = 0; i < 4; i++)
+    d[i] = at(base, off + 2 * i);
+  int64_t k;
+  bool c = cfold(r->rhs, &k);
+  if (c) {
+    for (int i = 0; i < 4; i++)
+      o[i] = format("#%s", num((int16_t)(k >> (16 * (3 - i)))));
+  } else {
+    gen_expr(r->rhs);
+    wide = true;
+    for (int i = 0; i < 4; i++)
+      o[i] = format("r%d", i);
+  }
+  bool add = r->kind == ND_ADD;
+  switch (r->kind) {
+  case ND_ADD:
+  case ND_SUB:
+    for (int w = 3; w >= 0; w--) {
+      if (is_zero_op(o[w]))
+        continue;
+      println("\t%s\t%s,%s", add ? "add" : "sub", o[w], d[w]);
+      for (int i = w - 1; i >= 0; i--)
+        println("\t%s\t%s", add ? "adc" : "sbc", d[i]);
+    }
+    return true;
+  case ND_BITOR:
+    for (int i = 0; i < 4; i++)
+      if (!is_zero_op(o[i]))
+        println("\tbis\t%s,%s", o[i], d[i]);
+    return true;
+  case ND_BITXOR:
+    for (int i = 0; i < 4; i++) {
+      if (is_zero_op(o[i]))
+        continue;
+      if (c) {
+        println("\tmov\t%s,r0", o[i]);
+        println("\txor\tr0,%s", d[i]);
+      } else {
+        println("\txor\t%s,%s", o[i], d[i]);
+      }
+    }
+    return true;
+  default:                                // ND_BITAND
+    for (int i = 0; i < 4; i++) {
+      if (c) {
+        int m = (int16_t)(k >> (16 * (3 - i)));
+        if (!m)
+          println("\tclr\t%s", d[i]);
+        else if (m != -1)
+          println("\tbic\t#%s,%s", num((int16_t)~m), d[i]);
+      } else {
+        println("\tcom\t%s", o[i]);
+        println("\tbic\t%s,%s", o[i], d[i]);
+      }
+    }
+    return true;
+  }
+}
+
 // An assignment (not of a structure nor a bitfield): its value left in
 // R0... only if `keep`
 static void gen_assign(Node *node, bool keep) {
@@ -935,6 +1114,26 @@ static void gen_assign(Node *node, bool keep) {
       depth -= 2;
       if (keep)
         load_at(ty, "r0", off);
+      return;
+    }
+  }
+
+  // a long long: changed in place, or its words moved from their operands
+  if (n == 4 && is_llong(ty)) {
+    char *o[4];
+    bool m = mem_base(lhs, &base, &off);
+    if (m && gen_rmw64(node, base, off)) {
+      if (keep)
+        load_at(ty, base, off);
+      return;
+    }
+    if (!keep && lop64(rhs, o)) {
+      if (!m) {
+        off = addr_off(lhs);
+        base = "r0";
+      }
+      for (int i = 0; i < 4; i++)
+        mov_word(o[i], at(base, off + 2 * i));
       return;
     }
   }
@@ -1080,6 +1279,47 @@ static bool gen_cond_long(Node *node, bool t, char *label) {
   return true;
 }
 
+// A comparison of long longs whose rhs needs no code (lop64): the jumps
+// straight from the CMPs of the words, the highest first
+static bool gen_cond_llong(Node *node, bool t, char *label) {
+  Node *l = node->lhs, *r = node->rhs;
+  char *o[4];
+  if (!is_llong(l->ty) || !is_llong(r->ty) || !lop64(r, o))
+    return false;
+  bool eq = node->kind == ND_EQ || node->kind == ND_NE;
+  gen_expr(l);
+  wide = true;
+  if (eq && is_zero_op(o[0]) && is_zero_op(o[1]) && is_zero_op(o[2]) && is_zero_op(o[3])) {
+    println("\tbis\tr1,r0");
+    println("\tbis\tr2,r0");
+    println("\tbis\tr3,r0");
+    println("\t%s\t%s", cmp_branch(node->kind, false, t), label);
+    return true;
+  }
+  char *skip = format("L.c%d", count());
+  bool uns = l->ty->is_unsigned;
+  bool j = (node->kind == ND_EQ) == t;    // (EQ, NE: jump when they are equal)
+  for (int i = 0; i < 4; i++) {
+    if (is_zero_op(o[i]))
+      println("\ttst\tr%d", i);
+    else
+      println("\tcmp\tr%d,%s", i, o[i]);
+    if (eq) {
+      if (i < 3)
+        println("\tjne\t%s", j ? skip : label);
+      else
+        println("\t%s\t%s", j ? "jeq" : "jne", label);
+    } else if (i < 3) {
+      println("\t%s\t%s", i == 0 && !uns ? "jlt" : "jlo", t ? label : skip);
+      println("\t%s\t%s", i == 0 && !uns ? "jgt" : "jhi", t ? skip : label);
+    } else {
+      println("\t%s\t%s", cmp_branch(node->kind, true, t), label);
+    }
+  }
+  println("%s:", skip);
+  return true;
+}
+
 // Jump to label if the truth of the condition is t (falls through if not)
 static void gen_cond(Node *node, bool t, char *label) {
   int64_t v;
@@ -1169,7 +1409,7 @@ static void gen_cond(Node *node, bool t, char *label) {
         return;
       }
     }
-    if (gen_cond_long(node, t, label))
+    if (gen_cond_long(node, t, label) || gen_cond_llong(node, t, label))
       return;
     if (!is_word(l->ty) || !is_word(r->ty))
       break;
@@ -1712,7 +1952,14 @@ static int push_args(Node *node) {
       bytes += 2;
       continue;
     }
-    char *hi, *lo;
+    char *hi, *lo, *o4[4];
+    if (lop64(arg, o4)) {                   // (a long long without code: its four words)
+      for (int w = 3; w >= 0; w--)
+        println(is_zero_op(o4[w]) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", o4[w]);
+      depth += 4;
+      bytes += 8;
+      continue;
+    }
     if (lop(arg, &hi, &lo)) {               // (a long without code: its two words)
       println(is_zero_op(lo) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", lo);
       println(is_zero_op(hi) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", hi);
@@ -1910,8 +2157,10 @@ static void gen_binary32(Node *node, char *hi, char *lo, int64_t *k) {
   error_tok(node->tok, "invalid expression");
 }
 
-// R0-R3 = R0-R3 op the value on the stack (the caller removes it), for long longs
-static void gen_binary64(Node *node) {
+// R0-R3 = R0-R3 op o[0]-o[3] (the highest word first), for long longs: the
+// value on the stack ((sp)...6(sp), the caller removes it) or the operands
+// of a long long without code (lop64; k its value if it is a constant)
+static void gen_binary64(Node *node, char **o, int64_t *k) {
   bool uns = node->lhs->ty->is_unsigned;
   int t, f, e;
 
@@ -1919,16 +2168,13 @@ static void gen_binary64(Node *node) {
   case ND_ADD:
   case ND_SUB: {
     char *op = node->kind == ND_ADD ? "add" : "sub", *carry = node->kind == ND_ADD ? "adc" : "sbc";
-    println("\t%s\t6(sp),r3", op);
-    println("\t%s\tr2", carry);
-    println("\t%s\tr1", carry);
-    println("\t%s\tr0", carry);
-    println("\t%s\t4(sp),r2", op);
-    println("\t%s\tr1", carry);
-    println("\t%s\tr0", carry);
-    println("\t%s\t2(sp),r1", op);
-    println("\t%s\tr0", carry);
-    println("\t%s\t(sp),r0", op);
+    for (int w = 3; w >= 0; w--) {
+      if (is_zero_op(o[w]))
+        continue;
+      println("\t%s\t%s,r%d", op, o[w], w);
+      for (int i = w - 1; i >= 0; i--)
+        println("\t%s\tr%d", carry, i);
+    }
     return;
   }
   case ND_MUL:
@@ -1943,7 +2189,20 @@ static void gen_binary64(Node *node) {
   case ND_BITAND:
   case ND_BITXOR:
     for (int i = 0; i < 4; i++) {
-      println("\tmov\t%s(sp),r4", num(2 * i));
+      if (k && node->kind == ND_BITAND) {
+        int m = (int16_t)(*k >> (16 * (3 - i)));
+        if (!m)
+          println("\tclr\tr%d", i);
+        else if (m != -1)
+          println("\tbic\t#%s,r%d", num((int16_t)~m), i);
+        continue;
+      }
+      if (is_zero_op(o[i])) {
+        if (node->kind == ND_BITAND)
+          println("\tclr\tr%d", i);
+        continue;
+      }
+      println("\tmov\t%s,r4", o[i]);
       if (node->kind == ND_BITAND) {
         println("\tcom\tr4");
         println("\tbic\tr4,r%d", i);
@@ -1954,13 +2213,14 @@ static void gen_binary64(Node *node) {
     return;
   case ND_BITOR:
     for (int i = 0; i < 4; i++)
-      println("\tbis\t%s(sp),r%d", num(2 * i), i);
+      if (!is_zero_op(o[i]))
+        println("\tbis\t%s,r%d", o[i], i);
     return;
   case ND_EQ:
   case ND_NE:
     f = count(), e = count();
     for (int i = 0; i < 4; i++) {
-      println("\tcmp\tr%d,%s(sp)", i, num(2 * i));
+      println("\tcmp\tr%d,%s", i, o[i]);
       println("\tjne\tL.c%d", f);
     }
     println("\tmov\t#%d,r0", node->kind == ND_EQ);
@@ -1973,7 +2233,7 @@ static void gen_binary64(Node *node) {
   case ND_LE:
     t = count(), f = count(), e = count();
     for (int i = 0; i < 4; i++) {
-      println("\tcmp\tr%d,%s(sp)", i, num(2 * i));
+      println("\tcmp\tr%d,%s", i, o[i]);
       if (i < 3) {
         println("\t%s\tL.c%d", i == 0 && !uns ? "jlt" : "jlo", t);
         println("\t%s\tL.c%d", i == 0 && !uns ? "jgt" : "jhi", f);
@@ -2268,6 +2528,46 @@ static bool gen_binary_long(Node *node) {
   return false;
 }
 
+// A binary operator on long longs whose rhs needs no code (lop64), or a
+// shift by a constant (stage 7). False if it is not one.
+static bool gen_binary_llong(Node *node) {
+  Node *l = node->lhs, *r = node->rhs;
+  char *o[4];
+  int64_t k;
+  if (!l || !r || !l->ty || !r->ty || !is_llong(l->ty))
+    return false;
+  switch (node->kind) {
+  case ND_SHL:
+  case ND_SHR:
+    if (!cfold(r, &k) || k < 0 || k > 63)
+      return false;
+    gen_expr(l);
+    shift64(node->kind == ND_SHL, l->ty->is_unsigned, (int)k);
+    return true;
+  case ND_ADD: case ND_SUB: case ND_BITOR: case ND_BITAND: case ND_BITXOR:
+  case ND_EQ: case ND_NE: case ND_LT: case ND_LE:
+    break;
+  default:
+    return false;
+  }
+  if (!is_llong(r->ty))
+    return false;
+  bool comm = node->kind == ND_ADD || node->kind == ND_BITOR || node->kind == ND_BITAND ||
+              node->kind == ND_BITXOR || node->kind == ND_EQ || node->kind == ND_NE;
+  if (comm && !lop64(r, o) && lop64(l, o)) {
+    Node *x = l;
+    l = r;
+    r = x;
+  }
+  if (!lop64(r, o))
+    return false;
+  bool kc = cfold(r, &k);
+  gen_expr(l);
+  wide = true;
+  gen_binary64(node, o, kc ? &k : NULL);
+  return true;
+}
+
 // Generate code for a given node.
 static void gen_expr(Node *node) {
   int c, e;
@@ -2553,7 +2853,7 @@ static void gen_expr(Node *node) {
       return;
   }
 
-  if (opt_optimize && gen_binary_long(node))
+  if (opt_optimize && (gen_binary_long(node) || gen_binary_llong(node)))
     return;
 
   // A binary operator: the rhs on the stack, the lhs in registers. A
@@ -2604,7 +2904,8 @@ static void gen_expr(Node *node) {
     return;
   }
   wide = true;
-  gen_binary64(node);
+  static char *STACK[] = {"(sp)", "2(sp)", "4(sp)", "6(sp)"};
+  gen_binary64(node, STACK, NULL);
   println("\tadd\t#8.,sp");
   depth -= 4;
 }
