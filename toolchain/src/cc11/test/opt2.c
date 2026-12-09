@@ -190,8 +190,44 @@ static int hashes(void) {
 }
 static int nested(int i) { return arr[idx[i]] + g2[idx[i] - 1][idx[i + 1]]; }
 
+// locals sharing a register when they are not live together (stage 8):
+// loops one after another, a value carried over a loop, a loop inside a
+// loop, a statement expression, a goto (no sharing)
+static int share(int n) {
+  int total = 0, carried = 5;
+  for (int i = 0; i < n; i++)
+    total += i;
+  for (int j = 0; j < n; j++) {
+    int sq = j * j;
+    for (int k = 0; k < 2; k++) {
+      int t = sq + k;
+      total += t;
+    }
+    carried += j;
+  }
+  int a = 3, b = 4;
+  total += a * b + ({ int y = a + b; y * 2; }) + a;
+  for (int m = 0; m < 3; m++) {
+    int fresh = m + 100;
+    total += fresh;
+  }
+  return total + carried;
+}
+static int with_goto(int n) {
+  int s = 0, i = 0;
+again:
+  s += i;
+  if (++i < n)
+    goto again;
+  int z = s * 2;
+  return z + i;
+}
+
 int main() {
   ASSERT(3086, calls(7));
+  // 0+1+2+3 = 6; j: 2*(0+1+4+9) + 4 = 32; 12 + 14 + 3 = 29; 303; carried 5 + 6 = 11
+  ASSERT(6 + 32 + 29 + 303 + 11, share(4));
+  ASSERT(2 * 10 + 5, with_goto(5));
   ASSERT(1 + 3 + 4 + 10 + 14 + 20 + 21 + 22 + 23, hashes());
   g2[2][0] = 9;
   ASSERT(40 + 9, nested(0));

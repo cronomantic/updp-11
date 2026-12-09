@@ -306,9 +306,12 @@ static Obj *new_var(char *name, Type *ty) {
   return var;
 }
 
+static int lvar_seq;                  // (cc11) the locals declared so far
+
 static Obj *new_lvar(char *name, Type *ty) {
   Obj *var = new_var(name, ty);
   var->is_local = true;
+  var->seq = ++lvar_seq;
   var->next = locals;
   locals = var;
   return var;
@@ -1819,7 +1822,9 @@ static Node *stmt(Token **rest, Token *tok) {
       node->inc = expr(&tok, tok);
     tok = skip(tok, ")");
 
+    node->body_lo = lvar_seq + 1;
     node->then = stmt(rest, tok);
+    node->body_hi = lvar_seq;
 
     leave_scope();
     brk_label = brk;
@@ -1838,7 +1843,9 @@ static Node *stmt(Token **rest, Token *tok) {
     brk_label = node->brk_label = new_unique_name();
     cont_label = node->cont_label = new_unique_name();
 
+    node->body_lo = lvar_seq + 1;
     node->then = stmt(rest, tok);
+    node->body_hi = lvar_seq;
 
     brk_label = brk;
     cont_label = cont;
@@ -1853,7 +1860,9 @@ static Node *stmt(Token **rest, Token *tok) {
     brk_label = node->brk_label = new_unique_name();
     cont_label = node->cont_label = new_unique_name();
 
+    node->body_lo = lvar_seq + 1;
     node->then = stmt(&tok, tok->next);
+    node->body_hi = lvar_seq;
 
     brk_label = brk;
     cont_label = cont;

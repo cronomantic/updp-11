@@ -3336,6 +3336,8 @@ static void mark_locals(Node *n) {
 typedef struct {
   int score;
   bool bad;
+  bool seen;
+  int lo, hi;                   // (the statements it is live in)
 } RegUse;
 
 static bool regs_ok;
@@ -3426,7 +3428,104 @@ static void scan_regs(Node *n, int loop) {
   }
 }
 
-// R2-R4 for the locals (and parameters) of fn that earn them
+// Where each local is live, by statements (stage 8): from its first use to
+// its last, and over a whole loop it is used in unless the loop's body
+// declares it (a new one each turn). Two whose ranges do not meet can share
+// a register. Uses in one statement are at one place (never shared there,
+// nor in a statement expression, whose statements are its statement's); a
+// goto (a loop the tree does not show) makes every range the whole function.
+typedef struct Loop {
+  int lo, hi, body_lo, body_hi;
+  struct Loop *next;
+} Loop;
+
+static int live_pos;
+static int live_frozen;         // (in a statement expression: one place)
+static Loop *live_loops;
+static bool live_goto;
+
+static void live_use(Obj *v) {
+  RegUse *u = reg_use_of(v);
+  if (!u->seen) {
+    u->seen = true;
+    u->lo = u->hi = live_pos;
+  } else {
+    u->lo = MIN(u->lo, live_pos);
+    u->hi = MAX(u->hi, live_pos);
+  }
+}
+
+static void live_scan(Node *n) {
+  for (; n; n = n->next) {
+    switch (n->kind) {
+    case ND_EXPR_STMT: case ND_RETURN: case ND_IF: case ND_FOR: case ND_DO: case ND_SWITCH:
+    case ND_CASE: case ND_LABEL:
+      if (!live_frozen)
+        live_pos++;
+      break;
+    case ND_GOTO: case ND_GOTO_EXPR: case ND_LABEL_VAL:
+      live_goto = true;
+      break;
+    case ND_VAR:
+      if (n->var->is_local)
+        live_use(n->var);
+      break;
+    case ND_MEMZERO:
+      if (n->var && n->var->is_local)
+        live_use(n->var);
+      break;
+    }
+    int lo = live_pos;
+    live_frozen += n->kind == ND_STMT_EXPR;
+    Node *kids[] = {n->lhs, n->rhs, n->cond, n->init, n->then, n->els, n->inc, n->body, n->args,
+                    n->cas_addr, n->cas_old, n->cas_new, n->atomic_expr};
+    for (int i = 0; i < (int)(sizeof(kids) / sizeof(kids[0])); i++)
+      if (kids[i])
+        live_scan(kids[i]);
+    live_frozen -= n->kind == ND_STMT_EXPR;
+    if (n->kind == ND_FOR || n->kind == ND_DO) {
+      Loop *l = calloc(1, sizeof(Loop));
+      *l = (Loop){lo, live_pos, n->body_lo, n->body_hi, live_loops};
+      live_loops = l;
+    }
+  }
+}
+
+static void live_ranges(Obj *fn) {
+  live_pos = 1;
+  live_frozen = 0;
+  live_loops = NULL;
+  live_goto = false;
+  live_scan(fn->body);
+  for (Obj *var = fn->locals; var; var = var->next) {
+    RegUse *u = hashmap_get2(&reg_uses, (char *)&var, sizeof(Obj *));
+    if (!u)
+      continue;
+    if (var->offset > 0 || live_goto)     // (a parameter: live from the entry)
+      u->lo = 0;
+    if (live_goto)
+      u->hi = live_pos + 1;
+  }
+  for (bool more = true; more;) {
+    more = false;
+    for (Loop *l = live_loops; l; l = l->next)
+      for (Obj *var = fn->locals; var; var = var->next) {
+        RegUse *u = hashmap_get2(&reg_uses, (char *)&var, sizeof(Obj *));
+        if (!u || !u->seen || u->hi < l->lo || u->lo > l->hi ||
+            (var->seq >= l->body_lo && var->seq <= l->body_hi))
+          continue;
+        if (u->lo > l->lo || u->hi < l->hi) {
+          u->lo = MIN(u->lo, l->lo);
+          u->hi = MAX(u->hi, l->hi);
+          more = true;
+        }
+      }
+  }
+}
+
+// R2-R4 for the locals (and parameters) of fn that earn them: by gain, each
+// into a register already given whose locals are not live where it is, or
+// into a new one if it saves more than the register costs
 static void alloc_regs(Obj *fn) {
   static char *REGS[] = {"r2", "r3", "r4"};
   if (!opt_optimize || !fn->body)
@@ -3436,26 +3535,45 @@ static void alloc_regs(Obj *fn) {
   scan_regs(fn->body, 0);
   if (!regs_ok)
     return;
-  for (int r = 0; r < 3; r++) {
+  live_ranges(fn);
+  int opened = 0;
+  for (;;) {
     Obj *best = NULL;
-    int best_gain = 0;
+    int best_gain = 0, best_reg = -1;
     for (Obj *var = fn->locals; var; var = var->next) {
       if (var->reg || !is_word(var->ty))
         continue;
-      char *key = (char *)&var;
-      RegUse *u = hashmap_get2(&reg_uses, key, sizeof(Obj *));
-      if (!u || u->bad)
+      RegUse *u = hashmap_get2(&reg_uses, (char *)&var, sizeof(Obj *));
+      if (!u || u->bad || !u->seen)
         continue;
       bool param = var->offset > 0;
-      int gain = u->score - (param ? 5 : 3);
+      // (a register already given: free; a new one: saved and restored)
+      int r = -1;
+      for (int k = 0; k < opened && r < 0; k++) {
+        bool meets = false;
+        for (Obj *o = fn->locals; o && !meets; o = o->next) {
+          if (o->reg != REGS[k])
+            continue;
+          RegUse *w = hashmap_get2(&reg_uses, (char *)&o, sizeof(Obj *));
+          meets = !(w->hi < u->lo || u->hi < w->lo);
+        }
+        if (!meets)
+          r = k;
+      }
+      int gain = r >= 0 ? u->score - (param ? 2 : 0) : u->score - (param ? 5 : 3);
+      if (r < 0 && opened == 3)
+        continue;
       if (gain > best_gain) {
         best = var;
         best_gain = gain;
+        best_reg = r;
       }
     }
     if (!best)
       break;
-    best->reg = REGS[r];
+    if (best_reg < 0)
+      best_reg = opened++;
+    best->reg = REGS[best_reg];
   }
 }
 
@@ -3464,7 +3582,7 @@ static int regs_used(Obj *fn) {
   int n = 0;
   for (Obj *var = fn->locals; var; var = var->next)
     if (var->reg)
-      n++;
+      n = MAX(n, var->reg[1] - '2' + 1);  // (shared: r2, r3, r4 given in order)
   return n;
 }
 

@@ -150,6 +150,7 @@ struct Obj {
   // Local variable
   int offset;
   char *reg;     // (cc11) its register (r2-r4) when the optimizer keeps it in one
+  int seq;       // (cc11) the order of a local's declaration (1, 2...)
 
   // Global variable or function
   bool is_function;
@@ -260,6 +261,7 @@ struct Node {
   // "break" and "continue" labels
   char *brk_label;
   char *cont_label;
+  int body_lo, body_hi; // (cc11) a loop: the seq of the locals its body declares
 
   // Block or statement expression
   Node *body;
