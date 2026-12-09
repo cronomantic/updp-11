@@ -8,8 +8,9 @@ printf, stdlib, strings of sw/c/lib) with cc11 (-S, as11) and with GCC pdp11
 each and the total. --games measures the sources of the games of sw/games
 (their art.h from build/games/<game>/: built first if it is not there),
 --pico a sample of picolibc's (as tools/picolibc.py compiles them), --all the
-three sets; those two with cc11 only. A measurement, not a test: it fails only
-if cc11 or as11 does.
+three sets; GCC with the same headers and definitions, its code (text)
+against cc11's. A measurement, not a test: it fails only if cc11 or as11
+does.
 """
 import glob
 import os
@@ -80,39 +81,74 @@ def cc11_size(src, d, opt, flags=None):
     if r.returncode:
         raise SystemExit(f"as11 {s}:\n{r.stderr.strip()}")
     t = open(lst, encoding="utf-8", errors="replace").read()
-    return sum(int(m.group(1), 16) for m in
-               re.finditer(r"^\s+(?:text|data)\s+\d+ \(([0-9A-F]+)\) bytes", t, re.M))
+    size = {m.group(1): int(m.group(2), 16) for m in
+            re.finditer(r"^\s+(text|data)\s+\d+ \(([0-9A-F]+)\) bytes", t, re.M)}
+    return size.get("text", 0), size.get("data", 0)
 
 
-def gcc_size(src, d):
+def gcc_flags(flags):
+    """cc11's options of a source as GCC's: its -I (not cc11's own headers),
+    -D and -U, then the headers cc11 adds (the machine's, the board's,
+    picolibc's)"""
+    import cc
+    board, out, it = "tang20k", [], iter(flags or [])
+    cc11_inc = os.path.normcase(os.path.abspath(INCLUDE[0]))
+    for a in it:
+        if a == "--board":
+            board = next(it)
+        elif a == "-I":
+            i = next(it)
+            if os.path.normcase(os.path.abspath(i)) != cc11_inc:
+                out += ["-I", cc.tpath(i)]
+        elif a.startswith(("-D", "-U")):
+            out.append(a)
+    pico = os.path.join(ROOT, "sw", "cc11", "picolibc")
+    for i in (os.path.join(ROOT, "sw", "cc11", "include"), os.path.join(ROOT, "sw", "socs", board),
+              pico, os.path.join(pico, "libc", "include")):
+        out += ["-I", cc.tpath(i)]
+    return out
+
+
+def gcc_size(src, d, flags=None):
     """text + data bytes of src through GCC pdp11 -Os, or None."""
     try:
         import cc
-        o = os.path.join(d, os.path.splitext(os.path.basename(src))[0] + ".g.o")
+        name = os.path.basename(os.path.dirname(src)) + "_" + os.path.splitext(os.path.basename(src))[0]
+        o = os.path.join(d, name + ".g.o")
         args = [cc.tool("gcc"), "-Os", "-msoft-float", "-m45", "-w", "-std=gnu11", "-fno-builtin",
-                "-ffreestanding", "-D__CC11__"] + sum([["-I", cc.tpath(i)] for i in INCLUDE[1:]], [])
+                "-ffreestanding", "-D__CC11__"] + gcc_flags(flags)
         if cc.run_tool(args + ["-c", "-o", cc.tpath(o), cc.tpath(src)], check=False).returncode:
             return None
         f = cc.run_tool([cc.tool("size"), cc.tpath(o)]).stdout.splitlines()[1].split()
-        return int(f[0]) + int(f[1])
+        return int(f[0]), int(f[1])
     except Exception:
         return None
 
 
 def measure(title, srcs, d, opt, gcc):
-    """Print the size of each source and the total; return the total of cc11."""
+    """Print the size of each source and the total; return the total of cc11.
+    The code (text) is compared with GCC's, and the totals' ratio over the
+    sources both compile: GCC puts the zeroed statics in the data, cc11 in
+    the bss."""
     print(title)
-    print("%-20s %7s %7s %6s" % ("source", "cc11", "gcc-Os", "ratio"))
-    tc = tg = 0
+    print("%-20s %7s %6s %7s %6s" % ("source", "cc11", "data", "gcc-Os", "ratio"))
+    tc = td = bc = bg = n = 0
     for src, flags in srcs:
-        c = cc11_size(src, d, opt, flags)
-        g = gcc_size(src, d) if gcc else None
+        c, dt = cc11_size(src, d, opt, flags)
+        g = gcc_size(src, d, flags) if gcc else None
         tc += c
-        tg += g or 0
+        td += dt
+        if g:
+            bc += c
+            bg += g[0]
+            n += 1
         name = os.path.basename(os.path.dirname(src)) + "/" + os.path.basename(src)
-        print("%-20s %7d %7s %6s" % (name[-20:], c, g if g else "-",
-                                     "%.2f" % (c / g) if g else "-"))
-    print("%-20s %7d %7s %6s" % ("total", tc, tg or "-", "%.2f" % (tc / tg) if tg else "-"))
+        print("%-20s %7d %6d %7s %6s" % (name[-20:], c, dt, g[0] if g else "-",
+                                         "%.2f" % (c / g[0]) if g and g[0] else "-"))
+    print("%-20s %7d %6d" % ("total", tc, td))
+    if bg:
+        print("%-20s %7d %6s %7d %6.2f  (the %d of %d GCC compiles)" %
+              ("both", bc, "", bg, bc / bg, n, len(srcs)))
     print()
     return tc
 
@@ -126,9 +162,9 @@ def main(argv):
             measure("C library" if not files else "sources",
                     [(f, None) for f in files or DEFAULT], d, opt, True)
         if games:
-            measure("games (sw/games)", games_sources(), d, opt, False)
+            measure("games (sw/games)", games_sources(), d, opt, True)
         if pico:
-            measure("picolibc (a sample)", pico_sources(), d, opt, False)
+            measure("picolibc (a sample)", pico_sources(), d, opt, True)
 
 
 if __name__ == "__main__":
