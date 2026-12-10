@@ -65,7 +65,7 @@ def build(d, name, src):
     exe = os.path.join(d, name + (".exe" if os.name == "nt" else ""))
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cc) + os.pathsep + env.get("PATH", "")
-    r = subprocess.run([cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
+    r = subprocess.run([cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror",
                         "-I", os.path.join(EMU, "src"), "-o", exe] + src,
                        capture_output=True, text=True, env=env)
     if r.returncode != 0:

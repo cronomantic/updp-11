@@ -69,11 +69,13 @@ def build(quiet=True, tool="as11"):
     os.makedirs(BUILD, exist_ok=True)
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cc) + os.pathsep + env.get("PATH", "")
+    # (-D_DEFAULT_SOURCE: with -std=c11, glibc hides strdup and S_IFMT)
     if tool == "cc11":                          # (chibicc's flags: -fno-common, no -Wswitch)
-        cmd = [cc, "-O2", "-std=c11", "-fno-common", "-Wall", "-Wno-switch", "-o", exe] + sorted(
-            f for f in srcs if f.endswith(".c"))
+        cmd = [cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-fno-common", "-Wall", "-Wno-switch",
+               "-o", exe] + sorted(f for f in srcs if f.endswith(".c"))
     else:
-        cmd = [cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-o", exe, os.path.join(SRC, tool + ".c")]
+        cmd = [cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-o", exe,
+               os.path.join(SRC, tool + ".c")]
     if os.name == "nt":
         cmd.insert(1, "-static")                # (no DLLs of the compiler next to it)
     r = subprocess.run(cmd, capture_output=True, text=True, env=env)

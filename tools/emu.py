@@ -110,7 +110,8 @@ def build(quiet=False, exe=EXE, sdl=True):
     os.makedirs(os.path.dirname(exe), exist_ok=True)
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cc) + os.pathsep + env.get("PATH", "")
-    base = [cc, "-O2", "-std=c11", "-Wall", "-Wextra", "-o", exe]
+    # (-D_DEFAULT_SOURCE: with -std=c11, glibc hides strdup, S_IFMT, clock_gettime...)
+    base = [cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-o", exe]
     r = None
     if sdl:
         r = subprocess.run(base + ["-DHAVE_SDL"] + srcs + sdl_srcs + ["-lSDL3"] + LIBS,
