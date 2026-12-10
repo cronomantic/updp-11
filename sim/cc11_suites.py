@@ -1,6 +1,6 @@
 """cc11 on outside C test suites, on the ISA model (test "cc11_suites"; docs/cc11.md section 8).
 
-    python sim/cc11_suites.py [SUITE...] [--only NAME...] [--list]
+    python sim/cc11_suites.py [SUITE...] [-v] [--write FILE] [--only NAME...]
 
 The suites are not in the repository (their licences are not this one's): each
 is fetched once, at a fixed commit, into sim/build/ext/ (git, from GitHub):
@@ -23,7 +23,9 @@ functions, vectors, __int128...) is "cc11" and counted apart from the wrong
 results ("FAIL").
 
 The known results, with their reasons, are in sim/cc11_suites.txt; the test
-fails on a FAIL or a HANG that is not there, and says which of them pass now.
+fails on a FAIL or a HANG that is not there, and says which of them pass now
+(-v: every result that is not a pass; --write: the results that are not, to
+a file in that form, to update it).
 """
 import os
 import re
@@ -216,7 +218,8 @@ def check(d, suites=None, only=None, write=None):
             bad.append((suite, name, kind, why))
         elif kind == "PASS" and was != "PASS":
             fixed.append((suite, name, was))
-        if kind != "PASS" and (kind in ("FAIL", "HANG") or "-v" in sys.argv):
+        if kind != "PASS" and ((kind in ("FAIL", "HANG") and was not in ("FAIL", "HANG"))
+                               or "-v" in sys.argv):
             print(f"{kind:5} {suite} {name}: {why}"[:300])
     for suite, name, was in fixed:
         print(f"NOW OK {suite} {name} (known as {was}: sim/cc11_suites.txt)")
