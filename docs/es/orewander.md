@@ -1,9 +1,9 @@
-# uPDP-11 — Lodestone, un vehículo en un mundo en la memoria extra
+# uPDP-11 — Orewander, un vehículo en un mundo en la memoria extra
 
-*[English](../lodestone.md)*
+*[English](../orewander.md)*
 
 *Un juego en C para las placas con GPU (la Tang Nano 20K y la Tang Primer 20K):
-[sw/games/lodestone](../../sw/games/lodestone). El mapa de su mundo, 512 KB, vive en la memoria
+[sw/games/orewander](../../sw/games/orewander). El mapa de su mundo, 512 KB, vive en la memoria
 extra: la CPU llega a él por los registros de mapeo ([soc.md](soc.md) §4.2) y la GPU por su DMA
 ([gpu.md](gpu.md) §6), y lo dibuja con TILEMAP. Comparte la base de [Gemfall](gemfall.md) (el
 fotograma, el texto, la voz de onda cuadrada) y las órdenes de GPU de
@@ -19,10 +19,10 @@ Esc vuelve al BASIC.
 ## 1. Compilar y ejecutar
 
 ```
-python sw/games/lodestone/build.py
+python sw/games/orewander/build.py
 ```
 
-genera `build/games/lodestone/lodestone.px` (20 KB): las casillas, el vehículo y los sonidos
+genera `build/games/orewander/orewander.px` (20 KB): las casillas, el vehículo y los sonidos
 como tablas de C (`tools/pixart.py`), luego el programa con cc11, con las bibliotecas de la Tang
 Nano 20K y `--needs gpu`. `-D` pasa una macro:
 
@@ -34,9 +34,9 @@ Nano 20K y `--needs gpu`. `-D` pasa una macro:
 | `REFILL=n` | el combustible de un bidón (100), 4 menos por cada bidón anterior, hasta un tercio |
 | `LAPSE=n` | el piloto automático se despista (bidones + 2) veces cada n casillas (600) |
 
-En el emulador: `python tools/emu.py tang20k --exec build/games/lodestone/lodestone.px` (o
+En el emulador: `python tools/emu.py tang20k --exec build/games/orewander/orewander.px` (o
 `primer20k`). En una placa, desde la microSD o la flash como los demás juegos
-([gemfall.md](gemfall.md) §1), y `RUN "SD:LODESTONE"`.
+([gemfall.md](gemfall.md) §1), y `RUN "SD:OREWANDER"`.
 
 ## 2. El juego
 
@@ -51,7 +51,7 @@ En el emulador: `python tools/emu.py tang20k --exec build/games/lodestone/lodest
 
 | Fichero | |
 |---|---|
-| `lodestone.c` | el bucle principal, el marcador, el título, los movimientos del vehículo, el dibujo de cada fotograma |
+| `orewander.c` | el bucle principal, el marcador, el título, los movimientos del vehículo, el dibujo de cada fotograma |
 | `world.c` | el mundo en la memoria extra: dónde va, cómo se crea, una entrada leída y escrita por la página 5, la vista dibujada por DMA y TILEMAP |
 | `pilot.c` | el piloto automático |
 | `art.txt` | las casillas (arena, dunas, roca, mineral, combustible, huellas, el borde), el vehículo en cada dirección, los sonidos |
@@ -91,7 +91,7 @@ cuando se acaba el combustible, la melodía del título.
 
 ## 4. La prueba
 
-Prueba `lodestone` ([sim/lodestone_check.py](../../sim/lodestone_check.py)), en el emulador:
+Prueba `orewander` ([sim/orewander_check.py](../../sim/orewander_check.py)), en el emulador:
 - el título en la Tang Nano 20K: sus textos, el mapa más allá de 4 MB, la arena, la roca y el
   mineral del mundo en la imagen;
 - el juego compilado con `DEBUG` y detenido en su fotograma 1800, en la Tang Nano 20K y la Tang

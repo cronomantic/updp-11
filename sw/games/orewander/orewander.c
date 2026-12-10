@@ -1,5 +1,5 @@
-/* lodestone.c - Lodestone: a rover on a world of 512 x 512 tiles, after its
- * ore, on the fuel it finds (docs/lodestone.md). For the boards with a GPU:
+/* orewander.c - Orewander: a rover on a world of 512 x 512 tiles, after its
+ * ore, on the fuel it finds (docs/orewander.md). For the boards with a GPU:
  * the Tang Nano 20K and the Tang Primer 20K.
  *
  * The world's map (512 KB) lives in the extra memory (world.c); each frame
@@ -69,7 +69,7 @@ static void board(void)
 static void title(void)
 {
     tg_clear(' ');
-    tg_centre(4, "L O D E S T O N E", 14);
+    tg_centre(4, "O R E W A N D E R", 14);
     tg_centre(7, "A ROVER ON A WORLD OF 512 X 512", 15);
     tg_centre(9, "ITS MAP, 512 KB, LIVES IN THE", 7);
     tg_text(5, 10, "EXTRA MEMORY FROM", 7);

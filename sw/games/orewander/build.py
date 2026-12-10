@@ -1,9 +1,9 @@
-"""Builds Lodestone (docs/lodestone.md): its art (tools/pixart.py) and the
+"""Builds Orewander (docs/orewander.md): its art (tools/pixart.py) and the
 executable (cc11), for the boards with a GPU (--needs gpu).
 
-  python sw/games/lodestone/build.py [-o FILE.px] [-D NAME[=VALUE]]...
+  python sw/games/orewander/build.py [-o FILE.px] [-D NAME[=VALUE]]...
 
-The executable goes to build/games/lodestone/lodestone.px unless -o names
+The executable goes to build/games/orewander/orewander.px unless -o names
 another. -D passes a macro to cc11:
   DEBUG       the bottom line shows the games, the ore, the cans, the tiles
               driven and the frames dropped
@@ -22,18 +22,18 @@ ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 COMMON = os.path.join(ROOT, "sw", "games", "common")
 STARDRIFT = os.path.join(ROOT, "sw", "games", "stardrift")      # (its gpu.c)
 CC11 = os.path.join(ROOT, "toolchain", "build", "cc11" + (".exe" if os.name == "nt" else ""))
-SOURCES = ["lodestone.c", "world.c", "pilot.c"]
+SOURCES = ["orewander.c", "world.c", "pilot.c"]
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pixart  # noqa: E402
 
 
 def build(px=None, defines=(), png=None, quiet=False, out=None, flags=()):
-    """Builds it, the generated art in out (build/games/lodestone by default);
+    """Builds it, the generated art in out (build/games/orewander by default);
     returns the executable's path (raises on an error)."""
-    out = out or os.path.join(ROOT, "build", "games", "lodestone")
+    out = out or os.path.join(ROOT, "build", "games", "orewander")
     os.makedirs(out, exist_ok=True)
-    px = px or os.path.join(out, "lodestone.px")
+    px = px or os.path.join(out, "orewander.px")
     art = ["--png", png] if png else []
     with open(os.devnull, "w") as null:
         stdout, sys.stdout = sys.stdout, null if quiet else sys.stdout
@@ -57,7 +57,7 @@ def build(px=None, defines=(), png=None, quiet=False, out=None, flags=()):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Builds Lodestone.")
+    ap = argparse.ArgumentParser(description="Builds Orewander.")
     ap.add_argument("-o", "--output", help="the executable (.px)")
     ap.add_argument("-D", dest="defines", action="append", default=[], metavar="NAME[=VALUE]")
     ap.add_argument("--png", help="a picture of the sheet")

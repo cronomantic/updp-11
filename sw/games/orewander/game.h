@@ -1,4 +1,4 @@
-/* game.h - Lodestone: what its files share */
+/* game.h - Orewander: what its files share */
 #ifndef GAME_H
 #define GAME_H
 

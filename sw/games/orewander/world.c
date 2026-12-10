@@ -1,4 +1,4 @@
-/* world.c - Lodestone: the world in the extra memory.
+/* world.c - Orewander: the world in the extra memory.
  *
  * 512 x 512 map entries of 16 bits, 512 KB, at the top of the free memory
  * above the RAM disk (as Reel, docs/reel.md): with --exec past 4 MB. The

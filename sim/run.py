@@ -380,9 +380,9 @@ def post_rebound():
     return rebound_check.check(os.path.join(BUILD, "rebound"))
 
 
-def post_lodestone():
-    import lodestone_check
-    return lodestone_check.check(os.path.join(BUILD, "lodestone"))
+def post_orewander():
+    import orewander_check
+    return orewander_check.check(os.path.join(BUILD, "orewander"))
 
 
 def post_reel():
@@ -632,8 +632,8 @@ TESTS = {
     "coil": (None, [], None, [], post_coil),
     # Rebound, the game of sw/games/rebound, in sextants: the same game on the Tang boards
     "rebound": (None, [], None, [], post_rebound),
-    # Lodestone, the game of sw/games/lodestone: its world in the extra memory, drawn by DMA
-    "lodestone": (None, [], None, [], post_lodestone),
+    # Orewander, the game of sw/games/orewander: its world in the extra memory, drawn by DMA
+    "orewander": (None, [], None, [], post_orewander),
     # Reel, sw/demos/reel: a film in the extra memory (mapping, past 4 MB) played by the GPU's DMA
     "reel": (None, [], None, [], post_reel),
     # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)

@@ -1,9 +1,9 @@
-# uPDP-11 — Lodestone, a rover on a world in the extra memory
+# uPDP-11 — Orewander, a rover on a world in the extra memory
 
-*[Español](es/lodestone.md)*
+*[Español](es/orewander.md)*
 
 *A game in C for the boards with a GPU (the Tang Nano 20K and the Tang Primer 20K):
-[sw/games/lodestone](../sw/games/lodestone). Its world's map, 512 KB, lives in the extra
+[sw/games/orewander](../sw/games/orewander). Its world's map, 512 KB, lives in the extra
 memory, reached by the CPU through the mapping registers ([soc.md](soc.md) §4.2) and by the
 GPU through its DMA ([gpu.md](gpu.md) §6), which draws it with TILEMAP. It shares the base of
 [Gemfall](gemfall.md) (the frame, the text, the square-wave voice) and the GPU's commands of
@@ -19,10 +19,10 @@ BASIC.
 ## 1. Building and running
 
 ```
-python sw/games/lodestone/build.py
+python sw/games/orewander/build.py
 ```
 
-builds `build/games/lodestone/lodestone.px` (20 KB): the tiles, the rover and the sounds into C
+builds `build/games/orewander/orewander.px` (20 KB): the tiles, the rover and the sounds into C
 tables (`tools/pixart.py`), then the program with cc11, with the Tang Nano 20K's libraries and
 `--needs gpu`. `-D` passes a macro:
 
@@ -34,9 +34,9 @@ tables (`tools/pixart.py`), then the program with cc11, with the Tang Nano 20K's
 | `REFILL=n` | a can's fuel (100), 4 less for each can before it, down to a third |
 | `LAPSE=n` | the autopilot lapses (cans + 2) times in n tiles (600) |
 
-In the emulator: `python tools/emu.py tang20k --exec build/games/lodestone/lodestone.px` (or
+In the emulator: `python tools/emu.py tang20k --exec build/games/orewander/orewander.px` (or
 `primer20k`). On a board, from the microSD card or the flash as the other games
-([gemfall.md](gemfall.md) §1), and `RUN "SD:LODESTONE"`.
+([gemfall.md](gemfall.md) §1), and `RUN "SD:OREWANDER"`.
 
 ## 2. The game
 
@@ -51,7 +51,7 @@ In the emulator: `python tools/emu.py tang20k --exec build/games/lodestone/lodes
 
 | File | |
 |---|---|
-| `lodestone.c` | the main loop, the scoreboard, the title, the rover's moves, the frame drawn |
+| `orewander.c` | the main loop, the scoreboard, the title, the rover's moves, the frame drawn |
 | `world.c` | the world in the extra memory: where it goes, its making, an entry read and written through page 5, the view drawn by DMA and TILEMAP |
 | `pilot.c` | the autopilot |
 | `art.txt` | the tiles (sand, dunes, rock, ore, fuel, tracks, the edge), the rover each way, the sounds |
@@ -89,7 +89,7 @@ of the title.
 
 ## 4. The test
 
-Test `lodestone` ([sim/lodestone_check.py](../sim/lodestone_check.py)), on the emulator:
+Test `orewander` ([sim/orewander_check.py](../sim/orewander_check.py)), on the emulator:
 - the title on the Tang Nano 20K: its texts, the map past 4 MB, the world's sand, rock and ore
   in the picture;
 - the game built with `DEBUG` and held at its frame 1800, on the Tang Nano 20K and the Tang

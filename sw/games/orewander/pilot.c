@@ -1,4 +1,4 @@
-/* pilot.c - Lodestone's autopilot: the rover drives itself.
+/* pilot.c - Orewander's autopilot: the rover drives itself.
  *
  * On each tile it looks at the world around it, 40 x 40 tiles read from the
  * extra memory a row at a time, and searches them breadth first from where

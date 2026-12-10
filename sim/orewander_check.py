@@ -1,4 +1,4 @@
-"""Lodestone (test "lodestone"): the game of sw/games/lodestone, its world in
+"""Orewander (test "orewander"): the game of sw/games/orewander, its world in
 the extra memory and drawn by the GPU from it by DMA, run with --exec on the
 emulator's Tang Nano 20K and Tang Primer 20K, playing by itself.
 
@@ -12,7 +12,7 @@ emulator's Tang Nano 20K and Tang Primer 20K, playing by itself.
   - built with FUEL=60 and REFILL=24 (a short tank, small cans), on the Tang Nano 20K at 100 s: a
     game played to its end, and the next world made.
 
-  python sim/lodestone_check.py
+  python sim/orewander_check.py
 """
 import os
 import re
@@ -20,7 +20,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
-GAME = os.path.join(ROOT, "sw", "games", "lodestone")
+GAME = os.path.join(ROOT, "sw", "games", "orewander")
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
@@ -63,7 +63,7 @@ def check(d):
     asm11.tool("cc11")
     images.build("tang20k")                     # (with cc11's run-time)
     out = os.path.join(d, "art")
-    px = build.build(os.path.join(d, "lodestone.px"), [], quiet=True, out=out)
+    px = build.build(os.path.join(d, "orewander.px"), [], quiet=True, out=out)
     held = build.build(os.path.join(d, "held.px"), ["DEBUG", f"FRAMES={HOLD}"], quiet=True,
                        out=out)
     short = build.build(os.path.join(d, "short.px"), ["DEBUG", "FUEL=60", "REFILL=24"], quiet=True, out=out)
@@ -131,10 +131,10 @@ def check(d):
     for b in bad:
         print("  " + b)
     print("FAIL" if bad else
-          f"PASS: Lodestone (the title, its world past 4 MB, the same game on {len(BOARDS)} "
+          f"PASS: Orewander (the title, its world past 4 MB, the same game on {len(BOARDS)} "
           f"boards, its end): {', '.join(info)}")
     return not bad
 
 
 if __name__ == "__main__":
-    sys.exit(0 if check(os.path.join(HERE, "build", "lodestone")) else 1)
+    sys.exit(0 if check(os.path.join(HERE, "build", "orewander")) else 1)

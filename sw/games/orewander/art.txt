@@ -1,4 +1,4 @@
-; art.txt - Lodestone's pictures and sounds, for tools/pixart.py
+; art.txt - Orewander's pictures and sounds, for tools/pixart.py
 ;
 ; The world is made of these tiles (a map entry is a tile's number); the
 ; rover is a sprite drawn over it.
