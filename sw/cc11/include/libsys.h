@@ -92,6 +92,10 @@ int st_rclose(void);
 int st_wopen(void);                                           /* writing the slot st_slot */
 int st_putc(int c);
 int st_wclose(void);                                          /* the header with stname, the length and the sum */
+int st_nslots(void);                                          /* the slots of the flash or the SD (st_dev) */
+int st_hdr(int slot);                                         /* the header of that slot (RAM: its block) into hdbuf */
+int st_used(void);                                            /* 0 if hdbuf is a file's header (st_ftype its type), 1 if the slot is free */
+int rd_next(int block);                                       /* RAM: the block after the file whose header (at block) is in hdbuf */
 
 /* libsys's variables */
 extern int st_slot __asm__("ST_SLOT");
@@ -110,5 +114,6 @@ extern int kb_break __asm__("KB_BREAK");                      /* Esc or Ctrl+C s
 extern int kb_layout __asm__("KB_LAYOUT");                    /* 0 Spanish, 1 US */
 extern int bank __asm__("BANK");
 extern int rd_top __asm__("RD_TOP");
+extern int st_dev __asm__("ST_DEV");                          /* the device of st_name: 0 flash, 1 SD, 2 RAM */
 
 #endif

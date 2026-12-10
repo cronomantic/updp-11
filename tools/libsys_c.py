@@ -137,6 +137,14 @@ ENTRIES = [
     ("st_putc", "st_putc", "int", ["int c"], "0", "void", (), None, ""),
     ("st_wclose", "st_wclose", "int", [], "", "void", (), None,
      "the header with stname, the length and the sum"),
+    ("st_nslots", "st_nslots", "int", [], "", "int", (), None,
+     "the slots of the flash or the SD (st_dev)"),
+    ("st_hdr", "st_hdr", "int", ["int slot"], "1", "void", (), None,
+     "the header of that slot (RAM: its block) into hdbuf"),
+    ("st_used", "st_used", "int", [], "", "c", (), None,
+     "0 if hdbuf is a file's header (st_ftype its type), 1 if the slot is free"),
+    ("rd_next", "rd_next", "int", ["int block"], "1", "int", (R1,), None,
+     "RAM: the block after the file whose header (at block) is in hdbuf"),
 ]
 
 # libsys's variables, as C ones (their symbols, as as11 folds them)
@@ -149,6 +157,7 @@ VARIABLES = [
     ("int", "crow", "the cursor"), ("int", "ccol", ""), ("int", "color", ""),
     ("int", "kb_break", "Esc or Ctrl+C seen"), ("int", "kb_layout", "0 Spanish, 1 US"),
     ("int", "bank", ""), ("int", "rd_top", ""),
+    ("int", "st_dev", "the device of st_name: 0 flash, 1 SD, 2 RAM"),
 ]
 
 RESULTS = {"int": 0, "c": 1, "int_c": 2, "void": 3}
