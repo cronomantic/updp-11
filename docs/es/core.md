@@ -5,7 +5,8 @@
 Documento vivo del **core**: la CPU compatible PDP-11 y nada más. Todo lo que rodea al core
 (memorias, interconexión, mapa de memoria, periféricos) está en [soc.md](soc.md).
 
-Lenguaje: **Verilog-2005** (sintetizable con Efinity, simulable con Icarus y Verilator).
+Lenguaje: **Verilog-2005** (sintetizable con Gowin y, antes, con Efinity; simulable con
+Icarus y Verilator).
 
 **Notación:** los números propios del PDP-11 van en octal, como en la documentación de DEC,
 con el hexadecimal entre paréntesis: `177776 (FFFE)`. Los opcodes se dan en octal porque sus
@@ -27,7 +28,7 @@ que maneja son las que impone la propia arquitectura:
 - la dirección del PSW mapeado, que es un parámetro y se puede desactivar.
 
 El mismo core sirve para un SoC "PDP-11 clásico" o para un microordenador doméstico (como
-en la Xyloni y la Tang Nano 9K).
+en las placas Tang).
 
 ---
 
@@ -385,7 +386,9 @@ casos dudosos, decididos así:
 
 ### 4.9 Recursos (Efinity, Trion T8F81)
 
-`python tools/efx_synth.py` sintetiza cada bloque y el core completo (solo mapeo).
+Medido con Efinity (solo mapeo) en la Trion T8F81 de la Efinix Xyloni, la primera placa; su
+soporte, y el script que sacaba estas cifras, se han retirado. Las cifras de Gowin de cada
+placa están en su documento ([tang9k.md](tang9k.md), [tang20k.md](tang20k.md)).
 
 | Bloque | LUT4 | ADD | FF | RAM 5K |
 |---|---|---|---|---|
@@ -400,7 +403,7 @@ casos dudosos, decididos así:
 Unos 3.000 LEs de 7.384 (41 %). El desglose por bloques es de una síntesis anterior; desde
 entonces el PC de cada micro-op viaja hasta WB (para informar de los fallos y, más adelante,
 para la depuración) y se añadieron el vaciado registrado y el búfer entre ID y RR (§4.4),
-unos 250 FF más. Dentro del SoC de la Xyloni el core cerraba tiempos a 33,33 MHz (§4.11); con EIS y la interfaz de depuración el SoC va a 31,25 MHz ([soc.md](soc.md) §5.2). El banco de registros va en **biestables**
+unos 250 FF más. Dentro del SoC de la Xyloni el core cerraba tiempos a 33,33 MHz (§4.11); con EIS y la interfaz de depuración ese SoC iba a 31,25 MHz. El banco de registros va en **biestables**
 (`syn_ramstyle = "registers"`): sus multiplexores de lectura quedan en la lógica del core.
 Si Efinity lo infiere en RAM de bloque ocupa 2 bloques y ahorra unas 346 LUT4 y 191 FF; se
 eligió dejar todos los bloques de RAM para la memoria del SoC.
@@ -416,7 +419,8 @@ en `HALT`. La simulación del RTL no lo podía ver.
 Se evita escribiendo la suma solo sobre los bits altos (`pcb` es par):
 `{pcb[15:1] + x[15:1] + 15'd1, x[0]}`, que da 0 diferencias.
 
-Por eso las netlists de Efinity también se verifican (ver [plan.md](plan.md)): la del
+Por eso las netlists de Efinity también se verificaban mientras se soportó esa placa (ver
+[plan.md](plan.md)): la del
 decodificador con la verificación semántica, la de la ALU con sus vectores, la del fetch con
 su testbench y la de la placa completa con una consola serie simulada.
 

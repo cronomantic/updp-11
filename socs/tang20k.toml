@@ -16,7 +16,7 @@
 #   kbd         PS/2 keyboard on pins 25 (clock) and 26 (data)
 #   gpu         the picture to HDMI: the bitmap with vga's text over it, 8 bits a
 #               component (gpu_r, gpu_g, gpu_b, gpu_hs, gpu_vs, on the pixel clock)
-# The same peripherals at the same addresses as the Xyloni and the Tang Nano 9K:
+# The same peripherals at the same addresses as the Tang Nano 9K:
 # the same ROM and the same firmware, assembled with this SoC's symbols.
 
 [soc]
@@ -44,7 +44,7 @@ file    = "monitor"
 
 [flash]                         # 64 Mbit (CS1 of the SPI): the GW2AR-18 boots from it,
 size_mb  = 8                    # the bitstream at 0
-firmware = 0x200000             # as on the Xyloni
+firmware = 0x200000             # after the bitstream
 slots    = 0x300000             # the files: 80 slots of 64 KB, to the end
 nslots   = 80
 
@@ -90,7 +90,7 @@ type = "audio"                  # 176100 (32 bytes), vector 330: 8 voices of sam
                                 # VRAM with the sound's square wave, stereo (HDMI and I2S)
 
 [emulator]
-rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
+rom      = "sw/monitor/boot.s"     # assembled with this SoC's symbols (asm11 output)
 firmware = "sw/basic"          # the boot image: the BASIC (tools/firmware.py), into the flash at 0x200000
 spi0     = ["sd", "flash"]         # CS0 microSD, CS1 flash
 gpio0    = ["led", "led", "led", "led", "button"]

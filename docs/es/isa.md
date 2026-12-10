@@ -67,7 +67,7 @@ también se lee y se escribe como memoria en `177776 (FFFE)` (§6.4).
   impar, o buscar una instrucción en una dirección impar, provoca un trap a `004 (04)`. Los
   accesos de byte pueden ir a cualquier dirección.
 - Qué hay en cada dirección lo decide el SoC. Un acceso donde no hay nada termina en error de
-  bus: trap a `004`. Mapa del sistema de la Xyloni: [programming.md](programming.md) §1.
+  bus: trap a `004`. Mapa del sistema de las placas: [programming.md](programming.md) §1.
 - `000000`–`000777` (`0000`–`01FF`): zona de vectores de trap e interrupción (§6.2); tiene que
   ser RAM.
 
@@ -337,7 +337,7 @@ El PSW se lee y se escribe como una palabra de memoria en `177776 (FFFE)` (y com
   dato encima: `MOV #340,@#177776` deja exactamente `000340` en el byte bajo. Escribir solo el
   byte alto (`MOVB R0,@#177777`) deja en el bajo los flags del `MOVB`.
 - La búsqueda de instrucciones no ve el PSW: no se puede ejecutar código en `177776`.
-- En el core es un parámetro (`HAS_PSW_MMIO`, `PSW_ADDR`); en el SoC de la Xyloni está activo.
+- En el core es un parámetro (`HAS_PSW_MMIO`, `PSW_ADDR`); en los SoCs de las placas está activo.
 
 ---
 
@@ -456,7 +456,7 @@ emtvec: mov r0, -(sp)
 - Un `WAIT` con la prioridad del PSW igual o mayor que la de todas las fuentes que pueden
   pedir no termina nunca.
 - `RTI` puede bajar la prioridad y dejar entrar una interrupción pendiente justo después.
-- Qué reinicia `RESET` en el SoC de la Xyloni: [programming.md](programming.md) §2.4.
+- Qué reinicia `RESET` en los SoCs de las placas: [programming.md](programming.md) §2.4.
 
 ---
 
@@ -470,7 +470,7 @@ Todo lo reservado provoca un trap a `010 (08)` antes de cualquier efecto lateral
 | `MFPI`, `MTPI` (`0065SS`, `0066DD`), `MFPD`, `MTPD` (`1065SS`, `1066DD`) | Reservadas (no hay MMU) |
 | `MFPT` (`000007`) | Reservada |
 | Resto de códigos libres: `000010`–`000077`, `000210`–`000227`, `007000`–`007777`, `107000`–`107777` | Reservados |
-| `MUL`, `DIV`, `ASH`, `ASHC` con el core sin EIS (`HAS_EIS = 0`) | Reservadas. En el SoC de la Xyloni el EIS está activo |
+| `MUL`, `DIV`, `ASH`, `ASHC` con el core sin EIS (`HAS_EIS = 0`) | Reservadas. En los SoCs de las placas el EIS está activo |
 | `-(PC)`, `@-(PC)` | Modo reservado |
 | `SOB PC,…` | Reservada |
 | `JMP` / `JSR` con modo 0 | Trap a `004` |

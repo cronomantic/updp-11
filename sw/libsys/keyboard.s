@@ -1,4 +1,4 @@
-; keyboard.s - PS/2 keyboard of the Xyloni console
+; keyboard.s - PS/2 keyboard of the boards' console
 ;
 ; The keyboard interrupt (VEC_KBD) translates set 2 scan codes into console
 ; characters with the tables in keymaps.s, according to the layout (kb_layout:

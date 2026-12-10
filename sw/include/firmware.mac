@@ -1,4 +1,4 @@
-; firmware.mac - Services of the Xyloni firmware (asm11)
+; firmware.mac - Services of the boards' firmware (asm11)
 ;
 ; Usage: .include "firmware.mac" and  emt E_PUTC  (docs/firmware.md). Arguments
 ; and results in R0 and R1; C = 1 for "no" or error; everything else is preserved.

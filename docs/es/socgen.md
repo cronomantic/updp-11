@@ -27,12 +27,14 @@ python tools/socgen.py socs/pdp11_classic.toml --check      # falla si lo genera
 python tools/socgen.py socs/pdp11_classic.toml --sources    # ficheros RTL que necesita el SoC
 ```
 
-Lo generado se guarda en el repositorio, para que la simulación y Efinity no dependan de
+Lo generado se guarda en el repositorio, para que la simulación y el IDE de Gowin no dependan de
 ejecutar el generador; la prueba `socgen` comprueba que está al día. No se edita a mano:
 se cambia la descripción y se vuelve a generar.
 
-El SoC de la Xyloni es [socs/xyloni.toml](../../socs/xyloni.toml): el perfil clásico con
-registros de mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido ([soc.md](soc.md) §5.2).
+Los SoCs de las placas son [socs/tang9k.toml](../../socs/tang9k.toml),
+[socs/tang20k.toml](../../socs/tang20k.toml) y [socs/primer20k.toml](../../socs/primer20k.toml):
+el perfil clásico con registros de mapeo, GPIO, temporizador, SPI, VGA, teclado y sonido, más
+la memoria y los extras de cada placa ([soc.md](soc.md) §5.2).
 El perfil clásico ([socs/pdp11_classic.toml](../../socs/pdp11_classic.toml)), el que usan las
 simulaciones del SoC, genera [rtl/soc/updp11_soc_pdp11.v](../../rtl/soc/updp11_soc_pdp11.v),
 las cabeceras de [sw/c/include](../../sw/c/include/) y
@@ -88,7 +90,7 @@ priority = 5                    # opcional: BR1 a BR7
 # base = 0o176100, vector = 0o340   # opcionales
 
 [emulator]                      # opcional: solo para el emulador
-rom   = "sw/monitor/xyloni.s"   # fuente de la ROM (se ensambla con los símbolos asm11 de este SoC)
+rom   = "sw/monitor/boot.s"   # fuente de la ROM (se ensambla con los símbolos asm11 de este SoC)
 firmware = "sw/basic"                # opcional: la imagen de arranque (el BASIC), a la flash en [flash] firmware
 spi0  = ["sd", "flash"]         # por chip select: sd, flash o none
 gpio0 = ["led", "led", "button"]   # por bit: led, button o none
@@ -121,7 +123,7 @@ direcciones de la descripción son las de 16 bits.
 qué conecta la placa a cada chip select del SPI y a cada bit del GPIO. Va, con todo resuelto
 (direcciones, vectores, prioridades, orden de las interrupciones), al fichero `.emu`: una
 línea por elemento, `<tipo> <nombre> clave=valor...`, los números con `0` delante en octal.
-Por ejemplo, de [socs/xyloni.toml](../../socs/xyloni.toml):
+Por ejemplo, de [socs/tang9k.toml](../../socs/tang9k.toml):
 
 ```
 spi spi0 base=0176020 vector=0310 priority=4 irq=5 cs=2 attach=sd,flash
@@ -173,7 +175,7 @@ espera), `ddr_cmd_valid`, `ddr_cmd_ready`, `ddr_cmd_we`, `ddr_cmd_addr[27:0]`,
 
 **La sección `[flash]`** da los símbolos `FLASH_FW` y `FLASH_SLOTS` (los bits 23–16 de la
 dirección: unidades de 64 KB) y `FLASH_NSLOTS`, que usan la ROM
-([sw/monitor/xyloni.s](../../sw/monitor/xyloni.s)) y la capa de ficheros del firmware
+([sw/monitor/boot.s](../../sw/monitor/boot.s)) y la capa de ficheros del firmware
 ([sw/libsys/stcore.s](../../sw/libsys/stcore.s)); las herramientas (`tools/flash.py
 --board`, `tools/sdcard.py --flash --board`, el emulador) también la leen de la
 descripción.

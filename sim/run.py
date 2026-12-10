@@ -185,16 +185,6 @@ def post_flash():
     return flash_check.check(BUILD)
 
 
-def prep_firmware():
-    import firmware_check
-    return firmware_check.gen(BUILD)
-
-
-def post_firmware():
-    import firmware_check
-    return firmware_check.check(BUILD)
-
-
 def prep_firmware_primer20k():
     import firmware_check
     return firmware_check.gen(BUILD, "primer20k")
@@ -664,11 +654,10 @@ TESTS = {
     # Software SD (sw/c/lib/sd.c) through the SPI of a generated SoC (needs the C toolchain)
     "sd_hc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=1"], post_sd_hc),
     "sd_sc": ("tb_soc_sd", "sd", prep_sd, ["-Ptb_soc_sd.HC=0"], post_sd_sc),
-    # Xyloni boot from the configuration flash (ROM sw/monitor/xyloni.s)
+    # Boot from the flash (ROM sw/monitor/boot.s) on a test SoC (sim/socs/flashboot.toml)
     "flash": ("tb_soc_flash", "flash", prep_flash, [], post_flash),
-    # The boot image (the BASIC, sw/basic + sw/libsys): console on the screen and the keyboard
-    "firmware": ("tb_firmware", "firmware", prep_firmware, [], post_firmware),
-    # The same on the Tang Nano 9K SoC: the RAM in the PSRAM (model), the firmware at 0
+    # The boot image (the BASIC, sw/basic + sw/libsys): console on the screen and the keyboard,
+    # on the Tang Nano 9K SoC: the RAM in the PSRAM (model), the firmware at 0
     "firmware_tang9k": ("tb_firmware", "firmware_tang9k", prep_firmware_tang9k, ["-DTANG9K"],
                         post_firmware_tang9k),
     "firmware_tang20k": ("tb_firmware", "firmware_tang20k", prep_firmware_tang20k, ["-DTANG20K"],
@@ -678,7 +667,7 @@ TESTS = {
                            ["-DPRIMER20K"], post_firmware_primer20k),
     # Python only: tools/load.py against the monitor on the ISA model
     "load": (None, [], None, [], post_load),
-    # Python only: the firmware BASIC on the Xyloni model (sim/xyloni_model.py)
+    # Python only: the firmware BASIC on the Tang Nano 9K model (sim/tang9k_model.py)
     "basic": (None, [], None, [], post_basic),
     # The assembler's features (as11, toolchain/src/as11.c, through tools/asm11.py)
     "asm": (None, [], None, [], post_asm),
@@ -755,9 +744,6 @@ def run(name):
     elif srcs == "flash":
         import flash_check
         srcs = flash_check.sources()
-    elif srcs == "firmware":
-        import firmware_check
-        srcs = firmware_check.sources()
     elif srcs == "audio_soc":
         import socgen_check
         srcs = socgen_check.audio_sources()
@@ -816,7 +802,7 @@ def cc_available():
 ON_REQUEST = {"ddr3", "ddr3_updp11"}
 
 # Long tests first, to spread the parallel work better
-SLOW = ["ddr3_updp11", "ddr3", "diag", "gcc", "firmware", "firmware_tang9k", "firmware_tang20k", "firmware_primer20k", "maindec", "unified_core", "core", "unified_directed",
+SLOW = ["ddr3_updp11", "ddr3", "diag", "gcc", "firmware_tang9k", "firmware_tang20k", "firmware_primer20k", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 

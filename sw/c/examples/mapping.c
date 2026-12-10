@@ -1,12 +1,13 @@
-/* mapping.c - The 248 KB of SRAM through the mapping registers (Xyloni)
+/* mapping.c - The first 248 KB of RAM through the mapping registers
  *
- *   python tools/cc.py board sw/c/examples/mapping.c --soc sw/socs/xyloni
+ *   python tools/cc.py board sw/c/examples/mapping.c --soc sw/socs/tang9k
  *
  * Maps the identity (page 7 to the I/O page), enables mapping and walks frames
  * 7 to 30 through page 5 (120000): the 192 KB above the 56 KB visible without
  * mapping. First it writes into every word a value that depends on the frame
  * and the address, then checks everything; then again with the complement.
- * When done it leaves mapping off.
+ * When done it leaves mapping off. (The boards have more: up to 8 MB, with
+ * MAPX above 4 MB; these frames are below it, MAPX5 stays 0.)
  */
 #include <stdio.h>
 #include <updp11.h>

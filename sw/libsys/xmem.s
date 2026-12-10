@@ -1,8 +1,8 @@
 ; xmem.s - The extra memory through the mapping registers (libsys, docs/libsys.md)
 ;
 ; A program sees pages 0-6 (the first 56 KB) and page 7 is the I/O page. The
-; rest (frames 7 to MAP_NFR - 1: 192 KB on the Xyloni, 8128 KB with the 23-bit
-; mapping of the Tang Nano 9K, 6088 KB on the 20K) is reached by mapping a frame
+; rest (frames 7 to MAP_NFR - 1: 8128 KB with the 23-bit mapping of the Tang
+; Nano 9K, 6088 KB on the 20K) is reached by mapping a frame
 ; into page 5 (120000-137777) for a moment (xm_win, xm_off: stcore.s); the code
 ; and everything the interrupts touch must be below it.
 ;

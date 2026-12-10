@@ -1,4 +1,4 @@
-"""BASIC programs and data files on a microSD card (or a flash image) of the Xyloni.
+"""BASIC programs and data files on a microSD card (or a flash image) of a board.
 
   python tools/sdcard.py devices                    removable disks (to find the card)
   python tools/sdcard.py TARGET dir                 the programs and the free slots
@@ -13,14 +13,14 @@
   python tools/sdcard.py serial:PORT quit           the board leaves SERVE
   python tools/sdcard.py create IMAGE [MB]          a new card image (32 MB)
 
-TARGET is a card image (as the emulator's emu/build/xyloni/sd.img), the card
+TARGET is a card image (as the emulator's emu/build/tang9k/sd.img), the card
 itself (Windows: \\\\.\\PhysicalDriveN from an administrator console; Linux:
 /dev/sdX), the card in the board while its BASIC runs SERVE (serial:PORT, as
 serial:COM5 or serial:/dev/ttyUSB1: the console's UART, block by block; needs
 pyserial; serial:socket://localhost:N for the emulator started with --tcp N;
 the line goes up to 921600 bits/s where the board takes it, SERVE version 2,
 and --baud B limits it), or with --flash an image of the configuration flash (the
-emulator's emu/build/xyloni/flash.img).
+emulator's emu/build/tang9k/flash.img).
 
 The format is the firmware's (sw/libsys/stcore.s, docs/basic.md §7): 64 KB
 slots, each with a 512-byte header ("uPB1" for a program, "uPD1" for data,
@@ -29,8 +29,8 @@ words: the BBC load and execution addresses) and the file: a program's text as
 LIST prints it, one line per LF, the bytes of a data file (the files of
 converted programs) or of an executable (the .px of ld11, docs/loader.md). The
 card is used whole: 128 slots from block 0. The flash: as the SoC description
-has it (--board: on the Xyloni, 208 slots from 0x300000; on the Tang Nano 9K,
-60 from 0x040000; on the Tang Nano 20K, 80 from 0x300000). The Spanish letters of the console (codes 10-1F) are UTF-8 in the
+has it (--board: on the Tang Nano 9K,
+60 slots from 0x040000, the default; on the Tang Nano 20K, 80 from 0x300000). The Spanish letters of the console (codes 10-1F) are UTF-8 in the
 files on the PC.
 
 Safety: a device is only opened if the system says it is removable (and it
@@ -56,10 +56,10 @@ MAGIC_D = b"uPD1"                   # data
 MAGIC_X = b"uPX1"                   # an executable (the .px as it is)
 KINDS = (MAGIC, MAGIC_D, MAGIC_X)   # (the kind: its index)
 CARD = (0, 128, 0x00)               # first slot, slots, byte of an empty header
-FLASH = (0x300000, 208, 0xFF)       # the Xyloni's (flash_layout gives a board's)
+FLASH = (0x040000, 60, 0xFF)        # the Tang Nano 9K's (flash_layout gives a board's)
 
 
-def flash_layout(board="xyloni"):
+def flash_layout(board="tang9k"):
     """(first slot, slots, byte of an empty header) of a board's flash."""
     import firmware
     fl = firmware.layout(board)
@@ -426,12 +426,12 @@ def cmd_devices():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="BASIC programs and data files on a card or flash "
-                                 "image of the Xyloni")
+                                 "image of a board")
     ap.add_argument("target", help="image, device, 'devices' or 'create'")
     ap.add_argument("command", nargs="?", default="dir")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--flash", action="store_true", help="the target is a flash image")
-    ap.add_argument("--board", default="xyloni", choices=("xyloni", "tang9k", "tang20k", "primer20k"),
+    ap.add_argument("--board", default="tang9k", choices=("tang9k", "tang20k", "primer20k"),
                     help="--flash: the board whose flash it is (its slots)")
     ap.add_argument("--force", action="store_true", help="write even if it does not look like ours")
     ap.add_argument("--baud", type=int, choices=SERVE_SPEEDS, default=None,

@@ -1,9 +1,9 @@
-# uPDP-11 — Firmware de la Xyloni
+# uPDP-11 — El firmware
 
 *[English](../firmware.md)*
 
-El micro de la Xyloni (fase 9, [plan.md](plan.md)) arranca solo: la ROM copia el firmware de
-la flash de configuración a la RAM y lo ejecuta ([soc.md](soc.md) §8.9). El firmware es el
+El micro (fase 9, [plan.md](plan.md)) arranca solo en todas las placas: la ROM copia el
+firmware de la flash a la RAM y lo ejecuta ([soc.md](soc.md) §8.9). El firmware es el
 **BASIC** ([basic.md](basic.md)) enlazado con los módulos de **libsys** que usa: la
 **consola** en la pantalla y el teclado, los ficheros, la memoria extra, el sonido, los
 gráficos, las muestras y los servicios EMT ([libsys.md](libsys.md)). Todo en ensamblador:

@@ -1,6 +1,6 @@
 """C programs as executables (test "cc11px"): cc11's driver, run-time and C
-library (docs/cc11.md sections 5 and 6) in the emulator, on the Xyloni and the
-Tang Nano 20K.
+library (docs/cc11.md sections 5 and 6) in the emulator, on the Tang Nano 9K and
+the Tang Nano 20K.
 
   - CTEST (below), with --exec: the C library checks itself (malloc, setjmp,
     files on the RAM disk and their errors, unlink on the flash deleting that
@@ -267,11 +267,11 @@ def check_board(board, d):
     return not bad
 
 
-def check(d, boards=("xyloni", "tang20k")):
+def check(d, boards=("tang9k", "tang20k")):
     ok = all([check_board(b, os.path.join(d, b)) for b in boards])
     print("PASS" if ok else "FAIL")
     return ok
 
 
 if __name__ == "__main__":
-    sys.exit(0 if check(os.path.join(HERE, "build", "cc11px"), sys.argv[1:] or ("xyloni", "tang20k")) else 1)
+    sys.exit(0 if check(os.path.join(HERE, "build", "cc11px"), sys.argv[1:] or ("tang9k", "tang20k")) else 1)

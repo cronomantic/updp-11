@@ -1,4 +1,4 @@
-; writer.s - Drives the Xyloni configuration flash from RAM
+; writer.s - Drives a board's SPI flash from RAM
 ;
 ; Loaded by tools/flash.py with the debugger: it sets the parameters (p_op ...),
 ; the buffer, PC = start, and lets it run until the HALT. Result in R0:

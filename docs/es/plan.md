@@ -6,10 +6,11 @@
 
 - Un **core PDP-11** compatible y un **core + SoC genéricos** (Wishbone, parametrizables)
   para usar como base de proyectos FPGA.
-- En la **Xyloni**, un **microordenador de los 80** al estilo del PET o el VIC-20: pantalla de
-  texto por VGA, teclado PS/2, sonido sencillo y la SRAM entera con registros de mapeo.
-- En las placas **Tang** (Gowin), el mismo micro en grande: más memoria, HDMI, y en la Tang
-  Nano 20K gráficos 2D y sonido por muestras (fases 11 en adelante). (Antes se planeó una
+- Un **microordenador de los 80** al estilo del PET o el VIC-20: pantalla de texto, teclado
+  PS/2, sonido sencillo y la RAM con registros de mapeo. Nació en la Efinix **Xyloni** (fases
+  3–10, cuyo soporte se ha retirado después) y vive en las placas **Tang** (Gowin), en grande:
+  más memoria, HDMI, y en la Tang Nano 20K gráficos 2D y sonido por muestras (fases 11 en
+  adelante). (Antes se planeó una
   consola inexistente, en otro proyecto, y se descartó en favor de esto.)
 - **Tooling propio y moderno**: ensamblador, cargador, depurador, panel, diagnósticos,
   generador de SoCs y compilador, sin depender de software antiguo de DEC ni de derechos
@@ -51,14 +52,15 @@ Unix V6): ya hay muchos proyectos que lo hacen.
    `primer20k-usbkbd`. Falta: otra forma de reiniciar el bus, la enumeración en la placa,
    y segmentar las rutas de calibración de la DDR3 antes de fusionarla.
 
-**La Xyloni está llena.** Con el micro y la flash: 7.286 de 7.384 LEs (99 %), los 24 bloques de
-RAM (la caché es ya de 4 KB) y 25 MHz con un máximo de ~26,5. Para lo que venga, primero se mide; si hace
-falta sitio, se puede quitar EIS (el juego base de la 11/10 basta para un micro), bajar la
-caché a 2 KB (libera 4 bloques) o prescindir del SPI si la microSD no se usa. El firmware no
-cuesta hardware: va en la flash de configuración y la ROM lo copia a la RAM.
+**La Xyloni estaba llena**, y su soporte se ha retirado: con el micro y la flash ocupaba 7.286
+de 7.384 LEs (99 %) y los 24 bloques de RAM de su Trion T8, a 25 MHz. Su top, su SoC, sus
+scripts de Efinity y sus pruebas de netlist ya no están; su ROM es la de las placas
+(`sw/monitor/boot.s`), su modelo en Python pasó a ser el de la Tang Nano 9K
+(`sim/tang9k_model.py`) y el arranque desde la flash se prueba en un SoC de prueba con su
+configuración (`sim/socs/flashboot.toml`).
 
 Fuera del plan: disco compatible con DEC (se llegó a hacer un RK11 sobre la SD para arrancar
-RT-11; se retiró porque no es un objetivo y no cabía en la T8 junto al resto) y la MMU KT11
+RT-11; se retiró porque no es un objetivo y no cabía en la T8 de la Xyloni junto al resto) y la MMU KT11
 completa (modos, protección, trap 250): los registros de mapeo dan lo que necesita el micro y
 se pueden ampliar sin cambiar lo que ve el software.
 
@@ -117,19 +119,9 @@ se pueden ampliar sin cambiar lo que ve el software.
   al monitor de la ROM, carga dos programas con `D` y los ejecuta: uno escribe por sondeo y otro
   usa las interrupciones del reloj de línea (con WAIT) y de transmisión de la consola. Se
   comprueba la transcripción.
-- **Netlists de Efinity** (lentas; a mano por ahora): las mismas pruebas sobre la salida de la
-  síntesis (`outflow/*.map.v`) con los modelos de primitivas de Efinity
-  (`C:\Efinity\<versión>\sim_models\verilog`): decodificador (verificación semántica), ALU
-  (vectores), fetch (su testbench) y la placa completa (`sim/tb/tb_xyloni_gate.v`: consola
-  serie a 115200 con el monitor; ahora con el modelo de la SRAM serie), y la caché
-  (`tools/efx_synth.py cache` y `sim/tb/tb_updp11_cache.v` con `-DNETLIST`). Encontraron un
-  fallo de síntesis de Efinity (core.md §4.10).
-- El modelo `EFX_LUT4` de Efinity solo calcula la salida cuando cambia una entrada: una LUT
-  con todas sus entradas a 0 desde el principio da 0 aunque su tabla diga 1 (en la caché, el
-  barrido inicial no terminaba nunca). `python sim/efx_models.py` copia los modelos a
-  `sim/build/efx_models` con la LUT evaluada también al empezar; usar esa copia (`-y`).
-  Además, soltar el reset lejos del flanco activo (en la bajada del reloj): soltarlo en la
-  subida es una carrera que en la netlist deja biestables cargados a medias.
+- **Netlists**: mientras se soportó la Xyloni, también se simulaban las netlists de Efinity
+  (decodificador, ALU, fetch, la caché y la placa completa), que encontraron un fallo de
+  síntesis de Efinity (core.md §4.10).
 - **Periféricos de la biblioteca** (pruebas `gpio_*`, `timer`, `spi_*`, `i2c*`): cada uno contra
   su banco de pruebas, con esclavos modelados aparte (SPI en los cuatro modos, EEPROM I²C que
   alarga el reloj), comprobando también las reglas de la interrupción; validados con
@@ -147,13 +139,13 @@ se pueden ampliar sin cambiar lo que ve el software.
 - **C** (prueba `gcc`): operaciones al azar de 8, 16 y 32 bits, desplazamientos con cuenta
   constante, pruebas de un bit y `long` por puntero, comparadas con el modelo; así salieron los
   fallos del destino PDP-11 de GCC ([c.md](c.md) §5).
-- **Firmware de la Xyloni** (pruebas `basic` y `firmware`): el BASIC en un modelo en Python de
-  la Xyloni (`sim/xyloni_model.py`: pantalla, teclado, sonido, SPI con la flash y la tarjeta,
-  registros de mapeo y los 248 KB), que teclea y compara la pantalla; y el firmware en el SoC
-  en Verilog, tecleado por PS/2.
+- **Firmware** (pruebas `basic` y `firmware_*`): el BASIC en un modelo en Python de la Tang
+  Nano 9K (`sim/tang9k_model.py`: pantalla, teclado, sonido, SPI con la flash y la tarjeta,
+  registros de mapeo con MAPX y los 8 MB), que teclea y compara la pantalla; y el firmware en
+  el SoC en Verilog de cada placa, tecleado por PS/2.
 - **Emulador** (pruebas `emu` y `cc`): la CPU en C en lockstep con el modelo ISA (programas
   dirigidos, nuestros diagnósticos, programas aleatorios y fuzzing, con y sin EIS); el modo
   exacto contra el RTL, ciclo a ciclo (dirigidos, 300 programas aleatorios y `mapping.s` en el
   SoC), y el modo rápido a menos del 1 % de él.
-- **Recursos**: `python tools/efx_synth.py` (Efinity, solo mapeo); bitstream y tiempos de la
-  placa: `python tools/efx_build.py`.
+- **Recursos** y tiempos: `python tools/gowin_build.py [placa]` (el IDE de Gowin), que da
+  las dos cosas.

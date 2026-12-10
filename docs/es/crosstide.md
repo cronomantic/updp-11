@@ -3,9 +3,9 @@
 *[English](../crosstide.md)*
 
 *Un juego en C para todas las placas: [sw/games/crosstide](../../sw/games/crosstide). Como
-[Gemfall](gemfall.md), usa solo lo que tienen la Xyloni, la Tang Nano 9K y la Tang Nano 20K:
+[Gemfall](gemfall.md), usa solo lo que tienen la Tang Nano 9K y la Tang Nano 20K:
 la pantalla de texto con sus caracteres definibles ([soc.md](soc.md) §8.6) y la voz de onda
-cuadrada (§8.8). Un mismo ejecutable funciona en las tres.*
+cuadrada (§8.8). Un mismo ejecutable funciona en las dos.*
 
 Un excursionista cruza una carretera, por la que pasan coches y camiones, y un río, en el
 que va subido a troncos y tortugas, hasta cinco refugios arriba del todo. Los carriles se
@@ -21,7 +21,7 @@ python sw/games/crosstide/build.py
 
 construye `build/games/crosstide/crosstide.px` (21 KB): primero los dibujos y los sonidos
 como tablas de C ([gemfall.md](gemfall.md) §4; y `bits`, §4 más abajo), luego el programa con
-cc11, con las bibliotecas de la Xyloni y sin `--needs`. `-o FICHERO.px` da otro nombre al
+cc11, con las bibliotecas de la Tang Nano 9K y sin `--needs`. `-o FICHERO.px` da otro nombre al
 ejecutable; `-D` pasa una macro:
 
 | Macro | |
@@ -32,7 +32,7 @@ ejecutable; `-D` pasa una macro:
 | `LAPSE=n` | cada segundo el piloto automático se despista con una probabilidad de (nivel + 2) entre n (128) |
 
 En el emulador: `python tools/emu.py tang9k --exec build/games/crosstide/crosstide.px` (o
-`xyloni`, `tang20k`), o *File > Run executable…* en la aplicación de escritorio. En una
+`tang20k`), o *File > Run executable…* en la aplicación de escritorio. En una
 placa, en la microSD por SERVE, como Gemfall ([gemfall.md](gemfall.md) §1):
 
 ```
@@ -123,8 +123,7 @@ atropello, un barrido que baja para el agua, un arpegio por un refugio, una fanf
 quinto, un tic en los cinco últimos segundos; una melodía en sol mayor en el título y una
 cancioncilla al final.
 
-**En las placas.** En la Tang Nano 9K y en la 20K no se pierde ningún fotograma; en la
-Xyloni, unos diez por minuto, que el juego recupera.
+**En las placas.** En la Tang Nano 9K y en la 20K no se pierde ningún fotograma.
 
 ## 4. Mapas de bits: tools/pixart.py
 
@@ -138,8 +137,8 @@ filas de alto, las dos filas de caracteres de un carril.
 
 Prueba `crosstide` ([sim/crosstide_check.py](../../sim/crosstide_check.py)), en el emulador:
 - el título en la Tang Nano 9K: sus textos y el logotipo;
-- el juego compilado con `DEBUG` y detenido en su fotograma 1800, en la Xyloni, la Tang Nano
-  9K y la Tang Nano 20K: la misma pantalla y la misma imagen en las tres (salvo los
+- el juego compilado con `DEBUG` y detenido en su fotograma 1800, en la Tang Nano
+  9K y la Tang Nano 20K: la misma pantalla y la misma imagen en las dos (salvo los
   fotogramas perdidos: los carriles son caracteres definibles, que el texto no muestra), el
   marcador con puntos, troncos, agua y coches en la imagen; el sonido de esa ejecución en la
   9K, fuerte en la melodía del título y en los efectos;

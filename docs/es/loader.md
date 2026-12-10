@@ -42,9 +42,7 @@ El programa recibe **7 marcos propios** (sus páginas 0–6), los libres más al
 disco RAM y `rd_top`, y por debajo de 4 MB (el marco 512: así ningún registro MAPX cambia en
 el relevo, en las placas con paginación de 23 bits). Nada del BASIC se mueve ni se guarda: sus
 marcos 0–6, sus matrices grandes y el disco RAM se quedan donde están, así que volver no cuesta
-nada. El precio: 56 KB de memoria libre, que a las placas Tang les sobran y que la Xyloni (248
-KB) tiene mientras su disco RAM y sus matrices grandes ocupen menos de unos 136 KB. `ER_MEM`
-si no hay sitio.
+nada. El precio: 56 KB de memoria libre, que a las placas les sobran. `ER_MEM` si no hay sitio.
 
 Lo que ve el propio programa es lo de [toolchain.md](toolchain.md) §2: las páginas 0–6 suyas,
 la página 7 la de E/S, la zona del sistema en 000400–000777. Sus llamadas al disco RAM (los
@@ -152,8 +150,8 @@ antes).
 
 ## 8. Pruebas
 
-`exec` ([sim/exec_check.py](../../sim/exec_check.py)), en la Xyloni (paginación de 18 bits,
-248 KB) y la Tang Nano 20K (23 bits) del emulador: un programa pequeño en ensamblador
+`exec` ([sim/exec_check.py](../../sim/exec_check.py)), en la Tang Nano 9K y la Tang Nano 20K
+(23 bits) del emulador: un programa pequeño en ensamblador
 enlazado con libsys, puesto en la tarjeta emulada; un programa de BASIC con variables hace
 `RUN "SD:PROG"`; el programa escribe en pantalla, escribe un fichero en el disco RAM y sale con
 el código 3; de vuelta en el BASIC, su programa y sus variables están ahí, `EXITCODE` vale 3,

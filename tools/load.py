@@ -3,7 +3,7 @@
 Usage:
   python tools/load.py program.s [options]
 
-  -p, --port COMn        serial port (default: channel C of the Xyloni's FT4232H)
+  -p, --port COMn        serial port (default: the board's, if only one is found)
   -b, --baud N           115200 by default
   --entry ADDR           entry address (default: the one from ".end start")
   --no-verify            do not read back what was deposited with E
@@ -176,16 +176,19 @@ def load(mon, words, verify=True, log=print):
 # Serial port and terminal
 # --------------------------------------------------------------------------
 def find_port():
+    """The board's UART: the Tang boards' debugger (BL702 or BL616) shows up as an
+    FT2232 (0403:6010) with JTAG on its first interface and the UART on the second."""
     from serial.tools import list_ports
-    ftdi = [p for p in list_ports.comports() if p.vid == 0x0403 and p.pid == 0x6011]
+    ftdi = [p for p in list_ports.comports() if p.vid == 0x0403 and p.pid == 0x6010]
     if len(ftdi) == 1:
         return ftdi[0].device
-    # FT4232H: channel C (interface 2) is the Xyloni UART
-    c = [p for p in ftdi if (p.serial_number or "").upper().endswith("C")]
+    # interface 1 (channel B): ":1.1" in the USB location, or a serial number ending in B
+    c = [p for p in ftdi if (p.location or "").endswith(".1")
+         or (p.serial_number or "").upper().endswith("B")]
     if len(c) == 1:
         return c[0].device
     ports = ", ".join(f"{p.device} ({p.description})" for p in list_ports.comports()) or "none"
-    raise LoadError(f"cannot find the Xyloni UART; give it with -p. Ports: {ports}")
+    raise LoadError(f"cannot find the board's UART; give it with -p. Ports: {ports}")
 
 
 def terminal(port):

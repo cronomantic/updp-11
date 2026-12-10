@@ -13,7 +13,7 @@
 // The executable (.px, a.px by default) is crt0.o, the inputs, libc.a,
 // libpico.a (picolibc), libsys.a, libcc11.a and crtend.o of
 // build/<board>/cc11 (tools/cc11lib.py; tools/images.py builds them), the
-// board xyloni by default; --printf chooses picolibc's printf and scanf
+// board tang9k by default; --printf chooses picolibc's printf and scanf
 // (minimal, int by default, long: long long, float: double too). The
 // headers: the -I given, then the machine's (sw/cc11/include), the board's
 // (sw/socs/<board>: updp11_soc.h), picolibc's (sw/cc11/picolibc) and cc11's
@@ -36,7 +36,7 @@ static StringArray pass_args;                   // -I, -D, -U, -include as given
 static StringArray inputs;
 static bool opt_E, opt_S, opt_c, opt_v, opt_keep;
 static char *opt_o;
-static char *opt_board = "xyloni";
+static char *opt_board = "tang9k";
 static char *opt_needs;
 static char *opt_printf = "int";                // printf and scanf: minimal, int, long, float
 

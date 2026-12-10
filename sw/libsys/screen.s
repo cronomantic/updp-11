@@ -1,4 +1,4 @@
-; screen.s - Text screen of the Xyloni console (40 x 30)
+; screen.s - Text screen of the boards' console (40 x 30)
 ;
 ; Each cell is a word in VGA_SCREEN: bits 7-0 the character, 11-8 the ink and
 ; 15-12 the background. Rows are contiguous, so a logical line of two rows

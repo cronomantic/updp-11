@@ -72,7 +72,7 @@ generator discards the cases that would not be deterministic on the board:
 
 The seed is fixed: the programs are always the same.
 
-**Bus error:** the cases use `170000`–`171777` (`F000`–`F3FF`), which in the Xyloni SoC has
+**Bus error:** the cases use `170000`–`171777` (`F000`–`F3FF`), which in the boards' SoCs has
 no memory or peripherals. In the core testbench it is set with `+nxm_lo` and `+nxm_hi`.
 
 ## 4. Report

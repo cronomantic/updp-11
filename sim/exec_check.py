@@ -15,8 +15,8 @@ a .px (as11 -o, ld11), on the emulated card (tools/sdcard.py put):
     arrays taking the memory);
   - --exec: the emulator runs it straight away; its exit boots the BASIC,
     whose RAM disk has OUT; --exec of one the machine cannot run: status 2.
-On the Xyloni (18-bit mapping, 248 KB) and the Tang Nano 20K (23 bits: MAPX,
-the frames below 4 MB).
+On the Tang Nano 9K and the Tang Nano 20K (23 bits: MAPX, the frames below
+4 MB).
 """
 import os
 import subprocess
@@ -97,7 +97,7 @@ pname:  .ascii /SD:PROG/
 
 BOARDS = {
     # board: (what it lacks, for NOT AVAILABLE; a DIM BANK that leaves no 7 frames)
-    "xyloni": ("gpu", 'DIM BANK C(300,250):PRINT "DIMOK"\n'),
+    "tang9k": ("gpu", 'DIM BANK C(2040,2030):PRINT "DIMOK"\n'),
     "tang20k": (None, None),
 }
 

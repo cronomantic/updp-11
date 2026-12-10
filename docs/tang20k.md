@@ -2,7 +2,7 @@
 
 *[Español](es/tang20k.md)*
 
-The micro of the Xyloni and the Tang Nano 9K ([tang9k.md](tang9k.md)) on a **Sipeed Tang
+The micro of the Tang Nano 9K ([tang9k.md](tang9k.md)) on a **Sipeed Tang
 Nano 20K** (Gowin GW2AR-LV18QN88C8/I7): the same peripherals at the same addresses, the same
 ROM and the same firmware, assembled with this SoC's symbols, **with the CPU at 50.4 MHz**,
 twice as fast, and the picture on a pixel clock of its own (§6). These are the first two
@@ -18,7 +18,7 @@ changes from the Tang Nano 9K:
 | RAM | the two PSRAM dies (HyperBus, 8 bits, 63 MHz, start-up calibration) | the **SDRAM** inside the GW2AR-18 (64 Mbit, **32 bits**), on the system clock, no calibration |
 | BASIC memory | 8184 KB with 23-bit mapping, 32 KB cache; `BANK` 0–127 | 6144 KB (the top 2 MB of the SDRAM are the GPU's), 32 KB cache; `BANK` 0–95 |
 | Sound | HDMI | HDMI and the board's amplifier and speaker (MAX98357A, I2S) |
-| Flash | 4 MB, all ours: firmware at 0, 60 slots from 0x040000 | 8 MB, the one the FPGA boots from: firmware at 0x200000, 80 slots from 0x300000 (as on the Xyloni) |
+| Flash | 4 MB, all ours: firmware at 0, 60 slots from 0x040000 | 8 MB, the one the FPGA boots from: firmware at 0x200000, 80 slots from 0x300000 |
 | Button S2 | only with `--s2` (it is JTAGSEL_N) | always `gpio0[4]` |
 
 The SoC: [socs/tang20k.toml](../socs/tang20k.toml) → [rtl/soc/updp11_soc_tang20k.v](../rtl/soc/updp11_soc_tang20k.v)
@@ -65,7 +65,7 @@ files, as on the other boards. Without firmware the ROM enters the monitor on th
 | S1 | 88 | reset (high when pressed) |
 | S2 | 87 | `gpio0[4]` (high when pressed): held at reset, the monitor |
 | UART | FPGA TX 69, RX 70 | the BL616's serial port: console and debugger |
-| LEDs 0–3 | 15–18 | status, or GPIO outputs (as on the Xyloni): heartbeat, CPU stopped, WAIT, serial activity |
+| LEDs 0–3 | 15–18 | status, or GPIO outputs: heartbeat, CPU stopped, WAIT, serial activity |
 | LED 4 | 19 | timer output (`tim0_out`) |
 | LED 5 | 20 | sound (its PWM) |
 | HDMI | clock 33/34, data 0 35/36, 1 37/38, 2 39/40 | (shared with the LCD connector): the GPU's picture, 8 bits a component ([gpu.md](gpu.md)) |
@@ -74,7 +74,7 @@ files, as on the other boards. Without firmware the ROM enters the monitor on th
 | Flash | CLK 59, CS 60, DI 61, DO 62 | `spi0` CS1 (the MSPI pins, as regular IO) |
 | PS/2 keyboard | clock 25, data 26 | on the side header (lines of the LCD connector) |
 
-Everything is at 3.3 V: a 5 V PS/2 keyboard needs the same dividers as on the Xyloni and the
+Everything is at 3.3 V: a 5 V PS/2 keyboard needs the same dividers as on the
 Tang Nano 9K ([tang9k.md](tang9k.md) §2), whose weak pull-ups this board has on too.
 
 ## 3. RAM: the SDRAM

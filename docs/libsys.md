@@ -98,8 +98,8 @@ to `e_device`, `e_full`, `e_long`, `e_value` before, they raise `ER_DEVICE`, `ER
 | `xm_free` | | → R0 the free 512-byte blocks under the big arrays |
 | `bank`, `rd_top` | (variables) the bank chosen; the first block above the RAM disk | |
 
-The banks go from 0 to `XM_LAST` (`libsys.mac`: 3 on the Xyloni, 127 with the 23-bit
-mapping of the Tang Nano 9K, 95 on the 20K).
+The banks go from 0 to `XM_LAST` (`libsys.mac`: 127 with the 23-bit mapping of the
+Tang Nano 9K, 95 on the 20K).
 
 DIM BANK (the arrays in the extra memory) stays in the BASIC: arrays are its own; it uses
 `xm_win`, `xm_free` and the RAM disk's top.

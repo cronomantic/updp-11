@@ -1,4 +1,4 @@
-; bbcdisk.s - The BBC Micro's files (included by bbc.s), on the Xyloni's flash,
+; bbcdisk.s - The BBC Micro's files (included by bbc.s), on the board's flash,
 ; microSD and RAM: disk (sw/include/conv6502/disk.s)
 ;
 ; As the MOS calls of a disc filing system:

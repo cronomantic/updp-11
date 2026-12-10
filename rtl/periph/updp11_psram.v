@@ -1,7 +1,7 @@
 // updp11_psram.v - Controller for a HyperBus PSRAM (the Winbond W955D8MBYA
 // inside the Gowin GW1NR-9 of the Tang Nano 9K), behind the cache
 //
-// The same interface as updp11_sqi (the serial SRAM of the Xyloni) on the
+// The same interface as updp11_sqi (the serial SRAM) on the
 // system's clock (clk): bursts of WORDS words (one cache line, 16 bytes) to
 // write or read, at an address aligned to the line. The bus runs on its own
 // clock, clkp (63 MHz, with clkp90 for CK: updp11_psram_phy), one 16-bit word

@@ -1,6 +1,6 @@
 """Test of the emulator's desktop application (emu/gui): its emulation layer
-and its keys, without windows (emu/gui/test_emulator.cpp), on the Xyloni with
-its firmware; and the application itself, offscreen: a BASIC program dropped
+and its keys, without windows (emu/gui/test_emulator.cpp), on the Tang Nano 9K
+with its firmware; and the application itself, offscreen: a BASIC program dropped
 on it with --program is typed and runs.
 
 Skipped (with a message) when CMake, Qt 6 or SDL3 are not there.
@@ -32,7 +32,7 @@ def check():
             return True
         print(f"FAIL: gui: {e}")
         return False
-    path = emu.machine_path("xyloni")
+    path = emu.machine_path("tang9k")
     d = tempfile.mkdtemp(prefix="gui_")
     sd = os.path.join(d, "sd.img")
     args = emu.gui_args(path, ["--sd", sd])         # (the test's own card)

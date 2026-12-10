@@ -1,5 +1,5 @@
 ; petdisk.s - The PET's files (included by pet.s): disk drives 8 and 9 on the
-; Xyloni's flash and microSD (sw/include/conv6502/disk.s)
+; board's flash and microSD (sw/include/conv6502/disk.s)
 ;
 ; As the PET's ROM (BASIC 4): OPEN ($FFC0), CLOSE ($FFC3), LOAD ($FFD5) and
 ; SAVE ($FFD8) take their parameters from the text at TXTPTR ($77), as BASIC
@@ -19,7 +19,7 @@
 ; return (as the ROM, while ST is not 0). Channel 15 gives the drive status ("62,FILE NOT FOUND,00,00")
 ; and takes the commands S0:NAME (scratch) and I (initialize). "$" is the
 ; directory, as a BASIC program loaded at $0401 (the length in blocks of 254
-; bytes, the name, PRG, SEQ or BAS (a BASIC program of the Xyloni), and the
+; bytes, the name, PRG, SEQ or BAS (a BASIC program of the boards), and the
 ; free slots). One data file is open at a time (70,NO CHANNEL otherwise).
 ; LOAD puts the file at the address in its first two bytes and leaves the end
 ; in EAL ($C9); SAVE writes from TXTTAB ($28) to VARTAB ($2A) (the BASIC

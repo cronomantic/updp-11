@@ -4,8 +4,7 @@ itself.
 
   - the title, on the Tang Nano 9K at 4 s: its texts, the logo's gems;
   - built with -D DEBUG and FRAMES=1800 (the game held at its frame 1800,
-    30 s): the same screen and picture on the Xyloni and the Tang Nano 9K and
-    20K (but the frames dropped, which each board has its own), the scoreboard with
+    30 s): the same screen and picture on the Tang Nano 9K and 20K (but the frames dropped, which each board has its own), the scoreboard with
     points, rock, dirt and gems in the picture; the sound (on the 9K) loud
     in the title's tune and in the game's effects;
   - built with LIVES=1 and LAPSE=48 (one life, a careless pilot), on the
@@ -26,7 +25,7 @@ GAME = os.path.join(ROOT, "sw", "games", "gemfall")
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 
-BOARDS = ("xyloni", "tang9k", "tang20k")
+BOARDS = ("tang9k", "tang20k")
 HOLD = 1800                     # the frame the game is held at
 
 
@@ -105,7 +104,7 @@ def check(d):
     build = game_build(GAME)
     os.makedirs(d, exist_ok=True)
     asm11.tool("cc11")
-    images.build("xyloni")                      # (with cc11's run-time)
+    images.build("tang9k")                      # (with cc11's run-time)
     out = os.path.join(d, "art")
     px = build.build(os.path.join(d, "gemfall.px"), [], quiet=True, out=out)
     held = build.build(os.path.join(d, "held.px"), ["DEBUG", f"FRAMES={HOLD}"], quiet=True,

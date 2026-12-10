@@ -5,7 +5,7 @@
 NCOL   = 40.
 NROW   = 30.
 TXT_MAX  = 65024.               ; 64 KB - 512
-RD_BLKS = <MAP_NFR - 7> * 16.   ; frames 7 to MAP_NFR - 1 (384 on the Xyloni, 16256 with 23 bits)
+RD_BLKS = <MAP_NFR - 7> * 16.   ; frames 7 to MAP_NFR - 1 (16256 with 23 bits)
 GC_WRITE = 7
 
 ; The errors: a libsys entry that fails jumps through sys_err (sys.s) with one of

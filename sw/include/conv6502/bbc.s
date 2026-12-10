@@ -2,7 +2,7 @@
 ;
 ; python tools/conv6502.py game.asm --platform bbc --support puts an .include of
 ; this file in the output (docs/conv6502.md §8). The converted program runs on
-; its own on the Xyloni (no firmware): this file gives it
+; its own on the Tang Nano 9K (no firmware): this file gives it
 ;   - mode 7: the VBL interrupt draws the teletext screen at $7C00 (40 x 25) on
 ;     the VGA from its third row: the rows that changed (or that flash).
 ;     Alphanumeric and graphics colours, contiguous mosaics (the font's
@@ -20,7 +20,7 @@
 ;     19 (wait for the vertical sync), 124, 126, 129 (INKEY: a key with a time
 ;     limit, or a negative number: is that key down?), 134, 135;
 ;   - OSWORD ($FFF1): 0 (read a line), 1 and 2 (the centisecond clock), 7
-;     (SOUND on the Xyloni's one voice: the last one plays; pitch 53 is middle
+;     (SOUND on the board's one voice: the last one plays; pitch 53 is middle
 ;     C, amplitude -15..0, an envelope plays at 10, duration in 20ths);
 ;     OSCLI does nothing;
 ;   - the vertical sync event: with OSBYTE 14,4, the routine in EVNTV ($220)
@@ -29,7 +29,7 @@
 ;     cleared by writing it) and IER ($FE4E), and the keyboard: the key number
 ;     written at $FE4F (or $FE41) reads back with bit 7 = pressed. The user
 ;     VIA timers ($FE64-$FE69, ACR $FE6B, IFR $FE6D, IER $FE6E): T1 with the
-;     Xyloni's timer (2.56 us steps), once or free running; T2 once, seen at
+;     board's timer (2.54 us steps), once or free running; T2 once, seen at
 ;     every frame. Others read $FF;
 ;   - interrupts: when an enabled VIA flag is up and I is clear, the 6502 IRQ
 ;     as the MOS: A in $FC, the program's IRQ1V ($204); back with RTI or on
@@ -44,7 +44,7 @@
 ; position for the negative INKEY and the VIA. Uses B6, hwv6, s6 and the
 ; helpers jmpi6 and rts6 of the converted program.
 
-        .include "../../socs/xyloni/updp11_soc.mac"
+        .include "../../socs/tang9k/updp11_soc.mac"
 
 B_SCR  = 0x7C00                 ; the mode 7 screen in the 6502 memory
 B_ESC  = 0xFF                   ; the escape flag (bit 7)
@@ -178,7 +178,7 @@ b_irq:  tst i6
 8$:                                     ; (its RTI)
 9$:     rts pc
 
-; The Xyloni's timer: the user VIA's T1 has run out
+; The board's timer: the user VIA's T1 has run out
 b_tim:  bic #200, @#TIM0_CSR
         mov r0, -(sp)
         mov r1, -(sp)
@@ -1376,7 +1376,7 @@ b_rdh:  .blkb 25.                       ; the rows with double height
 b_keys: .blkb 128.                      ; key down, by internal key number
 b_shadow: .blkb 1000.                   ; the screen as it was drawn
 
-; Teletext colour -> Xyloni colour: black, red, green, yellow, blue, magenta,
+; Teletext colour -> the board's colour: black, red, green, yellow, blue, magenta,
 ; cyan, white (the bright ones)
 b_tcol: .byte 0, 12., 10., 14., 9., 13., 11., 15.
 
@@ -1388,7 +1388,7 @@ b_vtab: .word b_none, b_none, b_none, b_none, b_none, b_none, b_none, b_bell
         .word b_none, b_none, b_none, b_none, b_none, b_none, b_mode, b_none
         .word b_none, b_none, b_none, b_none, b_none, b_none, b_home, b_tab
 
-; Teletext character (7 bits) -> Xyloni character: ASCII but for the SAA5050
+; Teletext character (7 bits) -> the board's character: ASCII but for the SAA5050
 ; signs (pound, left arrow, half, right arrow, up arrow, hash, dash, quarter,
 ; double bar, three quarters, divide, block)
 b_alpha:

@@ -1,4 +1,4 @@
-"""The Xyloni firmware BASIC, on the model (sim/xyloni_model.py).
+"""The firmware BASIC of the Tang Nano 9K, on the model (sim/tang9k_model.py).
 
 Each test boots the firmware on the model, types a few lines (with the Spanish
 layout, as a person would type them) and compares the screen, row by row, with
@@ -15,7 +15,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import firmware_check as fc  # noqa: E402
-import xyloni_model  # noqa: E402
+import tang9k_model  # noqa: E402
 
 _FW = None
 
@@ -23,7 +23,7 @@ _FW = None
 def firmware():
     global _FW
     if _FW is None:
-        b = fc.build("xyloni")
+        b = fc.build("tang9k")
         _FW = (b.words, b.sym, b.entry)
     return _FW
 
@@ -32,7 +32,7 @@ class Session:
     def __init__(self, media=None):
         """media: (flash, sd, extra RAM) of another session, to "reboot" keeping them."""
         words, self.sym, entry = firmware()
-        self.m = xyloni_model.Xyloni()
+        self.m = tang9k_model.Tang9K()
         if media:
             self.m.flash, self.m.sd, self.m.xmem = media
         self.m.load(words, entry)
@@ -203,7 +203,7 @@ TESTS = {
          "SAVE \"OTHER\"", "DIR", "KILL \"OTHER\"", "LOAD \"OTHER\"", "SAVE \"\""],
         ["10 PRINT \"HELLO\"", "20 FOR I=1 TO 3:PRINT I;:NEXT", "SAVE \"TEST\"", "READY.",
          "SAVE \"TEST\"", "READY.", "SAVE \"OTHER\"", "READY.", "DIR", "\"TEST\"              47",
-         "\"OTHER\"             47", "206 SLOTS FREE", "READY.", "KILL \"OTHER\"", "READY.",
+         "\"OTHER\"             47", "58 SLOTS FREE", "READY.", "KILL \"OTHER\"", "READY.",
          "LOAD \"OTHER\"", "?FILE NOT FOUND", "READY.", "SAVE \"\"", "?ILLEGAL QUANTITY", "READY."],
         None),
     "sdfiles": (
@@ -299,10 +299,10 @@ def check_ramdisk(s):
     BANK on the physical memory."""
     errors = []
     first = s.after("DIR")[1:4]
-    if first != ['"A"                 11', '"B"                 22', "190 KB FREE"]:
+    if first != ['"A"                 11', '"B"                 22', "8126 KB FREE"]:
         errors.append(f"DIR before KILL: {first}")
     s.lines('KILL "RAM:A"', 'DIR "RAM:"')
-    if s.after("DIR")[1:3] != ['"B"                 22', "191 KB FREE"]:
+    if s.after("DIR")[1:3] != ['"B"                 22', "8127 KB FREE"]:
         errors.append(f"DIR after KILL: {s.after('DIR')}")
     if s.m.xmem[0o160000 + 4] != ord("B"):
         errors.append("B is not at block 0 after KILL")
@@ -320,7 +320,7 @@ def check_ramdisk(s):
         errors.append(f"BANK alone: {s.after('PRINT PEEK(5)')}")
     s2 = Session(media=s.media())               # reboot: the disk is kept
     s2.lines('DIR "RAM:"')
-    if s2.after("DIR")[1:3] != ['"B"                 22', "191 KB FREE"]:
+    if s2.after("DIR")[1:3] != ['"B"                 22', "8127 KB FREE"]:
         errors.append(f"after a reboot: {s2.after('DIR')}")
     s2.lines('10 PRINT 3')                      # (a program line frees the big arrays)
     top = s2.sym["RD_TOP"]                      # only 3 blocks: B and a header
@@ -333,7 +333,7 @@ def check_ramdisk(s):
     s.m.xmem[0o160000 + 21] = 0xFF
     s3 = Session(media=s.media())
     s3.lines('DIR "RAM:"')
-    if s3.after("DIR")[1:2] != ["192 KB FREE"]:
+    if s3.after("DIR")[1:2] != ["8128 KB FREE"]:
         errors.append(f"a broken chain: {s3.after('DIR')}")
     for e in errors:
         print(f"FAIL: basic ramdisk: {e}")
@@ -346,17 +346,17 @@ def check_bigarray(s):
     errors = []
     if "-7  5  0  141" not in f:
         errors.append("the elements: " + repr([r for r in f if r.strip()]))
-    if " 15" not in f:                          # 384 - 354 blocks
+    if " 7951" not in f:                        # (16256 - 354 blocks) / 2: KB
         errors.append("FRE(-1)")
-    a = 0o160000 + 30 * 512 + (299 * 301 + 300) * 2
+    a = 0o160000 + (16256 - 354) * 512 + (299 * 301 + 300) * 2
     if s.m.xmem[a] | s.m.xmem[a + 1] << 8 != 0xFFF9:
         errors.append("A(299,300) is not in the extra memory")
-    s.lines("CLS", "FOR A(1,1)=1 TO 2", "DIM BANK B$(2)", "DIM BANK C(300,300)", "A(301,0)=1",
+    s.lines("CLS", "FOR A(1,1)=1 TO 2", "DIM BANK B$(2)", "DIM BANK C(2900,2900)", "A(301,0)=1",
             'N=20:DIM D(N),E$(N):D(20)=3:E$(20)="S":PRINT D(20);E$(20)')
     f = s.rows()
     after = s.after("FOR")
     want = ["FOR A(1,1)=1 TO 2", "?TYPE MISMATCH", "READY.", "DIM BANK B$(2)",
-            "?TYPE MISMATCH", "READY.", "DIM BANK C(300,300)", "?OUT OF MEMORY", "READY.",
+            "?TYPE MISMATCH", "READY.", "DIM BANK C(2900,2900)", "?OUT OF MEMORY", "READY.",
             "A(301,0)=1", "?BAD SUBSCRIPT", "READY."]
     if after[:len(want)] != want:
         errors.append(f"errors: {after}")
@@ -423,7 +423,7 @@ def check_bigfile(s):
     if program_image(s2) != want:
         errors.append("flash, after a reboot: the loaded program differs")
     flash = s2.m.flash.mem                       # slot 0 of the flash: corrupt a text byte
-    flash[0x300000 + 512 + 100] ^= 0x01
+    flash[0x040000 + 512 + 100] ^= 0x01
     s2.lines("LOAD \"BIG\"")
     if "?BAD FILE" not in s2.rows():
         errors.append("corrupted file: no ?BAD FILE")
