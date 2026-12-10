@@ -8,7 +8,7 @@ struct {
 
 int main() {
   ASSERT(2, sizeof(struct {int x:1; }));  // (cc11: aligned as an int; GCC pdp11 gives 1)
-  ASSERT(2, sizeof(struct {long x:1; }));  // (cc11: a long aligns to 2; GCC pdp11 gives 1)
+  ASSERT(4, sizeof(struct {long x:1; }));  // (cc11: a unit of a long of its own, its low word second; GCC pdp11 gives 1)
 
   struct bit1 {
     short a;

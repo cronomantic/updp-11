@@ -96,6 +96,12 @@ static Scope *scope = &(Scope){};
 // Points to the function object the parser is currently parsing.
 static Obj *current_fn;
 
+// (cc11) The size of a variable-length array type declared by a typedef in a
+// function, computed where the typedef is (C11 6.7.8p3): compound_stmt emits it.
+// chibicc computed it at the first sizeof, which may be in a branch not taken
+static Node *typedef_vla_size;
+
+
 // Lists of all goto statements and labels in the curent function.
 static Node *gotos;
 static Node *labels;
@@ -389,6 +395,7 @@ static char *gnu_ignored[] = {
   "noinline", "always_inline", "gnu_inline", "artificial", "format", "format_arg",
   "nonnull", "returns_nonnull", "warn_unused_result", "malloc", "deprecated",
   "may_alias", "visibility", "sentinel", "noclone", "no_instrument_function", "optimize",
+  "noipa", "no_icf", "noplt", "returns_twice", "no_reorder", "flatten", "externally_visible",
 };
 static bool gnu_weak;
 static bool gnu_ctor, gnu_dtor;         // constructor, destructor (their priority ignored)
@@ -744,9 +751,15 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
   return ty;
 }
 
-// array-dimensions = ("static" | "restrict")* const-expr? "]" type-suffix
+// array-dimensions = ("static" | "restrict" | "const" | "volatile")* const-expr? "]" type-suffix
+// (cc11: the qualifiers of C99 6.7.5.2 in a parameter's brackets, "int x[const 5]",
+//  and "[*]", a variable length of a prototype; both change nothing here)
 static Type *array_dimensions(Token **rest, Token *tok, Type *ty) {
-  while (equal(tok, "static") || equal(tok, "restrict"))
+  while (equal(tok, "static") || equal(tok, "restrict") || equal(tok, "__restrict") ||
+         equal(tok, "__restrict__") || equal(tok, "const") || equal(tok, "volatile"))
+    tok = tok->next;
+
+  if (equal(tok, "*") && equal(tok->next, "]"))
     tok = tok->next;
 
   if (equal(tok, "]")) {
@@ -898,6 +911,7 @@ static Type *enum_specifier(Token **rest, Token *tok) {
   // Read an enum-list.
   int i = 0;
   int val = 0;
+  ty->enum_unsigned = true;
   while (!consume_end(rest, tok)) {
     if (i++ > 0)
       tok = skip(tok, ",");
@@ -910,6 +924,8 @@ static Type *enum_specifier(Token **rest, Token *tok) {
 
     VarScope *sc = push_scope(name);
     sc->enum_ty = ty;
+    if (val < 0)
+      ty->enum_unsigned = false;
     sc->enum_val = val++;
   }
 
@@ -1948,7 +1964,13 @@ static Node *compound_stmt(Token **rest, Token *tok) {
       Type *basety = declspec(&tok, tok, &attr);
 
       if (attr.is_typedef) {
+        Token *start = tok;
         tok = parse_typedef(tok, basety);
+        if (typedef_vla_size) {
+          cur = cur->next = new_unary(ND_EXPR_STMT, typedef_vla_size, start);
+          add_type(cur);
+          typedef_vla_size = NULL;
+        }
         continue;
       }
 
@@ -2105,6 +2127,12 @@ static int64_t eval2_raw(Node *node, char ***label) {
   }
   case ND_ADDR:
     return eval_rval(node->lhs, label);
+  case ND_DEREF:
+    // (cc11: an array element that is itself an array, a[1] of int a[2][3],
+    //  is its address: &a[1][0] in an initializer, C11 6.6p9)
+    if (!label || node->ty->kind != TY_ARRAY)
+      error_tok(node->tok, "not a compile-time constant");
+    return eval2(node->lhs, label);
   case ND_LABEL_VAL:
     *label = &node->unique_label;
     return 0;
@@ -2811,6 +2839,10 @@ static void struct_members(Token **rest, Token *tok, Type *ty) {
       if (consume(&tok, tok, ":")) {
         mem->is_bitfield = true;
         mem->bit_width = const_expr(&tok, tok);
+        // (cc11: a bit-field of an enum without negative constants is unsigned,
+        //  as in GCC: "enum {A, B, C, D} e : 2" holds D, 3)
+        if (mem->ty->kind == TY_ENUM && mem->ty->enum_unsigned)
+          mem->ty = ty_uint;
       }
 
       cur = cur->next = mem;
@@ -2921,9 +2953,30 @@ static Type *struct_decl(Token **rest, Token *tok) {
 
   // Assign offsets within the struct to members.
   int bits = 0;
+  // (cc11) A bit-field of a long is in a unit of its own: a long's high word is
+  // first in memory, so its bits are not in the order of the memory's, and a
+  // unit shared with other members (chibicc's little-endian layout) overlapped
+  // them: "struct { short s; unsigned long a:12; }" put a over s. The unit
+  // starts at a word, holds only bit-fields of longs, and ends before any other
+  // member. lbase: the start of the current one (in bits), or -1
+  int lbase = -1;
 
   for (Member *mem = ty->members; mem; mem = mem->next) {
-    if (mem->is_bitfield && mem->bit_width == 0) {
+    bool lng = mem->is_bitfield && mem->ty->size > 2;
+    if (lbase >= 0 && !(lng && mem->bit_width && bits + mem->bit_width <= lbase + mem->ty->size * 8)) {
+      bits = lbase + 32;
+      lbase = -1;
+    }
+
+    if (lng && mem->bit_width) {
+      if (lbase < 0) {
+        bits = align_to(bits, 16);
+        lbase = bits;
+      }
+      mem->offset = lbase / 8;
+      mem->bit_offset = bits - lbase;
+      bits += mem->bit_width;
+    } else if (mem->is_bitfield && mem->bit_width == 0) {
       // Zero-width anonymous bitfield has a special meaning.
       // It affects only alignment.
       bits = align_to(bits, mem->ty->size * 8);
@@ -2945,6 +2998,8 @@ static Type *struct_decl(Token **rest, Token *tok) {
     if (!ty->is_packed && ty->align < mem->align)
       ty->align = mem->align;
   }
+  if (lbase >= 0)
+    bits = lbase + 32;
 
   ty->size = align_to(bits, ty->align * 8) / 8;
   return ty;
@@ -3026,9 +3081,26 @@ static Node *struct_ref(Node *node, Token *tok) {
 // Convert A++ to `(typeof A)((A += 1) - 1)`
 static Node *new_inc_dec(Node *node, Token *tok, int addend) {
   add_type(node);
-  return new_cast(new_add(to_assign(new_add(node, new_num(addend, tok), tok)),
-                          new_num(-addend, tok), tok),
-                  node->ty);
+  Node *e = new_add(to_assign(new_add(node, new_num(addend, tok), tok)),
+                    new_num(-addend, tok), tok);
+  // (cc11: a bit-field's old value wraps at its width, not its type's:
+  //  "b--" of an unsigned b:1 that is 0 is 0, chibicc gave 2)
+  if (node->kind == ND_MEMBER && node->member->is_bitfield) {
+    add_type(e);
+    int bits = e->ty->size * 8, w = node->member->bit_width;
+    if (w < bits) {
+      if (node->ty->is_unsigned) {
+        int64_t m = ((int64_t)1 << w) - 1;
+        Node *mask = new_num(m, tok);
+        mask->ty = bits > 16 ? ty_long : ty_int;
+        e = new_binary(ND_BITAND, e, mask, tok);
+      } else {
+        e = new_binary(ND_SHR, new_binary(ND_SHL, e, new_num(bits - w, tok), tok),
+                       new_num(bits - w, tok), tok);
+      }
+    }
+  }
+  return new_cast(e, node->ty);
 }
 
 // postfix = "(" type-name ")" "{" initializer-list "}"
@@ -3179,25 +3251,29 @@ static Node *generic_selection(Token **rest, Token *tok) {
   else if (t1->kind == TY_ARRAY)
     t1 = pointer_to(t1->base);
 
-  Node *ret = NULL;
+  // (cc11: the first compatible association, then default: types here have no
+  //  qualifiers, so "int:" and "const int:" are both compatible, and the
+  //  controlling expression's type is unqualified, C11 6.5.1.1p2: chibicc took
+  //  the last one, and default when it came before a match)
+  Node *ret = NULL, *def = NULL;
 
   while (!consume(rest, tok, ")")) {
     tok = skip(tok, ",");
 
     if (equal(tok, "default")) {
       tok = skip(tok->next, ":");
-      Node *node = assign(&tok, tok);
-      if (!ret)
-        ret = node;
+      def = assign(&tok, tok);
       continue;
     }
 
     Type *t2 = typename(&tok, tok);
     tok = skip(tok, ":");
     Node *node = assign(&tok, tok);
-    if (is_compatible(t1, t2))
+    if (!ret && is_compatible(t1, t2))
       ret = node;
   }
+  if (!ret)
+    ret = def;
 
   if (!ret)
     error_tok(start, "controlling expression type not compatible with"
@@ -3287,9 +3363,15 @@ static Node *primary(Token **rest, Token *tok) {
     tok = skip(tok->next, "(");
     Node *node = assign(&tok, tok);
     tok = skip(tok, ",");
-    assign(&tok, tok);
+    Node *c = assign(&tok, tok);
     *rest = skip(tok, ")");
-    return node;
+    // (c evaluated too, for its side effects, as GCC does: "z++")
+    if (is_const_expr(c))
+      return node;
+    Node *tmp = new_lvar("", (add_type(node), node->ty));
+    return new_binary(ND_COMMA, new_binary(ND_ASSIGN, new_var_node(tmp, start), node, start),
+                      new_binary(ND_COMMA, new_cast(c, ty_void), new_var_node(tmp, start), start),
+                      start);
   }
 
   if (equal(tok, "__builtin_unreachable")) {
@@ -3360,6 +3442,20 @@ static Node *primary(Token **rest, Token *tok) {
     VarScope *sc = find_var(tok);
     *rest = tok->next;
 
+    // (cc11) [GNU] __builtin_abort, __builtin_memcpy...: the library's function
+    // of that name, when it is declared (cc11 has nothing faster of its own)
+    if (!sc && tok->len > 10 && !strncmp(tok->loc, "__builtin_", 10) && equal(tok->next, "(")) {
+      Token *plain = calloc(1, sizeof(Token));
+      *plain = *tok;
+      plain->loc += 10;
+      plain->len -= 10;
+      VarScope *sc2 = find_var(plain);
+      if (sc2 && sc2->var && sc2->var->is_function) {
+        tok = plain;
+        sc = sc2;
+      }
+    }
+
     // For "static inline" function
     if (sc && sc->var && sc->var->is_function) {
       if (current_fn)
@@ -3415,6 +3511,10 @@ static Token *parse_typedef(Token *tok, Type *basety) {
     if (!ty->name)
       error_tok(ty->name_pos, "typedef name omitted");
     push_scope(get_ident(ty->name))->type_def = ty;
+    if (current_fn && ty->kind == TY_VLA) {
+      Node *n = compute_vla_size(ty, ty->name);
+      typedef_vla_size = typedef_vla_size ? new_binary(ND_COMMA, typedef_vla_size, n, ty->name) : n;
+    }
   }
   return tok;
 }
@@ -3519,11 +3619,9 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
   enter_scope();
   create_param_lvars(ty->params);
 
-  // A buffer for a struct/union return value is passed
-  // as the hidden first parameter.
-  Type *rty = ty->return_ty;
-  if ((rty->kind == TY_STRUCT || rty->kind == TY_UNION) && rty->size > 16)
-    new_lvar("", pointer_to(rty));
+  // (cc11: the buffer of a structure returned, the hidden first argument, is
+  // at 4(r5) for every size, outside the parameters: codegen.c's layout_fn;
+  // chibicc's hidden parameter for those over 16 bytes moved the others by 2)
 
   fn->params = locals;
 
@@ -3606,6 +3704,17 @@ static Token *global_variable(Token *tok, Type *basety, VarAttr *attr) {
         fn->name = format("\1%s", ty->name->asm_label);
       take_gnu_attributes(fn);
       continue;
+    }
+
+    // (cc11: "extern int a[10]; int a[] = {1, 2};": the length of the earlier
+    //  declaration, the composite type of C11 6.2.7p3; chibicc made a[2])
+    VarScope *prev = find_var(ty->name);
+    if (ty->kind == TY_ARRAY && ty->array_len < 0 && prev && prev->var && !prev->var->is_local &&
+        prev->var->ty->kind == TY_ARRAY && prev->var->ty->array_len >= 0) {
+      Token *name = ty->name, *name_pos = ty->name_pos;
+      ty = array_of(ty->base, prev->var->ty->array_len);
+      ty->name = name;
+      ty->name_pos = name_pos;
     }
 
     Obj *var = new_gvar(get_ident(ty->name), ty);

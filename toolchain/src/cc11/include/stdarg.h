@@ -9,7 +9,7 @@ typedef char *va_list;
 
 #define va_start(ap, last) ((ap) = (char *)&(last) + __va_size(last))
 #define va_arg(ap, ty) (*(ty *)(((ap) += __va_size(ty)) - __va_size(ty)))
-#define va_end(ap) ((void)0)
+#define va_end(ap) ((void)(ap))
 #define va_copy(dest, src) ((dest) = (src))
 
 #define __GNUC_VA_LIST 1

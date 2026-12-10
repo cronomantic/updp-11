@@ -338,12 +338,17 @@ STRUCT = "struct S { " + " ".join(f"{t} {n};" for n, t in STRUCT_FIELDS) + " };"
 
 # The output (the DL11), the checksum, and the helpers of the division
 PRELUDE = r"""
+#ifdef __MSP430__
+int putchar(int);
+static void out_c(int c) { putchar(c); }    /* (clang's oracle, run on the PC) */
+#else
 static void out_c(int c)
 {
     while (!(*(volatile unsigned *)0177564 & 0200))
         ;
     *(volatile unsigned *)0177566 = c;
 }
+#endif
 
 static unsigned long h = 2166136261UL;
 
@@ -404,6 +409,7 @@ ___main:
 	rts	pc
 """
 MAX_STEPS = 60_000_000
+CFLAGS = []           # (-I and -D for every compiler: sim/cc11_csmith.py)
 
 
 def run_words(words):
@@ -418,7 +424,7 @@ def cc11_run(src, d, opt):
     import cc11_check
     tag = "o0" if opt else "o"
     s = os.path.join(d, f"cc11_{tag}.s")
-    r = subprocess.run([asm11.tool("cc11"), "-S"] + opt + ["-o", s, src], capture_output=True,
+    r = subprocess.run([asm11.tool("cc11"), "-S"] + opt + CFLAGS + ["-o", s, src], capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
     if r.returncode:
         return None, "cc11: " + (r.stderr.strip().splitlines() or ["?"])[-1]
@@ -442,7 +448,7 @@ def cc11_run(src, d, opt):
 def gcc_run(src, d, opt):
     import cc
     o = os.path.join(d, f"gcc{opt}.o")
-    flags = ["-msoft-float", "-m40", opt, "-w", "-std=gnu11", "-fno-builtin", "-ffreestanding"]
+    flags = ["-msoft-float", "-m40", opt, "-w", "-std=gnu11", "-fno-builtin", "-ffreestanding"] + CFLAGS
     r = cc.run_tool([cc.tool("gcc")] + flags + ["-c", "-o", cc.tpath(o), cc.tpath(src)], check=False)
     if r.returncode:
         return None, "gcc: " + r.stderr.strip()[-300:]
@@ -460,7 +466,17 @@ def gcc_run(src, d, opt):
     return (out, None) if out is not None else (None, "hangs")
 
 
-def runtime(d):
+def oracle():
+    """GCC pdp11 if it is installed, else clang for the MSP430 (sim/oracle16.py),
+    else none (cc11's builds only against each other)."""
+    import cc
+    import oracle16
+    if os.environ.get("CC11_ORACLE") in ("gcc", "clang", "none"):
+        return os.environ["CC11_ORACLE"]
+    return "gcc" if cc.available() else "clang" if oracle16.available() else "none"
+
+
+def runtime(d, orc):
     import cc
     import cc11_check
     os.makedirs(d, exist_ok=True)
@@ -470,58 +486,89 @@ def runtime(d):
     if not o:
         raise SystemExit(f"FAIL: cc11_diff: crt0: {err}")
     cc11_check.build_libcc11(os.path.join(d, "libcc11"))
-    g = os.path.join(d, "gcc_crt0.s")
-    open(g, "w", newline="\n").write(GCC_CRT0)
-    cc.run_tool([cc.tool("as"), "-o", cc.tpath(os.path.join(d, "gcc_crt0.o")), cc.tpath(g)])
+    if orc == "gcc":
+        g = os.path.join(d, "gcc_crt0.s")
+        open(g, "w", newline="\n").write(GCC_CRT0)
+        cc.run_tool([cc.tool("as"), "-o", cc.tpath(os.path.join(d, "gcc_crt0.o")), cc.tpath(g)])
 
 
-def one(seed, d, keep):
+def ref_runs(orc, src, d):
+    """The oracle's two builds: [(name, runner)]."""
+    import oracle16
+    if orc == "gcc":
+        return [("GCC -O0", lambda: gcc_run(src, d, "-O0")), ("GCC -Os", lambda: gcc_run(src, d, "-Os"))]
+    if orc == "clang":
+        return [("clang -O0", lambda: oracle16.run(src, d, "-O0", CFLAGS)),
+                ("clang -O2", lambda: oracle16.run(src, d, "-O2", CFLAGS))]
+    return [("cc11 -O0", lambda: cc11_run(src, d, ["-O0"]))]
+
+
+CC11_OPTS = [("cc11", []), ("cc11 -O0", ["-O0"]), ("cc11 -Os", ["-Os"])]
+
+
+def first_diff(want, got):
+    want, got = want.splitlines(), got.splitlines()
+    k = next((i for i in range(max(len(want), len(got)))
+              if i >= len(want) or i >= len(got) or want[i] != got[i]), 0)
+    return k, (got[k] if k < len(got) else "-"), (want[k] if k < len(want) else "-")
+
+
+def compare(src, dd, orc):
+    """("SAME" | "DIFF" | "SKIP", info) of one program against the oracle."""
+    refs = []
+    for name, run in ref_runs(orc, src, dd):
+        out, e = run()
+        if out is None:
+            return "SKIP" if orc != "none" else "DIFF", f"{name}: {e}"
+        refs.append((name, out))
+    (rn, ref), others = refs[0], refs[1:]
+    for name, out in others:
+        if out != ref:
+            # (the oracle disagrees with itself: set aside; which one cc11 agrees with, said)
+            o, _ = cc11_run(src, dd, [])
+            side = lambda x: rn if x == ref else name if x == out else "neither"
+            return "SKIP", f"{rn} and {name} differ (cc11 as {side(o)})"
+    res = []
+    for tag, opt in CC11_OPTS:
+        if orc == "none" and opt == ["-O0"]:
+            continue
+        out, e = cc11_run(src, dd, opt)
+        if out is None and "goes past" in e:
+            continue                    # (too big to judge: -O0's code of a csmith program)
+        if out is None:
+            res.append(f"{tag}: {e}")
+        elif out != ref:
+            k, got, want = first_diff(ref, out)
+            res.append(f"{tag}: check {k + 1} (after f{k}) is {got}, {rn} {want}")
+    if res:
+        return "DIFF", "; ".join(res)
+    return "SAME", f"{len(ref.splitlines())} checks"
+
+
+def one(seed, d, keep, orc, gen=None):
     dd = os.path.join(d, f"p{seed}")
     os.makedirs(dd, exist_ok=True)
     src = os.path.join(dd, f"p{seed}.c")
-    open(src, "w", newline="\n").write(Gen(seed).program())
-    g0, e = gcc_run(src, dd, "-O0")
-    if g0 is None:
-        return seed, "SKIP", f"GCC -O0: {e}"
-    gs, e = gcc_run(src, dd, "-Os")
-    if gs is None:
-        return seed, "SKIP", f"GCC -Os: {e}"
-    if gs != g0:
-        # (GCC disagrees with itself: set aside; which one cc11 agrees with, said)
-        o, _ = cc11_run(src, dd, [])
-        o0, _ = cc11_run(src, dd, ["-O0"])
-        side = lambda x: "-O0" if x == g0 else "-Os" if x == gs else "neither"
-        return seed, "SKIP", f"GCC -O0 and -Os differ (cc11 as GCC {side(o)}, cc11 -O0 as GCC {side(o0)})"
-    res = []
-    for opt in ([], ["-O0"]):
-        out, e = cc11_run(src, dd, opt)
-        tag = "cc11 -O0" if opt else "cc11"
-        if out is None:
-            res.append(f"{tag}: {e}")
-        elif out != g0:
-            want, got = g0.splitlines(), out.splitlines()
-            k = next((i for i in range(max(len(want), len(got)))
-                      if i >= len(want) or i >= len(got) or want[i] != got[i]), 0)
-            res.append(f"{tag}: check {k + 1} (after f{k}) is {got[k] if k < len(got) else '-'},"
-                       f" GCC {want[k] if k < len(want) else '-'}")
-    if res:
-        return seed, "DIFF", "; ".join(res)
-    if not keep:
+    open(src, "w", newline="\n").write((gen or Gen)(seed).program())
+    kind, info = compare(src, dd, orc)
+    if kind == "SAME" and not keep:
         shutil.rmtree(dd, ignore_errors=True)
-    return seed, "SAME", f"{len(g0.splitlines())} checks"
+    return seed, kind, info
 
 
-def check(d, n=12, seed=1, keep=False):
-    runtime(os.path.join(d, "rt"))
+def check(d, n=12, seed=1, keep=False, gen=None, what="random programs"):
+    orc = oracle()
+    runtime(os.path.join(d, "rt"), orc)
     with ThreadPoolExecutor(6) as ex:
-        res = list(ex.map(lambda s: one(s, d, keep), range(seed, seed + n)))
+        res = list(ex.map(lambda s: one(s, d, keep, orc, gen), range(seed, seed + n)))
     bad = skip = 0
     for s, kind, info in res:
         if kind != "SAME":
-            print(f"{kind:5} p{s}: {info}")
+            print(f"{kind:5} p{s}: {info.splitlines()[0] if kind == 'SKIP' else info}")
         bad += kind == "DIFF"
         skip += kind == "SKIP"
-    print(("PASS" if not bad else "FAIL") + f": cc11 against GCC on {n} random programs"
+    against = {"gcc": "GCC pdp11", "clang": "clang (MSP430)", "none": "cc11 -O0 (no oracle)"}[orc]
+    print(("PASS" if not bad else "FAIL") + f": cc11 against {against} on {n} {what}"
           f" ({n - bad - skip} the same, {bad} different, {skip} set aside)"
           + (f"; the programs in {d}" if bad else ""))
     return not bad
