@@ -257,7 +257,7 @@ def main():
                     help="program: boot the firmware when done")
     ap.add_argument("--noboot", action="store_true",
                     help="basic: leave the CPU halted when done")
-    o = ap.parse_args()
+    o = ap.parse_intermixed_args()      # (Python < 3.13: options between positionals)
     BOARD = o.board
     INC = os.path.join(ROOT, "sw", "socs", o.board)
     Flash.fw = firmware.layout(o.board).fw

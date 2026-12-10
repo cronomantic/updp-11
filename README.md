@@ -79,6 +79,12 @@ By default the tests run in parallel, one per core, each in its own build direct
 (`sim/build/j/<test>`); `-j N` sets how many at a time. At the end each test is listed as
 `OK`, `FAIL` or `SKIP`.
 
+GitHub Actions (`.github/workflows/tests.yml`) runs them all on every push to `main` and
+every pull request, on Ubuntu with `iverilog`, and clang and `lli` as cc11's oracle. Every
+night (and by hand, *Run workflow*) it runs cc11's fuzzers (`cc11_diff`, `cc11_abi`,
+`cc11_csmith`) on new seeds and GCC's torture tests (`cc11_torture`); a program that differs
+is kept as the run's artifact.
+
 C is **optional**: the tests that need it (`gcc`, `sd_hc`, `sd_sc`) are skipped if the
 toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the project depends on it.
 

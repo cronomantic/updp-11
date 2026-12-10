@@ -1,0 +1,73 @@
+# The tests of sim/run.py on every push to main and every pull request; every night,
+# cc11's fuzzers on new seeds and GCC's torture tests (docs/cc11.md, section 8).
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      # picolibc first: two C tests building it at once on a fresh tree race
+      - name: picolibc
+        run: python3 sim/run.py picolibc
+      - name: all the tests (sim/run.py)
+        run: python3 sim/run.py -j "$(nproc)"
+      - name: programs that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failures
+          path: |
+            sim/build/j/*/cc11_diff/
+            sim/build/j/*/cc11_abi/
+            sim/build/j/*/cc11_csmith/
+          if-no-files-found: ignore
+
+  nightly:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      SEED: ${{ github.run_number }}000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: picolibc
+        run: python3 sim/run.py picolibc
+      - name: cc11_diff (300 programs)
+        if: ${{ !cancelled() }}
+        run: python3 sim/cc11_diff.py 300 --seed "$SEED"
+      - name: cc11_abi (300 programs)
+        if: ${{ !cancelled() }}
+        run: python3 sim/cc11_abi.py 300 --seed "$SEED"
+      - name: cc11_csmith (100 programs)
+        if: ${{ !cancelled() }}
+        run: python3 sim/cc11_csmith.py 100 --seed "$SEED"
+      - name: GCC torture tests
+        if: ${{ !cancelled() }}
+        run: python3 sim/run.py cc11_torture
+      - name: programs that differ
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failures-${{ env.SEED }}
+          path: |
+            sim/build/cc11_diff/
+            sim/build/cc11_abi/
+            sim/build/cc11_csmith/
+          if-no-files-found: ignore
