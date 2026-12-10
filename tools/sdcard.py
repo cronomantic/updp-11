@@ -442,7 +442,7 @@ def main(argv=None):
                     default=0, help="put --data: the BBC load address (aux1)")
     ap.add_argument("--exec", type=lambda v: int(v.replace("$", "0x").replace("&", "0x"), 0),
                     default=0, help="put --data: the BBC execution address (aux2)")
-    o = ap.parse_args(argv)
+    o = ap.parse_intermixed_args(argv)    # (Python < 3.13: options between positionals)
     try:
         if o.target == "devices":
             cmd_devices()

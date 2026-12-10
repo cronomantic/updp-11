@@ -275,7 +275,7 @@ def main():
     ap.add_argument("command")
     ap.add_argument("args", nargs="*")
     ap.add_argument("--run", action="store_true", help="load: run after loading")
-    o = ap.parse_args()
+    o = ap.parse_intermixed_args()      # (Python < 3.13: options between positionals)
     port = o.port
     if not port:
         import load
