@@ -2082,17 +2082,23 @@ static int push_args(Node *node) {
       continue;
     }
     char *hi, *lo, *o4[4];
+    // (each word pushed moves SP: the operands are taken again after it, as
+    //  one on the stack, a long parameter passed on, is now 2 bytes further)
     if (lop64(arg, o4)) {                   // (a long long without code: its four words)
-      for (int w = 3; w >= 0; w--)
+      for (int w = 3; w >= 0; w--) {
+        lop64(arg, o4);
         println(is_zero_op(o4[w]) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", o4[w]);
-      depth += 4;
+        depth++;
+      }
       bytes += 8;
       continue;
     }
     if (lop(arg, &hi, &lo)) {               // (a long without code: its two words)
       println(is_zero_op(lo) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", lo);
+      depth++;
+      lop(arg, &hi, &lo);
       println(is_zero_op(hi) ? "\tclr\t-(sp)" : "\tmov\t%s,-(sp)", hi);
-      depth += 2;
+      depth++;
       bytes += 4;
       continue;
     }

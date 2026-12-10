@@ -944,6 +944,13 @@ static int check_ull(void) {
   return fails;
 }
 
+// (a long parameter passed on to another call: its two words pushed from the
+// stack, the second one 2 bytes further after the first is pushed)
+static long l_add(long n, int a) { return n + a; }
+long l_pass(long n) { return l_add(n, 1); }
+static long long ll_add(long long n, int a) { return n + a; }
+long long ll_pass(long long n) { return ll_add(n, 1); }
+
 int main() {
   ASSERT(0, check_l());
   ASSERT(0, check_ul());
@@ -961,6 +968,8 @@ int main() {
   ASSERT(1, ({ signed char c = -3; long long y = c; y == -3LL; }));
   ASSERT(1, ({ long x = 0x10000L; x * 3 / 2 == 0x18000L; }));
   ASSERT(1, ({ unsigned long long x = -1ULL; x / 3 == 0x5555555555555555ULL; }));
+  ASSERT(1, l_pass(0x12345678L) == 0x12345679L);
+  ASSERT(1, ll_pass(0x123456789abcdefLL) == 0x123456789abcdf0LL);
 
   printf("OK\n");
   return 0;
