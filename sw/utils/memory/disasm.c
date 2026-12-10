@@ -63,11 +63,17 @@ static void operand(int mr)
     case 3: put("@("); reg(r); put(")+"); break;
     case 4: put("-("); reg(r); putc_(')'); break;
     case 5: put("@-("); reg(r); putc_(')'); break;
-    case 6: case 7:
+    case 6: case 7: {
+        unsigned x = next();
         if (m == 7) putc_('@');
-        oct(next());
+        if (x >= 0177400) {     /* a small negative index: -n */
+            putc_('-');
+            x = (0 - x) & 0177777;
+        }
+        oct(x);
         putc_('('); reg(r); putc_(')');
         break;
+    }
     }
 }
 

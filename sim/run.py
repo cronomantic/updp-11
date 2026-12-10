@@ -380,6 +380,11 @@ def post_reel():
     return reel_check.check(os.path.join(BUILD, "reel"))
 
 
+def post_utils():
+    import utils_check
+    return utils_check.check(os.path.join(BUILD, "utils"))
+
+
 def post_picolibc():
     import picolibc_check
     return picolibc_check.check(os.path.join(BUILD, "picolibc"))
@@ -626,6 +631,8 @@ TESTS = {
     "orewander": (None, [], None, [], post_orewander),
     # Reel, sw/demos/reel: a film in the extra memory (mapping, past 4 MB) played by the GPU's DMA
     "reel": (None, [], None, [], post_reel),
+    # the native utilities of sw/utils (Files, Memory, System), run from the BASIC on the emulator
+    "utils": (None, [], None, [], post_utils),
     # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
     "cc11_diff": (None, [], None, [], post_cc11_diff),
     "assets": (None, [], None, [], post_assets),
