@@ -3,7 +3,7 @@
 //
 //   updp11gui_test --rom F --font F --flash F --sym F --sym F --sd F machine.emu
 //
-// On the Xyloni with its firmware: typing into the BASIC, a breakpoint and the
+// On the Tang Nano 9K with its firmware: typing into the BASIC, a breakpoint and the
 // stop, a step, run to an address, step over, pause and continue, the serial
 // console, the SD card swapped and its image written, a reset; and the PC
 // keys as PS/2 codes. Prints PASS or the failures.

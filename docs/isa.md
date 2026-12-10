@@ -66,7 +66,7 @@ read and written as memory at `177776 (FFFE)` (§6.4).
   instruction from an odd address, causes a trap to `004 (04)`. Byte accesses can go to any
   address.
 - What lives at each address is up to the SoC. An access where there is nothing ends in a bus
-  error: trap to `004`. Memory map of the Xyloni system: [programming.md](programming.md) §1.
+  error: trap to `004`. Memory map of the boards' system: [programming.md](programming.md) §1.
 - `000000`–`000777` (`0000`–`01FF`): trap and interrupt vector area (§6.2); it must be RAM.
 
 ---
@@ -334,7 +334,7 @@ The PSW is read and written as a memory word at `177776 (FFFE)` (and as bytes at
   the data on top: `MOV #340,@#177776` leaves exactly `000340` in the low byte. Writing only
   the high byte (`MOVB R0,@#177777`) leaves the `MOVB` flags in the low byte.
 - Instruction fetch does not see the PSW: code cannot be executed at `177776`.
-- In the core it is a parameter (`HAS_PSW_MMIO`, `PSW_ADDR`); in the Xyloni SoC it is enabled.
+- In the core it is a parameter (`HAS_PSW_MMIO`, `PSW_ADDR`); in the boards' SoCs it is enabled.
 
 ---
 
@@ -454,7 +454,7 @@ emtvec: mov r0, -(sp)
 - A `WAIT` with the PSW priority equal to or higher than that of every source that can
   request never ends.
 - `RTI` can lower the priority and let a pending interrupt in right afterwards.
-- What `RESET` resets in the Xyloni SoC: [programming.md](programming.md) §2.4.
+- What `RESET` resets in the boards' SoCs: [programming.md](programming.md) §2.4.
 
 ---
 
@@ -468,7 +468,7 @@ Everything reserved causes a trap to `010 (08)` before any side effect.
 | `MFPI`, `MTPI` (`0065SS`, `0066DD`), `MFPD`, `MTPD` (`1065SS`, `1066DD`) | Reserved (there is no MMU) |
 | `MFPT` (`000007`) | Reserved |
 | Other free codes: `000010`–`000077`, `000210`–`000227`, `007000`–`007777`, `107000`–`107777` | Reserved |
-| `MUL`, `DIV`, `ASH`, `ASHC` with the core without EIS (`HAS_EIS = 0`) | Reserved. In the Xyloni SoC EIS is enabled |
+| `MUL`, `DIV`, `ASH`, `ASHC` with the core without EIS (`HAS_EIS = 0`) | Reserved. In the boards' SoCs EIS is enabled |
 | `-(PC)`, `@-(PC)` | Reserved mode |
 | `SOB PC,…` | Reserved |
 | `JMP` / `JSR` with mode 0 | Trap to `004` |

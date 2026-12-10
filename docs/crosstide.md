@@ -3,9 +3,9 @@
 *[Español](es/crosstide.md)*
 
 *A game in C for every board: [sw/games/crosstide](../sw/games/crosstide). Like
-[Gemfall](gemfall.md), it uses only what the Xyloni, the Tang Nano 9K and the Tang Nano 20K
-all have: the text screen with its user-defined characters ([soc.md](soc.md) §8.6) and the
-square-wave voice (§8.8). One executable runs on all three.*
+[Gemfall](gemfall.md), it uses only what the Tang Nano 9K and the Tang Nano 20K
+both have: the text screen with its user-defined characters ([soc.md](soc.md) §8.6) and the
+square-wave voice (§8.8). One executable runs on both.*
 
 A hiker crosses a road, where cars and lorries go by, and a river, where it rides on logs
 and turtles, to five bays at the top. The lanes move dot by dot, built of characters
@@ -21,7 +21,7 @@ python sw/games/crosstide/build.py
 
 builds `build/games/crosstide/crosstide.px` (21 KB): first the art and the sounds into C
 tables ([gemfall.md](gemfall.md) §4; and `bits`, §4 below), then the program with cc11, with
-the Xyloni's libraries and no `--needs`. `-o FILE.px` names another executable; `-D` passes a
+the Tang Nano 9K's libraries and no `--needs`. `-o FILE.px` names another executable; `-D` passes a
 macro:
 
 | Macro | |
@@ -32,7 +32,7 @@ macro:
 | `LAPSE=n` | each second the autopilot lapses with a chance of (level + 2) in n (128) |
 
 In the emulator: `python tools/emu.py tang9k --exec build/games/crosstide/crosstide.px` (or
-`xyloni`, `tang20k`), or *File > Run executable…* in the desktop application. On a board,
+`tang20k`), or *File > Run executable…* in the desktop application. On a board,
 on the microSD card through SERVE as Gemfall ([gemfall.md](gemfall.md) §1):
 
 ```
@@ -116,8 +116,7 @@ A game lasts about 3 minutes.
 run over, a falling sweep for the water, an arpeggio for a bay, a fanfare for the fifth,
 ticks in the last five seconds; a tune in G major on the title and a jingle at the end.
 
-**On the boards.** No frame is dropped on the Tang Nano 9K and 20K; on the Xyloni, about
-ten a minute, which the game catches up.
+**On the boards.** No frame is dropped on the Tang Nano 9K and 20K.
 
 ## 4. Bitmaps: tools/pixart.py
 
@@ -130,8 +129,8 @@ turn (the leftmost dot in bit 7); `BITS_NAME` is the bitmap, `BITS_NAME_W` its b
 
 Test `crosstide` ([sim/crosstide_check.py](../sim/crosstide_check.py)), on the emulator:
 - the title on the Tang Nano 9K: its texts and the logo;
-- the game built with `DEBUG` and held at its frame 1800, on the Xyloni, the Tang Nano 9K
-  and the Tang Nano 20K: the same screen and the same picture on the three (but the frames
+- the game built with `DEBUG` and held at its frame 1800, on the Tang Nano 9K
+  and the Tang Nano 20K: the same screen and the same picture on both (but the frames
   dropped: the lanes are user-defined characters, which the text does not show), the
   scoreboard with points, logs, water and cars in the picture; the sound of that run on the
   9K, loud in the title's tune and in the effects;

@@ -8,8 +8,8 @@
 The fast mode (emu/src/ctime.c) charges each instruction what the exact mode
 (the cycle model of the RTL) measured for its shape, plus the memory: cache
 misses and uncached accesses (model of the tags) and the EIS unit. The
-workloads: the Xyloni BASIC running several programs (the firmware, from the
-emulated flash, with the cache and the serial SRAM), the classic monitor, and
+workloads: the BASIC of the Tang Nano 9K running several programs (the firmware,
+from the emulated flash, with the cache and the PSRAM), the classic monitor, and
 on the core with an ideal bus (emu/test/cc_tb.c), the diagnostics, the
 directed and the random programs.
 """
@@ -58,8 +58,8 @@ def builds():
 
 def run_basic(exe, name, keys, secs, mode, d=None):
     """mode: list of extra options. Returns (instructions, cycles)."""
-    path = emu.machine_path("xyloni")
-    d = d or os.path.join(BUILD, "xyloni")
+    path = emu.machine_path("tang9k")
+    d = d or os.path.join(BUILD, "tang9k")
     args = emu.prepare(path, d, sd=False)
     r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", str(secs), "--stats",
                                        "--ps2", emu.keys_to_ps2(keys)] + mode + [path],
@@ -157,7 +157,7 @@ def read_shapes(files):
 
 def write_c(ram, cache, scale):
     """ram: (shapes, events) of the block RAM runs (the monitor and the core
-    sets on an ideal bus, which is what block RAM is); cache: of the Xyloni."""
+    sets on an ideal bus, which is what block RAM is); cache: of the Tang Nano 9K."""
     events = cache[1]
     pen = []
     for k in ("miss", "miss_dirty", "uncached"):

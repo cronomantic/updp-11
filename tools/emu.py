@@ -7,8 +7,8 @@ Usage:
   python tools/emu.py [profile] [emulator options]
   python tools/emu.py --gui [profile] [options]     the desktop application
 
-profile: a machine file (.emu), or the name of one in emu/socs/ (xyloni, tang9k,
-tang20k, primer20k, pdp11_classic); xyloni by default. The launcher:
+profile: a machine file (.emu), or the name of one in emu/socs/ (tang9k,
+tang20k, primer20k, pdp11_classic); tang9k by default. The launcher:
   1. builds the emulator (emu/build/) with the host C compiler, if a source
      is newer than the executable;
   2. builds the profile's compiled images if a source is newer
@@ -339,7 +339,7 @@ def main(argv):
         path = machine_path(name)
         build_images(path)
         return subprocess.call([exe] + argv + [path], env=gui_env())
-    path = machine_path(name or "xyloni")
+    path = machine_path(name or "tang9k")
     exe = build()
     build_images(path)
     while "--program" in argv:                      # a BASIC program: NEW, its lines, RUN

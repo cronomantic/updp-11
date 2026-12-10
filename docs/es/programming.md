@@ -2,8 +2,9 @@
 
 *[English](../programming.md)*
 
-Guía para escribir, cargar y ejecutar programas en el SoC perfil "PDP-11 clásico" de la placa
-Xyloni ([rtl/soc/updp11_soc_pdp11.v](../../rtl/soc/updp11_soc_pdp11.v)): mapa de memoria,
+Guía para escribir, cargar y ejecutar programas en el SoC perfil "PDP-11 clásico"
+([rtl/soc/updp11_soc_pdp11.v](../../rtl/soc/updp11_soc_pdp11.v)) y en las placas, que le añaden
+los mismos periféricos en las mismas direcciones ([soc.md](soc.md) §5.2): mapa de memoria,
 registros de los periféricos, interrupciones, el monitor de la ROM, el ensamblador
 `tools/asm11.py` y el cargador `tools/load.py`, con ejemplos completos. El juego de
 instrucciones y los modos de direccionamiento están en [isa.md](isa.md); cómo está hecho el
@@ -21,40 +22,42 @@ paréntesis: `177560 (FF70)`.
 | `000000`–`000777` (`0000`–`01FF`) | RAM: zona de vectores | Los vectores que use el programa los tiene que escribir él (el monitor no prepara ninguno) |
 | `001000`–`017377` (`0200`–`1EFF`) | RAM libre para programas | Los ejemplos empiezan en `001000 (0200)` |
 | `017400`–`017777` (`1F00`–`1FFF`) | RAM usada por el monitor | Búfer de línea en `017400`–`017477`; su pila, de `020000` hacia abajo. `G` da a los programas SP = `017400`, así que su pila crece por debajo |
-| `020000`–`157777` (`2000`–`DFFF`) | RAM libre, solo con la SRAM serie (`HAS_SRAM = 1`, la placa Xyloni) | Sin ella, sin memoria: un acceso da trap a `004` |
-| `160000`–`167777` (`E000`–`EFFF`) | Pantalla de la Xyloni: 40×30 palabras (carácter y color) | §2.8. En el perfil clásico, trap a `004` |
+| `020000`–`157777` (`2000`–`DFFF`) | RAM libre, solo con RAM externa (`HAS_SRAM = 1`, las placas) | Sin ella, sin memoria: un acceso da trap a `004` |
+| `160000`–`167777` (`E000`–`EFFF`) | Pantalla de las placas: 40×30 palabras (carácter y color) | §2.8. En el perfil clásico, trap a `004` |
 | `170000`–`171777` (`F000`–`F3FF`) | — | Trap a `004` (lo usan los diagnósticos) |
-| `172340`–`172357` (`F4E0`–`F4EF`) | Registros de mapeo KISAR0–7 (Xyloni) | §2.7 |
+| `172340`–`172357` (`F4E0`–`F4EF`) | Registros de mapeo KISAR0–7 (las placas; MAPX0–7 en `172360`) | §2.7 |
 | `174000`–`175777` (`F800`–`FBFF`) | ROM del monitor, 1 KB | Arranque en `174000`. Las escrituras se ignoran (sin trap) |
-| `176000`–`176007` (`FC00`–`FC07`) | GPIO de la Xyloni: `GPIO0_CSR`, `_DIR`, `_OUT`, `_IN` | §2.6 |
-| `176010`–`176017` (`FC08`–`FC0F`) | Temporizador de la Xyloni: `TIM0_CSR`, `_CSB`, `_CTR` | §2.6 |
-| `176020`–`176027` (`FC10`–`FC17`) | SPI de la Xyloni (microSD): `SPI0_CSR`, `_DATA`, `_DIV` | §2.6 |
-| `176030`–`176037` (`FC18`–`FC1F`) | VGA de la Xyloni: `VGA_CSR`, `VGA_FRM` | §2.8 |
-| `176040`–`176047` (`FC20`–`FC27`) | Teclado PS/2 de la Xyloni: `KBD_CSR`, `KBD_BUF` | §2.8 |
-| `176050`–`176057` (`FC28`–`FC2F`) | Sonido de la Xyloni: `SOUND_FRQ`, `SOUND_VOL` | §2.6 |
-| `176060`–`177545` (`FC30`–`FF65`) | — | Trap a `004` |
+| `176000`–`176007` (`FC00`–`FC07`) | GPIO: `GPIO0_CSR`, `_DIR`, `_OUT`, `_IN` | §2.6 |
+| `176010`–`176017` (`FC08`–`FC0F`) | Temporizador: `TIM0_CSR`, `_CSB`, `_CTR` | §2.6 |
+| `176020`–`176027` (`FC10`–`FC17`) | SPI (microSD): `SPI0_CSR`, `_DATA`, `_DIV` | §2.6 |
+| `176030`–`176037` (`FC18`–`FC1F`) | VGA: `VGA_CSR`, `VGA_FRM` | §2.8 |
+| `176040`–`176047` (`FC20`–`FC27`) | Teclado PS/2: `KBD_CSR`, `KBD_BUF` | §2.8 |
+| `176050`–`176057` (`FC28`–`FC2F`) | Sonido: `SOUND_FRQ`, `SOUND_VOL` | §2.6 |
+| `176060`–`177545` (`FC30`–`FF65`) | — | Trap a `004` (cada placa puede añadir aquí sus periféricos: su mapa) |
 | `177546` (`FF66`) | Reloj de línea KW11-L: `LKS` | §2.2 |
 | `177560`–`177567` (`FF70`–`FF77`) | Consola DL11: `RCSR`, `RBUF`, `XCSR`, `XBUF` | §2.1 |
 | `177570` (`FF78`) | Interruptores / visualización de la consola | §2.5 |
-| `177572` (`FF7A`) | SR0: habilitar el mapeo (Xyloni) | §2.7 |
+| `177572` (`FF7A`) | SR0: habilitar el mapeo (las placas) | §2.7 |
 | `177776` (`FFFE`) | PSW | Dentro de la CPU ([isa.md](isa.md) §6.4) |
 | resto de `177550`–`177777` (`FF68`–`FFFF`) | — | Trap a `004` |
 
-- RAM: con la SRAM serie ([soc.md](soc.md) §6), 56 KB (`000000`–`157777`) con una caché de
-  8 KB delante. Un acierto es casi como la RAM de bloques: un acceso por ciclo, con un ciclo
-  más de latencia. Un fallo cuesta unos 100 ciclos (unos 190 si hay que escribir la línea
-  que sale). Hay fallos al recorrer más de 8 KB (uno por línea de 16 bytes) y al alternar
-  entre dos direcciones separadas por un múltiplo de 8 KB (`020000`). Sin la SRAM: 8 KB (`000000`–`017777`) en bloques de la FPGA,
+- RAM: con RAM externa ([soc.md](soc.md) §6), 56 KB (`000000`–`157777`) con una caché
+  delante (32 KB en las placas). Un acierto es casi como la RAM de bloques: un acceso por
+  ciclo, con un ciclo más de latencia; un fallo cuesta lo que una línea de la memoria (unos
+  100 ciclos con la SRAM serie, menos con la PSRAM, la SDRAM o la DDR3 de las placas). Hay
+  fallos al recorrer más que la caché (uno por línea de 16 bytes) y al alternar entre dos
+  direcciones separadas por un múltiplo de su tamaño. Sin la SRAM: 8 KB (`000000`–`017777`) en bloques de la FPGA,
   sin esperas.
 - El contenido de la RAM al encender es indefinido.
 - La página de E/S (`160000`–`177777`, `E000`–`FFFF`, en DEC) solo tiene aquí los registros
   de la tabla. El byte alto de un registro de 8 bits se lee como 0 y escribir en él no hace
   nada; las escrituras en los registros solo tienen efecto si incluyen el byte bajo (`MOV` o
   `MOVB` a la dirección par).
-- El mapa sale de la descripción del SoC ([socgen.md](socgen.md)): el de la Xyloni es
-  [socs/xyloni.toml](../../socs/xyloni.toml), con el mapa completo en
-  [socs/updp11_soc_xyloni.md](../socs/updp11_soc_xyloni.md). El perfil clásico de las
-  simulaciones (`socs/pdp11_classic.toml`) es el mismo sin el GPIO, el temporizador y el SPI.
+- El mapa sale de la descripción del SoC ([socgen.md](socgen.md)): el de la Tang Nano 9K es
+  [socs/tang9k.toml](../../socs/tang9k.toml), con el mapa completo en
+  [socs/updp11_soc_tang9k.md](../socs/updp11_soc_tang9k.md) (las otras placas añaden los suyos
+  pasado `176060`). El perfil clásico de las simulaciones (`socs/pdp11_classic.toml`) es el
+  mismo sin los periféricos de `176000`–`176057`.
   Los símbolos están en `updp11_soc.mac` (asm11), `updp11_soc.inc` (GNU as) y
   `updp11_soc.h` (C).
 
@@ -65,7 +68,7 @@ paréntesis: `177560 (FF70)`.
 ### 2.1 Consola DL11 (`177560`–`177567`)
 
 [rtl/periph/updp11_dl11.v](../../rtl/periph/updp11_dl11.v). UART serie a 115200 baudios, 8 bits
-de datos, sin paridad, 1 bit de parada (8N1), por el tercer puerto COM de la Xyloni. Un
+de datos, sin paridad, 1 bit de parada (8N1), por el puerto serie del depurador USB de la placa. Un
 carácter tarda 10 bits: unos 87 µs.
 
 | Dirección | Registro | Bits |
@@ -170,39 +173,43 @@ Como en los paneles de DEC, una sola dirección con dos registros:
         mov r0, @#177570        ; y mostrarlos en las luces
 ```
 
-### 2.6 GPIO, temporizador, SPI y sonido (Xyloni)
+### 2.6 GPIO, temporizador, SPI y sonido (las placas)
 
 Periféricos de la biblioteca ([soc.md](soc.md) §8), con el estilo de DEC (bit 7 hecho o
 listo, bit 6 IE):
 
 | Periférico | Registros | Vector | En la placa |
 |---|---|---|---|
-| GPIO, 5 bits | `176000 (FC00)` CSR, DIR, OUT, IN | `300 (C0)`, BR4 | bits 3–0: LED1–LED4 (muestran el estado salvo que DIR los ponga como salida); bit 4: BTN2, 1 = pulsado |
-| Temporizador | `176010 (FC08)` CSR, CSB, CTR | `304 (C4)`, BR6 | su onda sale por J3 pin 4 |
-| Sonido | `176050 (FC28)` FRQ, VOL | — | J3 pin 3: una voz; la nota de f Hz es `FRQ = 25000000 / (16 × f) − 1` y el volumen, de 0 a 15 |
+| GPIO, 5 bits | `176000 (FC00)` CSR, DIR, OUT, IN | `300 (C0)`, BR4 | bits 3–0: cuatro LEDs (muestran el estado salvo que DIR los ponga como salida); bit 4: el botón S2, 1 = pulsado |
+| Temporizador | `176010 (FC08)` CSR, CSB, CTR | `304 (C4)`, BR6 | su onda va a un LED |
+| Sonido | `176050 (FC28)` FRQ, VOL | — | audio del HDMI: una voz; la nota de f Hz es `FRQ = 25000000 / (16 × f) − 1` y el volumen, de 0 a 15 |
 | SPI | `176020 (FC10)` CSR, DATA, DIV | `310 (C8)`, BR4 | microSD (CS0); en C, `sd.h` ([c.md](c.md) §4.1) |
 
 ```
-        .include "updp11_soc.mac"       ; de sw/socs/xyloni (Assembler(include_dirs))
+        .include "updp11_soc.mac"       ; de sw/socs/tang9k (Assembler(include_dirs))
         mov #17, @#GPIO0_DIR            ; los 4 LEDs, del programa
         mov #5, @#GPIO0_OUT             ; LED1 y LED3 encendidos
 ```
 
-### 2.7 Registros de mapeo (Xyloni): los 248 KB de la SRAM
+### 2.7 Registros de mapeo (las placas): los 8 MB de RAM
 
 Sin más, la CPU ve 56 KB de RAM (`000000`–`157777`). Con los registros de mapeo
 ([soc.md](soc.md) §4.2), cada una de las 8 páginas de 8 KB del espacio de 16 bits se pone en
-cualquiera de los 31 marcos de 8 KB de RAM (248 KB) o en la página de E/S. Son los registros
-de página del modo núcleo de la KT11, simplificados:
+cualquiera de los 1.023 marcos de 8 KB de RAM (8.184 KB, direcciones físicas de 23 bits) o en
+la página de E/S. Son los registros de página del modo núcleo de la KT11, simplificados, más
+uno propio:
 
-- **KISARn** (`172340 + 2n`): marco de la página n, en los bits 11–7 (el valor es la dirección
-  física / 64: marco × `200`). `7600` (`MAP_IO`) es la página de E/S.
+- **KISARn** (`172340 + 2n`): marco de la página n, en los bits 15–7 (el valor es la dirección
+  física / 64: marco × `200`), los marcos por debajo de 4 MB. `177600` (`MAP_IO`) en la
+  página 7 es la página de E/S.
+- **MAPXn** (`172360 + 2n`): el bit 22 de la dirección física de la página n (los marcos de
+  4 MB para arriba); a 0 tras un reset.
 - **SR0** (`177572`): bit 0 (`MAP_EN`), habilitar. RESET lo apaga.
 - Sin habilitar, las páginas 0–6 son la RAM de siempre y la 7 la E/S. Antes de habilitar hay
-  que cargar los ocho KISAR, con la página 7 en `7600`.
+  que cargar los ocho KISAR, con la página 7 en `MAP_IO`.
 
 ```
-        .include "updp11_soc.mac"       ; de sw/socs/xyloni
+        .include "updp11_soc.mac"       ; de sw/socs/tang9k
         clr @#KISAR0                    ; páginas 0-6: identidad
         mov #200, @#KISAR1
         ...                             ; KISAR2-6: 400, 600, 1000, 1200, 1400
@@ -211,11 +218,11 @@ de página del modo núcleo de la KT11, simplificados:
         mov #5000, @#KISAR5             ; página 5 (120000) -> marco 20. (500000)
 ```
 
-En C, `sw/c/examples/mapping.c` recorre así los 192 KB que no se ven sin mapeo.
+En C, `sw/c/examples/mapping.c` recorre así los primeros 192 KB que no se ven sin mapeo.
 
-### 2.8 Pantalla VGA y teclado (Xyloni)
+### 2.8 Pantalla y teclado (las placas)
 
-Con el adaptador VGA-PS/2 en J2 ([soc.md](soc.md) §5.2, §8.6, §8.7):
+La imagen por HDMI y un teclado PS/2 ([soc.md](soc.md) §8.6, §8.7):
 
 - **Pantalla** de 40×30 caracteres en 640×480 a 60 Hz. Cada carácter es una palabra en
   `160000 + 2 × (fila × 40 + columna)`: el byte bajo es el código (la fuente propia: ASCII,
@@ -235,7 +242,7 @@ Con el adaptador VGA-PS/2 en J2 ([soc.md](soc.md) §5.2, §8.6, §8.7):
   errores. Leer BUF borra DONE. La traducción a ASCII la hace el programa.
 
 ```
-        .include "updp11_soc.mac"       ; de sw/socs/xyloni
+        .include "updp11_soc.mac"       ; de sw/socs/tang9k
         mov #7101, @#VGA_SCREEN         ; 'A' (101), tinta amarilla (16), fondo negro
 espera: tstb @#KBD_CSR                  ; DONE es el bit 7
         bpl espera
@@ -249,7 +256,7 @@ En C, `sw/c/examples/screen.c`.
 ## 3. El monitor de la ROM
 
 [sw/monitor/monitor.s](../../sw/monitor/monitor.s) (el núcleo, en `core.s`), en
-`174000`–`175777`. Arranca con el reset (BTN1) y habla por la consola a 115200 8N1, por sondeo (no usa interrupciones). Una sesión,
+`174000`–`175777`. Arranca con el reset (S1 en la placa) y habla por la consola a 115200 8N1, por sondeo (no usa interrupciones). Una sesión,
 con `sw/examples/hello.s` ya cargado:
 
 ```
@@ -290,11 +297,11 @@ los periféricos. Si el programa dejó interrupciones abiertas, sus manejadores 
 funcionando con el monitor: antes de volver, quite los `IE` y suba la prioridad
 (`mtps #340`).
 
-**En la Xyloni** la ROM es [sw/monitor/xyloni.s](../../sw/monitor/xyloni.s): el mismo monitor,
-pero el arranque en frío hace RESET y busca antes un **firmware** en la flash de
-configuración (en `0x200000`, con una cabecera y una suma: [soc.md](soc.md) §8.9). Si lo hay,
-lo copia a la RAM y salta a su entrada con SP = `017400`; si no, si la suma no cuadra o si
-BTN2 está pulsado al arrancar, lo dice y entra en el monitor. Se graba con
+**En las placas** la ROM es [sw/monitor/boot.s](../../sw/monitor/boot.s): el mismo monitor,
+pero el arranque en frío hace RESET y busca antes un **firmware** en la flash (en la
+dirección de la descripción del SoC, con una cabecera y una suma: [soc.md](soc.md) §8.9). Si
+lo hay, lo copia a la RAM y salta a su entrada con SP = `017400`; si no, si la suma no cuadra o
+si el botón S2 está pulsado al arrancar, lo dice y entra en el monitor. Se graba con
 `python tools/flash.py program prog.s` (ensamblado con `asm11`; la entrada es la de `.end`):
 
 ```
@@ -312,7 +319,7 @@ volver al monitor o cargarse con `load.py`.
 ## 4. El ensamblador `tools/asm11.py`
 
 Ensamblador, subconjunto de MACRO-11. Ensambla la ROM del monitor (`mkrom.py`), el firmware
-de la Xyloni, los programas de `load.py` y las pruebas. El ensamblador en sí es `as11`, en
+de las placas, los programas de `load.py` y las pruebas. El ensamblador en sí es `as11`, en
 C, el de la cadena de herramientas ([toolchain.md](toolchain.md) §1); `tools/asm11.py` lo
 compila con el compilador de C del PC (en `toolchain/build/`) y lo ofrece a las herramientas
 de Python y a la línea de órdenes:
@@ -492,7 +499,7 @@ Requiere `pyserial`. Con la placa programada y el monitor en marcha:
 
 | Opción | Efecto |
 |---|---|
-| `-p COMn`, `--port COMn` | Puerto serie; por defecto busca solo la UART de la Xyloni (canal C del FT4232H) |
+| `-p COMn`, `--port COMn` | Puerto serie; por defecto busca solo la UART de la placa (la segunda interfaz de su depurador USB) |
 | `-b N`, `--baud N` | 115200 por defecto |
 | `--entry ADDR` | Dirección de entrada en lugar de la de `.end` (octal; `0x` hex) |
 | `--no-verify` | No relee con `E` |
@@ -503,7 +510,7 @@ Requiere `pyserial`. Con la placa programada y el monitor en marcha:
   zona del monitor).
 - Todo lo que el programa ensambla se carga, vectores incluidos: los `.word` en `000100` de
   un programa con interrupciones van en la misma carga.
-- Para volver al monitor sin pulsar BTN1, el programa acaba con `jmp @#174002`; después se
+- Para volver al monitor sin pulsar reset, el programa acaba con `jmp @#174002`; después se
   pueden usar `E`, `D`, `G` desde el terminal.
 
 Sin la herramienta, cualquier terminal a 115200 8N1 sirve: se teclean las órdenes `D` a mano
@@ -828,6 +835,6 @@ Detalles que muestra:
   PSW mapeado, EIS).
 - [sw/monitor/monitor.s](../../sw/monitor/monitor.s): lectura de líneas, números en octal y
   hexadecimal, salida formateada.
-- [sw/c/examples/xyloni.c](../../sw/c/examples/xyloni.c): en C, los periféricos de la Xyloni
-  (LEDs con interrupciones del temporizador, BTN2, microSD):
-  `python tools/cc.py board sw/c/examples/xyloni.c --soc sw/socs/xyloni`.
+- [sw/c/examples/board.c](../../sw/c/examples/board.c): en C, los periféricos de las placas
+  (LEDs con interrupciones del temporizador, el botón, microSD):
+  `python tools/cc.py board sw/c/examples/board.c --soc sw/socs/tang9k`.

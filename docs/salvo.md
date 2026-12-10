@@ -5,7 +5,7 @@
 *A game in C for every board: [sw/games/salvo](../sw/games/salvo). It draws with the ROM's
 2 × 3 sextants ([soc.md](soc.md) §8.6, codes `C0`–`FF`), so it has no user-defined
 characters; it shares the base of [Gemfall](gemfall.md) (the frame, the text, the sound
-driver). One executable runs on the Xyloni and the Tang Nano 9K and 20K.*
+driver). One executable runs on the Tang Nano 9K and 20K.*
 
 Two tanks shell each other over hills that the shells dig away. The ground falls where it
 hangs, and a tank with nothing under it falls too. The program plays it by itself: a
@@ -19,7 +19,7 @@ python sw/games/salvo/build.py
 ```
 
 builds `build/games/salvo/salvo.px` (22 KB): first the sounds into C tables
-([gemfall.md](gemfall.md) §4), then the program with cc11, with the Xyloni's libraries and no
+([gemfall.md](gemfall.md) §4), then the program with cc11, with the Tang Nano 9K's libraries and no
 `--needs`. `-o FILE.px` names another executable; `-D` passes a macro:
 
 | Macro | |
@@ -28,7 +28,7 @@ builds `build/games/salvo/salvo.px` (22 KB): first the sounds into C tables
 | `FRAMES=n` | the game stops at frame n and holds its screen until Esc |
 | `WINS=n` | rounds to win a match (3) |
 
-In the emulator: `python tools/emu.py tang9k --exec build/games/salvo/salvo.px` (or `xyloni`,
+In the emulator: `python tools/emu.py tang9k --exec build/games/salvo/salvo.px` (or
 `tang20k`), or *File > Run executable…* in the desktop application. On a board, on the
 microSD card through SERVE as Gemfall ([gemfall.md](gemfall.md) §1):
 
@@ -105,8 +105,8 @@ enemy's.
 
 Test `salvo` ([sim/salvo_check.py](../sim/salvo_check.py)), on the emulator:
 - the title on the Tang Nano 9K: its texts and the logo's ground;
-- the game built with `DEBUG` and held at its frame 1800, on the Xyloni, the Tang Nano 9K
-  and the Tang Nano 20K: the same screen and the same picture on the three (but the frames
+- the game built with `DEBUG` and held at its frame 1800, on the Tang Nano 9K
+  and the Tang Nano 20K: the same screen and the same picture on both (but the frames
   dropped), shots fired, the ground and both tanks in the picture; the sound of that run on
   the 9K, loud in the march and in the effects;
 - with `WINS=1`, on the Tang Nano 20K: a match played to its end in 100 s, and the enemy's

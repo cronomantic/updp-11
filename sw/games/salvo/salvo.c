@@ -1,7 +1,7 @@
 /* salvo.c - Salvo: two tanks shell each other over hills that the shells
  * dig away (docs/salvo.md). A program for cc11 on the text screen every board
  * has, in the ROM's sextants (sw/games/common/textgame.h): the same executable
- * on the Xyloni and the Tang Nano 9K and 20K.
+ * on the Tang Nano 9K and 20K.
  */
 #include <libsys.h>
 #include "game.h"

@@ -1,10 +1,9 @@
-/* sound.c - The Xyloni sound peripheral: one voice with volume
+/* sound.c - The boards' sound peripheral: one voice with volume
  *
- *   python tools/cc.py board sw/c/examples/sound.c --soc sw/socs/xyloni
+ *   python tools/cc.py board sw/c/examples/sound.c --soc sw/socs/tang9k
  *
- * The sound comes out on J3 pin 3 (IO0) as PWM: a resistor and a capacitor
- * (e.g. 1 kOhm and 10 nF to GND) remove the PWM and leave the waveform, for an
- * amplifier or a small speaker (with a transistor). The note of f Hz is
+ * The sound comes out over HDMI (and, on the Tang Nano 20K, also to the
+ * board's amplifier). The note of f Hz is
  * FRQ = clock / (16 x f) - 1; the volume, from 0 to 15. Durations are counted
  * with the line clock (50 ticks per second).
  *

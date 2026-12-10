@@ -12,7 +12,7 @@ título a una partida jugada por su piloto automático, al fin de la partida y o
 título. Esc vuelve a la BASIC.
 
 Necesita la GPU y el dispositivo de audio (`--needs gpu,audio`): el cargador lo rechaza en la
-Xyloni y en la Tang Nano 9K.
+Tang Nano 9K.
 
 ## 1. Compilar y ejecutar
 

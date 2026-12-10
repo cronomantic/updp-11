@@ -22,18 +22,18 @@ python tools/cc.py board prog.c [-p COMn]              # en la placa, por el dep
 
 - `compile` deja `prog.aout` (a.out) y `prog.srec` (S-records, con direcciones).
 - `model` y `board` compilan primero si les das un `.c`; también aceptan un `.srec`.
-- `--soc DIR`: compila contra el `updp11_soc.h` de otro SoC ([socgen.md](socgen.md)); el de
-  la Xyloni está en `sw/socs/xyloni`. Sin él, el del perfil clásico. En `model` solo hay
+- `--soc DIR`: compila contra el `updp11_soc.h` de otro SoC ([socgen.md](socgen.md)); los de
+  las placas están en `sw/socs/<placa>` (`sw/socs/tang9k`...). Sin él, el del perfil clásico. En `model` solo hay
   consola (sin interrupciones): los demás periféricos son memoria normal.
 - En la placa, el programa se carga por el depurador ([programming.md](programming.md) §5.1), se
   ejecuta con la consola libre y se muestra su salida hasta el HALT, con el código de salida.
 
 Ejemplos: [sw/c/examples/hello.c](../../sw/c/examples/hello.c),
 [sw/c/examples/clock.c](../../sw/c/examples/clock.c) (interrupción del reloj de línea en C) y
-[sw/c/examples/xyloni.c](../../sw/c/examples/xyloni.c) (los periféricos de la Xyloni: LEDs,
-temporizador, BTN2 y microSD; con `--soc sw/socs/xyloni`) y
-[sw/c/examples/mapping.c](../../sw/c/examples/mapping.c) (los 248 KB de RAM con los registros de
-mapeo), [sw/c/examples/screen.c](../../sw/c/examples/screen.c) (la pantalla VGA y el teclado)
+[sw/c/examples/board.c](../../sw/c/examples/board.c) (los periféricos de las placas: LEDs,
+temporizador, el botón y microSD; con `--soc sw/socs/tang9k`) y
+[sw/c/examples/mapping.c](../../sw/c/examples/mapping.c) (los primeros 248 KB de RAM con los
+registros de mapeo), [sw/c/examples/screen.c](../../sw/c/examples/screen.c) (la pantalla VGA y el teclado)
 y [sw/c/examples/sound.c](../../sw/c/examples/sound.c) (el periférico de sonido: notas y volumen).
 
 ```

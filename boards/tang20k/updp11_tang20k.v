@@ -1,8 +1,8 @@
 // updp11_tang20k.v - Top level for the Sipeed Tang Nano 20K (Gowin GW2AR-LV18QN88C8/I7)
 //
 // Board SoC (socs/tang20k.toml, generated into rtl/soc/updp11_soc_tang20k.v): the
-// micro of the Tang Nano 9K (the same peripherals at the same addresses as the
-// Xyloni) with the RAM in the SDRAM of the GW2AR-18, the picture and the sound
+// micro of the Tang Nano 9K (the same peripherals at the same addresses) with
+// the RAM in the SDRAM of the GW2AR-18, the picture and the sound
 // over HDMI and the sound also to the board's amplifier, the CPU at 50.4 MHz.
 // Pins in updp11_tang20k.cst.
 //
@@ -34,8 +34,8 @@
 //   SPI (spi0), CS1: the 64 Mbit flash the FPGA boots from (CLK 59, CS 60, DI
 //     61, DO 62: the MSPI pins, as regular IO). SCK and MOSI go to both; MISO
 //     is taken from the one whose CS is active
-//   PS/2 keyboard: clock pin 25, data pin 26 (3.3 V: a 5 V keyboard needs the
-//     same dividers as on the Xyloni, docs/tang20k.md)
+//   PS/2 keyboard: clock pin 25, data pin 26 (3.3 V: a 5 V keyboard needs
+//     level shifting, docs/tang20k.md)
 //
 // RAM: the SDRAM of the GW2AR-18 (64 Mbit x 32: 8 MB, 23-bit mapping), with a
 // 32 KB cache.

@@ -270,7 +270,7 @@ def show_regs(d):
 def main():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     ap = argparse.ArgumentParser(description="uPDP-11 debugger over the serial console")
-    ap.add_argument("-p", "--port", help="serial port (otherwise the Xyloni is looked for)")
+    ap.add_argument("-p", "--port", help="serial port (otherwise the board is looked for)")
     ap.add_argument("-b", "--baud", type=int, default=115200)
     ap.add_argument("command")
     ap.add_argument("args", nargs="*")

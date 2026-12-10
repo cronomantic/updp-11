@@ -5,7 +5,7 @@
 *Un juego en C para todas las placas: [sw/games/deepkeep](../../sw/games/deepkeep). Como
 [Gemfall](gemfall.md), usa la pantalla de texto con sus caracteres definibles
 ([soc.md](soc.md) §8.6) y la voz de onda cuadrada (§8.8), y la misma base. Un mismo ejecutable
-funciona en la Xyloni y en las Tang Nano 9K y 20K.*
+funciona en las Tang Nano 9K y 20K.*
 
 Un héroe baja por una torre, piso a piso: salas y pasillos a oscuras, monstruos que despiertan
 al verlo, pociones, oro, espadas y armaduras. Tiene una sola vida. El programa juega solo: una
@@ -20,7 +20,7 @@ python sw/games/deepkeep/build.py
 
 construye `build/games/deepkeep/deepkeep.px` (23 KB): primero los caracteres y los sonidos
 como tablas de C ([gemfall.md](gemfall.md) §4), luego el programa con cc11, con las
-bibliotecas de la Xyloni y sin `--needs`. `-o FICHERO.px` da otro nombre al ejecutable; `-D`
+bibliotecas de la Tang Nano 9K y sin `--needs`. `-o FICHERO.px` da otro nombre al ejecutable; `-D`
 pasa una macro:
 
 | Macro | |
@@ -30,7 +30,7 @@ pasa una macro:
 | `START=n` | el piso en que empieza una partida (1) |
 
 En el emulador: `python tools/emu.py tang9k --exec build/games/deepkeep/deepkeep.px` (o
-`xyloni`, `tang20k`), o *File > Run executable…* en la aplicación de escritorio. En una placa,
+`tang20k`), o *File > Run executable…* en la aplicación de escritorio. En una placa,
 en la microSD por SERVE, como Gemfall ([gemfall.md](gemfall.md) §1):
 
 ```
@@ -110,8 +110,8 @@ en el título.
 
 Prueba `deepkeep` ([sim/deepkeep_check.py](../../sim/deepkeep_check.py)), en el emulador:
 - el título en la Tang Nano 9K: sus textos y el muro del logotipo;
-- el juego compilado con `DEBUG` y detenido en su fotograma 1800, en la Xyloni, la Tang Nano 9K
-  y la Tang Nano 20K: la misma pantalla y la misma imagen en las tres (salvo los fotogramas
+- el juego compilado con `DEBUG` y detenido en su fotograma 1800, en la Tang Nano 9K
+  y la Tang Nano 20K: la misma pantalla y la misma imagen en las dos (salvo los fotogramas
   perdidos), muros y el héroe en la imagen, el héroe ha bajado o ha ganado experiencia; el sonido
   de esa ejecución en la 9K, fuerte en la melodía y en los efectos;
 - con `START=9`, en la Tang Nano 20K: una partida jugada hasta el final en 90 s.

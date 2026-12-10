@@ -4,7 +4,7 @@
 
 [emu/](../../emu) es un emulador para PC de los SoC uPDP-11, escrito en C con SDL3. Ejecuta
 la misma máquina que [tools/socgen.py](../../tools/socgen.py) genera en Verilog: sale de la
-misma descripción TOML, así que la Xyloni emulada arranca la misma ROM, el mismo firmware
+misma descripción TOML, así que la Tang Nano 9K emulada arranca la misma ROM, el mismo firmware
 desde su flash y el mismo BASIC.
 
 ```
@@ -12,7 +12,7 @@ emu/build/gui/updp11gui                 # la aplicación de escritorio (§7): el
 emu/build/updp11emu tang20k             # el de línea de órdenes, con el perfil de la Tang Nano 20K
 emu/build/updp11emu pdp11_classic       # el perfil clásico: consola en el terminal
 python tools/emu.py --gui               # (desarrollo) compilarlo todo y luego la aplicación
-python tools/emu.py --program juego.bas # (desarrollo) la Xyloni, tecleado en el BASIC y ejecutado
+python tools/emu.py --program juego.bas # (desarrollo) la Tang Nano 9K, tecleado en el BASIC y ejecutado
 ```
 
 La máquina es un **perfil** (§2): el hardware de una descripción de SoC y sus imágenes
@@ -57,7 +57,7 @@ forma: su clase y su vector de fases en el decodificador (que fijan sus micro-op
 salto se tomó, el tiempo del EIS según sus operandos, y la memoria: un modelo de las
 etiquetas de la caché cobra cada fallo (limpio o con víctima sucia) y cada acceso sin caché.
 Los costes salen de [tools/ccalib.py](../../tools/ccalib.py), que ejecuta cargas reales (el
-BASIC de la Xyloni, el monitor clásico, los diagnósticos y los programas aleatorios) en modo
+BASIC de la Tang Nano 9K, el monitor clásico, los diagnósticos y los programas aleatorios) en modo
 exacto con `--calibrate` y escribe [emu/src/ct_table.c](../../emu/src/ct_table.c): una tabla
 para máquinas con caché y SRAM serie y otra para RAM de bloque (un acceso lento sin caché
 arrastra al pipeline, así que el coste de una forma depende del sistema de memoria), más una
@@ -74,7 +74,7 @@ en que lo hace el hardware. Tarda los mismos ciclos que el RTL (la prueba `cc`, 
 
 ## 2. Perfiles e imágenes
 
-Un **perfil** es una descripción de SoC, `socs/<perfil>.toml` (`xyloni`, `tang9k`, `tang20k`,
+Un **perfil** es una descripción de SoC, `socs/<perfil>.toml` (`tang9k`, `tang20k`,
 `primer20k`, `pdp11_classic`). Su fichero de máquina, `emu/socs/<perfil>.emu`, dice qué
 hardware monta el emulador y nombra las **imágenes compiladas** del perfil, las mismas que usa
 la placa:
@@ -117,7 +117,7 @@ flash tal cual (sin escribir el firmware en ella); `--sd FICHERO` otra tarjeta, 
 ranura vacía.
 
 **El lanzador** [tools/emu.py](../../tools/emu.py) es un atajo para el desarrollo:
-`tools/emu.py [perfil] [opciones]` (`xyloni` por defecto) compila el emulador en `emu/build/`
+`tools/emu.py [perfil] [opciones]` (`tang9k` por defecto) compila el emulador en `emu/build/`
 con el compilador de C del PC (gcc de MSYS2 ucrt64 en Windows; con SDL3 si está, si no sin
 ventana) y las imágenes del perfil, y lo arranca con las opciones; además convierte `--keys` y
 `--program` en bytes PS/2.
@@ -205,7 +205,7 @@ La prueba `emu` (`python sim/run.py emu`, se omite sin compilador de C del PC) c
 - el monitor clásico con la conversación de `soc_check`, y `mapping.s`;
 - [sim/tests_soc/peripherals.s](../../sim/tests_soc/peripherals.s) con `--bench perif`, el
   mundo de `tb_soc_perif.v` (GPIO y SPI en bucle, botón que cambia, EEPROM I²C, una tecla);
-- la Xyloni: la ROM arranca el firmware desde la flash emulada, y el BASIC con SAVE, LOAD,
+- la Tang Nano 9K: la ROM arranca el firmware desde la flash emulada, y el BASIC con SAVE, LOAD,
   DIR y KILL en la flash y en la tarjeta SD, también tras reiniciar.
 
 La prueba `cc` ([sim/cc_check.py](../../sim/cc_check.py)) simula el RTL con Icarus Verilog y
@@ -222,7 +222,7 @@ calibrar (unos minutos).
 
 La prueba `gui` ([sim/gui_check.py](../../sim/gui_check.py), que se omite sin CMake, Qt 6 o
 SDL3) compila la aplicación de escritorio y comprueba, sin ventanas, su capa de emulación en la
-Xyloni (emu/gui/test_emulator.cpp): teclear en el BASIC, un punto de parada y su parada, un
+Tang Nano 9K (emu/gui/test_emulator.cpp): teclear en el BASIC, un punto de parada y su parada, un
 paso, ejecutar hasta una dirección, saltar por encima de un JSR, pausa y continuar, una tarjeta
 SD nueva con un programa guardado en ella, el monitor de la ROM en la consola serie (lo que
 escribe y lo que se le teclea) y las teclas del PC como códigos PS/2; después la propia
@@ -233,7 +233,7 @@ aplicación, fuera de pantalla, teclea y ejecuta un programa dado con `--program
 - El modo rápido es exacto en promedio (menos del 0,4 % de error), no ciclo a ciclo: para
   código en el que cuenta cada ciclo (efectos de raster), el modo exacto, que es lento (unos
   5 MHz, no en tiempo real) y en el que el depurador aún no para en los puntos de parada.
-- Los modelos de flash y SD son a nivel de byte y salen del modelo Python de la Xyloni; la
+- Los modelos de flash y SD son a nivel de byte y salen del modelo Python de la Tang Nano 9K; la
   tarjeta real en la placa está aún por probar.
 - En Windows la tecla AltGr llega con un Ctrl izquierdo falso; la ventana SDL lo deja pasar
   (el firmware podría ver Ctrl pulsado con AltGr); la aplicación de escritorio lo descarta.

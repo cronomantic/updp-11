@@ -73,7 +73,7 @@ def check(d):
     build = game_build(GAME)
     os.makedirs(d, exist_ok=True)
     asm11.tool("cc11")
-    images.build("xyloni")                      # (the run-time the games link with)
+    images.build("tang9k")                      # (the run-time the games link with)
     out = os.path.join(d, "art")
     px = build.build(os.path.join(d, "coil.px"), [], quiet=True, out=out)
     held = build.build(os.path.join(d, "held.px"), ["DEBUG", f"FRAMES={HOLD}"], quiet=True,

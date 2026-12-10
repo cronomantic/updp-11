@@ -1,6 +1,6 @@
 ; firmware.s - Test firmware for booting from the flash (flash test)
 ;
-; The Xyloni ROM (sw/monitor/xyloni.s) copies it from the flash to 1000 and
+; The boards' ROM (sw/monitor/boot.s) copies it from the flash to 1000 and
 ; jumps here. It checks that it arrives with SP = 017400 and the flash
 ; deselected, writes "firmware" on the console and halts with R0 = 1 (good)
 ; or R0 = 2 (bad).

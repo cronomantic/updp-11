@@ -23,7 +23,7 @@ python tools/cc.py board prog.c [-p COMn]              # on the board, through t
 - `compile` leaves `prog.aout` (a.out) and `prog.srec` (S-records, with addresses).
 - `model` and `board` compile first if you give them a `.c`; they also accept a `.srec`.
 - `--soc DIR`: compiles against the `updp11_soc.h` of another SoC ([socgen.md](socgen.md)); the
-  Xyloni one is in `sw/socs/xyloni`. Without it, the classic profile's. In `model` there is
+  boards' are in `sw/socs/<board>` (`sw/socs/tang9k`...). Without it, the classic profile's. In `model` there is
   only the console (no interrupts): the other peripherals are plain memory.
 - On the board, the program is loaded through the debugger ([programming.md](programming.md)
   §5.1), runs with the console released, and its output is shown until the HALT, with the exit
@@ -31,10 +31,10 @@ python tools/cc.py board prog.c [-p COMn]              # on the board, through t
 
 Examples: [sw/c/examples/hello.c](../sw/c/examples/hello.c),
 [sw/c/examples/clock.c](../sw/c/examples/clock.c) (line clock interrupt in C) and
-[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (the Xyloni peripherals: LEDs, timer, BTN2
-and microSD; with `--soc sw/socs/xyloni`) and
-[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) (the 248 KB of RAM with the mapping
-registers), [sw/c/examples/screen.c](../sw/c/examples/screen.c) (the VGA screen and the
+[sw/c/examples/board.c](../sw/c/examples/board.c) (the boards' peripherals: LEDs, timer, the
+button and microSD; with `--soc sw/socs/tang9k`) and
+[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) (the first 248 KB of RAM with the
+mapping registers), [sw/c/examples/screen.c](../sw/c/examples/screen.c) (the VGA screen and the
 keyboard) and [sw/c/examples/sound.c](../sw/c/examples/sound.c) (the sound peripheral: notes
 and volume).
 

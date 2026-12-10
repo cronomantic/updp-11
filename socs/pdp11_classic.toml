@@ -1,4 +1,4 @@
-# pdp11_classic.toml - Minimal SoC, "classic PDP-11" profile (the Xyloni one)
+# pdp11_classic.toml - Minimal SoC, "classic PDP-11" profile (the boards' base)
 #
 #   python tools/socgen.py socs/pdp11_classic.toml
 #
@@ -14,7 +14,7 @@ eis      = true
 reset_pc = 0o174000             # the ROM monitor
 
 [memory]
-sram     = false                # default HAS_SRAM (the Xyloni sets 1)
+sram     = false                # default HAS_SRAM (the boards set 1)
 ram_kb   = 8                    # block RAM without SRAM
 cache_kb = 8
 

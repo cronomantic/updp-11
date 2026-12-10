@@ -56,7 +56,7 @@ def run(cmd, what):
         raise BuildError(f"{what}: {(r.stderr or r.stdout).strip()}")
 
 
-def build(board="xyloni", out=None, soc_dir=None, force=False, libsys=None):
+def build(board="tang9k", out=None, soc_dir=None, force=False, libsys=None):
     """The run-time of a board into out (build/<board>/cc11 by default), with
     the SoC's symbols of soc_dir; libsys: its libsys.a if already built (the
     firmware's, tools/images.py), else it is built here."""
@@ -130,7 +130,7 @@ def build(board="xyloni", out=None, soc_dir=None, force=False, libsys=None):
 
 
 if __name__ == "__main__":
-    for b in sys.argv[1:] or ["xyloni"]:
+    for b in sys.argv[1:] or ["tang9k"]:
         try:
             print("\n".join(build(b, force=True).values()))
         except BuildError as e:

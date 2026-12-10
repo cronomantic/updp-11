@@ -5,7 +5,7 @@
 *Un juego en C para todas las placas: [sw/games/salvo](../../sw/games/salvo). Dibuja con los
 sextantes 2 × 3 de la ROM ([soc.md](soc.md) §8.6, códigos `C0`–`FF`), así que no usa caracteres
 definibles; comparte la base de [Gemfall](gemfall.md) (el fotograma, el texto, el controlador
-del sonido). Un mismo ejecutable funciona en la Xyloni y en las Tang Nano 9K y 20K.*
+del sonido). Un mismo ejecutable funciona en las Tang Nano 9K y 20K.*
 
 Dos tanques se cañonean sobre unas colinas que los proyectiles van excavando. La tierra cae
 donde queda colgando, y un tanque sin nada debajo cae también. El programa juega solo: una
@@ -19,7 +19,7 @@ python sw/games/salvo/build.py
 ```
 
 construye `build/games/salvo/salvo.px` (22 KB): primero los sonidos como tablas de C
-([gemfall.md](gemfall.md) §4), luego el programa con cc11, con las bibliotecas de la Xyloni y
+([gemfall.md](gemfall.md) §4), luego el programa con cc11, con las bibliotecas de la Tang Nano 9K y
 sin `--needs`. `-o FICHERO.px` da otro nombre al ejecutable; `-D` pasa una macro:
 
 | Macro | |
@@ -28,7 +28,7 @@ sin `--needs`. `-o FICHERO.px` da otro nombre al ejecutable; `-D` pasa una macro
 | `FRAMES=n` | el juego se detiene en el fotograma n y deja la pantalla quieta hasta Esc |
 | `WINS=n` | rondas para ganar una partida (3) |
 
-En el emulador: `python tools/emu.py tang9k --exec build/games/salvo/salvo.px` (o `xyloni`,
+En el emulador: `python tools/emu.py tang9k --exec build/games/salvo/salvo.px` (o
 `tang20k`), o *File > Run executable…* en la aplicación de escritorio. En una placa, en la
 microSD por SERVE, como Gemfall ([gemfall.md](gemfall.md) §1):
 
@@ -108,8 +108,8 @@ comprueba que el daño lo hace el enemigo.
 
 Prueba `salvo` ([sim/salvo_check.py](../../sim/salvo_check.py)), en el emulador:
 - el título en la Tang Nano 9K: sus textos y la tierra del logotipo;
-- el juego compilado con `DEBUG` y detenido en su fotograma 1800, en la Xyloni, la Tang Nano 9K
-  y la Tang Nano 20K: la misma pantalla y la misma imagen en las tres (salvo los fotogramas
+- el juego compilado con `DEBUG` y detenido en su fotograma 1800, en la Tang Nano 9K
+  y la Tang Nano 20K: la misma pantalla y la misma imagen en las dos (salvo los fotogramas
   perdidos), disparos hechos, la tierra y los dos tanques en la imagen; el sonido de esa
   ejecución en la 9K, fuerte en la marcha y en los efectos;
 - con `WINS=1`, en la Tang Nano 20K: una partida jugada hasta el final en 100 s, y los

@@ -1,4 +1,4 @@
-; bexpr.s - Xyloni BASIC: expressions, numbers and functions
+; bexpr.s - uPDP-11 BASIC: expressions, numbers and functions
 ;
 ; expr: the expression at R5 -> R0 and ETYPE (0 integer; 1 string: R0 = descriptor).
 ; Precedence, lowest to highest: OR XOR; AND; NOT; = <> < > <= >=; + -; * / MOD;

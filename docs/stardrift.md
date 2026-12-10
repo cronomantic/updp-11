@@ -12,7 +12,7 @@ from the title to a game played by its autopilot, to the game's end and to the t
 Esc goes back to the BASIC.
 
 It needs the GPU and the audio device (`--needs gpu,audio`): the loader refuses it on the
-Xyloni and the Tang Nano 9K.
+Tang Nano 9K.
 
 ## 1. Building and running
 

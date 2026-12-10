@@ -12,16 +12,16 @@ parentheses.
 
 ---
 
-## 1. Initial platform: Xyloni (Trion T8F81C2)
+## 1. Platforms
 
-| Resource | Available | Consequence |
-|---|---|---|
-| Logic | ~7,384 LEs (LUT4 + FF) | The core must stay below ~4,500 LEs to leave room for the SoC |
-| Internal RAM | 24 blocks of 5 Kbit (~120 Kbit) | ~12 KB usable at 16 bits; true dual-port blocks |
-| Clock | 33.33 MHz oscillator + PLL (only one; divides by powers of 2) | Today 25 MHz: also the VGA pixel clock (§5.2) |
-| Storage | 128 Mbit SPI flash, microSD | Boot ROM, cartridges, disk images |
-| I/O | FT4232H (UART + JTAG), Pmod, LEDs, buttons | Serial console, expansion through Pmod |
-| External RAM | **None** | Later: QSPI PSRAM on a Pmod |
+The micro runs on three Sipeed boards with Gowin FPGAs, the same peripherals at the same
+addresses on all of them (§5.2):
+
+| Board | FPGA | RAM | Picture and sound | Documentation |
+|---|---|---|---|---|
+| Tang Nano 9K | GW1NR-9 | the PSRAM in the package (8 MB) | HDMI | [tang9k.md](tang9k.md) |
+| Tang Nano 20K | GW2AR-18 | the SDRAM in the package (8 MB) | HDMI, I2S amplifier; 2D GPU, samples | [tang20k.md](tang20k.md) |
+| Tang Primer 20K (Dock) | GW2A-18 | DDR3 (our own controller) | HDMI; 2D GPU, samples | [primer20k.md](primer20k.md) |
 
 ---
 
@@ -211,7 +211,7 @@ generated map is in [socs/updp11_soc_pdp11.md](socs/updp11_soc_pdp11.md).
 | Range, octal (hex) | Slave | Detail |
 |---|---|---|
 | `000000`–`017777` (`0000`–`1FFF`) | RAM, 8 KB (`updp11_wb_ram`), with `HAS_SRAM = 0` | 16 blocks; `017400`–`017777` are used by the monitor |
-| `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB in the serial SRAM, with `HAS_SRAM = 1` | `CACHE_KB` cache (4 KB on the Xyloni) in front (§6) |
+| `000000`–`157777` (`0000`–`DFFF`) | RAM, 56 KB in the serial SRAM, with `HAS_SRAM = 1` | `CACHE_KB` cache in front (§6) |
 | `174000`–`175777` (`F800`–`FBFF`) | Monitor ROM, 1 KB | 2 blocks; boot at `174000` (formerly at `172000`: the mapping registers go there) |
 | `177546` (`FF66`) | KW11-L line clock (`updp11_kw11l`) | 50 Hz; vector `100` (`40`), BR6 |
 | `177570` (`FF78`) | Switches / display (`updp11_swr`) | Tied to the virtual panel (§7) |
@@ -240,106 +240,44 @@ Entry points: `174000` (boot, with a banner) and `174002` (return to the monitor
 can end with `JMP @#174002`).
 
 The monitor is in [sw/monitor/core.s](../sw/monitor/core.s); `monitor.s` (the classic
-profile) only sets the entry points. The Xyloni ROM, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s),
+profile) only sets the entry points. The boards' ROM, [sw/monitor/boot.s](../sw/monitor/boot.s),
 carries the same core and, on a cold boot, first looks for the firmware in the
-configuration flash (§8.9); it takes 964 of the 1,024 bytes.
+flash (§8.9); it takes 964 of the 1,024 bytes.
 
 `tools/load.py` loads programs through the monitor: it assembles, deposits with `D` (lines
 of up to 60 characters), verifies with `E`, runs with `G` at the `.end` address and acts as
 a terminal. At 115200 baud the monitor keeps up with a whole line without losing
 characters; the tool waits for the prompt between lines.
 
-### 5.2 Xyloni board
+### 5.2 The boards
 
-[boards/xyloni/](../boards/xyloni/): top `updp11_xyloni.v`, interface `updp11_xyloni.isf`
-(PLL and pins), constraints `updp11_xyloni.sdc` and Efinity project `updp11_xyloni.xml`.
-`python tools/efx_build.py` assembles the ROM (`sw/monitor/xyloni.s`), generates the
-`peri.xml` and runs the full flow.
+Each board carries a SoC generated from its description, all of them this classic profile
+plus the mapping registers (§4.2, 23-bit with MAPX: 8 MB) and the same peripherals at the
+same addresses: a 5-bit GPIO at `176000 (FC00)`, the timer at `176010 (FC08)`, the SPI at
+`176020 (FC10)`, the VGA at `176030 (FC18)` with its screen at `160000 (E000)`, the keyboard
+at `176040 (FC20)` and the sound at `176050 (FC28)` (§8); the SPI has the microSD on CS0 and
+the flash on CS1 (§8.9). So the same ROM and the same firmware run on every board,
+assembled with each SoC's symbols:
 
-The board carries the **example SoC** [socs/xyloni.toml](../socs/xyloni.toml) (generated into
-`rtl/soc/updp11_soc_xyloni.v`; map in [socs/updp11_soc_xyloni.md](socs/updp11_soc_xyloni.md)):
-this classic profile plus the mapping registers (§4.2: the 248 KB of RAM in the SRAM), a
-5-bit GPIO at `176000 (FC00)`, the timer at `176010 (FC08)`, the SPI at `176020 (FC10)`,
-the VGA at `176030 (FC18)` with its screen at `160000 (E000)`, the keyboard at
-`176040 (FC20)` and the sound at `176050 (FC28)` (§8); the SPI has the microSD on CS0 and
-the configuration flash on CS1 (§8.9). The headers to program it are in
-[sw/socs/xyloni/](../sw/socs/xyloni/) (`cc.py --soc sw/socs/xyloni`). Pins:
+| Board | Description | Generated SoC and map | Headers | Top level |
+|---|---|---|---|---|
+| Tang Nano 9K | [socs/tang9k.toml](../socs/tang9k.toml) | `rtl/soc/updp11_soc_tang9k.v`, [map](socs/updp11_soc_tang9k.md) | [sw/socs/tang9k/](../sw/socs/tang9k/) | [boards/tang9k/](../boards/tang9k/) |
+| Tang Nano 20K | [socs/tang20k.toml](../socs/tang20k.toml) | `rtl/soc/updp11_soc_tang20k.v`, [map](socs/updp11_soc_tang20k.md) | [sw/socs/tang20k/](../sw/socs/tang20k/) | [boards/tang20k/](../boards/tang20k/) |
+| Tang Primer 20K | [socs/primer20k.toml](../socs/primer20k.toml) | `rtl/soc/updp11_soc_primer20k.v`, [map](socs/updp11_soc_primer20k.md) | [sw/socs/primer20k/](../sw/socs/primer20k/) | [boards/primer20k/](../boards/primer20k/) |
 
-| Signal | Pin | Use |
-|---|---|---|
-| `clk33` | `GPIOL_20` (C3) | 33.33 MHz oscillator → PLL → 25 MHz (M=24, DIV=32) |
-| `btn1_n` | `GPIOR_02` (C5) | BTN1: reset |
-| `uart_rx` / `uart_tx` | `GPIOL_10` (H2) / `GPIOL_11` (F3) | FT4232H, interface 2 (third COM port) |
-| `led[0..3]` | `GPIOL_21`, `GPIOR_37`, `GPIOR_16`, `GPIOR_17` | heartbeat, HALT, WAIT, serial activity; or GPIO bits 3–0 if the program sets them as outputs (DIR) |
-| `btn2_n` | `GPIOR_15` (C9) | BTN2: GPIO bit 4 (1 = pressed) |
-| `sram_*` | Pmod J3 | 23AA02M serial SRAM (§6.3) |
-| `snd` | `GPIOL_12` (G1), J3 pin 3 (IO0) | sound (§8.8) |
-| `tim_out` | `GPIOL_13` (F1), J3 pin 4 (IO1) | timer waveform |
-| `sd_*` | `GPIOL_00` (G5) CS, `GPIOL_03` (G4) DI, `GPIOL_09` (J2) SCLK, `GPIOL_05` (J3) DO | microSD SD1 through the SPI (CS0) |
-| `fl_*` | `GPIOL_01_SS_N` (J4) CS, `GPIOL_02_CCK` (H4) CLK, `GPIOL_04_CDI0` (F4) DI, `GPIOL_06_CDI1` (H3) DO | configuration flash through the SPI (CS1, §8.9) |
-| `vga_*`, `kbd_*` | J2 | Parallax VGA-PS/2 adapter (#28075), below |
-
-**VGA-PS/2 adapter** (Parallax #28075, 14-pin header) on J2:
-
-| Adapter | Signal | J2 | Ball |
-|---|---|---|---|
-| 1 | GND | 1 | — |
-| 2 | 5 V | 20 (VBUS) | — |
-| 3 | keyboard CLK | 8, with 15 kΩ to GND | B9 (`GPIOR_14`) |
-| 4 | keyboard DATA | 9, with 15 kΩ to GND | D6 (`GPIOR_13`) |
-| 5, 6 | mouse | not connected | — |
-| 7, 8 | R1, R0 | 12, 13 | A9, A8 |
-| 9, 10 | G1, G0 | 14, 15 | C7, C6 |
-| 11, 12 | B1, B0 | 16, 17 | B6, A6 |
-| 13, 14 | H, V | 18, 19 | B5, A5 |
-
-The adapter pulls the PS/2 lines up to 5 V with 10 kΩ (it has no divider) and the Trion's
-I/Os are not 5 V tolerant: the two 15 kΩ resistors to GND leave the high level at about
-3 V. The mouse lines are also pulled up to 5 V: they are not connected. The VGA is 2 bits
-per color (470 and 240 Ω) and works at 3.3 V.
-
-**Today, at 25 MHz** (the VGA, §8.6, needs that pixel clock and the PLL, which only divides
-by powers of 2, cannot also provide the previous 31.25 MHz), with the mapping registers,
-the example peripherals, the VGA (with user-defined characters), the keyboard, the sound
-and the 4 KB cache, with the configuration flash on CS1 of the SPI (§8.9): 7,286 of 7,384
-LEs (99 %; 5,883 LUT4 and 2,535 FF), all 24 RAM blocks (15 plus 9 dual-port), maximum
-26.51 MHz (meets timing). Without the flash it was 7,055 LEs (5,663 LUT4): the SPI with two
-CS does not explain those 220 LUTs, which look like synthesis variation; with the board so
-full, any small change moves a few hundred. Before, at 31.25 MHz: with mapping, 6,796 LEs
-and 31.37 MHz; without it, 6,596 LEs and 31.93 MHz. The figures below are from before.
-With block RAM (`HAS_SRAM = 0` in the top) and the same peripherals: 5,841 LEs (79 %),
-18 blocks, and in the last build it **does not meet timing** by a small margin (maximum
-30.84 MHz); it is not the board configuration. **Tested on the board**:
-[sw/c/examples/xyloni.c](../sw/c/examples/xyloni.c) (LED sweep with timer interrupts, BTN2
-with interrupt on change, and an SDHC microSD: initialization, block 0, and writing,
-reading and restoring a block), [sw/c/examples/screen.c](../sw/c/examples/screen.c) (the
-screen and the keyboard), booting from the flash (§8.9),
-[sw/c/examples/mapping.c](../sw/c/examples/mapping.c) (the 248 KB of RAM through the mapping
-registers), the diagnostics and `clock.c`. The figures below are from before the example
-peripherals.
-
-With block RAM (`HAS_SRAM = 0`), with EIS (FPGA multiplier, DIV at 1 bit/cycle, shifts at
-1 bit/cycle) and the debug interface (§7): 5,692 of 7,384 LEs (77 %), 18 RAM blocks,
-1 multiplier, **31.25 MHz** (PLL M=30, DIV=32; maximum 31.91 MHz). Debugging adds an arbiter
-in front of the decoder and the SoC no longer reached 33.33 MHz (maximum 31.85); lowering
-the clock was chosen over making the CPU wait between data accesses (from 0 to +19 % of
-cycles). Without debugging: 33.33 MHz (maximum 33.56 with EIS, 34.80 without EIS); see
-[core.md](core.md) §4.11 and §4.12.
-With the serial SRAM and the cache (§6, `HAS_SRAM = 1`, the current value): between 6,138
-and 6,237 LEs (83–84 %, depending on the build), 19 RAM blocks (16 for data and 1 for the
-cache tags, 2 for the ROM), maximum between 31.40 and 32.92 MHz depending on each build's
-placement (meets 31.25 MHz; the critical path is still in the arbiter, not in the cache).
-**Tested on the board**: `memtest` and the diagnostics ([diag.md](diag.md)) with the RAM in
-the SRAM.
-**Tested on the board** (with block RAM): monitor, loader, "Hello, world" and EIS
-(`sw/examples/squares.s`, with MUL and DIV). For 50 MHz EX would also have to be split.
+`python tools/gowin_build.py [tang9k | tang20k | primer20k]` assembles the ROM and the font
+and runs the Gowin IDE; the pins, the clocks, the resources and what was tested on each
+board are in its document ([tang9k.md](tang9k.md), [tang20k.md](tang20k.md),
+[primer20k.md](primer20k.md)). To program them in C, `cc.py --soc sw/socs/<board>`.
 
 ## 6. RAM in a serial SRAM, with a cache
 
-With `HAS_SRAM = 1` (the Xyloni board's value) all the RAM, `000000`–`157777`
-(`0000`–`DFFF`, 56 KB), is in a Microchip **23AA02M** serial SRAM (256 KB, SPI and SQI,
-1.7–3.6 V) on a Pmod, and a cache (`CACHE_KB`: 4 KB on the Xyloni) in block RAM makes it
-almost as fast as internal RAM. With the mapping registers (§4.2, the Xyloni) 248 of the
+With `HAS_SRAM = 1` all the RAM, `000000`–`157777` (`0000`–`DFFF`, 56 KB), is outside
+the FPGA, and a cache (`CACHE_KB`) in block RAM makes it almost as fast as internal RAM.
+The boards use the same cache in front of their own memories (the PSRAM, the SDRAM, the
+DDR3: `sram_type` in [socgen.md](socgen.md)); the default memory, described here, is a
+Microchip **23AA02M** serial SRAM (256 KB, SPI and SQI, 1.7–3.6 V), which the tests use
+(`soc_sram`, `mapping`, `flash`). With the mapping registers (§4.2) 248 of the
 256 KB are used: the cache works with 18-bit physical addresses and the 56 KB visible at a
 time are chosen in 8 KB pages. With `HAS_SRAM = 0` it goes back to the 8 KB block RAM and
 the pins are left unused.
@@ -358,8 +296,8 @@ dbg ──┘            │       │
 that way a hit does not also pay for the trip through the decoder. Addresses from `TOP`
 (`160000`) up bypass the cache to the decoder, one at a time and in order.
 
-- **Size** `CACHE_KB` (the cache's `KB` parameter): 1, 2, 4, 8, 16 or 32 KB; 4 on the
-  Xyloni. **Direct-mapped**, 16-byte lines (`KB` × 64 lines), **write-back**. With 8 KB,
+- **Size** `CACHE_KB` (the cache's `KB` parameter): 1, 2, 4, 8, 16 or 32 KB; 32 on the
+  boards. **Direct-mapped**, 16-byte lines (`KB` × 64 lines), **write-back**. With 8 KB,
   address: tag = bits 15–13, index = bits 12–4, word = bits 3–1 (with another size the
   boundary between tag and index shifts). Each line keeps {valid, dirty, tag} in a separate
   block.
@@ -380,20 +318,8 @@ that way a hit does not also pay for the trip through the decoder. Addresses fro
 - There is no coherence with other masters writing the SRAM directly: there are none.
   Debugging goes through the cache like the CPU.
 
-Resources of the cache alone by size (`python tools/efx_synth.py cache_1k cache_2k
-cache_4k cache cache_16k`; the LUTs vary with how Efinity distributes the blocks):
-
-| `CACHE_KB` | RAM blocks | LUT | FF |
-|---|---|---|---|
-| 1 | 3 | 293 | 278 |
-| 2 | 5 | 318 | 281 |
-| 4 | 9 | 316 | 284 |
-| 8 | 17 | 409 | 287 |
-| 16 | 33 (does not fit in the T8, which has 24) | 356 | 291 |
-
-With less cache, blocks are left free for other things (on the Xyloni, 2 KB leaves 12 more
-blocks), at the cost of more misses: a program that does not fit in it runs at the pace of
-the SRAM.
+With less cache, block RAM is left free for other things, at the cost of more misses: a
+program that does not fit in it runs at the pace of the external memory.
 
 ### 6.2 SQI controller (`updp11_sqi`)
 
@@ -416,49 +342,12 @@ sequential mode:
   reconfigured), **EQIO** (`38h` in SPI, with HOLD at 1) to switch to SQI and **WRSR**
   (`01h` in SQI) with the `STATUS` parameter, `4002h`: sequential mode and SRAM outputs
   with the slowest slew rate (SR = `00`, 1.44 V/ns) and 35 % drive strength
-  (DRV = `010`). With the breadboard wires, the fastest slew rate (SR = `11`, 6 V/ns) gave
-  wrong reads (§6.5). Until then cache misses wait.
+  (DRV = `010`): with breadboard wires, the fastest slew rate (SR = `11`, 6 V/ns) gave
+  wrong reads. Until then cache misses wait.
 - Words are little-endian: the word at `A` is the bytes `A` (low) and `A+1` (high); the
   SRAM sends each byte as nibbles, the high one first.
 
-### 6.3 Connection on the Xyloni
-
-J3 is a 2×7 connector (bank 1A/1B, 3.3 V). The Xyloni guide numbers it by columns: odd on
-one row and even on the other; the VBUS and `GPIOL_7` column is not populated. Seen from
-the front, with VCC on the left (the top row is the VBUS one, 5 V):
-
-```
-          VCC   GND   IO6   IO4   IO2   IO0   (VBUS)
-  top:    (13)  (11)  (9)   (7)   (5)   (3)   (1)
-  bottom: (14)  (12)  (10)  (8)   (6)   (4)   (2)
-          VCC   GND   IO7   IO5   IO3   IO1   (GPIOL_7)
-```
-
-The SRAM in DIP-8, on a breadboard:
-
-| J3 | FPGA pin | Signal | 23AA02M |
-|---|---|---|---|
-| 13, VCC (top) | — | VCC | 8 |
-| 12, GND (bottom) | — | VSS | 4 |
-| 9, IO6 (top) | `GPIOL_19` (D3) | SIO3 / HOLD | 7 |
-| 7, IO4 (top) | `GPIOL_16` (C2) | SCK, with 47 Ω in series on the breadboard | 6 |
-| 5, IO2 (top) | `GPIOL_14` (E2) | SIO0 / SI | 5 |
-| 10, IO7 (bottom) | `GPIOL_18` (E3) | CS, with 10 kΩ to VCC | 1 |
-| 8, IO5 (bottom) | `GPIOL_17` (D2) | SIO1 / SO | 2 |
-| 6, IO3 (bottom) | `GPIOL_15` (E1) | SIO2 | 3 |
-
-**Watch out:** Efinix's `PMOD_A_IOn` numbers are not those of a standard Pmod drawing (one
-row IO0–IO3 and the other IO4–IO7). A first assignment made with that drawing left SCK on
-an unused pin (with a *pull-up*: 3.3 V was measured at idle) and the SRAM did not answer.
-
-- 100 nF between pins 8 and 4, next to the SRAM. Wires as short as possible.
-- The SCK resistor damps the edge ringing on the wire; the data lines are direct. The four
-  SIOs have a weak *pull-up* in the FPGA (HOLD at 1 while the FPGA is not configured); CS,
-  the 10 kΩ one.
-- Unused: IO0 (3) and IO1 (4), and VBUS (5 V) and `GPIOL_7`: do **not** connect the SRAM
-  to VBUS.
-
-### 6.4 Tests
+### 6.3 Tests
 
 - `sqi_h1`, `sqi_h2`: the controller against a model of the 23AA02M
   ([sim/tb/sram_23aa02m.v](../sim/tb/sram_23aa02m.v): SPI/SQI, RSTIO, EQIO, READ, WRITE,
@@ -467,41 +356,13 @@ an unused pin (with a *pull-up*: 3.3 V was measured at idle) and the SRAM did no
   writes, back-to-back requests, conflicts on a few indexes with dirty victims, uncached
   accesses to a slave with random stall and latency) against a mirror.
 - `soc_sram`, `soc_dbg_sram`: the SoC console and debug tests with the SRAM.
-- On the board: `python tools/load.py sw/examples/memtest.s` writes and checks the 56 KB
-  (minus the program and the monitor area) in five passes; since it takes 48 KB more than
-  the cache, every line goes out dirty to the SRAM and is read back from it. **Passes on
-  the board** (0.9 s per run).
-
-### 6.5 Standalone SRAM test (`boards/xyloni_sramtest`)
-
-A bitstream without a CPU to bring up the SRAM or check the wiring:
-`python tools/efx_build.py xyloni_sramtest` (2,209 LEs). It uses the same pins and writes
-through the console UART (115200 8N1), one round per second:
-
-```
-V0014 PINS idle=F L0=E L1=D L2=B L3=7
-  RDSR SPI=4013 (4014)  SQI=5014 (5014)
-  DRV=4 SR=2 errors=0000/0100 OK
-```
-
-- **PINS**: the SIO lines at idle (`F`, with the *pull-ups*) and with each one driven to 0
-  separately (CS at 1): any other value indicates crossed or shorted lines.
-- **RDSR in SPI** (status register through SO, without switching to SQI): if it answers,
-  CS, SCK, SI, SO and the power supply are fine. It shows the value left by the previous
-  round (at power-up, `4014h`).
-- **WRSR and RDSR in SQI**: each round tries a drive strength (DRV, 0–7) and a slew rate
-  (SR, 0–3) for the SRAM outputs; PROT (bits 12–11) at `10` confirms the switch to SQI.
-- **256 writes and reads** of 8 bytes in SQI with SCK ≈ 1 MHz (`clk`/32), counting the
-  errors and showing the first one.
-- LEDs: LED1 heartbeat, LED2 RDSR in SPI OK, LED3 switch to SQI OK, LED4 no errors.
-
-Simulation: `sim/tb/tb_sramtest.v` with the SRAM model. On the board, with the wiring of
-§6.3, all combinations give 0 errors except SR = `11` (between 15 and 51 out of 256, in the
-last byte): hence the controller's `STATUS`.
+- On a board: `python tools/load.py sw/examples/memtest.s` writes and checks the 56 KB
+  (minus the program and the monitor area) in five passes; when it takes more than the
+  cache, every line goes out dirty to the memory and is read back from it.
 
 ## 7. Debug interface and front panel
 
-[rtl/soc/updp11_dbg.v](../rtl/soc/updp11_dbg.v) shares the console UART (the Xyloni has only
+[rtl/soc/updp11_dbg.v](../rtl/soc/updp11_dbg.v) shares the console UART (the boards have only
 one UART channel) and uses the core's debug port ([core.md](core.md) §3.5). It is also a
 second bus master (arbiter `updp11_wb_arb2`, with priority), so it reads and writes memory
 and I/O with the CPU running.
@@ -541,8 +402,8 @@ and I/O with the CPU running.
 Status: 0 OK, 1 bad CRC (not executed), 2 unknown command, 3 bus error, 4 the CPU is not
 halted.
 
-**Size**: about 410 LUTs and 200 FFs (synthesis of the block alone,
-`python tools/efx_synth.py dbg`); on the Xyloni, about 460 LEs. To get there, timeouts are
+**Size**: about 410 LUTs and 200 FFs (synthesis of the block alone, on the Trion T8 of
+the first board). To get there, timeouts are
 counted in bit times with a common divider (small counters), the response is sent byte by
 byte computing the CRC on the fly, and register, address and data come straight from the
 received command, which does not change while it executes (bytes arriving meanwhile are
@@ -604,7 +465,7 @@ down counter with a prescaler and a square-wave output (simple sound, one-bit PW
 - **OUT** comes out on `tout`; it can be written to set the level. A wave of `f` Hz: REP,
   `CSB = CLK_HZ / (2 · f · prescaler)`.
 - It is a timer, not a sound generator: that is what the sound peripheral is for (§8.8).
-  On the Xyloni the wave comes out on J3 pin 4 (IO1).
+  On the boards the wave goes to an LED (the Tang Nano 9K's LED 5).
 
 Watch out: `MOV #RUN,CSR` also clears DONE and sets OUT to 0; to keep them, use
 `BIS`/`BIC`. Synthesis: 109 LUTs, 26 ADDs, 68 FFs. Test: `timer`.
@@ -663,8 +524,8 @@ an address that does not exist, the slave stretching the clock).
 ### 8.5 SD card
 
 In software, over the SPI (§8.3): `sd_init`, `sd_read` and `sd_write` in the libc
-([c.md](c.md) §4.1), with no hardware of its own. On the Xyloni, the SD1 socket goes to
-`GPIOL_00` (G5, CS), `GPIOL_03` (G4, DI), `GPIOL_09` (J2, SCLK) and `GPIOL_05` (J3, DO).
+([c.md](c.md) §4.1), with no hardware of its own. The pins of each board's socket are
+in its document.
 
 The earlier hardware controller, [rtl/periph/updp11_sdspi.v](../rtl/periph/updp11_sdspi.v)
 (initialization and 512-byte blocks; tests `sdspi_hc` and `sdspi_sc`), remains as a
@@ -692,7 +553,7 @@ over by a toggle and UCH by two flip-flops.
   5 magenta, 6 brown, 7 light gray, 8 dark gray, 9–14 the light versions, 15 white).
 - **Font** of its own, [sw/font/font8x8.txt](../sw/font/font8x8.txt): editable text (each
   character, 8 rows of `#` and `.`), which [tools/font.py](../tools/font.py) turns into the
-  2 KB ROM (`font.hex`; `efx_build.py` generates it) and a PNG sample. `00` empty;
+  2 KB ROM (`font.hex`; `gowin_build.py` generates it) and a PNG sample. `00` empty;
   `01`–`0F` arrows, card suits and symbols; `10`–`1F` á é í ó ú ñ Ñ ü ¿ ¡ ª º ç Ç € π;
   `20`–`7E` ASCII; `7F` block; `80`–`8F` 2×2 quadrants; `90`–`9F` box-drawing lines;
   `A0`–`AF` shades, halves and horizontal bars; `B0`–`BF` vertical bars, triangles and
@@ -701,9 +562,8 @@ over by a toggle and UCH by two flip-flops.
   64 characters in RAM (at power-up, 0) replace codes `C0`–`FF` while UCH is 1. They are
   defined by writing UADR and then the rows one after another to UDAT; turning UCH off
   brings back the original font.
-- **Memory**: the screen and the user-defined characters, in true dual-port blocks
-  (`EFX_DPRAM_5K`): the CPU reads and writes on one side and the VGA reads on the other.
-  8 blocks for the screen, 1 for the user-defined characters and 4 for the font.
+- **Memory**: the screen and the user-defined characters, in true dual-port block RAM:
+  the CPU reads and writes on one side and the VGA reads on the other.
 - **VGA**: 640×480 at 60 Hz, 800-pixel line (640 + 16 + 96 + 48) and 525-line frame
   (480 + 10 + 2 + 33); both syncs active low. The timing restarts only with the board's
   reset (`rst_t`), not with the bus INIT (`rst`, the RESET instruction): the picture is
@@ -754,7 +614,6 @@ volume, without interrupts (durations, with the line clock or the timer).
   capacitor (for example 1 kΩ and 10 nF to GND) remove the PWM and leave the wave with its
   volume, for an amplifier or a small speaker (with a transistor).
 - Changing FRQ does not cut the wave: it takes effect from the next half period.
-- On the Xyloni it comes out on J3 pin 3 (IO0).
 - The wave and the volume are outputs too (`wave`, `vol`; in a generated SoC, with
   `level = true`), for a digital audio output: on the Tang Nano 9K, the HDMI audio
   ([tang9k.md](tang9k.md) §4).
@@ -763,37 +622,29 @@ Synthesis: 51 LUTs, 17 ADDs and 59 FFs. Test `sound`: from the pin it measures t
 of the wave and the on-time ratio (½ × VOL/16) with several FRQ and VOL. Example:
 [sw/c/examples/sound.c](../sw/c/examples/sound.c).
 
-### 8.9 Configuration flash (Xyloni)
+### 8.9 Flash
 
-The Xyloni keeps the bitstream in a 128 Mbit SPI flash (U5, a W25Q128JV: JEDEC ID
-`EF 70 18`, read on the board). After configuration, its pins are normal FPGA I/Os, and the
-SoC uses it as the **second select of the SPI** (§8.3), with no hardware of its own: CS1.
-The board top routes SCK and MOSI to the microSD and to the flash, and takes MISO from
-whichever has its CS active.
+Each board has an SPI NOR flash, which the SoC uses as the **second select of the SPI**
+(§8.3), with no hardware of its own: CS1. The board top routes SCK and MOSI to the microSD
+and to the flash, and takes MISO from whichever has its CS active. On the Tang Nano 20K and
+the Tang Primer 20K it is the configuration flash (the FPGA boots from it, the bitstream at
+`0x000000`; after configuration its pins are normal I/Os); the Tang Nano 9K boots from the
+flash inside the GW1NR-9, so its P25Q32U is all ours.
 
-| Flash (U5) | Ball | Trion pin |
-|---|---|---|
-| /CS (1) | J4 | `GPIOL_01_SS_N` |
-| CLK (6) | H4 | `GPIOL_02_CCK` |
-| DI (5) | F4 | `GPIOL_04_CDI0` |
-| DO (2) | H3 | `GPIOL_06_CDI1` |
-
-According to the board layout (v1.06), the FT4232H reaches the flash through a bus switch
-(Q6) that only opens when programming it (`FT_SPI_ENA`), with `CRESET` at 0 and the FPGA in
-high impedance; otherwise the FPGA owns the bus. The flash ground goes through a MOSFET
-(Q3) whose gate is driven by pin 52 of the FT4232H (`DDBUS1`, from channel D, which we do
-not use): the FT4232H pins start as inputs with pull-up, and the flash stays powered. `/CS`
-and `HOLD` have pull-ups (R9, R42).
-
-**After configuration, the flash is left in *deep power-down*** (it does not answer:
-everything reads `FF`). It has to be woken with `ABh` and tRES1 (3 µs) waited before
+Some flashes are left in *deep power-down* after configuration (they do not answer:
+everything reads `FF`): they have to be woken with `ABh` and tRES1 (3 µs) waited before
 another command; the ROM and the writer do so at the start.
 
-**Map.** From the factory, the board's flash holds a bitstream at `0x000000`–`0x02FFFF`
-(Efinity 2024.2 header) and RISC-V code at `0x0E0000`–`0x13FFFF` (the demo application);
-from `0x140000` onwards it is free (sampled every 64 KB). So as not to touch it, the
-**firmware** goes at `0x200000` (2 MB), and the BASIC programs from `0x300000` to the end,
-in 64 KB slots ([basic.md](basic.md) §7). The firmware has a six-word header (low byte first;
+**Map.** Where the firmware and the BASIC programs go (64 KB slots, [basic.md](basic.md)
+§7) comes from the SoC description (`[flash]`, [socgen.md](socgen.md)):
+
+| Board | Flash | Firmware | Files |
+|---|---|---|---|
+| Tang Nano 9K | P25Q32U, 4 MB | `0x000000` | 60 slots from `0x040000` |
+| Tang Nano 20K | 8 MB (configuration) | `0x200000` | 80 slots from `0x300000` |
+| Tang Primer 20K | 4 MB (configuration) | `0x200000` | 16 slots from `0x300000` |
+
+The firmware has a six-word header (low byte first;
 [tools/firmware.py](../tools/firmware.py)):
 
 | Offset | Contents |
@@ -805,18 +656,18 @@ in 64 KB slots ([basic.md](basic.md) §7). The firmware has a six-word header (l
 | `+10` (`+8`) | sum of the words, modulo 2¹⁶ |
 | `+12` (`+10`) | the words |
 
-**Boot.** The board ROM, [sw/monitor/xyloni.s](../sw/monitor/xyloni.s) (the monitor of §5.1
+**Boot.** The board ROM, [sw/monitor/boot.s](../sw/monitor/boot.s) (the monitor of §5.1
 plus the loader), on a cold boot executes RESET, wakes the flash, reads the header with the
 `03h` command at SCK = clock / 2, copies the words, checks the sum and jumps to the entry
 point with SP = `017400`. If there is no firmware, the sum does not match or it boots with
-BTN2 held, it says so on the UART and enters the monitor. Copying 8 KB takes about 20 ms.
+the button of GPIO bit 4 held, it says so on the UART and enters the monitor. Copying 8 KB takes about 20 ms.
 
 **Programming.** [tools/flash.py](../tools/flash.py), with the debugger (§7): it halts the
 CPU, loads [sw/flash/writer.s](../sw/flash/writer.s) and the data (up to 52 KB per batch, at
 `010000`) into RAM, and lets it run until its HALT. The writer erases in 4 KB sectors
 (`20h`), programs in 256-byte pages (`02h`, each after `06h`, waiting for BUSY to clear with
-`05h`) and verifies by reading. The tool does not write below `0x200000`, so as not to touch
-the bitstream or what the board comes with.
+`05h`) and verifies by reading. The tool does not write below the firmware's address, so as
+not to touch the bitstream. `--board` chooses the board (the Tang Nano 9K by default).
 
 ```
 python tools/flash.py id                        JEDEC ID
@@ -827,11 +678,12 @@ python tools/flash.py write 210000 data.bin     raw data (4 KB aligned)
 python tools/flash.py cmd 9F 0 0 0              raw command, with what it answers
 ```
 
-Test `flash` ([sim/tb/tb_soc_flash.v](../sim/tb/tb_soc_flash.v)): the board SoC with the
-`xyloni.s` ROM and a flash model ([sim/tb/spi_flash_model.v](../sim/tb/spi_flash_model.v):
+Test `flash` ([sim/tb/tb_soc_flash.v](../sim/tb/tb_soc_flash.v)): a test SoC with the
+boards' peripherals ([sim/socs/flashboot.toml](../sim/socs/flashboot.toml), the firmware at
+`0x200000`) with the `boot.s` ROM and a flash model ([sim/tb/spi_flash_model.v](../sim/tb/spi_flash_model.v):
 `9F`, `05`, `06`, `04`, `03`, `02`, `20`, `D8`, `B9`, `AB`, with BUSY time and usage errors;
-it starts asleep, as on the board). Six boots: valid firmware (it runs it), erased flash,
-bad sum and BTN2 (the monitor, with its message), and the writer as firmware reading the
+it starts asleep). Six boots: valid firmware (it runs it), erased flash,
+bad sum and the button (the monitor, with its message), and the writer as firmware reading the
 JEDEC ID and programming 600 bytes (erases, programs by pages and verifies without touching
 the next sector).
 

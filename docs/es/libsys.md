@@ -98,8 +98,8 @@ saltaban a `e_device`, `e_full`, `e_long`, `e_value`, dan `ER_DEVICE`, `ER_FULL`
 | `xm_free` | | → R0 los bloques libres de 512 bytes bajo las matrices grandes |
 | `bank`, `rd_top` | (variables) el banco elegido; el primer bloque por encima del disco RAM | |
 
-Los bancos van de 0 a `XM_LAST` (`libsys.mac`: 3 en la Xyloni, 127 con la paginación de 23
-bits de la Tang Nano 9K, 95 en la 20K).
+Los bancos van de 0 a `XM_LAST` (`libsys.mac`: 127 con la paginación de 23 bits de la
+Tang Nano 9K, 95 en la 20K).
 
 DIM BANK (las matrices en la memoria extra) se queda en el BASIC: las matrices son suyas; usa
 `xm_win`, `xm_free` y el tope del disco RAM.

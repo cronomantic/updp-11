@@ -6,10 +6,12 @@ A CPU compatible with Digital's **PDP-11**, written in Verilog, with a micro-ope
 pipeline, meant as a **general-purpose core** for SoCs: from a "classic" PDP-11 to a
 home microcomputer, with its own tools.
 
-Initial platform: the **Efinix Xyloni** board (Trion T8F81C2 FPGA). The same micro also
-runs on the **Sipeed Tang Nano 9K** (Gowin GW1NR-9), with its PSRAM and HDMI
-([docs/tang9k.md](docs/tang9k.md)), and on the **Sipeed Tang Nano 20K** (Gowin GW2AR-18),
-with its SDRAM ([docs/tang20k.md](docs/tang20k.md)): the base for its fuller version.
+Platforms: the micro runs on the **Sipeed Tang Nano 9K** (Gowin GW1NR-9), with its PSRAM
+and HDMI ([docs/tang9k.md](docs/tang9k.md)), on the **Sipeed Tang Nano 20K** (Gowin
+GW2AR-18), with its SDRAM ([docs/tang20k.md](docs/tang20k.md)): the base for its fuller
+version, and on the **Sipeed Tang Primer 20K** with its Dock (Gowin GW2A-18), with its DDR3
+([docs/primer20k.md](docs/primer20k.md)). (It started on the Efinix Xyloni, whose support
+has been removed.)
 
 The documentation is also available in Spanish: [README.es.md](README.es.md) and
 [docs/es/](docs/es/).
@@ -24,20 +26,20 @@ Documentation:
 - [docs/programming.md](docs/programming.md) — programming the system: memory map, peripherals, monitor, assembler, loading and examples.
 - [docs/diag.md](docs/diag.md) — our own diagnostics: a self-checking suite for the model, the RTL and the board.
 - [docs/c.md](docs/c.md) — programming in C: GCC `pdp11-aout` (with our own fixes), minimal libc, loading and running.
-- [docs/firmware.md](docs/firmware.md) — the firmware of the Xyloni micro: console on the screen and the keyboard, editor and services (EMT).
+- [docs/firmware.md](docs/firmware.md) — the firmware of the micro: console on the screen and the keyboard, editor and services (EMT).
 - [docs/cc11.md](docs/cc11.md) — cc11, the C compiler (from chibicc) and its C library (picolibc): the design and the order of the work.
 - [docs/loader.md](docs/loader.md) — the loader: executables (`.px`) run from the BASIC with `RUN "NAME"` and come back to it; the emulator's `--exec`.
 - [docs/libsys.md](docs/libsys.md) — libsys, the system library the firmware is built on: the entries of each driver (console, keyboard, files, extra memory, sound, graphics, samples), their registers and their errors.
-- [docs/basic.md](docs/basic.md) — the Xyloni BASIC: commands, functions, data and memory.
+- [docs/basic.md](docs/basic.md) — the uPDP-11 BASIC: commands, functions, data and memory.
 - [docs/emu.md](docs/emu.md) — the PC emulator (C, with a Qt 6 desktop application): the machine from the same description, menus, SD card and BASIC programs, serial console, debugger and profiler.
 - [docs/conv6502.md](docs/conv6502.md) — the 6502 to PDP-11 source converter (ca65, DASM and beebasm sources, for PET and BBC Micro programs).
-- [docs/tang9k.md](docs/tang9k.md) — the Xyloni micro on the Tang Nano 9K: the PSRAM controller, picture and sound over HDMI, building with the Gowin IDE.
+- [docs/tang9k.md](docs/tang9k.md) — the micro on the Tang Nano 9K: the PSRAM controller, picture and sound over HDMI, building with the Gowin IDE.
 - [docs/tang20k.md](docs/tang20k.md) — the micro on the Tang Nano 20K: the SDRAM controller, the sound to the speaker (I2S), what the bigger FPGA gives.
 - [docs/primer20k.md](docs/primer20k.md) — the micro on the Tang Primer 20K with its Dock: the RAM in the DDR3 (our own controller), the 2D GPU and the sound by samples; the USB keyboard to come.
 - [docs/gpu.md](docs/gpu.md) — the 2D GPU of the Tang Nano 20K: the VRAM, the bitmap with the text over it, the palette, the blitter's commands.
 - [docs/audio.md](docs/audio.md) — the sound by samples of the Tang Nano 20K: 8 voices from the VRAM, stereo, buffers as the Amiga's Paula.
 - [docs/stardrift.md](docs/stardrift.md) — Stardrift, a side-scrolling shooter in C for the Tang Nano 20K that plays itself; `tools/pixart.py`, pixel art and sounds as text to C tables.
-- [docs/gemfall.md](docs/gemfall.md) — Gemfall, a cave of falling rocks on the text screen: one executable for the Xyloni and the Tang Nano 9K and 20K that plays itself; the common base of the text-screen games.
+- [docs/gemfall.md](docs/gemfall.md) — Gemfall, a cave of falling rocks on the text screen: one executable for the Tang Nano 9K and 20K that plays itself; the common base of the text-screen games.
 - [docs/crosstide.md](docs/crosstide.md) — Crosstide, across a road and a river: lanes moving dot by dot in user-defined characters, a hiker and its autopilot; one executable for every board.
 - [docs/salvo.md](docs/salvo.md) — Salvo, an artillery duel drawn in the ROM's sextants (80 x 84 dots): ground that the shells dig away and that falls, two gunners that correct their aim; one executable for every board.
 - [docs/deepkeep.md](docs/deepkeep.md) — Deepkeep, down a keep floor by floor: generated floors in the dark, monsters, things and levels, a hero and his autopilot; one executable for every board.
@@ -51,12 +53,12 @@ Documentation:
 | Directory | Contents |
 |---|---|
 | `rtl/core/` | The `updp11` core (no peripherals), with its optional bus arbiter |
-| `rtl/soc/` | Wishbone interconnect (decoder), memories, cache, interrupt controller, debugger and the generated SoCs (classic profile and Xyloni) |
+| `rtl/soc/` | Wishbone interconnect (decoder), memories, cache, interrupt controller, debugger and the generated SoCs (classic profile and the boards) |
 | `rtl/periph/` | UART, DL11 console, KW11-L line clock, switches, serial SRAM (SQI), HyperBus PSRAM, SDR SDRAM, HDMI and I2S outputs, 2D GPU; peripheral library: GPIO, timer, SPI, I²C |
 | `socs/` | SoC descriptions for the generator (`tools/socgen.py`) |
-| `boards/xyloni/` | Efinity project, constraints and board top level |
 | `boards/tang9k/` | Tang Nano 9K: board top level, pins and clocks (built with `tools/gowin_build.py`) |
 | `boards/tang20k/` | Tang Nano 20K: the same (`tools/gowin_build.py tang20k`) |
+| `boards/primer20k/` | Tang Primer 20K with its Dock: the same (`tools/gowin_build.py primer20k`) |
 | `model/` | Reference models in Python (golden model) |
 | `sim/` | Testbenches, models (SRAM, SD card, I²C EEPROM) and test runner |
 | `sw/` | PDP-11 software: ROM monitor, the BASIC (`sw/basic`) and the system library (`sw/libsys`) that make the micro's firmware, examples, diagnostics, libc (`sw/c`) and SoC maps |
@@ -111,24 +113,23 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `cc11` | The C compiler ([docs/cc11.md](docs/cc11.md)) on chibicc's tests adapted to 16 bits: each compiled by cc11, assembled by as11, linked by ld11 and run on the ISA model (those of `alloca` and VLAs wait for later steps); and the small C library of `sw/c` built by cc11, with its test and generated arithmetic |
 | `cc11_o0` | The same as `cc11` with `cc11 -O0` (the optimizer off): both code generators kept right |
 | `cc11_diff` | cc11 against GCC pdp11 on 12 random C programs ([sim/cc11_diff.py](sim/cc11_diff.py)): GCC at `-O0` and `-Os`, cc11 with and without its optimizer, run on the ISA model, the same output |
-| `cc11px` | C programs as executables (cc11's driver, run-time and C library, [docs/cc11.md](docs/cc11.md)) in the emulator, on the Xyloni and the Tang Nano 20K: the C library checks itself (memory, files, libsys from C, floating point), exit codes, a trap and data in page 5 from the BASIC's `RUN`, the examples of `sw/cc11/examples` |
+| `cc11px` | C programs as executables (cc11's driver, run-time and C library, [docs/cc11.md](docs/cc11.md)) in the emulator, on the Tang Nano 9K and 20K: the C library checks itself (memory, files, libsys from C, floating point), exit codes, a trap and data in page 5 from the BASIC's `RUN`, the examples of `sw/cc11/examples` |
 | `picolibc` | picolibc built by cc11 ([docs/cc11.md](docs/cc11.md) §5): 18 of its own tests and the evaluation's common test on the ISA model, each exiting with 0 as with GCC |
 | `stardrift` | The game of [docs/stardrift.md](docs/stardrift.md) on the emulator's Tang Nano 20K, playing its demonstration: the title, a game at 40 s (the scoreboard, no frame dropped, the ship, the rock and the stars in the picture, the effects on both sides of the sound), and with one ship a game played to its end |
-| `gemfall` | The game of [docs/gemfall.md](docs/gemfall.md), one executable: the title, the same game on the emulator's Xyloni, Tang Nano 9K and 20K (held at its frame 1800: the same screen on the three, the scoreboard, rock, dirt and gems), the sound of the tune and the effects, and with one life a game played to its end |
-| `crosstide` | The game of [docs/crosstide.md](docs/crosstide.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen, the scoreboard, logs, water and cars), the sound, the autopilot past the first level, and with one hiker a game played to its end |
-| `salvo` | The game of [docs/salvo.md](docs/salvo.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen and picture, shots, the ground and both tanks), the sound, and a one-round match played to its end with the damage done by the enemy |
-| `deepkeep` | The game of [docs/deepkeep.md](docs/deepkeep.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen and picture, walls and the hero, the autopilot gone down or fought), the sound, and from floor 9 a game played to its end |
+| `gemfall` | The game of [docs/gemfall.md](docs/gemfall.md), one executable: the title, the same game on the emulator's Tang Nano 9K and 20K (held at its frame 1800: the same screen on both, the scoreboard, rock, dirt and gems), the sound of the tune and the effects, and with one life a game played to its end |
+| `crosstide` | The game of [docs/crosstide.md](docs/crosstide.md), one executable: the title, the same game on both emulated boards (held at its frame 1800: the same screen, the scoreboard, logs, water and cars), the sound, the autopilot past the first level, and with one hiker a game played to its end |
+| `salvo` | The game of [docs/salvo.md](docs/salvo.md), one executable: the title, the same game on both emulated boards (held at its frame 1800: the same screen and picture, shots, the ground and both tanks), the sound, and a one-round match played to its end with the damage done by the enemy |
+| `deepkeep` | The game of [docs/deepkeep.md](docs/deepkeep.md), one executable: the title, the same game on both emulated boards (held at its frame 1800: the same screen and picture, walls and the hero, the autopilot gone down or fought), the sound, and from floor 9 a game played to its end |
 | `coil` | The game of [docs/coil.md](docs/coil.md), one executable: the title, the same game on the emulator's Tang Nano 9K and 20K and Tang Primer 20K (held at its frame 1800: the same screen and picture, the walls, the snake and its meal), the sound, and with one life a game played to its end |
 | `rebound` | The game of [docs/rebound.md](docs/rebound.md), one executable: the title, the same game on the three Tang boards of the emulator (held at its frame 1800: the same screen and picture, bricks broken, the wall and the bat), the sound, and with one ball a game played to its end |
 | `orewander` | The game of [docs/orewander.md](docs/orewander.md) on the emulator's Tang Nano 20K and Tang Primer 20K: the title over the world, its map past 4 MB, the same game on both boards (held at its frame 1800: the same screen and picture, ore picked up, the tracks and the rover), the sound, and with a short tank games played to their end |
 | `reel` | The demonstration of [docs/reel.md](docs/reel.md) on the emulator's Tang Nano 20K and Tang Primer 20K: 64 frames made in the extra memory past 4 MB, its checks of the memory (the mapping, libsys's banks) and of the DMA passed, the film played by DMAIN, the same on both boards |
 | `softfp` | `float` and `double` in software (`sw/cc11/libcc11/fp.s`, [docs/cc11.md](docs/cc11.md)): its model in C against the PC's FPU, bit for bit, and `fp.s` on the ISA model against the PC |
-| `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
+| `exec` | The loader on the emulator's Tang Nano 9K and 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |
 | `vga`, `vga_2clk` | 40×30 text screen: the image rebuilt from the syncs, pixel by pixel, with the CPU reading the screen at the same time; `vga_2clk`, on a pixel clock of its own (25.2 MHz) with the CPU at 50.4 |
-| `flash` | Xyloni boot from the configuration flash: the board ROM with valid firmware, without firmware, with a bad checksum and with BTN2; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
-| `firmware` | The Xyloni firmware ([docs/firmware.md](docs/firmware.md)) booted from the flash: a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
-| `firmware_tang9k` | The same on the Tang Nano 9K SoC: the RAM in the PSRAM models (both dies), the firmware at 0 in the flash |
+| `flash` | Boot from the flash, on a test SoC with the boards' peripherals (sim/socs/flashboot.toml): the boards' ROM with valid firmware, without firmware, with a bad checksum and with the button; and the flash writer (JEDEC ID, erase, program and verify), against an SPI flash model |
+| `firmware_tang9k` | The firmware ([docs/firmware.md](docs/firmware.md)) on the Tang Nano 9K SoC, booted from the flash (at 0): the RAM in the PSRAM models (both dies), a modelled PS/2 keyboard types BASIC commands and the screen is compared (Spanish letters, editing, two-row lines, colors) |
 | `sdram`, `sdram_50`, `sdram_ref` | SDR SDRAM controller (the GW2AR-18's) on the system clock, against a model that checks the commands and the timing: line writes and reads over the 8 MB, at 25.2 and 50.4 MHz, and with requests meeting refreshes ([docs/tang20k.md](docs/tang20k.md) §3) |
 | `sdram_mp` | The SDRAM controller with its four clients at once (the cache, the video, the sound, the blitter with byte masks), every word read checked against a mirror |
 | `uart_spd` | The console line's three speeds (the UART's divisors, the DL11's XCSR bits 4–3, back to 0 with RESET) |
@@ -137,9 +138,9 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `mapping_sdram` | The 23-bit mapping on the SDRAM model, split as on the Tang Nano 20K: its 6144 KB, and a bus error past them |
 | `firmware_tang20k` | The firmware on the Tang Nano 20K SoC: the RAM in the SDRAM model, the firmware at 0x200000 in the flash |
 | `hdmi` | The HDMI output: our own transmitter; the TMDS stream decoded as a sink: every pixel of three frames, the packets and their ECC, the audio samples of both channels and their parity ([docs/tang9k.md](docs/tang9k.md) §4) |
-| `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Xyloni: 17 tests that type and compare the screen (files on the flash and the SD card included) |
+| `basic` | The BASIC ([docs/basic.md](docs/basic.md)) on a Python model of the Tang Nano 9K: 22 tests that type and compare the screen (files on the flash and the SD card included) |
 | `sd_hc`, `sd_sc` | SD card in software (libc) through the SPI of a generated SoC, against an SDHC and an SDSC card model (needs the toolchain) |
-| `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the Xyloni BASIC with its files, also `sdcard.py` through SERVE, from a file and over `--tcp` (needs a host C compiler) |
+| `emu` | The emulator ([docs/emu.md](docs/emu.md)): the CPU in lockstep with the ISA model (1.6 million steps), the disassembler, the debugger, the monitor, the peripherals test program and the BASIC of the Tang Nano 9K with its files, also `sdcard.py` through SERVE, from a file and over `--tcp` (needs a host C compiler) |
 | `gui` | The emulator's desktop application ([docs/emu.md](docs/emu.md) §7): its emulation layer with no windows (BASIC typed, breakpoints, steps, SD card, serial console, keys) and the application running a program offscreen (needs CMake, Qt 6 and SDL3) |
 | `cc` | The emulator's cycle model (exact mode) against the RTL with Icarus Verilog, cycle by cycle: the directed and 300 random programs on the core, and `mapping.s` on the SoC with the serial SRAM and the cache (needs a host C compiler) |
 | `socgen` | SoC generator: the generated output is up to date and a SoC with all the peripherals passes its test program ([docs/socgen.md](docs/socgen.md)) |
@@ -159,31 +160,26 @@ The test programs are assembled with `tools/asm11.py`, a minimal MACRO-11 style 
 
 ## Synthesis
 
-Requires Efinity (looked for in `EFINITY_HOME` or in `C:\Efinity\<version>`):
-
-```
-python tools/efx_synth.py           # all the blocks and the core
-python tools/efx_synth.py core      # only the core
-python tools/efx_build.py           # Xyloni bitstream (boards/xyloni/outflow/)
-```
-
-For the Tang Nano 9K and 20K, the Gowin IDE, 1.9.12.04 or later (looked for in `GOWIN_HOME` or
-in `C:\Gowin`): `python tools/gowin_build.py [tang9k | tang20k]` ([docs/tang9k.md](docs/tang9k.md),
-[docs/tang20k.md](docs/tang20k.md)).
+The Gowin IDE, 1.9.12.04 or later (looked for in `GOWIN_HOME` or in `C:\Gowin`):
+`python tools/gowin_build.py [tang9k | tang20k | primer20k]` ([docs/tang9k.md](docs/tang9k.md),
+[docs/tang20k.md](docs/tang20k.md), [docs/primer20k.md](docs/primer20k.md)).
 
 ## On the board
 
-The Xyloni carries the example SoC [socs/xyloni.toml](socs/xyloni.toml): the classic profile
-with the RAM in a serial SRAM on Pmod J3 (248 KB with the mapping registers), GPIO (LEDs and
-BTN2), timer, SPI to the microSD, a 40×30 VGA screen and a PS/2 keyboard (an adapter on
-J2) and sound, at 25 MHz ([docs/soc.md](docs/soc.md) §5.2).
+Each board carries its SoC ([socs/tang9k.toml](socs/tang9k.toml),
+[socs/tang20k.toml](socs/tang20k.toml), [socs/primer20k.toml](socs/primer20k.toml)): the
+classic profile with the mapping registers and the RAM outside the FPGA, GPIO (LEDs and a
+button), timer, SPI to the microSD and the flash, a 40×30 text screen over HDMI, a PS/2
+keyboard and sound ([docs/soc.md](docs/soc.md) §5.2). The steps for the Tang Nano 9K (the
+others, in their documents):
 
-1. Build: `python tools/efx_build.py`.
-2. Program the FPGA through JTAG (lost at power off) or the configuration flash, with the
-   Efinity Programmer, or from `boards/xyloni` after running Efinity's `setup.bat`:
-   `efx_run.bat updp11_xyloni.xml --flow program --pgm_opts mode=jtag`.
-3. Open the third COM port of the Xyloni (interface 2 of the FT4232H) at 115200 8N1 and press BTN1.
-   The monitor appears: `E 174000 4`, `D 1000 ...`, `G 1000`.
+1. Build: `python tools/gowin_build.py`.
+2. Load it with [openFPGALoader](https://github.com/trabucayre/openFPGALoader):
+   `openFPGALoader -b tangnano9k boards/tang9k/impl/pnr/updp11_tang9k.fs` (add `-f` to
+   write it into the flash).
+3. Open the second serial port of the board's USB debugger at 115200 8N1 and press S1
+   (reset). Without firmware in the flash the monitor appears: `E 174000 4`, `D 1000 ...`,
+   `G 1000`.
 
 ### Loading programs
 
@@ -193,17 +189,18 @@ python tools/load.py sw/examples/hello.s
 
 It assembles the program, deposits it with the monitor's `D` commands, reads it back with `E`
 to verify it, runs it at the address of `.end start` and stays as a terminal
-(Ctrl+] to quit). It finds the Xyloni UART by itself; otherwise, `-p COMn`. Options:
+(Ctrl+] to quit). It finds the board's UART by itself; otherwise, `-p COMn`. Options:
 `--no-verify`, `--no-run`, `--no-terminal`, `--entry ADDR`. The program must not
 use the ROM or the `017400`–`017777` area (monitor stack and buffer).
 
 Faster, through the debugger: `python tools/diag.py board` (diagnostics) and
 `python tools/cc.py board prog.c` (C; with the board peripherals,
-`--soc sw/socs/xyloni`; for example `sw/c/examples/xyloni.c`).
+`--soc sw/socs/tang9k`; for example `sw/c/examples/board.c`).
 
-For the board to boot a program by itself, it is written as firmware into the configuration
-flash: `python tools/flash.py program prog.s --boot`. The ROM copies it to RAM and
-runs it on every boot; with BTN2 held down at boot, or after `python tools/flash.py
+For the board to boot a program by itself, it is written as firmware into the flash:
+`python tools/flash.py program prog.s --boot` (`--board` for another board than the Tang
+Nano 9K). The ROM copies it to RAM and runs it on every boot; with the button S2 held down
+at boot (on the Tang Nano 9K, built with `--s2`), or after `python tools/flash.py
 erase`, it enters the monitor ([docs/soc.md](docs/soc.md) §8.9). The micro's firmware, with the
 console on the screen and the keyboard and the BASIC (built from `sw/basic` and `sw/libsys`):
 `python tools/flash.py program` ([docs/firmware.md](docs/firmware.md), [docs/basic.md](docs/basic.md)).

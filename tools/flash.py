@@ -1,12 +1,11 @@
 """The flash of a board, through the debugger (docs/soc.md section 8.9).
 
-The flash is on CS1 of the SPI. On the Xyloni (128 Mbit, the configuration
-flash) the bitstream takes the start; the firmware booted by the ROM
-(sw/monitor/xyloni.s) goes at FL_FW = 0x200000, with the header from
-tools/firmware.py. On the Tang Nano 9K (--board tang9k: 32 Mbit, all ours) it
-goes at 0; on the Tang Nano 20K (--board tang20k: 64 Mbit, the configuration
-flash) at 0x200000, as on the Xyloni, and on the Tang Primer 20K (--board
-primer20k: 32 Mbit, the configuration flash) too. The addresses come from the SoC description ([flash]). To use it, the tool halts the CPU, loads
+The flash is on CS1 of the SPI. The firmware booted by the ROM
+(sw/monitor/boot.s) goes at FL_FW, with the header from tools/firmware.py: on
+the Tang Nano 9K (--board tang9k, the default: 32 Mbit, all ours) at 0; on the
+Tang Nano 20K (--board tang20k: 64 Mbit, the configuration flash) at 0x200000,
+after the bitstream, and on the Tang Primer 20K (--board primer20k: 32 Mbit, the
+configuration flash) too. The addresses come from the SoC description ([flash]). To use it, the tool halts the CPU, loads
 sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
 
   python tools/flash.py [-p COMn] id                 manufacturer, type and capacity
@@ -31,9 +30,8 @@ tools/sdcard.py does on a card. The writer goes into the RAM, so the BASIC
 that was running is lost: when done, the board boots again (the firmware
 starts, and runs BOOT if there is one), unless --noboot.
 
-From the factory, the Xyloni flash holds a bitstream at 0x000000 and a
-RISC-V application at 0x0E0000-0x13FFFF: the tool does not write below the
-firmware's address.
+Where the flash is also the configuration flash, the bitstream is at 0x000000:
+the tool does not write below the firmware's address.
 Flash addresses are in hexadecimal (0x optional). With --boot, after
 programming it jumps to 174000 as in a cold boot and the ROM boots the
 firmware; otherwise the CPU stays halted (BTN1 resets it).
@@ -50,8 +48,8 @@ import firmware  # noqa: E402
 from asm11 import Assembler, AsmError  # noqa: E402
 from updp11dbg import Debugger, DebugError  # noqa: E402
 
-INC = os.path.join(ROOT, "sw", "socs", "xyloni")     # (main: the board's)
-BOARD = "xyloni"
+INC = os.path.join(ROOT, "sw", "socs", "tang9k")     # (main: the board's)
+BOARD = "tang9k"
 WRITER = os.path.join(ROOT, "sw", "flash", "writer.s")
 BUF = 0o10000                   # buffer in RAM: 010000-157777 (the screen is at 160000)
 BUF_MAX = 0o150000              # 53.248 bytes
@@ -251,7 +249,7 @@ def main():
     global INC, BOARD
     ap = argparse.ArgumentParser(description="The flash of a board")
     ap.add_argument("-p", "--port", help="serial port (otherwise the board is looked for)")
-    ap.add_argument("--board", default="xyloni", choices=firmware.BOARDS,
+    ap.add_argument("--board", default="tang9k", choices=firmware.BOARDS,
                     help="the board: its SoC description gives the flash addresses")
     ap.add_argument("command", choices=["id", "program", "erase", "read", "write", "cmd", "basic"])
     ap.add_argument("args", nargs="*")

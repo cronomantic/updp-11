@@ -1,9 +1,10 @@
-// tb_soc_flash.v - Xyloni boot from the configuration flash
+// tb_soc_flash.v - Boot from the flash
 //
-// The board SoC (socs/xyloni.toml) with the sw/monitor/xyloni.s ROM, the
-// serial SRAM and an SPI flash (sim/tb/spi_flash_model.v) on SPI CS1, with
-// MISO selected as in boards/xyloni/updp11_xyloni.v. Six boots, each after a
-// reset and separated on the console (soc_output.txt) by "#n":
+// The test SoC sim/socs/flashboot.toml (the boards' peripherals) with the
+// sw/monitor/boot.s ROM, the serial SRAM and an SPI flash
+// (sim/tb/spi_flash_model.v) on SPI CS1, with MISO selected as on the boards.
+// Six boots, each after a reset and separated on the console (soc_output.txt)
+// by "#n":
 //   1  valid firmware at 0x200000 (fw.hex): copied and run (R0 = 1 at HALT)
 //   2  erased flash: the monitor reports there is no firmware
 //   3  firmware with one word changed: the monitor reports a bad checksum
@@ -31,7 +32,7 @@ module tb_soc_flash;
     reg        btn2 = 0;
     wire [4:0] g_o, g_oe;
 
-    updp11_soc_xyloni #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
+    updp11_soc_flashboot #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
                         .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
         .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
         .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),

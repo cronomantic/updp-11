@@ -16,10 +16,10 @@
 ;   +26 aux2     data: idem (the BBC execution address)
 ; A slot without one of these magics is free. Flash (CS1 of the SPI): FL_SLOTS slots
 ; from FL_BASE, as the SoC description has them ([flash]: FLASH_SLOTS and
-; FLASH_NSLOTS in updp11_soc.mac; on the Xyloni, 208 from 0x300000). SD
+; FLASH_NSLOTS in updp11_soc.mac; on the Tang Nano 9K, 60 from 0x040000). SD
 ; (CS0): the whole card is ours, SD_SLOTS slots from block 0, 128 blocks each.
-; RAM: the extra memory (frames 7 up to MAP_NFR - 1: 7-30 on the Xyloni, 7-1022
-; with the 23-bit mapping of the Tang Nano 9K), files packed in 512-byte blocks as
+; RAM: the extra memory (frames 7 up to MAP_NFR - 1: 7-1022 with the
+; 23-bit mapping of the Tang Nano 9K), files packed in 512-byte blocks as
 ; on the SD; its "slot" is the block of the header.
 ;
 ; Errors go through libsys's vector (sys.s, docs/libsys.md): ER_DEVICE (no card,

@@ -1,4 +1,4 @@
-; basic.s - Xyloni BASIC: main loop, lines, errors and control flow
+; basic.s - uPDP-11 BASIC: main loop, lines, errors and control flow
 ;
 ; Signed 16-bit integers, dynamic strings, long names (8 letters), English
 ; keywords (docs/basic.md). Registers: R5 points to the text being interpreted

@@ -3,9 +3,9 @@
 *[English](../gemfall.md)*
 
 *Un juego en C para todas las placas: [sw/games/gemfall](../../sw/games/gemfall). Usa solo
-lo que tienen la Xyloni, la Tang Nano 9K y la Tang Nano 20K, en las mismas direcciones: la
+lo que tienen la Tang Nano 9K y la Tang Nano 20K, en las mismas direcciones: la
 pantalla de texto con sus caracteres definibles ([soc.md](soc.md) §8.6) y la voz de onda
-cuadrada (§8.8). Un mismo ejecutable funciona en las tres.*
+cuadrada (§8.8). Un mismo ejecutable funciona en las dos.*
 
 Un minero excava cuevas en busca de gemas. Las rocas y las gemas caen cuando nada las
 sostiene, ruedan unas sobre otras y aplastan lo que pillan debajo. Los enemigos siguen las
@@ -20,7 +20,7 @@ python sw/games/gemfall/build.py
 ```
 
 construye `build/games/gemfall/gemfall.px` (19 KB): primero los caracteres y los sonidos
-(§4) como tablas de C, luego el programa con cc11, con las bibliotecas de la Xyloni y sin
+(§4) como tablas de C, luego el programa con cc11, con las bibliotecas de la Tang Nano 9K y sin
 `--needs`, así que el cargador lo acepta en todas las placas. `-o FICHERO.px` da otro nombre
 al ejecutable; `-D` pasa una macro:
 
@@ -32,7 +32,7 @@ al ejecutable; `-D` pasa una macro:
 | `LAPSE=n` | el piloto automático se despista (nivel + 2) veces cada n turnos (1024) |
 
 En el emulador: `python tools/emu.py tang9k --exec build/games/gemfall/gemfall.px` (o
-`xyloni`, `tang20k`), o *File > Run executable…* en la aplicación de escritorio. En una
+`tang20k`), o *File > Run executable…* en la aplicación de escritorio. En una
 placa, se pone en la microSD sin sacarla: `SERVE` en la BASIC ([basic.md](basic.md) §7) y
 en el PC
 
@@ -121,8 +121,7 @@ al suelo, una explosión, la salida que se abre), y suena lo más fuerte. La mel
 solo en el título y al final de la partida: con una voz taparía los efectos.
 
 **En las placas.** En la Tang Nano 9K y en la 20K no se pierde ningún fotograma, salvo uno o
-dos al hacer una cueva. En la Xyloni, con su RAM serie, un turno con las pruebas del piloto
-tarda a veces más de un fotograma; el juego se pone al día y la partida es la misma.
+dos al hacer una cueva.
 
 ## 4. Los caracteres y los sonidos: tools/pixart.py
 
@@ -156,8 +155,8 @@ sus colores). Los tonos son pasos de FRQ, volumen y fotogramas (`art_tones[]`,
 
 Prueba `gemfall` ([sim/gemfall_check.py](../../sim/gemfall_check.py)), en el emulador:
 - el título en la Tang Nano 9K: sus textos y las gemas del logotipo;
-- el juego compilado con `DEBUG` y detenido en su fotograma 1800 (30 s), en la Xyloni, la
-  Tang Nano 9K y la Tang Nano 20K: la misma pantalla y la misma imagen en las tres (salvo
+- el juego compilado con `DEBUG` y detenido en su fotograma 1800 (30 s), en la
+  Tang Nano 9K y la Tang Nano 20K: la misma pantalla y la misma imagen en las dos (salvo
   los fotogramas perdidos), el marcador con puntos, roca, tierra y gemas en la imagen;
 - el sonido de esa ejecución en la 9K: fuerte en la melodía del título y en los efectos del
   juego;

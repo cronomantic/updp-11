@@ -1,6 +1,6 @@
-/* screen.c - VGA text screen and PS/2 keyboard of the Xyloni
+/* screen.c - VGA text screen and PS/2 keyboard of the boards
  *
- *   python tools/cc.py board sw/c/examples/screen.c --soc sw/socs/xyloni
+ *   python tools/cc.py board sw/c/examples/screen.c --soc sw/socs/tang9k
  *
  * Draws on the screen (40x30) a title, the 16-color palette, the whole font
  * (256 characters) and some block graphics, and defines three user characters
@@ -70,7 +70,7 @@ int main(void)
 
     for (i = 0; i < VGA_COLS * VGA_ROWS; i++)
         SCREEN[i] = normal | ' ';
-    text(1, 0, "uPDP-11 on the Xyloni: 40x30, 16 colors", COLOR(COLOR_YELLOW, COLOR_BLUE));
+    text(1, 0, "uPDP-11 text screen: 40x30, 16 colors", COLOR(COLOR_YELLOW, COLOR_BLUE));
     for (i = 0; i < 16; i++) {                      /* palette */
         put(4 + 2 * i, 2, 0x7F, COLOR(i, COLOR_BLUE));
         put(5 + 2 * i, 2, 0x7F, COLOR(i, COLOR_BLUE));

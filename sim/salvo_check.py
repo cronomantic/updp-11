@@ -3,8 +3,8 @@ board, run with --exec on the emulator, playing its demonstration by itself.
 
   - the title, on the Tang Nano 9K at 4 s: its texts, the logo's ground;
   - built with -D DEBUG and FRAMES=1800 (held at its frame 1800, 30 s with
-    the title's 7): the same screen and picture on the Xyloni and the Tang
-    Nano 9K and 20K (but the frames dropped), shots fired, the ground and
+    the title's 7): the same screen and picture on the Tang Nano 9K and
+    20K (but the frames dropped), shots fired, the ground and
     both tanks in the picture; the sound (on the 9K) loud in the title's
     march and in the match's effects;
   - built with WINS=1 (a match of one round), on the Tang Nano 20K at 100 s:
@@ -47,7 +47,7 @@ def check(d):
     build = game_build(GAME)
     os.makedirs(d, exist_ok=True)
     asm11.tool("cc11")
-    images.build("xyloni")                      # (with cc11's run-time)
+    images.build("tang9k")                      # (with cc11's run-time)
     out = os.path.join(d, "art")
     px = build.build(os.path.join(d, "salvo.px"), [], quiet=True, out=out)
     held = build.build(os.path.join(d, "held.px"), ["DEBUG", f"FRAMES={HOLD}"], quiet=True,
