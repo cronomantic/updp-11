@@ -1,0 +1,196 @@
+; art.txt - Orewander's pictures and sounds, for tools/pixart.py
+;
+; The world is made of these tiles (a map entry is a tile's number); the
+; rover is a sprite drawn over it.
+
+palette 16
+sheet 0 600
+
+; the ground
+colour a 6a4a2a         ; sand, dark
+colour s 9a6e3c         ; sand
+colour S c8965a         ; sand, light
+colour t 4a3420         ; the tracks
+; the rock
+colour k 202028         ; the cracks
+colour r 4a4a58         ; rock, dark
+colour R 76768a         ; rock
+colour h b4b4c8         ; the lit edge
+; the ore and the fuel
+colour o 1c6a6a         ; ore, dark
+colour O 2ac8b8         ; ore
+colour w e8fff8         ; its glint
+colour f 8a1c1c         ; the can, dark
+colour F e84a2a         ; the can
+colour y ffd848         ; its cap
+; the rover
+colour b 1c2c5c         ; dark
+colour B 3c64c8         ; its body
+colour c 9cc8ff         ; light
+colour g 202020         ; the wheels
+
+; ---------------------------------------------------------------- tiles
+
+tile SAND
+ssssssss
+ssssSsss
+ssssssss
+saSsssss
+ssssssss
+sssssssS
+sssasSss
+ssssssss
+
+tile SAND2
+sssSssss
+ssssssas
+sSssssss
+ssssssss
+sssssSss
+ssasssss
+ssssssss
+sSsssssa
+
+tile DUNE
+SSSSssss
+sSSSSsss
+ssSSSSss
+sssaaSSs
+ssssaaSS
+sssssaaS
+ssssssaa
+ssssssss
+
+tile ROCK
+shhRRhss
+hRRRRRRh
+RRrRRkRR
+RRRRrRRR
+RkRRRRrR
+RRrRRRRR
+rRRRkRRr
+srrRRrrs
+
+tile ROCK2
+sshhhsss
+shRRRRhs
+hRRkRRRh
+RRRRRrRR
+RRrRRRRR
+rRRRRkRr
+srRRRRrs
+ssrrrrss
+
+tile ORE
+ssssssss
+sssowsss
+ssoOOOss
+soOwOOos
+ssOOOOos
+sooOOoss
+sssooass
+ssssssss
+
+tile FUEL
+sssyyass
+ssFFFFas
+sfFFFFFs
+sfFyyFFs
+sfFFFFFs
+sfFFFFFs
+sffffffs
+ssssssss
+
+tile TRACKH
+ssssssss
+tttttttt
+ssssssss
+ssssssss
+ssssssss
+ssssssss
+tttttttt
+ssssssss
+
+tile TRACKV
+stssssts
+stssssts
+stssssts
+stssssts
+stssssts
+stssssts
+stssssts
+stssssts
+
+tile EDGE
+kkkkkkkk
+krkkkrkk
+kkkkkkkk
+kkkrkkkr
+kkkkkkkk
+krkkkkkk
+kkkkrkkk
+kkkkkkkk
+
+; ------------------------------------------------------------- sprites
+
+sprite ROVER_U
+.g.cc.g.
+gg.cc.gg
+gBBBBBBg
+.BcccBb.
+.BBBBBb.
+gBBBBBbg
+gbbbbbbg
+.g....g.
+
+sprite ROVER_D
+.g....g.
+gbbbbbbg
+gBBBBBbg
+.BBBBBb.
+.BcccBb.
+gBBBBBBg
+gg.cc.gg
+.g.cc.g.
+
+sprite ROVER_L
+.gg..gg.
+gggBBggg
+cc.BcBBb
+cccBcBBb
+cccBcBBb
+cc.BBBBb
+gggBBggg
+.gg..gg.
+
+sprite ROVER_R
+.gg..gg.
+gggBBggg
+bBBcB.cc
+bBBcBccc
+bBBcBccc
+bBBBB.cc
+gggBBggg
+.gg..gg.
+
+; ---------------------------------------------------------------- sounds
+
+tone ORE                ; ore picked up
+sweep 900 1800 5 12 8
+note 1800 3 10
+
+tone FUEL               ; a can of fuel
+mml T240 O4 L32 V12 C E G >C E
+
+tone LOW                ; the fuel running low
+note 220 4 9
+
+tone BUMP               ; into a rock (the rover turns)
+noise 60 120 4 8 2
+
+tone EMPTY              ; out of fuel
+sweep 600 80 60 13 2
+
+tone TITLE              ; the title's tune, round and round
+mml T110 O3 L8 V10 A >C E A G E C E D <B G B >C4 <A4
+mml T110 O3 L8 V10 A >C E A B >C <B G A E C E <A2

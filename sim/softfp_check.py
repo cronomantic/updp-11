@@ -46,7 +46,8 @@ def host(n, seeds=(1, 2, 3)):
     exe = os.path.join(D, "softfp_host" + (".exe" if os.name == "nt" else ""))
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cc) + os.pathsep + env.get("PATH", "")
-    r = subprocess.run([cc, "-O2", "-std=c11", "-Wall", "-Wno-unused-function", "-o", exe,
+    r = subprocess.run([cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Wno-unused-function",
+                        "-o", exe,
                         os.path.join(HERE, "softfp_host.c")] + fp_sources(),
                        capture_output=True, text=True, env=env)
     if r.returncode:

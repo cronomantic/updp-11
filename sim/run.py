@@ -360,6 +360,26 @@ def post_deepkeep():
     return deepkeep_check.check(os.path.join(BUILD, "deepkeep"))
 
 
+def post_coil():
+    import coil_check
+    return coil_check.check(os.path.join(BUILD, "coil"))
+
+
+def post_rebound():
+    import rebound_check
+    return rebound_check.check(os.path.join(BUILD, "rebound"))
+
+
+def post_orewander():
+    import orewander_check
+    return orewander_check.check(os.path.join(BUILD, "orewander"))
+
+
+def post_reel():
+    import reel_check
+    return reel_check.check(os.path.join(BUILD, "reel"))
+
+
 def post_picolibc():
     import picolibc_check
     return picolibc_check.check(os.path.join(BUILD, "picolibc"))
@@ -598,6 +618,14 @@ TESTS = {
     "salvo": (None, [], None, [], post_salvo),
     # Deepkeep, the game of sw/games/deepkeep: the same game on the three boards
     "deepkeep": (None, [], None, [], post_deepkeep),
+    # Coil, the game of sw/games/coil: the same game on the Tang boards
+    "coil": (None, [], None, [], post_coil),
+    # Rebound, the game of sw/games/rebound, in sextants: the same game on the Tang boards
+    "rebound": (None, [], None, [], post_rebound),
+    # Orewander, the game of sw/games/orewander: its world in the extra memory, drawn by DMA
+    "orewander": (None, [], None, [], post_orewander),
+    # Reel, sw/demos/reel: a film in the extra memory (mapping, past 4 MB) played by the GPU's DMA
+    "reel": (None, [], None, [], post_reel),
     # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
     "cc11_diff": (None, [], None, [], post_cc11_diff),
     "assets": (None, [], None, [], post_assets),

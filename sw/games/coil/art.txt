@@ -1,0 +1,135 @@
+; Coil's characters (tools/pixart.py): each 8 x 8, '#' its ink and '.' its
+; paper, from the text's 16 colours. They take the codes C0-FF in this order.
+
+; ---------------------------------------------------------------- the arena
+
+char WALL 9 1           ; (its colours change with the level)
+###.####
+###.####
+........
+#######.
+#######.
+........
+###.####
+###.####
+
+; the body: two patterns, in stripes along it
+
+char BODY 10 0
+.######.
+##.##.##
+#.####.#
+########
+########
+#.####.#
+##.##.##
+.######.
+
+char BODY2 2 0
+.######.
+########
+##.##.##
+#.####.#
+#.####.#
+##.##.##
+########
+.######.
+
+; the head, each way it goes
+
+char HEAD_U 14 0
+..####..
+.######.
+##.##.##
+##.##.##
+########
+########
+.######.
+.######.
+
+char HEAD_R 14 0
+.######.
+#######.
+#####.##
+########
+########
+#####.##
+#######.
+.######.
+
+char HEAD_D 14 0
+.######.
+.######.
+########
+########
+##.##.##
+##.##.##
+.######.
+..####..
+
+char HEAD_L 14 0
+.######.
+.#######
+##.#####
+########
+########
+##.#####
+.#######
+.######.
+
+char DEAD 12 0
+.######.
+########
+#.#.#.##
+##.#.###
+#.#.#.##
+########
+##....##
+.######.
+
+; the meal: a fruit, its shine in turn
+
+char FRUIT 12 0
+....#...
+...#....
+.##.##..
+#######.
+##.####.
+#######.
+#######.
+.#####..
+
+char FRUIT2 12 0
+....#...
+...#....
+.##.##..
+#######.
+#.#####.
+#######.
+#######.
+.#####..
+
+; ---------------------------------------------------------------- the sounds
+
+tone EAT                ; a meal
+sweep 500 1400 6 13 8
+
+tone CRASH              ; into a wall, or itself
+noise 50 420 40 15 0
+
+tone START              ; a level begins
+mml T220 O4 L16 V11 C E G >C8
+
+tone CLEAR              ; a level cleared
+mml T200 O5 L16 V12 C E G >C <G >C8 E8
+
+tone COUNT              ; (the length to the score)
+note 1600 1 8
+
+tone OVER               ; the game over
+mml T120 O4 L8 V12 G F E D C2
+
+tone TITLE              ; the title's tune, round and round
+mml T140 O4 L8 V10 E G A G E D C D E4 G4 A2
+mml T140 O4 L8 V10 A >C D C <A G E G A4 >C4 <A2
+mml T140 O4 L8 V10 G E D E G A G E D4 C4 D2 R4
