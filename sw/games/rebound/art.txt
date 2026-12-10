@@ -1,0 +1,30 @@
+; Rebound has no characters of its own: it draws with the ROM's sextants.
+; Its sounds, for the square-wave voice (tools/pixart.py "tone").
+
+tone PADDLE             ; the ball off the bat
+note 440 3 13
+
+tone WALL               ; off a wall
+note 330 2 9
+
+tone BRICK              ; a brick broken
+sweep 900 1500 4 12 6
+
+tone CLINK              ; a hard brick hit, not broken
+note 2000 4 11
+
+tone LOST               ; the ball gone
+sweep 700 90 45 14 4
+
+tone SERVE              ; a ball comes into play
+mml T240 O5 L16 V10 C G
+
+tone CLEAR              ; a wall cleared
+mml T200 O5 L16 V12 C D E G E G >C8
+
+tone OVER               ; the game over
+mml T120 O3 L8 V12 G >C <B A G2
+
+tone TITLE              ; the title's tune, round and round
+mml T150 O4 L8 V10 C C G G A >C <A G4 F F E E D D C4
+mml T150 O4 L8 V10 G G F F E G E D4 G G F F E E D4
