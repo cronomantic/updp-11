@@ -174,7 +174,18 @@ static Type *get_common_type(Type *ty1, Type *ty2) {
 // be promoted to match with the other.
 //
 // This operation is called the "usual arithmetic conversion".
+// (cc11) An unsigned bit-field narrower than int is promoted to int, C11
+// 6.3.1.1p2 (all its values fit): "i % bit.u" is signed
+static void promote_bitfield(Node **n) {
+  Node *x = *n;
+  if (x->kind == ND_MEMBER && x->member->is_bitfield && x->ty->is_unsigned &&
+      x->member->bit_width < ty_int->size * 8 && is_integer(x->ty))
+    *n = new_cast(x, ty_int);
+}
+
 static void usual_arith_conv(Node **lhs, Node **rhs) {
+  promote_bitfield(lhs);
+  promote_bitfield(rhs);
   Type *ty = get_common_type((*lhs)->ty, (*rhs)->ty);
   *lhs = new_cast(*lhs, ty);
   *rhs = new_cast(*rhs, ty);
@@ -243,6 +254,15 @@ void add_type(Node *node) {
   case ND_BITNOT:
   case ND_SHL:
   case ND_SHR:
+    // (cc11: the integer promotion of the operand, C11 6.5.7p3 and 6.5.3.3p4:
+    //  chibicc typed c << n as c's type, a char, and the constant folding cut
+    //  (unsigned char)0x34 << 4 to 0x40)
+    if (is_integer(node->lhs->ty) && node->lhs->ty->size <= ty_int->size &&
+        node->lhs->ty->kind != TY_INT) {
+      Type *ty = get_common_type(node->lhs->ty, node->lhs->ty);
+      if (ty != node->lhs->ty)
+        node->lhs = new_cast(node->lhs, ty);
+    }
     node->ty = node->lhs->ty;
     return;
   case ND_VAR:
@@ -263,14 +283,12 @@ void add_type(Node *node) {
   case ND_MEMBER:
     node->ty = node->member->ty;
     return;
-  case ND_ADDR: {
-    Type *ty = node->lhs->ty;
-    if (ty->kind == TY_ARRAY)
-      node->ty = pointer_to(ty->base);
-    else
-      node->ty = pointer_to(ty);
+  case ND_ADDR:
+    // (cc11: &a of an array is a pointer to the array, C11 6.5.3.2p3: chibicc
+    //  gave a pointer to its first element, and "*(&a[0][0] + 1)" of a char
+    //  a[2][3][28] moved one byte, not 28)
+    node->ty = pointer_to(node->lhs->ty);
     return;
-  }
   case ND_DEREF:
     if (!node->lhs->ty->base)
       error_tok(node->tok, "invalid pointer dereference");

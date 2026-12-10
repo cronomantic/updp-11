@@ -127,3 +127,31 @@ Step 6f (picolibc, sw/cc11/picolibc):
 - `main.c`: picolibc's headers and `libpico.a`; `--printf minimal|int|long|float`.
 - The tests: `opt.c` (cc11's own), the optimizer's forms in functions with their locals in
   registers.
+
+Validation against C99 (2026-12-10; the tests of docs/cc11.md section 8: `cc11_abi`,
+`cc11_csmith`, `cc11_suites`, `cc11_torture`):
+
+- `parse.c`: a function returning a structure of more than 16 bytes no longer has chibicc's
+  hidden first parameter (its other parameters were read 2 bytes too far: the hidden
+  pointer is at 4(r5) for every size, codegen.c's `layout_fn`); a bit-field of a `long`
+  has a unit of its own, starting at a word and ending before any other member (a long's
+  high word is first: chibicc's little-endian layout overlapped the members around it);
+  `x++` and `x--` of a bit-field give its old value at its width; a bit-field of an enum
+  without negative constants is unsigned (as GCC's); `&a[1][0]` of an array of arrays is
+  an address constant; `int x[const 5]`, `[volatile]`, `[restrict]` and `[*]` in a
+  parameter's brackets; `extern int a[10]; int a[] = {...};` takes the earlier length;
+  `_Generic` takes the first compatible association (types here have no qualifiers),
+  then `default`; a typedef of a variable-length array computes its size where it is;
+  `__builtin_NAME(...)` calls `NAME` when it is declared (`abort`, `memcpy`...);
+  `__builtin_expect` evaluates its second argument; the GNU attributes `noipa`, `no_icf`,
+  `noplt`, `returns_twice`, `no_reorder`, `flatten` and `externally_visible` change
+  nothing.
+- `preprocess.c`: `#line N` numbers the line after it N, as C11 6.10.4 and GCC (chibicc
+  numbered the directive's own line N; its `test/line.c` changed with it).
+- `type.c`: the operand of `<<`, `>>` and `~` is promoted (an `unsigned char` to `int`:
+  the constant folding cut `(unsigned char)0x34 << 4` to 8 bits), and so is an unsigned
+  bit-field narrower than `int`, to `int`, in arithmetic.
+- `codegen.c`: an assignment to a bit-field gives the value stored (cut to its width and
+  extended), not the value assigned; a `_Bool` bit-field reads 0 or 1, not -1.
+- `include/stdarg.h`: `va_end(ap)` evaluates `ap`.
+- The tests: `bitfield.c`, a `long x:1` takes 4 bytes; `line.c`, as above.

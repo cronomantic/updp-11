@@ -2494,7 +2494,7 @@ static void bitfield_extract(Member *mem) {
       println("\tash\t#%s,r0", num(left));
     if (right) {
       println("\tash\t#%s,r0", num(-right));
-      if (mem->ty->is_unsigned)
+      if (mem->ty->is_unsigned || mem->ty->kind == TY_BOOL)   // (cc11: a _Bool:1 is 0 or 1, not -1)
         println("\tbic\t#%s,r0", num(~((1 << mem->bit_width) - 1)));
     }
     return;
@@ -2505,7 +2505,7 @@ static void bitfield_extract(Member *mem) {
     println("\tashc\t#%s,r0", num(left));
   if (right) {
     println("\tashc\t#%s,r0", num(-right));
-    if (mem->ty->is_unsigned) {
+    if (mem->ty->is_unsigned || mem->ty->kind == TY_BOOL) {
       if (mem->bit_width <= 16) {
         println("\tclr\tr0");
         if (mem->bit_width < 16)
@@ -2517,8 +2517,18 @@ static void bitfield_extract(Member *mem) {
   }
 }
 
+// The value R0 (R0:R1) takes in the bitfield, as an assignment gives it: cut to
+// its width and extended as its type (cc11: chibicc gave the value assigned,
+// "(l.m = 1081) == 1081" with m:11 was true)
+static void bitfield_value(Member *mem) {
+  Member m = *mem;
+  m.bit_offset = 0;
+  if (mem->bit_width < (mem->ty->size > 2 ? 32 : 16))
+    bitfield_extract(&m);
+}
+
 // Store R0 (or R0:R1) into the bitfield whose unit's address is on the stack;
-// the value of the expression stays in R0 (R0:R1)
+// the value of the expression, as stored, stays in R0 (R0:R1)
 static void bitfield_store(Member *mem) {
   int bits = mem->ty->size * 8;
   if (bits > 32)
@@ -2537,6 +2547,7 @@ static void bitfield_store(Member *mem) {
     println("\tmov\t(sp)+,r0");
     println("\ttst\t(sp)+");
     depth--;
+    bitfield_value(mem);
     return;
   }
 
@@ -2559,6 +2570,7 @@ static void bitfield_store(Member *mem) {
   println("\tmov\t(sp)+,r1");
   println("\ttst\t(sp)+");
   depth--;
+  bitfield_value(mem);
 }
 
 // A binary operator on longs without R2-R4 (stage 5): the rhs as operands

@@ -855,7 +855,9 @@ static void read_line_marker(Token **rest, Token *tok) {
 
   if (tok->kind != TK_NUM || tok->ty->kind != TY_INT)
     error_tok(tok, "invalid line marker");
-  start->file->line_delta = tok->val - start->line_no;
+  // (cc11: the line after the directive is the one numbered, C11 6.10.4p3,
+  //  as in GCC; chibicc numbered the directive's own line)
+  start->file->line_delta = tok->val - start->line_no - 1;
 
   tok = tok->next;
   if (tok->kind == TK_EOF)

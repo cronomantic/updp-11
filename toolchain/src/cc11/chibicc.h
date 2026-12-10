@@ -340,6 +340,7 @@ struct Type {
   int size;           // sizeof() value
   int align;          // alignment
   bool is_unsigned;   // unsigned or signed
+  bool enum_unsigned; // (cc11) an enum without negative constants: its bit-fields unsigned
   bool is_atomic;     // true if _Atomic
   Type *origin;       // for type compatibility check
 
