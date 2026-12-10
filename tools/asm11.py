@@ -23,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC = os.path.join(ROOT, "toolchain", "src")
@@ -70,17 +71,27 @@ def build(quiet=True, tool="as11"):
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cc) + os.pathsep + env.get("PATH", "")
     # (-D_DEFAULT_SOURCE: with -std=c11, glibc hides strdup and S_IFMT)
+    # Built under another name and then renamed: another thread or process that wants the
+    # tool at the same time never runs it half written
+    tmp = os.path.join(BUILD, f"{tool}.{os.getpid()}.{threading.get_ident()}" +
+                       (".exe" if os.name == "nt" else ""))
     if tool == "cc11":                          # (chibicc's flags: -fno-common, no -Wswitch)
         cmd = [cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-fno-common", "-Wall", "-Wno-switch",
-               "-o", exe] + sorted(f for f in srcs if f.endswith(".c"))
+               "-o", tmp] + sorted(f for f in srcs if f.endswith(".c"))
     else:
-        cmd = [cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-o", exe,
+        cmd = [cc, "-O2", "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-o", tmp,
                os.path.join(SRC, tool + ".c")]
     if os.name == "nt":
         cmd.insert(1, "-static")                # (no DLLs of the compiler next to it)
     r = subprocess.run(cmd, capture_output=True, text=True, env=env)
     if r.returncode != 0:
         raise SystemExit(f"{tool} does not build:\n" + r.stdout + r.stderr)
+    try:
+        os.replace(tmp, exe)
+    except OSError:                             # (Windows: another one, running, just put it)
+        os.remove(tmp)
+        if not os.path.isfile(exe):
+            raise
     if not quiet:
         print(f"built {os.path.relpath(exe, ROOT)}", file=sys.stderr)
     return exe
