@@ -3,7 +3,7 @@
 ; The extra memory itself is libsys's (xmem.s: banks, PEEK/POKE through them, the
 ; free blocks; stcore.s: the window on page 5 and the RAM: disk). Here:
 ;
-; BANK n (0-XM_LAST: 3 on the Xyloni, 127 on the Tang Nano 9K, 95 on the 20K):
+; BANK n (0-XM_LAST: 127 on the Tang Nano 9K, 95 on the 20K):
 ; PEEK, POKE, DEEK and DOKE go to physical address n x 64 KB + address; BANK
 ; alone, back to the normal view.
 ;

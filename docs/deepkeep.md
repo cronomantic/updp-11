@@ -4,8 +4,8 @@
 
 *A game in C for every board: [sw/games/deepkeep](../sw/games/deepkeep). Like
 [Gemfall](gemfall.md), it uses the text screen with its user-defined characters ([soc.md](soc.md)
-§8.6) and the square-wave voice (§8.8), and the same base. One executable runs on the Xyloni
-and the Tang Nano 9K and 20K.*
+§8.6) and the square-wave voice (§8.8), and the same base. One executable runs on the Tang
+Nano 9K and 20K.*
 
 A hero goes down a keep, floor by floor: rooms and corridors in the dark, monsters that wake
 when they see him, potions, gold, swords and armour. He has one life. The program plays it
@@ -19,7 +19,7 @@ python sw/games/deepkeep/build.py
 ```
 
 builds `build/games/deepkeep/deepkeep.px` (23 KB): first the characters and the sounds into
-C tables ([gemfall.md](gemfall.md) §4), then the program with cc11, with the Xyloni's
+C tables ([gemfall.md](gemfall.md) §4), then the program with cc11, with the Tang Nano 9K's
 libraries and no `--needs`. `-o FILE.px` names another executable; `-D` passes a macro:
 
 | Macro | |
@@ -29,7 +29,7 @@ libraries and no `--needs`. `-o FILE.px` names another executable; `-D` passes a
 | `START=n` | the floor a game begins on (1) |
 
 In the emulator: `python tools/emu.py tang9k --exec build/games/deepkeep/deepkeep.px` (or
-`xyloni`, `tang20k`), or *File > Run executable…* in the desktop application. On a board,
+`tang20k`), or *File > Run executable…* in the desktop application. On a board,
 on the microSD card through SERVE as Gemfall ([gemfall.md](gemfall.md) §1):
 
 ```
@@ -109,8 +109,8 @@ title.
 
 Test `deepkeep` ([sim/deepkeep_check.py](../sim/deepkeep_check.py)), on the emulator:
 - the title on the Tang Nano 9K: its texts and the logo's wall;
-- the game built with `DEBUG` and held at its frame 1800, on the Xyloni, the Tang Nano 9K
-  and the Tang Nano 20K: the same screen and the same picture on the three (but the frames
+- the game built with `DEBUG` and held at its frame 1800, on the Tang Nano 9K
+  and the Tang Nano 20K: the same screen and the same picture on both (but the frames
   dropped), walls and the hero in the picture, the hero gone down or gained experience; the
   sound of that run on the 9K, loud in the tune and in the effects;
 - with `START=9`, on the Tang Nano 20K: a game played to its end in 90 s.

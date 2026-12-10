@@ -1,7 +1,7 @@
 """Builds a text-screen game (sw/games/<game>): its art.txt into C tables
 (tools/pixart.py), then the executable with cc11, with the common library
 (textgame.c) and, by default, for every board: no --needs, so the loader
-takes it on the Xyloni and on the Tang Nano 9K and 20K alike.
+takes it on the Tang Nano 9K and 20K and the Tang Primer 20K alike.
 
 A game's build.py calls build() with its sources, and main() for its command
 line: -o FILE.px names the executable, -D NAME[=VALUE] passes a macro to
@@ -17,7 +17,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", "..", ".."))
 CC11 = os.path.join(ROOT, "toolchain", "build", "cc11" + (".exe" if os.name == "nt" else ""))
-BOARD = "xyloni"                # (the libraries of the board with the least)
+BOARD = "tang9k"                # (the libraries of the board with the least)
 
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pixart  # noqa: E402

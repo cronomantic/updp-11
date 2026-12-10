@@ -19,7 +19,7 @@
 #   gpu         the picture to HDMI: the bitmap with vga's text over it, 8 bits a
 #               component (gpu_r, gpu_g, gpu_b, gpu_hs, gpu_vs, on the pixel clock)
 #   audio       the stereo mix (audio_l, audio_r, a new pair as audio_t toggles)
-# The same peripherals at the same addresses as the Xyloni and the Tang boards: the
+# The same peripherals at the same addresses as the Tang Nano 9K and 20K: the
 # same ROM and the same firmware, assembled with this SoC's symbols.
 
 [soc]
@@ -93,7 +93,7 @@ type = "audio"                  # 176100 (32 bytes), vector 330: 8 voices of sam
                                 # VRAM with the sound's square wave, stereo (HDMI and the PT8211)
 
 [emulator]
-rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
+rom      = "sw/monitor/boot.s"     # assembled with this SoC's symbols (asm11 output)
 firmware = "sw/basic"          # the boot image: the BASIC (tools/firmware.py), into the flash at 0x200000
 spi0     = ["sd", "flash"]         # CS0 microSD, CS1 flash
 gpio0    = ["led", "led", "led", "led", "button"]

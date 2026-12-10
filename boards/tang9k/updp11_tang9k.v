@@ -1,8 +1,8 @@
 // updp11_tang9k.v - Top level for the Sipeed Tang Nano 9K (Gowin GW1NR-LV9QN88PC6/I5)
 //
 // Board SoC (socs/tang9k.toml, generated into rtl/soc/updp11_soc_tang9k.v): the
-// Xyloni micro (the same peripherals at the same addresses) with the RAM in
-// the PSRAM of the GW1NR-9 and the picture and the sound over HDMI, at 25.2
+// micro (the classic profile with mapping registers and the boards' peripherals)
+// with the RAM in the PSRAM of the GW1NR-9 and the picture and the sound over HDMI, at 25.2
 // MHz. Pins in updp11_tang9k.cst.
 //
 // Clocks: the 27 MHz oscillator (pin 52) -> rPLL, 126 MHz (27 x 14 / 3; VCO
@@ -30,8 +30,8 @@
 //   SPI (spi0), CS1: the P25Q32U flash (MCLK 59, CS 60, MOSI 61, MISO 62; the
 //     MSPI pins, as regular IO: the GW1NR-9 boots from its own flash). SCK and
 //     MOSI go to both; MISO is taken from the one whose CS is active
-//   PS/2 keyboard: clock pin 25, data pin 26 (3.3 V: a 5 V keyboard needs the
-//     same dividers as on the Xyloni, docs/tang9k.md)
+//   PS/2 keyboard: clock pin 25, data pin 26 (3.3 V: a 5 V keyboard needs
+//     level shifting, docs/tang9k.md)
 //
 // RAM: the two PSRAM dies of the GW1NR-9 (W955D8MBYA, 4 MB each: 8 MB, 23-bit
 // mapping), each through its own updp11_psram_phy at 63 MHz, with a 32 KB cache.

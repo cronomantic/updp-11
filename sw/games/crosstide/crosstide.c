@@ -1,7 +1,7 @@
 /* crosstide.c - Crosstide: a hiker crosses a road and a river, lane by lane,
  * to five bays (docs/crosstide.md). A program for cc11 on the text screen
  * every board has (sw/games/common/textgame.h): the same executable on the
- * Xyloni and the Tang Nano 9K and 20K.
+ * Tang Nano 9K and 20K.
  */
 #include <libsys.h>
 #include "game.h"

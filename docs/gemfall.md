@@ -3,9 +3,9 @@
 *[Español](es/gemfall.md)*
 
 *A game in C for every board: [sw/games/gemfall](../sw/games/gemfall). It uses only what the
-Xyloni, the Tang Nano 9K and the Tang Nano 20K all have, at the same addresses: the text
+Tang Nano 9K and the Tang Nano 20K both have, at the same addresses: the text
 screen with its user-defined characters ([soc.md](soc.md) §8.6) and the square-wave voice
-(§8.8). One executable runs on all three.*
+(§8.8). One executable runs on both.*
 
 A miner digs through caves for gems. Rocks and gems fall when nothing holds them, roll
 off one another, and crush whatever they fall on. Enemies follow the walls. Once enough
@@ -20,7 +20,7 @@ python sw/games/gemfall/build.py
 ```
 
 builds `build/games/gemfall/gemfall.px` (19 KB): first the characters and the sounds
-(§4) into C tables, then the program with cc11, built with the Xyloni's libraries and no
+(§4) into C tables, then the program with cc11, built with the Tang Nano 9K's libraries and no
 `--needs`, so the loader takes it on every board. `-o FILE.px` names another executable;
 `-D` passes a macro:
 
@@ -32,7 +32,7 @@ builds `build/games/gemfall/gemfall.px` (19 KB): first the characters and the so
 | `LAPSE=n` | the autopilot lapses (level + 2) times in n turns (1024) |
 
 In the emulator: `python tools/emu.py tang9k --exec build/games/gemfall/gemfall.px` (or
-`xyloni`, `tang20k`), or *File > Run executable…* in the desktop application. On a board,
+`tang20k`), or *File > Run executable…* in the desktop application. On a board,
 put it on the microSD card without taking the card out: type `SERVE` in the BASIC
 ([basic.md](basic.md) §7), then on the PC
 
@@ -117,8 +117,7 @@ explosion, the exit opening), and the loudest is played. The tune plays on the t
 the game's end only: with one voice it would cover the effects.
 
 **On the boards.** No frame is dropped on the Tang Nano 9K and 20K, except one or two while
-a cave is made. On the Xyloni, with its serial RAM, a turn with the autopilot's trials now
-and then takes more than a frame; the game catches up, and plays the same.
+a cave is made.
 
 ## 4. The characters and the sounds: tools/pixart.py
 
@@ -152,8 +151,8 @@ The tones are steps of FRQ, volume and frames (`art_tones[]`, `TONE_NAME`), for
 
 Test `gemfall` ([sim/gemfall_check.py](../sim/gemfall_check.py)), on the emulator:
 - the title on the Tang Nano 9K: its texts and the logo's gems;
-- the game built with `DEBUG` and held at its frame 1800 (30 s), on the Xyloni, the Tang
-  Nano 9K and the Tang Nano 20K: the same screen and picture on the three (but the frames
+- the game built with `DEBUG` and held at its frame 1800 (30 s), on the Tang
+  Nano 9K and the Tang Nano 20K: the same screen and picture on both (but the frames
   dropped), the
   scoreboard with points, rock, dirt and gems in the picture;
 - the sound of that run on the 9K: loud in the title's tune and in the game's effects;

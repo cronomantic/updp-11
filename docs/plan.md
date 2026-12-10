@@ -6,10 +6,11 @@
 
 - A compatible **PDP-11 core** and a **generic core + SoC** (Wishbone, parameterizable)
   to use as the base of FPGA projects.
-- On the **Xyloni**, a **1980s microcomputer** in the style of the PET or the VIC-20: a text
-  screen over VGA, a PS/2 keyboard, simple sound and the whole SRAM with mapping registers.
-- On the **Tang** boards (Gowin), the same micro made bigger: more memory, HDMI, and on the
-  Tang Nano 20K 2D graphics and sound by samples (phases 11 and up). (A console that never
+- A **1980s microcomputer** in the style of the PET or the VIC-20: a text screen, a PS/2
+  keyboard, simple sound and the RAM with mapping registers. It was born on the Efinix
+  **Xyloni** (phases 3–10, whose support has since been removed) and lives on the **Tang**
+  boards (Gowin), made bigger: more memory, HDMI, and on the Tang Nano 20K 2D graphics and
+  sound by samples (phases 11 and up). (A console that never
   existed, in another project, was planned first and dropped for this.)
 - **Our own modern tooling**: assembler, loader, debugger, panel, diagnostics, SoC
   generator and compiler, without depending on old DEC software or on software with
@@ -51,15 +52,15 @@ Unix V6): there are already many projects that do that.
    `primer20k-usbkbd`. Left: another way to reset the bus, the enumeration on the board,
    and pipelining the DDR3 calibration paths before merging it.
 
-**The Xyloni is full.** With the micro and the flash: 7,286 of 7,384 LEs (99 %), all 24 RAM
-blocks (the cache is already down to 4 KB) and 25 MHz with a maximum of ~26.5. For whatever
-comes next, measure first; if room is needed, EIS can be removed (the 11/10 base instruction
-set is enough for a micro), the cache can go down to 2 KB (frees 4 blocks) or the SPI can be
-dropped if the microSD is not used. The firmware costs no hardware: it lives in the
-configuration flash and the ROM copies it to RAM.
+**The Xyloni was full**, and its support was removed: with the micro and the flash it took
+7,286 of 7,384 LEs (99 %) and all 24 RAM blocks of its Trion T8, at 25 MHz. Its board top
+level, its SoC, its Efinity scripts and its netlist tests are gone; its ROM is the boards'
+(`sw/monitor/boot.s`), its Python model became the Tang Nano 9K's (`sim/tang9k_model.py`)
+and the boot from the flash is tested on a test SoC with its configuration
+(`sim/socs/flashboot.toml`).
 
 Out of the plan: a DEC-compatible disk (an RK11 on the SD was built to boot RT-11; it was
-removed because it is not a goal and it did not fit in the T8 with everything else) and the
+removed because it is not a goal and it did not fit in the Xyloni's T8 with everything else) and the
 full KT11 MMU (modes, protection, trap 250): the mapping registers give what the micro needs
 and can be extended without changing what the software sees.
 
@@ -118,19 +119,9 @@ and can be extended without changing what the software sees.
   to the ROM monitor, loads two programs with `D` and runs them: one writes by polling and the
   other uses the interrupts of the line clock (with WAIT) and of the console transmitter. The
   transcript is checked.
-- **Efinity netlists** (slow; by hand for now): the same tests on the synthesis output
-  (`outflow/*.map.v`) with Efinity's primitive models
-  (`C:\Efinity\<version>\sim_models\verilog`): decoder (semantic verification), ALU
-  (vectors), fetch (its testbench) and the whole board (`sim/tb/tb_xyloni_gate.v`: serial
-  console at 115200 with the monitor; now with the serial SRAM model), and the cache
-  (`tools/efx_synth.py cache` and `sim/tb/tb_updp11_cache.v` with `-DNETLIST`). They found an
-  Efinity synthesis bug (core.md §4.10).
-- Efinity's `EFX_LUT4` model only computes its output when an input changes: a LUT
-  with all its inputs at 0 from the start gives 0 even if its table says 1 (in the cache, the
-  initial sweep never finished). `python sim/efx_models.py` copies the models to
-  `sim/build/efx_models` with the LUT also evaluated at the start; use that copy (`-y`).
-  Also, release the reset away from the active edge (on the falling clock edge): releasing it
-  on the rising edge is a race that leaves flip-flops half loaded in the netlist.
+- **Netlists**: while the Xyloni was supported, Efinity's netlists were also simulated
+  (decoder, ALU, fetch, the cache and the whole board), which found an Efinity synthesis bug
+  (core.md §4.10).
 - **Library peripherals** (tests `gpio_*`, `timer`, `spi_*`, `i2c*`): each one against
   its testbench, with separately modelled slaves (SPI in the four modes, an I²C EEPROM that
   stretches the clock), also checking the interrupt rules; validated with mutations.
@@ -147,13 +138,13 @@ and can be extended without changing what the software sees.
 - **C** (test `gcc`): random 8-, 16- and 32-bit operations, shifts by a constant
   count, single-bit tests and `long` through a pointer, compared with the model; that is how
   the bugs in GCC's PDP-11 target came out ([c.md](c.md) §5).
-- **Xyloni firmware** (tests `basic` and `firmware`): the BASIC on a Python model of the
-  Xyloni (`sim/xyloni_model.py`: screen, keyboard, sound, SPI with the flash and the card,
-  mapping registers and the 248 KB), which types and compares the screen; and the firmware on
-  the Verilog SoC, typed over PS/2.
+- **Firmware** (tests `basic` and `firmware_*`): the BASIC on a Python model of the
+  Tang Nano 9K (`sim/tang9k_model.py`: screen, keyboard, sound, SPI with the flash and the
+  card, mapping registers with MAPX and the 8 MB), which types and compares the screen; and
+  the firmware on each board's Verilog SoC, typed over PS/2.
 - **Emulator** (tests `emu` and `cc`): the CPU in C in lockstep with the ISA model (directed
   programs, our diagnostics, random programs and fuzzing, with and without EIS); the exact mode
   against the RTL, cycle by cycle (directed, 300 random programs and `mapping.s` in the SoC),
   and the fast mode within 1 % of it.
-- **Resources**: `python tools/efx_synth.py` (Efinity, mapping only); bitstream and board
-  timing: `python tools/efx_build.py`.
+- **Resources** and timing: `python tools/gowin_build.py [board]` (the Gowin IDE), which
+  reports both.

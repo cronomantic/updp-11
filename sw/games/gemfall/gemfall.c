@@ -1,7 +1,7 @@
 /* gemfall.c - Gemfall: dig through caves for gems, under falling rocks
  * (docs/gemfall.md). A program for cc11 on the text screen every board has
- * (sw/games/common/textgame.h): the same executable on the Xyloni and the
- * Tang Nano 9K and 20K.
+ * (sw/games/common/textgame.h): the same executable on the Tang Nano 9K
+ * and 20K.
  */
 #include <libsys.h>
 #include "game.h"

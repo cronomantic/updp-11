@@ -1,5 +1,5 @@
-# tang9k.toml - Tang Nano 9K SoC: the Xyloni micro (socs/xyloni.toml), with the
-# RAM in the HyperBus PSRAM of the GW1NR-9 (both dies) and the picture and the sound over
+# tang9k.toml - Tang Nano 9K SoC: the micro (the classic profile with mapping
+# registers and the boards' peripherals), with the RAM in the HyperBus PSRAM of the GW1NR-9 (both dies) and the picture and the sound over
 # HDMI (docs/socgen.md)
 #
 #   python tools/socgen.py socs/tang9k.toml
@@ -13,8 +13,8 @@
 #               CS1: the 32 Mbit SPI flash (CS 60, MCLK 59, MOSI 61, MISO 62)
 #   vga         HDMI (updp11_hdmi_out: 40x30 characters, 640x480 at 60 Hz)
 #   kbd         PS/2 keyboard on pins 25 (clock) and 26 (data)
-# The same peripherals at the same addresses as the Xyloni: the same ROM and
-# the same firmware, assembled with this SoC's symbols (the flash addresses
+# The same peripherals at the same addresses on every board: the same ROM and
+# the same firmware, assembled with each SoC's symbols (the flash addresses
 # differ).
 
 [soc]
@@ -77,7 +77,7 @@ type  = "sound"                 # 176050: one voice with volume
 level = true                    # the wave and the volume, for the HDMI audio
 
 [emulator]
-rom      = "sw/monitor/xyloni.s"     # assembled with this SoC's symbols (asm11 output)
+rom      = "sw/monitor/boot.s"     # assembled with this SoC's symbols (asm11 output)
 firmware = "sw/basic"          # the boot image: the BASIC (tools/firmware.py), into the flash at 0
 spi0     = ["sd", "flash"]         # CS0 microSD, CS1 flash
 gpio0    = ["led", "led", "led", "led", "button"]

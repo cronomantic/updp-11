@@ -1,6 +1,6 @@
-"""The boot image (the BASIC: sw/basic/ with sw/libsys/) on the board SoC (sim/tb/tb_firmware.v);
-with board "tang9k", on the Tang Nano 9K SoC (the RAM in the PSRAM model, the
-firmware at the flash address of its description).
+"""The boot image (the BASIC: sw/basic/ with sw/libsys/) on a board's SoC (sim/tb/tb_firmware.v):
+"tang9k" (the RAM in the PSRAM model), "tang20k" or "primer20k", the firmware at
+the flash address of its description.
 
 gen(dir): assembles the board ROM and builds the boot image (firmware.build: it goes
 to fw.hex, for the flash), and writes to keys.hex what is typed: scan codes from set 2 with
@@ -19,7 +19,7 @@ import mkrom  # noqa: E402
 import socgen  # noqa: E402
 import keyboard  # noqa: E402
 
-ROM = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
+ROM = os.path.join(ROOT, "sw", "monitor", "boot.s")
 
 
 def soc(board):
@@ -44,9 +44,8 @@ ENTER, BACKSPACE = 0x5A, 0x66
 LEFT, RIGHT, DELETE, INSERT = 0x6B, 0x74, 0x71, 0x70      # with E0
 
 
-def sources(board="xyloni"):
-    mem = {"xyloni": ["sim/tb/sram_23aa02m.v"],
-           "tang9k": ["rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v"],
+def sources(board="tang9k"):
+    mem = {"tang9k": ["rtl/periph/updp11_psram_phy.v", "sim/tb/hyperram_w955.v"],
            "tang20k": ["sim/tb/sdram_gw2ar.v"],
            "primer20k": ["sim/tb/ddr3_user_model.v"]}[board]
     return socgen.Soc(soc(board)).rtl_files() + mem + ["sim/tb/spi_flash_model.v",
@@ -130,7 +129,7 @@ def expected(board):
     return EXPECTED + (GFX_EXPECTED if board in GPU_BOARDS else [])
 
 
-def gen(d, board="xyloni"):
+def gen(d, board="tang9k"):
     os.makedirs(d, exist_ok=True)
     mkrom.build(ROM, 0o174000, 512, os.path.join(d, "rom"), [inc(board)])
     img = build(board).image
@@ -160,7 +159,7 @@ def row_text(row):
     return s.rstrip(" ")
 
 
-def check(d, board="xyloni"):
+def check(d, board="tang9k"):
     path = os.path.join(d, "screen.txt")
     if not os.path.isfile(path):
         print("FAIL: no screen dump")
@@ -186,5 +185,5 @@ def check(d, board="xyloni"):
             print(f"FAIL: color at ({f}, {c}): {co[f][c]:02X}, expected {want:02X}")
             ok = False
     if ok:
-        print(f"PASS: firmware (console and BASIC{', ' + board if board != 'xyloni' else ''})")
+        print(f"PASS: firmware (console and BASIC, {board})")
     return ok

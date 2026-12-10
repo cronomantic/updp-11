@@ -1,20 +1,20 @@
-# El micro de la Xyloni en la Tang Nano 9K
+# El micro en la Tang Nano 9K
 
 *[English](../tang9k.md)*
 
-La misma máquina que en la Xyloni ([soc.md](soc.md) §5.2, [firmware.md](firmware.md),
-[basic.md](basic.md)) en una **Sipeed Tang Nano 9K** (Gowin GW1NR-LV9QN88PC6/I5): los mismos
-periféricos en las mismas direcciones, la misma ROM y el mismo firmware, ensamblados con los
-símbolos de este SoC. Lo que cambia:
+El micro ([soc.md](soc.md) §5.2, [firmware.md](firmware.md), [basic.md](basic.md)) en una
+**Sipeed Tang Nano 9K** (Gowin GW1NR-LV9QN88PC6/I5): los mismos periféricos en las mismas
+direcciones que en las otras placas, la misma ROM y el mismo firmware, ensamblados con los
+símbolos de este SoC. La placa en resumen:
 
-| | Xyloni | Tang Nano 9K |
-|---|---|---|
-| Reloj | 25 MHz | 25,2 MHz (los 640×480 a 60 Hz exactos) |
-| RAM | SRAM serie 23AA02M en un Pmod (248 KB), caché de 4 KB | la PSRAM de dentro de la GW1NR-9 (W955D8MBYA, los dos dados: 8184 KB con mapeo de 23 bits) a 63 MHz, caché de 32 KB |
-| Memoria del BASIC | disco RAM y `DIM BANK` en 192 KB, `BANK` 0–3 | en 8128 KB, `BANK` 0–127 |
-| Imagen y sonido | VGA (2 bits por componente) y un pin con PWM | **HDMI**: la misma imagen, y el sonido como audio a 48 kHz |
-| Flash | W25Q128 (la de configuración): firmware en 0x200000, 208 huecos de ficheros desde 0x300000 | P25Q32U (4 MB, toda nuestra: la FPGA arranca de su propia flash): firmware en 0, 60 huecos desde 0x040000 |
-| Botón para el monitor | BTN2 | S2, solo con `--s2` (ver §5) |
+| | Tang Nano 9K |
+|---|---|
+| Reloj | 25,2 MHz (los 640×480 a 60 Hz exactos) |
+| RAM | la PSRAM de dentro de la GW1NR-9 (W955D8MBYA, los dos dados: 8184 KB con mapeo de 23 bits) a 63 MHz, caché de 32 KB |
+| Memoria del BASIC | disco RAM y `DIM BANK` en 8128 KB, `BANK` 0–127 |
+| Imagen y sonido | **HDMI**: la pantalla de texto de 40×30, y el sonido como audio a 48 kHz |
+| Flash | P25Q32U (4 MB, toda nuestra: la FPGA arranca de su propia flash): firmware en 0, 60 huecos desde 0x040000 |
+| Botón para el monitor | S2, solo con `--s2` (ver §5) |
 
 El SoC: [socs/tang9k.toml](../../socs/tang9k.toml) → [rtl/soc/updp11_soc_tang9k.v](../../rtl/soc/updp11_soc_tang9k.v)
 ([su mapa](../socs/updp11_soc_tang9k.md)); la placa:
@@ -60,7 +60,7 @@ python tools/flash.py --board tang9k -p COMn program --boot
 ```
 
 `flash.py --board tang9k basic ...` maneja los ficheros BASIC de la flash, y
-`sdcard.py --flash --board tang9k` una imagen de ella, como en la Xyloni. Sin firmware, la
+`sdcard.py --flash --board tang9k` una imagen de ella. Sin firmware, la
 ROM entra en el monitor por la UART (115200 8N1).
 
 ## 2. Conexiones
@@ -71,7 +71,7 @@ ROM entra en el monitor por la UART (115200 8N1).
 | S1 | 3 | reset |
 | S2 | 4 | `gpio0[4]` con `--s2` (§5) |
 | UART | TX 17, RX 18 | el puerto serie del BL702: consola y depurador |
-| LED 1–4 | 10, 11, 13, 14 | estado, o salidas del GPIO (como en la Xyloni): latido, CPU parada, WAIT, actividad serie |
+| LED 1–4 | 10, 11, 13, 14 | estado, o salidas del GPIO: latido, CPU parada, WAIT, actividad serie |
 | LED 5 | 15 | salida del temporizador (`tim0_out`) |
 | LED 6 | 16 | el sonido (su PWM); encendido fijo si falló la calibración de alguno de los dados de la PSRAM |
 | HDMI | reloj 69/68, datos 0 71/70, 1 73/72, 2 75/74 | |
@@ -80,9 +80,9 @@ ROM entra en el monitor por la UART (115200 8N1).
 | Teclado PS/2 | reloj 25, datos 26 | |
 
 Los LED y los botones están en el banco 3, a 1,8 V; el resto, a 3,3 V. **El teclado PS/2
-funciona a 5 V**: sus líneas no deben llegar a los pines a 5 V. Como en la Xyloni
-([soc.md](soc.md) §5.2), con las resistencias a 5 V del teclado (o de un adaptador), una
-de 15 kΩ de cada línea a masa las divide hasta unos 3 V; o resistencias a 3,3 V si nada
+funciona a 5 V**: sus líneas no deben llegar a los pines a 5 V. Con las resistencias a 5 V del
+teclado (o de un adaptador; suelen ser de 10 kΩ), una de 15 kΩ de cada línea a masa las
+divide hasta unos 3 V; o resistencias a 3,3 V si nada
 las sube a 5 V (las líneas PS/2 son de colector abierto). Los dos pines tienen activadas las
 resistencias débiles a 3,3 V de la propia FPGA (`PULL_MODE=UP`): sin teclado las líneas no
 quedan al aire, donde el ruido podría dar una tecla que nadie pulsó (salieron dos una vez
@@ -175,8 +175,8 @@ sonido a los tres canales TMDS (serializadores OSER10 a 126 MHz). Hace lo que es
 necesita y nada más, en unas 820 celdas de lógica (el módulo `hdmi` general al que
 sustituyó ocupaba unas 970):
 
-- **Imagen**: 640×480 a 60 Hz (código 1 de CEA-861), la pantalla de texto de 40×30 como en
-  la Xyloni; cada componente de 2 bits pasa a 8 (0, 85, 170, 255) y va por el código
+- **Imagen**: 640×480 a 60 Hz (código 1 de CEA-861), la pantalla de texto de 40×30 de
+  la VGA; cada componente de 2 bits pasa a 8 (0, 85, 170, 255) y va por el código
   8b/10b de TMDS. El módulo hace sus propios sincronismos (el vertical cambia con el flanco
   de entrada del horizontal, como dice CEA-861); sus contadores arrancan tres píxeles por
   detrás de los de la VGA, con el mismo reset, así que el color llega justo cuando hace
@@ -210,8 +210,8 @@ S2 está en el pin 4, JTAGSEL_N. Para leerlo como una entrada normal, los pines 
 también tienen que ser E/S normales (`use_jtag_as_gpio`): entonces el JTAG, y con él la
 carga con openFPGALoader, solo funciona si **S2 está pulsado al dar corriente a la
 placa**. Por eso `gowin_build.py` lo deja fuera por defecto: `gpio0[4]` lee 0, y la ROM
-solo entra en el monitor cuando no hay firmware válido. Con `--s2`, S2 es `gpio0[4]` como
-BTN2 en la Xyloni (pulsado en el reset: el monitor).
+solo entra en el monitor cuando no hay firmware válido. Con `--s2`, S2 es `gpio0[4]`
+(pulsado en el reset: el monitor).
 
 ## 6. Simulación y emulador
 

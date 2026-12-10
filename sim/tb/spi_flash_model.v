@@ -1,6 +1,6 @@
 // spi_flash_model.v - Model of an SPI NOR flash (W25Q128-like) for the tests
 //
-// Mode 0, MSB first. Commands: 9F (JEDEC ID: EF 70 18, the Xyloni's part), 05
+// Mode 0, MSB first. Commands: 9F (JEDEC ID: EF 70 18, a W25Q128), 05
 // (status: bit 0 BUSY, bit 1 WEL), 06 (WREN), 04 (WRDI), 03 (read, 24-bit
 // address), 02 (program a 256-byte page: wraps within the page and only
 // turns bits from 1 to 0), 20 (erase 4 KB) and D8 (erase 64 KB). Program and

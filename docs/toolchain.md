@@ -63,7 +63,7 @@ files are looked up next to the file that includes them and then in the `-I` dir
   a function in a bank go through a stub the linker makes: it saves the window's frame, maps
   the bank, calls, and puts the frame back. Data in banks are reached through `libsys` calls
   that map them.
-- **Physical memory** (248 KB on the Xyloni, 8 MB on the Tang boards): the loader gives each
+- **Physical memory** (8 MB on the boards): the loader gives each
   program's pages free frames. Some frames are the system's and survive from one program to
   the next: the **system block** (version, keyboard layout, the RAM disk's place, the BASIC
   program kept across a run of another program **(to confirm)**) and the RAM disk.

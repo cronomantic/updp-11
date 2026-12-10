@@ -1,4 +1,4 @@
-"""Model of the Xyloni for testing the firmware quickly (in Python, on top of the ISA model).
+"""Model of the Tang Nano 9K for testing the firmware quickly (in Python, on top of the ISA model).
 
 It is not the phase 10 emulator: it models what the firmware uses, at register
 level, and runs the same binary as the board.
@@ -8,16 +8,17 @@ level, and runs the same binary as the board.
   - PS/2 keyboard: a queue of bytes (scan codes) that arrive one at a time
     with an interrupt (vector 320, BR4) if IE
   - sound: keeps FRQ and VOL (and a log of changes)
-  - SPI: instant transfers; CS1 goes to a modelled W25Q128 flash
-    (9F, 05, 06, 04, 03, 02, 20, D8, AB, B9), 16 MB
+  - SPI: instant transfers; CS1 goes to a modelled SPI flash
+    (9F, 05, 06, 04, 03, 02, 20, D8, AB, B9), 4 MB as the board's P25Q32U
   - GPIO: IN = btn
   - timer TIM0 (CSR, CSB, CTR; prescaler, REP, DONE, IE: vector 304, BR6), at
     CYCLES clock cycles per instruction
-  - mapping registers (KISAR0-7, SR0) and the 248 KB of RAM: what is above
-    the first 56 KB is in xmem; the frame of the I/O page (7600) is the
-    160000-177777 window
+  - mapping registers (KISAR0-7, MAPX0-7, SR0; 23-bit physical addresses)
+    and the 8184 KB of RAM of the PSRAM: what is above the first 56 KB is in
+    xmem; the I/O page (KISAR 177600 with MAPX 0 on page 7, or the last frame)
+    is the 160000-177777 window
 Usage:
-  m = Xyloni()                      # zeroed memory, PC = 001000
+  m = Tang9K()                      # zeroed memory, PC = 001000
   m.load(words)                     # {address: word}
   m.type_keys(bytes); m.run_until_wait()
   m.screen()                        # 30 rows of 40 codes
@@ -37,6 +38,7 @@ KEYBOARD = 0o176040
 SOUND = 0o176050
 SCREEN = 0o160000
 KISAR = 0o172340
+MAPX = 0o172360
 SR0 = 0o177572
 VEC_KBD = 0o320
 VEC_VGA = 0o314
@@ -45,9 +47,9 @@ VEC_TIM0 = 0o304
 
 
 class Flash:
-    """Minimal W25Q128: byte-wise commands while CS is low."""
+    """Minimal SPI flash: byte-wise commands while CS is low."""
 
-    def __init__(self, size=16 * 1024 * 1024):
+    def __init__(self, size=4 * 1024 * 1024):
         self.mem = bytearray(b"\xff" * size)
         self.wel = False
         self.asleep = False
@@ -83,7 +85,7 @@ class Flash:
             return 0xFF
         c = self.cmd
         if c == 0x9F:
-            return (0xEF, 0x70, 0x18)[n - 1] if n <= 3 else 0
+            return (0x85, 0x60, 0x16)[n - 1] if n <= 3 else 0
         if c == 0x05:
             return 2 if self.wel else 0
         if c in (0x03, 0x02, 0x20, 0xD8):
@@ -200,7 +202,7 @@ class SDCard:
         return r
 
 
-class Xyloni(pdp11_isa.CPU):
+class Tang9K(pdp11_isa.CPU):
     FRAME = 20000                       # instructions per frame (60 Hz)
 
     def __init__(self):
@@ -231,8 +233,9 @@ class Xyloni(pdp11_isa.CPU):
         self.t_ctr = 0
         self.t_pre = 0                  # cycles left of the prescaler step
         self.kisar = [0] * 8
+        self.mapx = [0] * 8
         self.sr0 = 0
-        self.xmem = bytearray(256 * 1024)  # physical memory above 160000
+        self.xmem = bytearray(8 * 1024 * 1024)  # physical memory above 160000
 
     # ------------------------------------------------------------ I/O
     def io_r(self, a):
@@ -264,6 +267,8 @@ class Xyloni(pdp11_isa.CPU):
             return self.spi_div
         if KISAR <= a < KISAR + 16:
             return self.kisar[(a - KISAR) >> 1]
+        if MAPX <= a < MAPX + 16:
+            return self.mapx[(a - MAPX) >> 1]
         if a == SR0:
             return self.sr0
         if a == GPIO0 + 6:
@@ -328,7 +333,10 @@ class Xyloni(pdp11_isa.CPU):
             self.spi_div = v & 0xFF
             return True
         if KISAR <= a < KISAR + 16:
-            self.kisar[(a - KISAR) >> 1] = v & 0o7600
+            self.kisar[(a - KISAR) >> 1] = v & 0o177600
+            return True
+        if MAPX <= a < MAPX + 16:
+            self.mapx[(a - MAPX) >> 1] = v & 1
             return True
         if a == SR0:
             self.sr0 = v & 1
@@ -353,9 +361,13 @@ class Xyloni(pdp11_isa.CPU):
         if not self.sr0:
             return a, None
         p = a >> 13
-        phys = (self.kisar[p] << 6) | (a & 0o17777)
-        if phys >= 0o760000:            # the I/O page
+        k = self.kisar[p] >> 7
+        if p == 7 and k == 0o777 and not self.mapx[p]:
+            return 0o160000 | (a & 0o17777), None     # the I/O page
+        fr = (self.mapx[p] << 9) | k
+        if fr >= 1023:                  # the last frame: the I/O page too
             return 0o160000 | (a & 0o17777), None
+        phys = (fr << 13) | (a & 0o17777)
         if phys < 0o160000:
             return phys, None
         return None, phys

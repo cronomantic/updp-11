@@ -48,10 +48,10 @@ def games_sources():
         bd = os.path.join(ROOT, "build", "games", g)
         if not os.path.exists(os.path.join(bd, "art.h")):
             subprocess.run([sys.executable, os.path.join(gd, "build.py")], capture_output=True)
-        board = "tang20k" if g == "stardrift" else "xyloni"
+        board = "tang20k" if g == "stardrift" else "tang9k"
         flags = ["--board", board, "-I", bd, "-I", gd, "-I", GAMES_COMMON]
         out += [(s, flags) for s in sorted(glob.glob(os.path.join(gd, "*.c")))]
-    flags = ["--board", "xyloni", "-I", GAMES_COMMON]
+    flags = ["--board", "tang9k", "-I", GAMES_COMMON]
     out.append((os.path.join(GAMES_COMMON, "textgame.c"), flags))
     return out
 

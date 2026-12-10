@@ -2,8 +2,7 @@
  *
  * Games on the text screen every board has (40 x 30 cells, 16 colours, 64
  * user-defined characters C0-FF; docs/soc.md section 8.6) and its square-wave
- * voice (section 8.8): the same executable runs on the Xyloni and the Tang
- * Nano 9K and 20K. A colour here is ink | paper << 4, as the screen's high byte.
+ * voice (section 8.8): the same executable runs on the Tang Nano 9K and 20K. A colour here is ink | paper << 4, as the screen's high byte.
  */
 #ifndef TEXTGAME_H
 #define TEXTGAME_H

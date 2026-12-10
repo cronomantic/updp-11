@@ -1,6 +1,6 @@
 /* storage.h - SPI slaves: the configuration flash (W25Q128JV) and an SD card
  * in SPI mode, on image files. Byte-level models, ported from
- * sim/xyloni_model.py (the ones the firmware tests run against). */
+ * sim/tang9k_model.py (the ones the firmware tests run against). */
 #ifndef UPDP11_STORAGE_H
 #define UPDP11_STORAGE_H
 

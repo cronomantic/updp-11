@@ -1,4 +1,4 @@
-; bvar.s - Xyloni BASIC: variables, arrays and strings
+; bvar.s - uPDP-11 BASIC: variables, arrays and strings
 ;
 ; Simple variable (12 bytes, from vartab to arytab): name (8 bytes, bit 7 of the
 ; first one set for a string variable) and value (integer; or string: length,

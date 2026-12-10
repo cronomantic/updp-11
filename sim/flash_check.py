@@ -1,6 +1,6 @@
-"""Xyloni boot from the flash (sim/tb/tb_soc_flash.v).
+"""Boot from the flash (sim/tb/tb_soc_flash.v), on the test SoC sim/socs/flashboot.toml.
 
-gen(dir): assembles the board ROM (sw/monitor/xyloni.s), the test firmware
+gen(dir): generates the SoC, assembles the boards' ROM (sw/monitor/boot.s), the test firmware
 (sim/tests_soc/firmware.s) and the flash writer (sw/flash/writer.s) with its
 parameters set (JEDEC ID; program 600 bytes at 0x280000); their images
 (tools/firmware.py) go to fw.hex, fw_id.hex and fw_gr.hex. Writes the screen
@@ -19,11 +19,11 @@ import mkrom  # noqa: E402
 import socgen  # noqa: E402
 from asm11 import Assembler  # noqa: E402
 
-SOC = os.path.join(ROOT, "socs", "xyloni.toml")
-ROM = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
+SOC = os.path.join(ROOT, "sim", "socs", "flashboot.toml")
+ROM = os.path.join(ROOT, "sw", "monitor", "boot.s")
 FW = os.path.join(ROOT, "sim", "tests_soc", "firmware.s")
 WRITER = os.path.join(ROOT, "sw", "flash", "writer.s")
-INC = os.path.join(ROOT, "sw", "socs", "xyloni")
+INC = os.path.join(ROOT, "sim", "build", "socgen", "flashboot")    # (its asm11 output)
 
 
 def sources():
@@ -38,8 +38,11 @@ def put(d, name, img):
 
 def gen(d):
     os.makedirs(d, exist_ok=True)
+    if socgen.main([SOC]) != 0:
+        print("FAIL: sim/socs/flashboot.toml is not generated")
+        return None
     used, _ = mkrom.build(ROM, 0o174000, 512, os.path.join(d, "rom"), [INC])
-    print(f"xyloni.s: {used} of 512 words in the ROM")
+    print(f"boot.s: {used} of 512 words in the ROM")
     words, _ = Assembler([INC]).run(open(FW, encoding="utf-8").read(), FW)
     put(d, "fw.hex", firmware.image(words, 0o1000))
 

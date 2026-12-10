@@ -1,0 +1,72 @@
+# flashboot.toml - Test SoC for the boot from the flash (test "flash"): the boards'
+# peripherals at their addresses, the RAM in the serial SRAM with 18-bit mapping
+# (the smallest of the memories), the ROM sw/monitor/boot.s and the firmware at
+# 0x200000 in the flash (sim/tb/tb_soc_flash.v)
+
+[soc]
+module      = "updp11_soc_flashboot"
+description = "Test SoC: the boards' peripherals with the serial SRAM and 18-bit mapping, booting from the flash"
+clock_hz    = 25000000
+
+[cpu]
+eis      = true
+reset_pc = 0o174000
+
+[memory]
+sram     = true                 # the serial SRAM (23AA02M model)
+cache_kb = 4
+mapping  = true                 # mapping registers: the 256 KB of the SRAM (248 of RAM)
+
+[rom]
+base    = 0o174000
+kb      = 1
+file    = "monitor"
+
+[flash]                         # the flash on CS1 of the SPI (spi_flash_model.v)
+size_mb  = 16
+firmware = 0x200000             # 2 MB: as after a bitstream
+slots    = 0x300000             # the files: 208 slots of 64 KB, to the end
+nslots   = 208
+
+[console]
+baud      = 115200
+debugger  = true
+fast      = false
+
+[[device]]
+type = "kw11l"
+hz   = 50
+
+[[device]]
+type = "swr"
+
+[[device]]
+type   = "gpio"                 # 176000, vector 300
+bits   = 5
+
+[[device]]
+type = "timer"                  # 176010, vector 304, BR6
+
+[[device]]
+type = "spi"                    # 176020, vector 310
+cs   = 2                        # 0 microSD, 1 flash
+
+[[device]]
+type = "vga"                    # registers at 176030, vector 314; screen at 160000
+
+[[device]]
+type = "ps2"                    # keyboard: 176040, vector 320
+
+[[device]]
+type = "sound"                 # 176050: one voice with volume
+
+[emulator]
+rom = "sw/monitor/boot.s"
+
+[output]
+verilog = "sim/build/socgen/flashboot/updp11_soc_flashboot.v"
+c       = "sim/build/socgen/flashboot/updp11_soc.h"
+gnu     = "sim/build/socgen/flashboot/updp11_soc.inc"
+asm11   = "sim/build/socgen/flashboot/updp11_soc.mac"
+doc     = "sim/build/socgen/flashboot/updp11_soc_flashboot.md"
+emu     = "sim/build/socgen/flashboot/flashboot.emu"

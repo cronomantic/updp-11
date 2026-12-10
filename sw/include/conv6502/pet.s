@@ -2,7 +2,7 @@
 ;
 ; python tools/conv6502.py game.s --platform pet --support puts an .include of
 ; this file in the output (docs/conv6502.md §8). The converted program runs on
-; its own on the Xyloni (no firmware): this file gives it
+; its own on the Tang Nano 9K (no firmware): this file gives it
 ;   - the screen: the VBL interrupt copies the 1,000 bytes at $8000 (screen
 ;     codes) to 40 x 25 cells of the VGA from its third row, through a table of
 ;     the graphics (upper case) or text (lower case) set, reversed from $80 on;
@@ -21,13 +21,13 @@
 ;     and VIA port B bit 5 ($E840, the retrace) changes at every frame. The
 ;     sound, as the PET's CB2: with the VIA's shift register free running
 ;     under T2 (ACR $E84B = 16), its pattern ($E84A: 15, 51 or 85 for one, two
-;     or four waves a byte) at T2's rate ($E848) is the note of the Xyloni's
+;     or four waves a byte) at T2's rate ($E848) is the note of the board's
 ;     voice (f = 1 MHz x waves / (16 (T2 + 2))); other ACR values, or a
 ;     pattern of 0 or 255, are silence. Other registers read $FF and ignore
 ;     writes.
 ; Uses B6 (the 6502 memory) and hwv6 from the converted program.
 
-        .include "../../socs/xyloni/updp11_soc.mac"
+        .include "../../socs/tang9k/updp11_soc.mac"
 
 P_SCR  = 0x8000                 ; the PET screen in the 6502 memory
 P_TI   = 0x8D                   ; jiffy clock, 3 bytes, high first
@@ -427,7 +427,7 @@ hwwr6:  cmp r5, #0xE810                 ; PIA 1 port A: the keyboard row
 7$:     clr (r5)
         bisb hwv6, (r5)
 
-; The note of CB2: FRQ = 25 (T2 + 2) / waves - 1 (the Xyloni's clock is 25
+; The note of CB2: FRQ = 25 (T2 + 2) / waves - 1 (the board's clock is about 25
 ; MHz, the PET's 1 MHz); the waves are the runs of ones in the pattern
 p_sound:
         mov r0, -(sp)
@@ -556,7 +556,7 @@ p_kext: .byte 0x4A, 37, 0x5A, 65, 0x6B, 207, 0x6C, 6, 0x71, 17, 0x72, 16, 0x74, 
         .even
 p_cells: .blkw 256.                      ; screen code -> VGA word (p_build)
 
-; Screen code (0-127) -> Xyloni character, graphics set and text set. 00-1F
+; Screen code (0-127) -> the board's character, graphics set and text set. 00-1F
 ; @ A-Z [ pound ] arrow-up arrow-left; 20-3F as ASCII; 40-7F the PET graphics,
 ; drawn with the nearest ones of the font (lines, corners, suits, circles,
 ; quadrants, halves and bars); in the text set 01-1A are a-z and 41-5A A-Z.

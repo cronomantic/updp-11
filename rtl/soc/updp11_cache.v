@@ -5,7 +5,7 @@
 //
 //  - Physical addresses (PAW bits: 16, or 18, 22 or 23 with the mapping registers)
 //    below TOP: cached memory, backed by the serial SRAM (updp11_sqi).
-//    KB kilobytes (1 to 32, power of 2; 8 on the Xyloni), direct mapped,
+//    KB kilobytes (1 to 32, power of 2; 32 on the Tang boards), direct mapped,
 //    16-byte lines (KB x 64 lines), write-back. A hit answers on the next
 //    cycle and a new request can be accepted every cycle, like block RAM.
 //  - From TOP up (ROM, I/O): passed to the decoder, one at a time.

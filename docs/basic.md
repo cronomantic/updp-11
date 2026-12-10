@@ -1,8 +1,8 @@
-# uPDP-11 — The Xyloni BASIC
+# uPDP-11 — The BASIC
 
 *[Español](es/basic.md)*
 
-The Xyloni microcomputer boots into its own BASIC, in the flash firmware
+The uPDP-11 microcomputer boots into its own BASIC, in the flash firmware
 ([firmware.md](firmware.md)), written in assembler ([sw/basic/](../sw/basic/):
 `basic.s`, `bexpr.s`, `bvar.s`, `bio.s`, with the modules of [sw/libsys/](../sw/libsys/)). It resembles those of the 80s micros (the PET, the
 C64): numbered lines, English keywords and messages, and full-screen editing.
@@ -237,8 +237,8 @@ program into the running BASIC, putting the characters into the keyboard buffer 
 debugger, as if typed: slower, but the program in memory and the variables stay.
 
 **On the PC**, [tools/sdcard.py](../tools/sdcard.py) reads and writes the programs of a card
-in this format, of an image of one (as the emulator's `emu/build/xyloni/sd.img`) or, with
-`--flash`, of an image of the flash (`emu/build/xyloni/flash.img`). The programs are text
+in this format, of an image of one (as the emulator's `emu/build/tang9k/sd.img`) or, with
+`--flash`, of an image of the flash (`emu/build/tang9k/flash.img`). The programs are text
 files in UTF-8 (the Spanish letters become the console's codes):
 
 ```
@@ -274,8 +274,7 @@ It goes block by block (512 bytes, about 45 ms each at 115200): a 64 KB slot tak
 s, and `dir` reads the 128 headers, another 6 s. On the Tang boards `sdcard.py` first moves
 the line to 921600 bits/s (SERVE version 2, `SPEED` below; `--baud` to stay slower): a block
 then takes about 34 ms on the Tang Nano 20K (measured; reading the card and the CRC on the
-board are the limit, the same at 460800), a slot about 4.4 s; on the Xyloni, with no room
-left for it, the line stays at 115200. The protocol, for another program: the PC sends a
+board are the limit, the same at 460800), a slot about 4.4 s. The protocol, for another program: the PC sends a
 packet (the command, the block number, 16 bits, low byte first, 512 bytes of data for a
 write, and a CRC), the board answers (a status, the data, a CRC):
 
@@ -437,7 +436,7 @@ eight times.)
 ## 10. Tests
 
 Test `basic` ([sim/basic_check.py](../sim/basic_check.py)): the firmware on a Python model
-of the Xyloni ([sim/xyloni_model.py](../sim/xyloni_model.py): screen, PS/2 keyboard with
+of the Tang Nano 9K ([sim/tang9k_model.py](../sim/tang9k_model.py): screen, PS/2 keyboard with
 interrupts, sound, SPI, flash and SD card), which types and compares the screen: arithmetic, PRINT,
 control flow (GOSUB, IF/ELSE, ON, nested FORs with negative STEP), strings and functions,
 arrays, DATA, INPUT, line editing and LIST, errors, garbage collection (with strings that

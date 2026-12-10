@@ -768,8 +768,8 @@ old:    .word 0
 
 def run_pet(src, keys=b"", steps=(300000, 400000), platform="pet", dialect="ca65",
             real=False):
-    """A program with --support on the Xyloni model -> (model, symbols, 6502 symbols)."""
-    import xyloni_model
+    """A program with --support on the Tang Nano 9K model -> (model, symbols, 6502 symbols)."""
+    import tang9k_model
     d = tempfile.mkdtemp(prefix="conv6502_")
     path = os.path.join(d, "prog.s")
     with open(path, "w", encoding="utf-8") as f:
@@ -778,7 +778,7 @@ def run_pet(src, keys=b"", steps=(300000, 400000), platform="pet", dialect="ca65
                                         dialect=dialect, real_returns=real)
     a = Assembler()
     words, sym = a.run(text)
-    m = xyloni_model.Xyloni()
+    m = tang9k_model.Tang9K()
     m.load(words, a.entry)
     m.run_for(steps[0])
     if keys:
@@ -934,7 +934,7 @@ SAVE "B", start, P%
 
 
 def check_support_bbc_irq():
-    """The user VIA's T1 (the Xyloni's timer) and T2 with IRQ1V, *FX in OSCLI,
+    """The user VIA's T1 (the board's timer) and T2 with IRQ1V, *FX in OSCLI,
     OSBYTE 4 and 132, BRK through BRKV and without it."""
     errs = []
     m, sym, sym6 = run_pet(BBC_IRQ_SRC, platform="bbc", dialect="beebasm",
@@ -1072,7 +1072,7 @@ def check_support_bbcdisk():
 
 
 def check_support_bbc():
-    """--support for the BBC on the Xyloni model: mode 7, OSWRCH, INKEY, SOUND,
+    """--support for the BBC on the Tang Nano 9K model: mode 7, OSWRCH, INKEY, SOUND,
     the vertical sync event and the system VIA."""
     import firmware_check as fc
     errs = []
@@ -1311,7 +1311,7 @@ back:   .byte 0
 
 
 def check_support_petsound():
-    """The PET's CB2 sound on the Xyloni's voice: FRQ = 25 (T2 + 2) / waves - 1."""
+    """The PET's CB2 sound on the board's voice: FRQ = 25 (T2 + 2) / waves - 1."""
     m, sym, sym6 = run_pet(PET_SOUND_SRC)
     errs = []
     frqs = [f for _, f, v in m.sounds]
@@ -1330,10 +1330,10 @@ def check_support_petsound():
 
 
 def check_support_pet():
-    """--support on the Xyloni model: the screen, CHROUT, GETIN with the
+    """--support on the Tang Nano 9K model: the screen, CHROUT, GETIN with the
     keyboard, the jiffy clock and the return to sup_exit."""
     import firmware_check as fc
-    import xyloni_model
+    import tang9k_model
     d = tempfile.mkdtemp(prefix="conv6502_")
     path = os.path.join(d, "pet.s")
     with open(path, "w", encoding="utf-8") as f:
@@ -1341,7 +1341,7 @@ def check_support_pet():
     text = conv6502.convert(path, platform="pet", support=True)[0]
     a = Assembler()
     words, sym = a.run(text)
-    m = xyloni_model.Xyloni()
+    m = tang9k_model.Tang9K()
     m.load(words, a.entry)
     m.run_for(300000)
     m.type_keys(fc.text("a"))

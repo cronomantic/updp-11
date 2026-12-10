@@ -8,7 +8,7 @@ memory) with the host C compiler and runs on it:
   - the machine files (tools/socgen.py) read by emu/src/config.c,
   - the peripherals: sim/tests_soc/peripherals.s on sim/socs/full.toml with
     the emulator's test bench (--bench perif, the world of tb_soc_perif.v),
-  - the Xyloni: the ROM boots the firmware from the emulated flash, BASIC is
+  - the Tang Nano 9K: the ROM boots the firmware from the emulated flash, BASIC is
     typed on the PS/2 keyboard, and SAVE/LOAD/DIR go to the flash and the SD
     card, also after restarting the emulator,
   - the classic monitor on the whole emulator (tools/emu.py, pdp11_classic),
@@ -463,19 +463,19 @@ def set_perif(d):
 
 BASIC_SESSIONS = [
     ('10 PRINT "HELLO";2+3*4\nRUN\nSAVE "PROG"\nSAVE "SD:OTHER"\nNEW\nDIR\nDIR "SD:"\n',
-     ["HELLO 14", '"PROG"              23', "207 SLOTS FREE", '"OTHER"             23',
+     ["HELLO 14", '"PROG"              23', "59 SLOTS FREE", '"OTHER"             23',
       "127 SLOTS FREE"]),
     # after restarting the emulator: the images keep the files
     ('LOAD "PROG"\nLIST\nLOAD "SD:OTHER"\nRUN\nKILL "PROG"\nDIR\n',
-     ['10 PRINT "HELLO";2+3*4', "HELLO 14", "208 SLOTS FREE"]),
+     ['10 PRINT "HELLO";2+3*4', "HELLO 14", "60 SLOTS FREE"]),
 ]
 
 
 def set_basic(d):
     import emu
     exe = emulator(d)
-    path = emu.machine_path("xyloni")
-    bd = os.path.join(d, "xyloni")
+    path = emu.machine_path("tang9k")
+    bd = os.path.join(d, "tang9k")
     for f in ("flash.img", "sd.img"):
         if os.path.isfile(os.path.join(bd, f)):
             os.remove(os.path.join(bd, f))
@@ -493,7 +493,7 @@ def set_basic(d):
                       + "\n".join(lines) + r.stderr)
                 return False
             pos = k2 + 1
-    print(f"ok  basic: the Xyloni firmware, {len(BASIC_SESSIONS)} sessions (flash and SD)")
+    print(f"ok  basic: the Tang Nano 9K firmware, {len(BASIC_SESSIONS)} sessions (flash and SD)")
     return True
 
 
@@ -515,8 +515,8 @@ def set_sdcard(d):
     if sdcard.main(["create", img, "8"]) or sdcard.main([img, "put", src]):
         print("ERROR sdcard: create / put")
         return False
-    path = emu.machine_path("xyloni")
-    args = emu.prepare(path, os.path.join(d, "xyloni_sd"), sd=False)
+    path = emu.machine_path("tang9k")
+    args = emu.prepare(path, os.path.join(d, "tang9k_sd"), sd=False)
     keys = 'LOAD "SD:HOLA"\nRUN\n30 PRINT "OK"\nSAVE "SD:OTRO"\n'
     r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", "8", "--screen", "--sd", img,
                                        "--ps2", emu.keys_to_ps2(keys), path],
@@ -540,7 +540,7 @@ def set_sdcard(d):
 class FakeServe:
     """SERVE in Python on a card image, as tools/sdcard.py sees the serial port: it
     keeps what the PC sends and what the board should answer. speeds: the SPEED
-    codes the board has (bit n: code n; the Xyloni only 0)."""
+    codes the board has (bit n: code n; 1: only 0)."""
 
     def __init__(self, img, speeds=1):
         import sdcard
@@ -581,9 +581,9 @@ class FakeServe:
 def set_serve(d):
     """SERVE: tools/sdcard.py puts a program on a card through a model of SERVE (and
     QUITs); the same bytes go to the firmware's SERVE in the emulator, on the console,
-    which must answer the same and leave the card the same. On the Xyloni (no faster
-    speeds: SPEED answers 3) and on the Tang Nano 20K (the line goes to 921600)."""
-    for machine, speeds in (("xyloni", 1), ("tang20k", 7)):
+    which must answer the same and leave the card the same. On the Tang Nano 9K and
+    on the Tang Nano 20K (the line goes to 921600)."""
+    for machine, speeds in (("tang9k", 7), ("tang20k", 7)):
         if not serve_on(d, machine, speeds):
             return False
     return True
@@ -619,7 +619,7 @@ def serve_on(d, machine, speeds):
     r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", "14", "--screen",
                                        "--sd", img, "--serial-in", inp, "--serial-out", out,
                                        "--ps2", emu.keys_to_ps2("SERVE\n"), path],
-                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                       capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL)
     lines = [x.rstrip() for x in r.stdout.splitlines()]
     got = open(out, "rb").read() if os.path.exists(out) else b""
     if got != bytes(fake.ans):
@@ -640,7 +640,7 @@ def serve_on(d, machine, speeds):
 
 
 def set_tcp(d):
-    """--tcp: the emulated Xyloni runs SERVE with its console on a TCP port, and
+    """--tcp: the emulated Tang Nano 9K runs SERVE with its console on a TCP port, and
     tools/sdcard.py serial:socket://... puts a program and gets it back, then QUIT."""
     import socket
     import time
@@ -663,8 +663,8 @@ def set_tcp(d):
     s.bind(("127.0.0.1", 0))
     port = s.getsockname()[1]
     s.close()
-    path = emu.machine_path("xyloni")
-    args = emu.prepare(path, os.path.join(d, "xyloni_tcp"), sd=False)
+    path = emu.machine_path("tang9k")
+    args = emu.prepare(path, os.path.join(d, "tang9k_tcp"), sd=False)
     p = subprocess.Popen([exe] + args + ["--headless", "--seconds", "60", "--sd", img,
                                          "--tcp", str(port), "--ps2", emu.keys_to_ps2("SERVE\n"),
                                          path],
@@ -729,8 +729,8 @@ def set_boot(d):
     if sdcard.main(["create", img, "8"]) or sdcard.main([img, "put", src, "BOOT"]):
         print("ERROR boot: create / put")
         return False
-    path = emu.machine_path("xyloni")
-    args = emu.prepare(path, os.path.join(d, "xyloni_boot"), sd=False)
+    path = emu.machine_path("tang9k")
+    args = emu.prepare(path, os.path.join(d, "tang9k_boot"), sd=False)
     out = []
     for extra in ([], ["--ps2", "76 F0 76 P 76 F0 76 P 76 F0 76"]):    # Esc, again and again
         r = subprocess.run([exe] + args + ["--headless", "--fast", "--seconds", "3", "--screen",
@@ -752,12 +752,12 @@ def set_romcopy(d):
     import emu
     import asm11
     exe = emulator(d)
-    path = emu.machine_path("xyloni")
+    path = emu.machine_path("tang9k")
     rd = os.path.join(d, "romcopy")
     args = emu.prepare(path, rd, sd=False)
-    src = os.path.join(ROOT, "sw", "monitor", "xyloni.s")
+    src = os.path.join(ROOT, "sw", "monitor", "boot.s")
     text = open(src, encoding="utf-8").read().replace("mov #BSTK, sp", "mov #MSTK, sp")
-    words, _ = asm11.Assembler([os.path.join(ROOT, "sw", "socs", "xyloni")]).run(text, src)
+    words, _ = asm11.Assembler([os.path.join(ROOT, "sw", "socs", "tang9k")]).run(text, src)
     rom = bytearray(1024)
     for a, w in words.items():
         rom[a - 0o174000] = w & 0xFF

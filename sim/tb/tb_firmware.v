@@ -1,14 +1,14 @@
-// tb_firmware.v - The Xyloni firmware on the board SoC
+// tb_firmware.v - The firmware on a board's SoC
 //
-// The ROM (sw/monitor/xyloni.s) boots the firmware from the flash model
-// (fw.hex at 0x200000); once BASIC is up (an "R" at row 2, column 0) and
+// The ROM (sw/monitor/boot.s) boots the firmware from the flash model
+// (fw.hex at the board's address); once BASIC is up (an "R" at row 2, column 0) and
 // ESPERA (wait) more cycles have passed, a modelled PS/2 keyboard sends the
 // bytes of keys.hex (scan codes; the board's slow bit, but faster: 4 us
 // per bit, PAUSA (pause) cycles between bytes). At the end it dumps the
 // screen to screen.txt: one line per cell, "row column char colour" in hex.
 // Checked by sim/firmware_check.py.
 //
-// With TANG9K defined, the Tang Nano 9K SoC instead (socs/tang9k.toml): the RAM
+// By default (or with TANG9K), the Tang Nano 9K SoC (socs/tang9k.toml): the RAM
 // in the PSRAM (updp11_psram_phy and the W955D8MBYA model, with its real
 // start-up wait), the firmware at 0 in the flash, 25.2 MHz. With TANG20K, the
 // Tang Nano 20K SoC (socs/tang20k.toml): the RAM in the model of the GW2AR-18's
@@ -29,14 +29,10 @@ module tb_firmware;
     parameter CLK_HZ  = 50400000;
     localparam FW = 24'h200000;
     localparam FL_SIZE = 4 * 1024 * 1024;
-`elsif TANG9K
-    parameter CLK_HZ  = 25200000;
+`else                                   // the Tang Nano 9K (TANG9K)
+    parameter CLK_HZ  = 25200000;       // the real one: the keyboard uses it for its timeout
     localparam FW = 24'h000000;
     localparam FL_SIZE = 4 * 1024 * 1024;
-`else
-    localparam FL_SIZE = 4 * 1024 * 1024;
-    parameter CLK_HZ  = 25000000;       // the real one: the keyboard uses it for its timeout
-    localparam FW = 24'h200000;
 `endif
     parameter BAUD    = 115200;
     parameter ESPERA  = 20000;          // cycles after the welcome text before typing
@@ -47,8 +43,6 @@ module tb_firmware;
     always #(500000000.0 / CLK_HZ) clk = ~clk;
 
     wire       txd, halted, waiting, bus_init, dbg_active;
-    wire       cs_n, sck;
-    wire [3:0] sio_o, sio_oe, sio;
     wire       s_sck, s_mosi, fl_miso;
     wire [1:0] s_cs_n;
     wire [4:0] g_o, g_oe;
@@ -124,7 +118,7 @@ module tb_firmware;
         .wr_ready(d_wr_ready), .wr_data(d_wr_data), .wr_mask(d_wr_mask),
         .rd_valid(d_rd_valid), .rd_data(d_rd_data)
     );
-`elsif TANG9K
+`else                                   // the Tang Nano 9K (TANG9K)
     reg        clkp = 1'b0, clkp90 = 1'b0;            // the PSRAM's: 63 MHz, and 90 degrees later
     initial #3.3 forever #7.937 clkp = ~clkp;
     always @(clkp) clkp90 <= #3.968 clkp;
@@ -169,28 +163,6 @@ module tb_firmware;
             .ck(ck), .ck_n(ck_n), .cs_n(pcs_n), .reset_n(p_reset_n), .dq(dq), .rwds(rwds)
         );
     end endgenerate
-`else
-    updp11_soc_xyloni #(.CLK_HZ(CLK_HZ), .BAUD(BAUD), .SQI_INIT(50),
-                        .ROM_LO("rom_lo.hex"), .ROM_HI("rom_hi.hex")) soc (
-        .clk(clk), .rst(rst), .uart_rxd(1'b1), .uart_txd(txd),
-        .halted(halted), .waiting(waiting), .bus_init(bus_init), .dbg_active(dbg_active),
-        .sram_cs_n(cs_n), .sram_sck(sck), .sram_sio_o(sio_o), .sram_sio_oe(sio_oe),
-        .sram_sio_i(sio),
-        .gpio0_i(5'b00000), .gpio0_o(g_o), .gpio0_oe(g_oe),
-        .tim0_out(),
-        .spi0_sck(s_sck), .spi0_mosi(s_mosi), .spi0_cs_n(s_cs_n),
-        .spi0_miso(s_cs_n[1] ? 1'b1 : fl_miso),
-        .vga_r(), .vga_g(), .vga_b(), .vga_hs(), .vga_vs(),
-        .kbd_clk(kclk), .kbd_dat(kdat), .sound_out()
-    );
-
-    assign #1 sio[0] = sio_oe[0] ? sio_o[0] : 1'bz;
-    assign #1 sio[1] = sio_oe[1] ? sio_o[1] : 1'bz;
-    assign #1 sio[2] = sio_oe[2] ? sio_o[2] : 1'bz;
-    assign #1 sio[3] = sio_oe[3] ? sio_o[3] : 1'bz;
-    wire #1 sck_d = sck;
-    wire #1 cs_d = cs_n;
-    sram_23aa02m sram (.cs_n(cs_d), .sck(sck_d), .sio(sio));
 `endif
 
     spi_flash_model #(.SIZE(FL_SIZE), .DPD(1)) fl (

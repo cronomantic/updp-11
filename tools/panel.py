@@ -379,7 +379,7 @@ class Panel:
 
 def main():
     ap = argparse.ArgumentParser(description="uPDP-11 virtual front panel")
-    ap.add_argument("-p", "--port", help="serial port (otherwise the Xyloni is looked for)")
+    ap.add_argument("-p", "--port", help="serial port (otherwise the board is looked for)")
     o = ap.parse_args()
     port = o.port
     if not port:

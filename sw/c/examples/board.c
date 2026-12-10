@@ -1,15 +1,19 @@
-/* xyloni.c - Test of the peripherals of the Xyloni example SoC
+/* board.c - Test of the peripherals every board has
  *
- *   python tools/cc.py board sw/c/examples/xyloni.c --soc sw/socs/xyloni
+ *   python tools/cc.py board sw/c/examples/board.c --soc sw/socs/tang9k
  *
- * (socs/xyloni.toml). With timer and GPIO interrupts:
+ * (socs/tang9k.toml; the same on the other boards, with their --soc). With
+ * timer and GPIO interrupts:
  *  1. LEDs: the program takes over the 4 LEDs (DIR) and sweeps them at 10 Hz
  *     with the timer; then gives them back to the status display.
- *  2. BTN2: waits up to 10 s for it to be pressed (change interrupt).
+ *  2. The button of GPIO bit 4 (S2: always on the Tang Nano 20K; on the 9K,
+ *     with the bitstream built with --s2): waits up to 10 s for it (change
+ *     interrupt).
  *  3. microSD: initializes it, reads block 0 and, at block 2048 (1 MB from the
  *     start), saves the contents, writes a pattern, reads it back and leaves
  *     the block as it was.
- * The timer output (J3 IO0) gives a 5 Hz square wave during the sweep.
+ * The timer output (an LED: LED 5 on the Tang Nano 9K) gives a 5 Hz square
+ * wave during the sweep.
  */
 #include <stdio.h>
 #include <string.h>
@@ -104,8 +108,8 @@ int main(void)
     GPIO0_DIR = 0;                      /* the LEDs show the status again */
     printf("LEDs: %u ticks\n", ticks);
 
-    /* 2. BTN2 */
-    printf("Press BTN2 (10 s)...\n");
+    /* 2. The button */
+    printf("Press the button (10 s)...\n");
     GPIO0_CSR = 0;
     GPIO0_CSR = GPIO_IE;
     ticks = 0;
@@ -114,9 +118,9 @@ int main(void)
         cpu_wait();
     TIM0_CSR = 0;
     if (changes != 0)
-        printf("BTN2: pressed (%u changes)\n", changes);
+        printf("Button: pressed (%u changes)\n", changes);
     else {
-        printf("BTN2: not pressed\n");
+        printf("Button: not pressed\n");
         errors++;
     }
     GPIO0_CSR = 0;

@@ -5,7 +5,8 @@
 Living document of the **core**: the PDP-11 compatible CPU and nothing else. Everything around
 the core (memories, interconnect, memory map, peripherals) is in [soc.md](soc.md).
 
-Language: **Verilog-2005** (synthesizable with Efinity, simulatable with Icarus and Verilator).
+Language: **Verilog-2005** (synthesizable with Gowin and, before, with Efinity; simulatable with
+Icarus and Verilator).
 
 **Notation:** the PDP-11's own numbers are given in octal, as in DEC's documentation,
 with the hexadecimal in parentheses: `177776 (FFFE)`. Opcodes are given in octal because their
@@ -27,7 +28,7 @@ addresses it handles are the ones the architecture itself imposes:
 - the address of the mapped PSW, which is a parameter and can be disabled.
 
 The same core serves for a "classic PDP-11" SoC or for a home microcomputer (as on the
-Xyloni and the Tang Nano 9K).
+Tang boards).
 
 ---
 
@@ -387,7 +388,10 @@ doubtful cases, decided as follows:
 
 ### 4.9 Resources (Efinity, Trion T8F81)
 
-`python tools/efx_synth.py` synthesizes each block and the full core (mapping only).
+Measured with Efinity (mapping only) on the Trion T8F81 of the Efinix Xyloni, the first
+board; its support, and the script that made these figures, have since been removed. The
+Gowin figures of each board are in its document ([tang9k.md](tang9k.md),
+[tang20k.md](tang20k.md)).
 
 | Block | LUT4 | ADD | FF | RAM 5K |
 |---|---|---|---|---|
@@ -402,7 +406,7 @@ doubtful cases, decided as follows:
 About 3,000 LEs out of 7,384 (41 %). The per-block breakdown is from an earlier synthesis;
 since then the PC of each micro-op travels down to WB (to report faults and, later on,
 for debugging) and the registered flush and the buffer between ID and RR (§4.4) were added,
-about 250 more FFs. Inside the Xyloni SoC the core met timing at 33.33 MHz (§4.11); with EIS and the debug interface the SoC runs at 31.25 MHz ([soc.md](soc.md) §5.2). The register file is in **flip-flops**
+about 250 more FFs. Inside the Xyloni's SoC the core met timing at 33.33 MHz (§4.11); with EIS and the debug interface that SoC ran at 31.25 MHz. The register file is in **flip-flops**
 (`syn_ramstyle = "registers"`): its read multiplexers end up in the core's logic.
 If Efinity infers it in block RAM it takes 2 blocks and saves about 346 LUT4 and 191 FF; it
 was decided to leave all the RAM blocks for the SoC's memory.
@@ -418,7 +422,8 @@ the CPU ended up in `HALT`. The RTL simulation could not see it.
 It is avoided by writing the sum over the high bits only (`pcb` is even):
 `{pcb[15:1] + x[15:1] + 15'd1, x[0]}`, which gives 0 differences.
 
-That is why Efinity's netlists are also verified (see [plan.md](plan.md)): the decoder's with
+That is why Efinity's netlists were also verified while that board was supported (see
+[plan.md](plan.md)): the decoder's with
 the semantic verification, the ALU's with its vectors, the fetch's with its testbench and the
 whole board's with a simulated serial console.
 

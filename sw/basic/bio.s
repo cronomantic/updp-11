@@ -1,4 +1,4 @@
-; bio.s - Xyloni BASIC: input and output, screen, sound and memory
+; bio.s - uPDP-11 BASIC: input and output, screen, sound and memory
 
 ; PRINT [e] [; | , | TAB(n) | SPC(n)]...
         .include "updp11_soc.mac"

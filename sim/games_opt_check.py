@@ -93,7 +93,7 @@ def check(d, games=None):
     import asm11
     import images
     asm11.tool("cc11")
-    for b in ("xyloni", "tang20k"):            # (cc11's run-time of the boards)
+    for b in ("tang9k", "tang20k"):            # (cc11's run-time of the boards)
         images.build(b)
     bad = []
     for game in games or GAMES:

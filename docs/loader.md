@@ -39,8 +39,7 @@ The program gets **7 frames of its own** (its pages 0–6), the highest free one
 RAM disk and `rd_top`, and below 4 MB (frame 512: so no MAPX register changes at the switch,
 on the boards with 23-bit mapping). Nothing of the BASIC is moved or saved: its frames 0–6,
 its big arrays and the RAM disk stay where they are, so going back costs nothing. The price:
-56 KB of free memory, which the Tang boards have plenty of and the Xyloni (248 KB) has while
-its RAM disk and its big arrays take less than about 136 KB. `ER_MEM` if there is no room.
+56 KB of free memory, which the boards have plenty of. `ER_MEM` if there is no room.
 
 The program's own view is the one of [toolchain.md](toolchain.md) §2: pages 0–6 its own,
 page 7 the I/O page, the system area at 000400–000777. Its RAM disk calls (libsys's `rd_*`)
@@ -143,8 +142,8 @@ Run executable…* does the same (a reset first).
 
 ## 8. Tests
 
-`exec` ([sim/exec_check.py](../sim/exec_check.py)), on the emulator's Xyloni (18-bit mapping,
-248 KB) and Tang Nano 20K (23 bits): a small program in assembler linked with libsys, put on
+`exec` ([sim/exec_check.py](../sim/exec_check.py)), on the emulator's Tang Nano 9K and Tang
+Nano 20K (23 bits): a small program in assembler linked with libsys, put on
 the emulated card; a BASIC program with variables does `RUN "SD:PROG"`; the program prints,
 writes a file on the RAM disk and exits with code 3; back in the BASIC, its program and
 variables are there, `EXITCODE` is 3, the file is on the RAM disk. A program that runs

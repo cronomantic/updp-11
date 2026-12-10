@@ -2,7 +2,7 @@
 
 *[English](../tang20k.md)*
 
-El micro de la Xyloni y de la Tang Nano 9K ([tang9k.md](tang9k.md)) en una **Sipeed Tang Nano
+El micro de la Tang Nano 9K ([tang9k.md](tang9k.md)) en una **Sipeed Tang Nano
 20K** (Gowin GW2AR-LV18QN88C8/I7): los mismos periféricos en las mismas direcciones, la misma
 ROM y el mismo firmware, ensamblados con los símbolos de este SoC, **con la CPU a 50,4 MHz**,
 el doble de rápida, y la imagen con un reloj de píxel propio (§6). Son las dos primeras fases
@@ -18,7 +18,7 @@ cambia respecto a la Tang Nano 9K:
 | RAM | los dos dados de PSRAM (HyperBus, 8 bits, 63 MHz, calibración al arrancar) | la **SDRAM** de dentro de la GW2AR-18 (64 Mbit, **32 bits**), con el reloj del sistema, sin calibración |
 | Memoria del BASIC | 8184 KB con mapeo de 23 bits, caché de 32 KB; `BANK` 0–127 | 6144 KB (los 2 MB de arriba de la SDRAM son de la GPU), caché de 32 KB; `BANK` 0–95 |
 | Sonido | HDMI | HDMI y el amplificador y el altavoz de la placa (MAX98357A, I2S) |
-| Flash | 4 MB, toda nuestra: firmware en 0, 60 huecos desde 0x040000 | 8 MB, la de la que arranca la FPGA: firmware en 0x200000, 80 huecos desde 0x300000 (como en la Xyloni) |
+| Flash | 4 MB, toda nuestra: firmware en 0, 60 huecos desde 0x040000 | 8 MB, la de la que arranca la FPGA: firmware en 0x200000, 80 huecos desde 0x300000 |
 | Botón S2 | solo con `--s2` (es JTAGSEL_N) | siempre `gpio0[4]` |
 
 El SoC: [socs/tang20k.toml](../../socs/tang20k.toml) → [rtl/soc/updp11_soc_tang20k.v](../../rtl/soc/updp11_soc_tang20k.v)
@@ -65,7 +65,7 @@ UART.
 | S1 | 88 | reset (a nivel alto al pulsarlo) |
 | S2 | 87 | `gpio0[4]` (a nivel alto al pulsarlo): pulsado en el reset, el monitor |
 | UART | TX de la FPGA 69, RX 70 | el puerto serie del BL616: consola y depurador |
-| LED 0–3 | 15–18 | estado, o salidas del GPIO (como en la Xyloni): latido, CPU parada, WAIT, actividad serie |
+| LED 0–3 | 15–18 | estado, o salidas del GPIO: latido, CPU parada, WAIT, actividad serie |
 | LED 4 | 19 | salida del temporizador (`tim0_out`) |
 | LED 5 | 20 | el sonido (su PWM) |
 | HDMI | reloj 33/34, datos 0 35/36, 1 37/38, 2 39/40 | (compartidos con el conector del LCD): la imagen de la GPU, 8 bits por componente ([gpu.md](gpu.md)) |
@@ -74,7 +74,7 @@ UART.
 | Flash | CLK 59, CS 60, DI 61, DO 62 | `spi0` CS1 (los pines MSPI, como E/S normales) |
 | Teclado PS/2 | reloj 25, datos 26 | en el conector lateral (líneas del conector del LCD) |
 
-Todo va a 3,3 V: un teclado PS/2 de 5 V necesita los mismos divisores que en la Xyloni y en
+Todo va a 3,3 V: un teclado PS/2 de 5 V necesita los mismos divisores que en
 la Tang Nano 9K ([tang9k.md](tang9k.md) §2), cuyas resistencias débiles de subida también
 tiene activadas esta placa.
 

@@ -3,7 +3,7 @@
 //   updp11gui [options] [profile | machine.emu]
 //
 // The machine is a profile (profiles.h): a machine file of emu/socs, named
-// by its profile (xyloni, tang9k, tang20k...) or by its path. Without one it
+// by its profile (tang9k, tang20k, primer20k...) or by its path. Without one it
 // opens the profile of the last time (tang20k the first time); Machine >
 // Profile changes it. The images are the profile's own compiled ones
 // (tools/images.py: build/<profile>/) or the ones chosen in Machine > Images;

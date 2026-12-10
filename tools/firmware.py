@@ -1,8 +1,8 @@
-"""Firmware image for the flash of a board (sw/monitor/xyloni.s).
+"""Firmware image for the flash of a board (sw/monitor/boot.s).
 
 The ROM reads it from the flash on CS1 of the SPI, at the address of the SoC
-description ([flash] firmware: 0x200000 on the Xyloni, FL_FW; 0 on the Tang
-Nano 9K):
+description ([flash] firmware: 0 on the Tang Nano 9K, FL_FW; 0x200000 on the
+Tang Nano 20K and the Tang Primer 20K):
   +0  FW_MAG (050165, "uP")      +6  entry point
   +2  load address                +10 sum of the words (modulo 2^16)
   +4  number of words             +12 the words
@@ -50,7 +50,7 @@ def sources():
     return (glob.glob(os.path.join(LIBSYS_DIR, "*")) + glob.glob(os.path.join(BASIC_DIR, "*")))
 
 
-def build(board="xyloni", d=None, order=None, soc_dir=None):
+def build(board="tang9k", d=None, order=None, soc_dir=None):
     """The boot image of a board, built into d (build/<board>/basic by default),
     with the SoC's symbols of soc_dir (sw/socs/<board> by default).
     order: the objects in this order instead (a list of file names of both
@@ -140,14 +140,14 @@ def px_words(path):
         raise ValueError(f"{path}: its sum does not match")
     return Px(words, entry, stack, flags)
 
-FL_FW = 0x200000                # the Xyloni's
+FL_FW = 0x000000                # the Tang Nano 9K's (layout gives a board's)
 FW_MAG = 0o050165
-BOARDS = ("xyloni", "tang9k", "tang20k", "primer20k")   # the boards with a flash ([flash] in their description)
+BOARDS = ("tang9k", "tang20k", "primer20k")   # the boards with a flash ([flash] in their description)
 
 Layout = namedtuple("Layout", "size fw slots nslots")
 
 
-def layout(board="xyloni"):
+def layout(board="tang9k"):
     import socgen
     root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     s = socgen.Soc(os.path.join(root, "socs", board + ".toml"))

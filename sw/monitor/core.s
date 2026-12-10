@@ -1,6 +1,6 @@
 ; core.s - Core of the ROM monitor: E, D and G commands over the DL11 console
 ;
-; Included by monitor.s (classic profile) and xyloni.s (the Xyloni, which first
+; Included by monitor.s (classic profile) and boot.s (the boards, which first
 ; looks for the firmware in the flash). The includer defines RCSR, RBUF, XCSR and
 ; XBUF, puts the entry points at 174000 (cold) and 174002 (return: br prompt) and
 ; jumps to init on a cold start. Uses the top of RAM 017400-017777 (1F00-1FFF)

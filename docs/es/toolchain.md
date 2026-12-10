@@ -67,7 +67,7 @@ añade).
   defecto la página 6). Las llamadas a una función de un banco pasan por un trozo que hace el
   enlazador: guarda el marco de la ventana, pone el banco, llama y vuelve a poner el marco.
   A los datos de los bancos se llega con llamadas de `libsys` que los mapean.
-- **La memoria física** (248 KB en la Xyloni, 8 MB en las placas Tang): el cargador da a las
+- **La memoria física** (8 MB en las placas): el cargador da a las
   páginas de cada programa marcos libres. Algunos marcos son del sistema y sobreviven de un
   programa al siguiente: el **bloque del sistema** (versión, distribución del teclado, el
   sitio del disco RAM, el programa BASIC guardado mientras se ejecuta otro programa **(a

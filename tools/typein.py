@@ -1,6 +1,6 @@
-"""Type a BASIC program into the running Xyloni, as if from its keyboard.
+"""Type a BASIC program into the running board, as if from its keyboard.
 
-  python tools/typein.py [-p COMn] prog.bas [--new] [--run]
+  python tools/typein.py [-p COMn] [--board B] prog.bas [--new] [--run]
 
 The firmware's console reads the PS/2 keyboard only; this tool puts the
 characters into its keyboard buffer (kb_buf, a ring of 16) through the
@@ -18,12 +18,13 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
+BOARD = "tang9k"                    # --board: whose boot image runs there
 
 
 def symbols():
     """kb_buf, kb_head and kb_tail of the boot image (built as it is now)."""
     import firmware
-    sym = firmware.build("xyloni").sym
+    sym = firmware.build(BOARD).sym
     return sym["KB_BUF"], sym["KB_HEAD"], sym["KB_TAIL"]
 
 
@@ -55,12 +56,16 @@ class Typist:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="type a BASIC program into the Xyloni")
+    ap = argparse.ArgumentParser(description="type a BASIC program into the board")
     ap.add_argument("file")
-    ap.add_argument("-p", "--port", help="serial port (otherwise the Xyloni is looked for)")
+    ap.add_argument("-p", "--port", help="serial port (otherwise the board is looked for)")
     ap.add_argument("--new", action="store_true", help="type NEW first")
     ap.add_argument("--run", action="store_true", help="type RUN at the end")
+    ap.add_argument("--board", default="tang9k", choices=("tang9k", "tang20k", "primer20k"),
+                    help="the board (its boot image gives the keyboard buffer)")
     o = ap.parse_args()
+    global BOARD
+    BOARD = o.board
     import load
     import sdcard
     from updp11dbg import Debugger, DebugError
