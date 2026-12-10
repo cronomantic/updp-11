@@ -395,6 +395,26 @@ def post_cc11_diff():
     return cc11_diff.check(os.path.join(BUILD, "cc11_diff"), n=12, seed=1)
 
 
+def post_cc11_abi():
+    import cc11_abi
+    return cc11_abi.check(os.path.join(BUILD, "cc11_abi"), n=24, seed=1)
+
+
+def post_cc11_csmith():
+    import cc11_csmith
+    return cc11_csmith.check(os.path.join(BUILD, "cc11_csmith"), n=12, seed=1)
+
+
+def post_cc11_suites():
+    import cc11_suites
+    return cc11_suites.check(os.path.join(BUILD, "cc11_suites"), ["ctest", "tcc"])
+
+
+def post_cc11_torture():
+    import cc11_suites
+    return cc11_suites.check(os.path.join(BUILD, "cc11_suites"), ["torture"])
+
+
 def post_assets():
     import assets_check
     return assets_check.check(os.path.join(BUILD, "assets"))
@@ -633,8 +653,18 @@ TESTS = {
     "reel": (None, [], None, [], post_reel),
     # the native utilities of sw/utils (Files, Memory, System), run from the BASIC on the emulator
     "utils": (None, [], None, [], post_utils),
-    # cc11 against GCC pdp11 on 12 random C programs (sim/cc11_diff.py: more with its options)
+    # cc11 against GCC pdp11 (or clang for the MSP430, sim/oracle16.py) on 12 random C
+    # programs (sim/cc11_diff.py: more with its options)
     "cc11_diff": (None, [], None, [], post_cc11_diff),
+    # the same on 24 random programs of calls (sim/cc11_abi.py: parameters passed on,
+    # structures, variadic functions, pointers to functions)
+    "cc11_abi": (None, [], None, [], post_cc11_abi),
+    # the same on 12 programs of csmith (sim/cc11_csmith.py: fetched and built)
+    "cc11_csmith": (None, [], None, [], post_cc11_csmith),
+    # c-testsuite and TinyCC's tests (sim/cc11_suites.py: fetched), known results in
+    # sim/cc11_suites.txt; GCC's torture tests on request: cc11_torture
+    "cc11_suites": (None, [], None, [], post_cc11_suites),
+    "cc11_torture": (None, [], None, [], post_cc11_torture),
     "assets": (None, [], None, [], post_assets),
     "emu_gfx": (None, [], None, [], post_emu_gfx),
     # The same with a pixel clock of its own (25.2 MHz) and the system one at 50.4
@@ -834,10 +864,10 @@ def cc_available():
 
 
 # Tests run only when named, by their whole name (too slow for every run)
-ON_REQUEST = {"ddr3", "ddr3_updp11"}
+ON_REQUEST = {"ddr3", "ddr3_updp11", "cc11_torture"}
 
 # Long tests first, to spread the parallel work better
-SLOW = ["ddr3_updp11", "ddr3", "diag", "gcc", "firmware_tang9k", "firmware_tang20k", "firmware_primer20k", "maindec", "unified_core", "core", "unified_directed",
+SLOW = ["ddr3_updp11", "ddr3", "cc11_torture", "cc11_suites", "diag", "gcc", "firmware_tang9k", "firmware_tang20k", "firmware_primer20k", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 
