@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 
 import gemfall_check  # noqa: E402  (game_build, read_bmp, emulate)
 
-TEXT = ["gemfall", "crosstide", "salvo", "deepkeep"]
+TEXT = ["gemfall", "crosstide", "salvo", "deepkeep", "coil", "rebound"]
 GAMES = TEXT + ["stardrift"]
 WITH_O0 = ["gemfall", "crosstide"]              # (the others too big with -O0)
 BUILDS = [("O0", ["-O0"]), ("O", []), ("Os", ["-Os"])]

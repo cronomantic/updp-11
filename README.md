@@ -41,6 +41,9 @@ Documentation:
 - [docs/crosstide.md](docs/crosstide.md) — Crosstide, across a road and a river: lanes moving dot by dot in user-defined characters, a hiker and its autopilot; one executable for every board.
 - [docs/salvo.md](docs/salvo.md) — Salvo, an artillery duel drawn in the ROM's sextants (80 x 84 dots): ground that the shells dig away and that falls, two gunners that correct their aim; one executable for every board.
 - [docs/deepkeep.md](docs/deepkeep.md) — Deepkeep, down a keep floor by floor: generated floors in the dark, monsters, things and levels, a hero and his autopilot; one executable for every board.
+- [docs/coil.md](docs/coil.md) — Coil, a snake after its meals: arenas with walls, a pilot whose search knows the body moves on; one executable for the Tang boards.
+- [docs/rebound.md](docs/rebound.md) — Rebound, a wall of bricks in the ROM's sextants (80 x 84 dots): a bat that aims the ball at the bricks left; one executable for the Tang boards.
+- [docs/reel.md](docs/reel.md) — Reel, a film of 1200 KB in the extra memory: written through the mapping registers (past 4 MB, with MAPX), checked, and played by the GPU's DMA; for the Tang Nano 20K and the Tang Primer 20K.
 
 ## Structure
 
@@ -114,6 +117,9 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `crosstide` | The game of [docs/crosstide.md](docs/crosstide.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen, the scoreboard, logs, water and cars), the sound, the autopilot past the first level, and with one hiker a game played to its end |
 | `salvo` | The game of [docs/salvo.md](docs/salvo.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen and picture, shots, the ground and both tanks), the sound, and a one-round match played to its end with the damage done by the enemy |
 | `deepkeep` | The game of [docs/deepkeep.md](docs/deepkeep.md), one executable: the title, the same game on the three emulated boards (held at its frame 1800: the same screen and picture, walls and the hero, the autopilot gone down or fought), the sound, and from floor 9 a game played to its end |
+| `coil` | The game of [docs/coil.md](docs/coil.md), one executable: the title, the same game on the emulator's Tang Nano 9K and 20K and Tang Primer 20K (held at its frame 1800: the same screen and picture, the walls, the snake and its meal), the sound, and with one life a game played to its end |
+| `rebound` | The game of [docs/rebound.md](docs/rebound.md), one executable: the title, the same game on the three Tang boards of the emulator (held at its frame 1800: the same screen and picture, bricks broken, the wall and the bat), the sound, and with one ball a game played to its end |
+| `reel` | The demonstration of [docs/reel.md](docs/reel.md) on the emulator's Tang Nano 20K and Tang Primer 20K: 64 frames made in the extra memory past 4 MB, its checks of the memory (the mapping, libsys's banks) and of the DMA passed, the film played by DMAIN, the same on both boards |
 | `softfp` | `float` and `double` in software (`sw/cc11/libcc11/fp.s`, [docs/cc11.md](docs/cc11.md)): its model in C against the PC's FPU, bit for bit, and `fp.s` on the ISA model against the PC |
 | `exec` | The loader on the emulator's Xyloni and Tang Nano 20K ([docs/loader.md](docs/loader.md)): a program in assembler linked with libsys, run from a BASIC program with `RUN "SD:PROG"` and back (its variables, `EXITCODE`, a file it wrote on the RAM disk), one that runs another, the errors, and `--exec` |
 | `emu_sample`, `assets` | The BASIC's sound by samples on the emulator's Tang Nano 20K (SLOAD, SPLAY, the recorded sound compared sample by sample), and `tools/assets.py` with PLOAD and GLOAD (pictures and WAVs from the PC; needs Pillow and numpy) |
