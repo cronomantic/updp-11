@@ -1,0 +1,184 @@
+# uPDP-11 — Las utilidades nativas: Files, Memory y System
+
+*[English](../utils.md)*
+
+*Tres programas en C que se ejecutan en la propia máquina, desde el BASIC:
+[sw/utils](../../sw/utils). Hacen lo que el BASIC no puede (copiar o renombrar un fichero, ver
+toda la memoria, probarla) y no necesitan un PC. Un ejecutable de cada una para cada placa,
+porque las ranuras de la flash y los marcos de la RAM son los de la placa.*
+
+| Programa | Hace |
+|---|---|
+| **FILES** | los ficheros de la flash, la tarjeta SD y el disco RAM: listados, mostrados como texto o en hexadecimal, copiados de cualquier dispositivo a cualquier otro, renombrados, borrados |
+| **MEMORY** | la memoria física en bancos de 64 KB, o la vista propia del programa con la página de E/S: palabras en octal, bytes en hexadecimal, instrucciones; cualquier palabra o byte cambiado |
+| **SYSTEM** | la placa, su memoria y cómo se usa, sus dispositivos; una prueba de la memoria libre |
+
+## 1. Compilarlas y ejecutarlas
+
+```
+python sw/utils/build.py                    (las tres, para las tres placas)
+python sw/utils/build.py files --board tang9k
+```
+
+crea `build/utils/<placa>/FILES.px`, `MEMORY.px` y `SYSTEM.px` (de 13 a 16 KB cada uno) con
+cc11 (`--board`); las tres comparten [sw/utils/common/ui.c](../../sw/utils/common/ui.c) (la
+pantalla, las teclas, un editor de línea, los números, la ventana a la memoria física). Se
+ponen en la tarjeta (`python tools/sdcard.py IMAGEN put build/utils/tang9k/FILES.px FILES`, o
+con `SERVE`) o en la flash (`tools/flash.py basic put`), y desde el BASIC:
+
+```
+RUN "SD:FILES"
+```
+
+Esc vuelve al BASIC, con su programa y sus variables como estaban ([loader.md](loader.md)). En
+el emulador: `python tools/emu.py tang9k --exec build/utils/tang9k/MEMORY.px`.
+
+Usan solo la pantalla de texto y el teclado, con el blanco sobre azul del BASIC. Esc (o
+Ctrl+C) nunca llega a un programa como tecla (activa `kb_break` de libsys): `ui_key` lo
+convierte en una.
+
+## 2. FILES
+
+```
+ FILES         FLASH   SD      RAM
+ NAME              KIND    BYTES
+ FILES             PROG    15618
+ NOTES             DATA      831
+ HELLO             BASIC      28
+
+ 3 FILES, 125 OF 128 SLOTS FREE
+```
+
+| Tecla | |
+|---|---|
+| ↑ ↓, Inicio | el fichero |
+| Tab, ← → | el dispositivo: la flash, la tarjeta, el disco RAM |
+| Intro, V | muestra el fichero: como texto (un programa BASIC; datos que son sobre todo texto) o en hexadecimal (un programa; otros datos), H cambia; ↑ ↓ una fila, Espacio y B una página, Inicio el principio, Esc la lista |
+| C | lo copia: F, S o R para el dispositivo, luego su nombre allí (el mismo, si no se cambia); si ya hay uno con ese nombre, Y lo sustituye |
+| R | lo renombra (en el mismo dispositivo) |
+| D, Supr | lo borra, tras Y |
+| Esc | vuelve al BASIC |
+
+Las clases son las de las ranuras ([basic.md](basic.md) §7): BASIC (`uPB1`), DATA (`uPD1`),
+PROG, un ejecutable (`uPX1`). Una copia conserva la clase, y los datos sus dos palabras (las
+direcciones BBC de los programas convertidos).
+
+**Cómo se copia.** libsys lee o escribe un fichero cada vez (un solo flujo, `stcore`), y el
+programa no tiene sitio para un fichero de 64 KB: la copia pasa por la memoria extra. El
+fichero se lee a los 64 KB justo debajo de los marcos del propio programa (que el disco RAM
+solo alcanza cuando está casi lleno), se comprueba su suma y se escribe desde allí en su nuevo
+sitio. El visor lo lee allí también. Renombrar es copiar con el nombre nuevo y borrar el
+antiguo, porque la flash no puede cambiar una cabecera sin borrar su sector; así que necesita
+una ranura libre (o sitio en el disco RAM) por un momento.
+
+La lista sale directamente de las ranuras de libsys: `st_hdr` y `st_used` para cada ranura de
+la flash y de la tarjeta (`st_nslots`), y la cadena del disco RAM con `rd_next`. Esas cuatro
+son ahora funciones C de `<libsys.h>`, y `st_dev` una variable ([cc11.md](cc11.md) §5).
+
+## 3. MEMORY
+
+```
+ MEMORY  BANK 0                    CODE
+001000 106427 MTPS #340
+001004 005767 TST 1130
+001010 001411 BEQ 1034
+001012 016737 MOV 1132,@#17772
+...
+00001000  106427 8D17 36119
+```
+
+Los bancos son los del BASIC (`BANK n`, [basic.md](basic.md) §6): el banco n es la memoria
+física desde n × 64 KB, así que el banco 0 contiene el propio BASIC (sus páginas 0–6) y su
+programa, el disco RAM empieza en el marco 7 (el banco 0 desde 160000), y el título dice qué
+banco contiene los marcos de MEMORY. Un marco más allá de la RAM (el último de los 1024 de la
+Tang Nano 9K) sale con guiones. **C** cambia a la vista de la CPU: los 64 KB propios del
+programa, donde 160000–167777 es la pantalla y 170000–177777 la página de E/S; una lectura que
+no encuentra nada (un error de bus) sale también con guiones, y leer un registro puede tener
+su efecto (el `KBD_BUF` del teclado se lleva el byte).
+
+| Tecla | |
+|---|---|
+| flechas | el cursor: una palabra (octal, instrucciones) o un byte (hexadecimal) |
+| Espacio, − | una página adelante, atrás |
+| M | la forma de mostrarla: OCTAL (cuatro palabras por fila), HEX (ocho bytes y sus caracteres), CODE (una instrucción por fila) |
+| Intro | un valor nuevo para la palabra (en octal) o el byte (en hexadecimal) del cursor |
+| G | a una dirección: física, en octal (hasta 8 cifras: 1000000 es el banco 4); en la vista de la CPU, 6 |
+| N, P | el banco siguiente, el anterior |
+| C | la vista de la CPU, y vuelta a los bancos |
+| Esc | vuelve al BASIC |
+
+La última fila: la dirección física del cursor (en octal) y su valor en octal, hexadecimal y
+decimal. Un cambio se hace al momento: los marcos del BASIC, los del disco RAM y los del
+propio MEMORY se pueden escribir como cualquier otro.
+
+Las instrucciones son las del uPDP-11 ([isa.md](isa.md), con EIS), como las escribe MACRO-11,
+en octal: un operando relativo y el destino de un salto como la dirección que significan, un
+índice negativo como `-n(Rn)`, los indicadores que se ponen o quitan juntos como `CLC!CLV`. ↓
+va a la instrucción siguiente, ↑ una palabra atrás (la instrucción anterior no se puede
+saber). El desensamblador es [sw/utils/memory/disasm.c](../../sw/utils/memory/disasm.c),
+comprobado contra el del emulador.
+
+## 4. SYSTEM
+
+```
+ SYSTEM
+
+ BOARD      TANG NANO 9K
+ CLOCK      25.2 MHZ
+ CPU        PDP-11, EIS (MUL, DIV, ASH)
+
+ MEMORY     8184 KB, 1023 FRAMES OF 8 KB
+  BASIC     FRAMES 0-6
+  RAM DISK  0 FILES, 0 KB
+  PROGRAM   FRAMES 505-511 (THIS ONE)
+  FREE      3984 KB, FRAMES 7-504
+
+ SCREEN     TEXT 40 X 30, 16 COLOURS
+ GRAPHICS   NONE (TEXT ONLY)
+ SOUND      SQUARE WAVE
+ SD CARD    3 FILES, 125 SLOTS FREE
+ FLASH      0 FILES, 60 SLOTS FREE
+ KEYBOARD   PS/2, SPANISH LAYOUT
+```
+
+Los marcos del programa son los que le dio el cargador, los libres más altos por debajo de
+las matrices grandes del BASIC y de 4 MB ([loader.md](loader.md) §2); la memoria libre, lo que
+queda entre el último fichero del disco RAM y ellos.
+
+**T prueba la memoria libre**: esos marcos, que nada usa, en cuatro pasadas, cada una
+escribiendo todos los marcos (por la página 5) y luego leyéndolos todos: cada palabra su
+dirección (y su marco), lo mismo invertido, los patrones 5555 y AAAA, y bytes (`MOVB`). Una
+barra y un porcentaje por pasada, luego GOOD o ERRORS; cada error (hasta 8) con su dirección
+física en octal, el valor escrito y el leído. Esc la detiene. Los 3984 KB de la Tang Nano 9K
+tardan unos 36 s por pasada a 25,2 MHz.
+
+`-D FRAMES=n` prueba solo los n primeros marcos, y `-D FAULT=n` cambia un bit del n-ésimo
+marco entre la escritura y la lectura de la primera pasada, para la prueba de abajo.
+
+## 5. Pruebas
+
+Prueba `utils` ([sim/utils_check.py](../../sim/utils_check.py), `python sim/run.py utils`):
+
+- las tres compiladas para las tres placas;
+- el desensamblador contra el del emulador ([emu/src/dis.c](../../emu/src/dis.c)) en el PC,
+  de la palabra 000000 a la 177777, con las palabras de extensión 1234 y 177670: todas
+  iguales, salvo los indicadores juntos (el `.WORD` del emulador);
+- FILES en la Tang Nano 9K y 20K del emulador (sus flashes guardan las ranuras en sitios
+  distintos), desde el BASIC y su tarjeta: la lista con las clases y longitudes, un texto
+  mostrado, un programa en hexadecimal (sus primeros bytes los del `.px`), una copia al disco
+  RAM renombrada allí, un programa BASIC copiado a la flash, un fichero borrado de la tarjeta;
+  de vuelta en el BASIC, `DIR` de los tres dispositivos y `LOAD` de la copia (que comprueba su
+  suma) y `LIST`;
+- MEMORY en la Tang Nano 9K: la primera instrucción del BASIC en el banco 0, una palabra y una
+  instrucción escritas en el banco 4 y mostradas como tales, el `BANK 4: PRINT DEEK(0)` del
+  BASIC leyendo esa palabra, y los registros de la consola en la vista de la CPU, con guiones
+  después;
+- SYSTEM en la Tang Nano 9K y 20K: la placa, la memoria, la GPU (en la 20K), la tarjeta; la
+  prueba de memoria en 16 marcos sin errores, y con `FAULT=3` ese error indicado con su
+  dirección y los dos valores.
+
+Por el camino destaparon un fallo de cc11: un parámetro `long` pasado a otra llamada (`long
+f(long n) { return g(n, 1); }`) apilaba su segunda palabra desde el sitio equivocado, porque
+SP se había movido con la primera. Corregido en `push_args` (las palabras se toman de nuevo
+tras cada apilado), con su caso en la prueba `cc11`
+([toolchain/src/cc11/test/longmath.c](../../toolchain/src/cc11/test/longmath.c)).
