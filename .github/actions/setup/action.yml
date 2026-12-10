@@ -1,0 +1,18 @@
+name: setup
+description: Icarus Verilog, clang and lli (the 16-bit oracle), CMake (csmith), Python's packages; the fetched suites from the cache
+runs:
+  using: composite
+  steps:
+    - name: packages
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends iverilog clang llvm cmake g++
+        sudo apt-get install -y --no-install-recommends python3-serial python3-pil python3-numpy
+        clang --version | head -1
+        lli --version | head -2
+    # c-testsuite, TinyCC, GCC's torture tests and csmith: fetched at pinned commits
+    - uses: actions/cache@v4
+      with:
+        path: sim/build/ext
+        key: ext-${{ hashFiles('sim/cc11_suites.py', 'sim/cc11_csmith.py') }}
