@@ -233,6 +233,8 @@ typedef enum {
   ND_STMT_EXPR, // Statement expression
   ND_VAR,       // Variable
   ND_VLA_PTR,   // VLA designator
+  ND_SP_RESTORE, // (cc11) SP back from sp_save: a loop's VLAs freed
+  ND_SP_SAVE,   // (cc11) SP into sp_save, after a VLA
   ND_NUM,       // Integer
   ND_CAST,      // Type cast
   ND_MEMZERO,   // Zero-clear a stack variable
@@ -262,6 +264,8 @@ struct Node {
   char *brk_label;
   char *cont_label;
   int body_lo, body_hi; // (cc11) a loop: the seq of the locals its body declares
+  Obj *sp_save;         // (cc11) a loop that declares a VLA: SP before it; a
+                        // label: where SP is, the last VLA's level (parse.c)
 
   // Block or statement expression
   Node *body;
@@ -357,6 +361,7 @@ struct Type {
   // Declaration
   Token *name;
   Token *name_pos;
+  Obj *param_var;     // (cc11) a parameter's variable, named for the later ones
 
   // Array
   int array_len;

@@ -13,7 +13,8 @@
 // A float is in R0:R1 and a double in R0-R3, as their bits (IEEE 754, the
 // high word first); their arithmetic and conversions call libcc11's routines
 // (sw/cc11/libcc11/fp.s, libgcc's names, with this convention). alloca and
-// variable-length arrays are refused.
+// the variable-length arrays (calls of alloca, parse.c) take SP down: such a
+// function always has a frame, and its epilogue takes SP from R5.
 //
 // The calling convention (docs/cc11.md section 3): arguments on the stack,
 // the last pushed first (each a word or more); the caller removes them. The
@@ -39,6 +40,8 @@ static Obj *current_fn;
 static int ret_label;
 static bool wide;                   // the function needs R2-R4
 static bool ret_deep;               // a return with words on the stack
+static bool alloca_used;            // alloca or a VLA: SP moved, a frame needed
+static bool own_alloca;             // the function calls alloca itself (not for a VLA)
 
 static void gen_expr(Node *node);
 static void gen_stmt(Node *node);
@@ -1821,8 +1824,10 @@ static void gen_addr(Node *node) {
   }
   switch (node->kind) {
   case ND_VAR:
-    if (node->var->ty->kind == TY_VLA)
-      error_tok(node->tok, "cc11: variable-length arrays are not supported yet");
+    if (node->var->ty->kind == TY_VLA) {  // (its variable holds its address)
+      println("\tmov\t%s,r0", at("r5", node->var->offset));
+      return;
+    }
     if (node->var->reg)
       error_tok(node->tok, "cc11: internal error: the address of a variable in a register");
     if (node->var->is_local) {
@@ -1856,8 +1861,9 @@ static void gen_addr(Node *node) {
       return;
     }
     break;
-  case ND_VLA_PTR:
-    error_tok(node->tok, "cc11: variable-length arrays are not supported yet");
+  case ND_VLA_PTR:                      // (the variable of a VLA, its address in it)
+    frame_addr(node->var->offset);
+    return;
   }
 
   error_tok(node->tok, "not an lvalue");
@@ -2940,8 +2946,22 @@ static void gen_expr(Node *node) {
     println("L.c%d:", e);
     return;
   case ND_FUNCALL: {
-    if (node->lhs->kind == ND_VAR && !strcmp(node->lhs->var->name, "alloca"))
-      error_tok(node->tok, "cc11: alloca is not supported yet");
+    if (node->lhs->kind == ND_VAR && !strcmp(node->lhs->var->name, "alloca") && node->args &&
+        !node->args->next) {
+      // alloca(n): n bytes (made even) taken below SP; the words the code has
+      // pushed (depth) go down with it, and the block is right above them
+      gen_expr(node->args);
+      alloca_used = true;
+      println("\tinc\tr0");
+      println("\tbic\t#1,r0");
+      if (depth)
+        println("\tmov\tsp,r1");
+      println("\tsub\tr0,sp");
+      println("\tmov\tsp,r0");
+      for (int i = 0; i < depth; i++)
+        println("\tmov\t(r1)+,(r0)+");
+      return;
+    }
 
     int bytes = push_args(node);
     if (node->lhs->kind == ND_VAR && node->lhs->var->is_lib) {
@@ -3145,6 +3165,30 @@ static bool gen_switch_table(Node *node) {
 static void gen_stmt(Node *node) {
   int c, e;
 
+  // (a loop whose body declares VLAs: SP saved after its init, back at the
+  // top of each turn (ND_SP_RESTORE) and after it, parse.c's vla_turns)
+  if ((node->kind == ND_FOR || node->kind == ND_DO) && node->sp_save) {
+    Node loop = *node;
+    loop.sp_save = NULL;
+    if (loop.init) {
+      gen_stmt(loop.init);
+      loop.init = NULL;
+    }
+    alloca_used = true;
+    println("\tmov\tsp,%s", at("r5", node->sp_save->offset));
+    gen_stmt(&loop);
+    println("\tmov\t%s,sp", at("r5", node->sp_save->offset));
+    return;
+  }
+  if (node->kind == ND_SP_RESTORE) {
+    println("\tmov\t%s,sp", at("r5", node->sp_save->offset));
+    return;
+  }
+  if (node->kind == ND_SP_SAVE) {       // (after a VLA: parse.c's vla_level)
+    println("\tmov\tsp,%s", at("r5", node->sp_save->offset));
+    return;
+  }
+
   if (opt_optimize) {
     switch (node->kind) {
     case ND_IF:
@@ -3299,6 +3343,10 @@ static void gen_stmt(Node *node) {
     return;
   case ND_LABEL:
     println("%s:", node->unique_label);
+    // (SP as it is here: a goto back frees VLAs; not if the function calls
+    // alloca, whose blocks a label before them would free)
+    if (node->sp_save && !own_alloca)
+      println("\tmov\t%s,sp", at("r5", node->sp_save->offset));
     gen_stmt(node->lhs);
     return;
   case ND_RETURN:
@@ -3337,6 +3385,8 @@ static void mark_locals(Node *n) {
       hashmap_put2(&used_locals, (char *)&n->var, sizeof(Obj *), (void *)1);
     if (n->ret_buffer)
       hashmap_put2(&used_locals, (char *)&n->ret_buffer, sizeof(Obj *), (void *)1);
+    if (n->sp_save)
+      hashmap_put2(&used_locals, (char *)&n->sp_save, sizeof(Obj *), (void *)1);
     Node *kids[] = {n->lhs, n->rhs, n->cond, n->then, n->els, n->init, n->inc, n->body, n->args,
                     n->cas_addr, n->cas_old, n->cas_new, n->atomic_expr};
     for (int i = 0; i < (int)(sizeof(kids) / sizeof(kids[0])); i++)
@@ -3644,6 +3694,8 @@ static void assign_lvar_offsets(Obj *prog) {
       continue;
     if (opt_optimize && fn->body)
       mark_locals(fn->body);
+    if (opt_optimize && fn->alloca_bottom)
+      hashmap_put2(&used_locals, (char *)&fn->alloca_bottom, sizeof(Obj *), (void *)1);
     layout_fn(fn, true, false);
   }
 }
@@ -4408,6 +4460,22 @@ static bool asm_or_setjmp(Node *n) {
   return false;
 }
 
+// The body calls alloca itself (not the call of a VLA: x = alloca(size))
+static bool calls_alloca(Node *n) {
+  for (; n; n = n->next) {
+    if (n->kind == ND_ASSIGN && n->lhs->kind == ND_VLA_PTR)
+      continue;
+    if (n->kind == ND_FUNCALL && n->lhs->kind == ND_VAR && !strcmp(n->lhs->var->name, "alloca"))
+      return true;
+    Node *kids[] = {n->lhs, n->rhs, n->cond, n->then, n->els, n->init, n->inc, n->body, n->args,
+                    n->cas_addr, n->cas_old, n->cas_new, n->atomic_expr};
+    for (int i = 0; i < (int)(sizeof(kids) / sizeof(kids[0])); i++)
+      if (kids[i] && calls_alloca(kids[i]))
+        return true;
+  }
+  return false;
+}
+
 // The code written so far into f names R5 (a parameter, a local, the frame);
 // f is left at its end, to go on writing
 static bool names_r5(FILE *f) {
@@ -4443,21 +4511,28 @@ static void emit_text(Obj *prog) {
     // (a function with no locals on the stack nor in registers, no asm nor
     // setjmp, tried first without a frame: its parameters from SP)
     sp_params = opt_optimize && fn->stack_size == 0 && !regs_used(fn) && !asm_or_setjmp(fn->body);
+    own_alloca = fn->alloca_bottom && calls_alloca(fn->body);
     for (;;) {
       ret_label = count();
       wide = false;
       ret_deep = false;
+      alloca_used = false;
       n = fn->stack_size;
       output_file = tmpfile();
       if (!output_file)
         error("cc11: cannot create a temporary file");
 
+      // (a function with VLAs: SP at its start, the level of its labels)
+      if (fn->alloca_bottom) {
+        alloca_used = true;
+        println("\tmov\tsp,%s", at("r5", fn->alloca_bottom->offset));
+      }
       gen_stmt(fn->body);
       assert(depth == 0);
 
       // (without a frame only if the code needs none: no R2-R4, no return
       // with words on the stack, R5 never named; again with one if not)
-      if (sp_params && (wide || ret_deep || names_r5(output_file))) {
+      if (sp_params && (wide || ret_deep || alloca_used || names_r5(output_file))) {
         fclose(output_file);
         sp_params = false;
         continue;
@@ -4502,7 +4577,7 @@ static void emit_text(Obj *prog) {
     // (nothing below R5, and every return with the stack as it came: SP is
     // R5; and if the body never names R5, no frame at all: mov r5,-(sp),
     // mov sp,r5 and mov (sp)+,r5 out)
-    bool flat = opt_optimize && n == 0 && !nregs && !wide && !ret_deep;
+    bool flat = opt_optimize && n == 0 && !nregs && !wide && !ret_deep && !alloca_used;
     bool frameless = flat && !names_r5(output_file);
     if (!flat)
       println("\tmov\tr5,sp");

@@ -117,7 +117,7 @@ toolchain is not installed ([docs/c.md](docs/c.md) §2). Nothing else in the pro
 | `audio_soc`, `emu_audio` | The sound by samples in the whole SoC (samples written by the GPU, played with interrupts; not the old words after new samples) and the same in the emulator |
 | `emu_gpu` | The emulator's GPU: random command streams (with DMA) through its CMD, the VRAM and the RAM compared with the reference ([docs/gpu.md](docs/gpu.md) §7) |
 | `emu_gfx` | The BASIC's TILEMAP, TPUT, PAINT, GSAVE and PSAVE on the emulator's Tang Nano 20K |
-| `cc11` | The C compiler ([docs/cc11.md](docs/cc11.md)) on chibicc's tests adapted to 16 bits: each compiled by cc11, assembled by as11, linked by ld11 and run on the ISA model (those of `alloca` and VLAs wait for later steps); and the small C library of `sw/c` built by cc11, with its test and generated arithmetic |
+| `cc11` | The C compiler ([docs/cc11.md](docs/cc11.md)) on chibicc's tests adapted to 16 bits: each compiled by cc11, assembled by as11, linked by ld11 and run on the ISA model; and the small C library of `sw/c` built by cc11, with its test and generated arithmetic |
 | `cc11_o0` | The same as `cc11` with `cc11 -O0` (the optimizer off): both code generators kept right |
 | `cc11_diff` | cc11 against GCC pdp11 on 12 random C programs ([sim/cc11_diff.py](sim/cc11_diff.py)): GCC at `-O0` and `-Os`, cc11 with and without its optimizer, run on the ISA model, the same output; without GCC, against clang for the MSP430 run by `lli` ([sim/oracle16.py](sim/oracle16.py)) |
 | `cc11_abi` | The same with 24 random programs of calls ([sim/cc11_abi.py](sim/cc11_abi.py)): parameters of every type passed on, structures by value and returned, pointers to functions, variadic and recursive functions |

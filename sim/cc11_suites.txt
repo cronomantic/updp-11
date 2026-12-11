@@ -11,7 +11,6 @@ ctest 00170.c cc11 00170.c:22: enum efoo; ^ unknown enum type
 ctest 00178.c FAIL expects sizeof (int) 4
 ctest 00204.c HANG too long for the ISA model (printf of floating point; its output right up to there)
 ctest 00206.c FAIL #pragma push_macro and pop_macro (GCC, MSVC): not supported
-ctest 00207.c cc11 00207.c:6: char test[argc]; ^ cc11: variable-length arrays are not supported yet
 ctest 00209.c cc11 00209.c:3: enum E *e; ^ unknown enum type
 ctest 00210.c cc11 00210.c:14: extern void foo (void) __attribute__((stdcall)); ^ cc11: the attribute stdcall is not supported yet
 ctest 00212.c FAIL expects __LP64__ or __ILP32__
@@ -28,14 +27,12 @@ tcc 106_versym.c cc11 106_versym.c:2: #include <pthread.h> ^ pthread.h: cannot o
 tcc 112_backtrace.c FAIL tcc's -bt backtraces
 tcc 113_btdll.c ld11 ld11: tcc/113_btdll/113_btdll.o: undefined: _tcc_backtrace
 tcc 114_bound_signal.c cc11 114_bound_signal.c:2: #include <pthread.h> ^ pthread.h: cannot open file: No such file or directory
-tcc 115_bound_setjmp.c cc11 115_bound_setjmp.c:82: int a[n_x]; ^ cc11: variable-length arrays are not supported yet
 tcc 116_bound_setjmp2.c cc11 116_bound_setjmp2.c:5: #include <pthread.h> ^ pthread.h: cannot open file: No such file or directory
 tcc 117_builtins.c cc11 117_builtins.c:21: __builtin_abort(); ^ implicit declaration of a function
 tcc 118_switch.c cc11 118_switch.c:18: case 10000000000LL ... 99999999999LL: return 11; ^ empty case range specified
 tcc 119_random_stuff.c cc11 119_random_stuff.c:18: i ? *pv : *pv; // dr106 ^ dereferencing a void pointer
 tcc 120_alias.c ld11 ld11: tcc/120_alias/120_alias.o: undefined: target
-tcc 122_vla_reuse.c cc11 122_vla_reuse.c:12: int x[n % 100 + 1]; ^ cc11: variable-length arrays are not supported yet
-tcc 123_vla_bug.c cc11 123_vla_bug.c:22: char buf[strlen(str) + 10]; ^ cc11: variable-length arrays are not supported yet
+tcc 122_vla_reuse.c FAIL expects an int of 32 bits (n counts to 100000: past 32767, a VLA of a negative size)
 tcc 124_atomic_counter.c cc11 sim/build/ext/tcc/tests/tests2/threads.h:21: #include <pthread.h> ^ pthread.h: cannot open file: No such file or directory
 tcc 125_atomic_misc.c ld11 ld11: rt/crt0.o: undefined: _main
 tcc 126_bound_global.c n/a clang (MSP430) fails it too
@@ -78,8 +75,6 @@ tcc 61_integers.c FAIL expects an int of 32 bits (UINT_MAX)
 tcc 70_floating_point_literals.c FAIL its expected output has tcc's binary floating constants (__TINYC__)
 tcc 73_arm64.c HANG too long for the ISA model (printf of floating point, as ctest 00204)
 tcc 77_push_pop_macro.c FAIL #pragma push_macro and pop_macro (GCC, MSVC): not supported
-tcc 78_vla_label.c cc11 78_vla_label.c:6: char test[argc]; ^ cc11: variable-length arrays are not supported yet
-tcc 79_vla_continue.c cc11 79_vla_continue.c:90: int a[f()]; ^ cc11: variable-length arrays are not supported yet
 tcc 81_types.c cc11 81_types.c:3: enum E *e; ^ unknown enum type
 tcc 82_attribs_position.c cc11 82_attribs_position.c:14: extern void foo (void) __attribute__((stdcall)); ^ cc11: the attribute stdcall is not support
 tcc 85_asm-outside-function.c cc11 tcc/85_asm-outside-function/85_asm-outside-function.s: 85_asm-outside-function.s:19: unknown instruction: RET: vide: ret
@@ -107,21 +102,18 @@ torture 20000914-1.c cc11 20000914-1.c:276: tree convs; ^ expected '{'
 torture 20001026-1.c cc11 20001026-1.c:28: void * data; ^ expected '{'
 torture 20001101.c cc11 20001101.c:18: rtx insn; ^ expected '{'
 torture 20010122-1.c cc11 20010122-1.c:19: temp = __builtin_return_address (0); ^ implicit declaration of a function
-torture 20010209-1.c n/a clang (MSP430) fails it too; cc11: 20010209-1.c:12: t[i] = i + (i > 0 ? t[i-1] : 0); ^ cc11: varia
 torture 20010605-1.c n/a clang (MSP430) fails it too; cc11: torture/20010605-1/20010605-1.s: 20010605-1.s:295: undefined symbol: _fff: jsr pc,_fff
 torture 20010605-2.c n/a clang (MSP430) fails it too; cc11: 20010605-2.c:6: __complex__ double x; ^ undefined variable
 torture 20010904-1.c FAIL expects structures aligned to 32: 2 at most here (GCC pdp11 too)
 torture 20010904-2.c FAIL expects structures aligned to 32: 2 at most here (GCC pdp11 too)
 torture 20020108-1.c cc11 20020108-1.c:49: typedef unsigned int u8 __attribute__((mode(QI))); ^ cc11: the attribute mode is
 torture 20020227-1.c cc11 20020227-1.c:8: typedef __complex__ float cf; ^ expected ','
-torture 20020314-1.c cc11 20020314-1.c:14: p = alloca (16); ^ cc11: alloca is not supported yet
 torture 20020320-1.c cc11 20020320-1.c:18: - ({ struct large temp4; temp4.x = 1; temp4; }).x; ^ not an lvalue
 torture 20020404-1.c n/a clang (MSP430) fails it too
 torture 20020411-1.c cc11 20020411-1.c:8: __complex__ float foo (void) ^ expected ','
 torture 20020412-1.c FAIL va_arg of a variable-length array type: VLAs not supported
 torture 20020619-1.c FAIL expects a long's bytes in a little- or big-endian order (the PDP-11's is neither)
 torture 20021024-1.c n/a clang (MSP430) fails it too
-torture 20021113-1.c cc11 20021113-1.c:16: int *ptr = __builtin_alloca (sizeof (int)); ^ cc11: alloca is not supported yet
 torture 20021127-1.c n/a clang (MSP430) fails it too
 torture 20030222-1.c FAIL asm with operands: cc11 takes only an empty template, without evaluating them
 torture 20030323-1.c n/a clang (MSP430) fails it too; cc11: 20030323-1.c:8: case 0: return __builtin_return_address(0 + 1);
@@ -131,7 +123,6 @@ torture 20030501-1.c n/a clang (MSP430) fails it too
 torture 20030811-1.c cc11 20030811-1.c:13: int a = (int) (long long) __builtin_return_address (0); ^ implicit declaration o
 torture 20030910-1.c cc11 20030910-1.c:10: __complex double dc; ^ undefined variable
 torture 20031211-2.c n/a clang (MSP430) fails it too; cc11: 20031211-2.c:13: foo (a.bitfield); ^ implicit declaration of a 
-torture 20040223-1.c cc11 20040223-1.c:15: a(strcpy(alloca(100),"abc"),1234); ^ cc11: alloca is not supported yet
 torture 20040308-1.c n/a clang (MSP430) fails it too; cc11: 20040308-1.c:9: } __attribute__ ((packed)) __attribute__ ((alig
 torture 20040423-1.c n/a clang (MSP430) fails it too
 torture 20040629-1.c n/a clang (MSP430) fails it too
@@ -141,7 +132,7 @@ torture 20040705-2.c n/a clang (MSP430) fails it too
 torture 20040709-1.c cc11 20040709-1.c:17: #define T(S) struct S s##S; struct S retme##S (struct S x) { return x; } unsigne
 torture 20040709-2.c cc11 20040709-2.c:16: #define T(S) struct S s##S; struct S retme##S (struct S x) { return x; } unsigne
 torture 20040709-3.c cc11 20040709-2.c:16: #define T(S) struct S s##S; struct S retme##S (struct S x) { return x; } unsigne
-torture 20040811-1.c cc11 20040811-1.c:13: int x[n % 1000 + 1]; ^ cc11: variable-length arrays are not supported yet
+torture 20040811-1.c FAIL expects an int of 32 bits (int32plus: n counts to 1000000, a VLA of a negative size)
 torture 20041124-1.c cc11 20041124-1.c:5: struct s gs = { 100 + 200i }; ^ invalid numeric constant
 torture 20041201-1.c cc11 20041201-1.c:5: Scc2 s = { 1+2i, 3+4i }; ^ invalid numeric constant
 torture 20041214-1.c cc11 20041214-1.c:7: typedef __builtin_va_list va_list; ^ expected ','
@@ -159,7 +150,6 @@ torture 20060420-1.c cc11 20060420-1.c:3: typedef float v4flt __attribute__ ((ve
 torture 20061101-1.c n/a clang (MSP430) fails it too
 torture 20061220-1.c n/a clang (MSP430) fails it too; cc11: torture/20061220-1/20061220-1.s: 20061220-1.s:332: label defined twice: _nested: _nested: 20061220-
 torture 20070614-1.c cc11 20070614-1.c:3: _Complex v = 3.0 + 1.0iF; ^ invalid numeric constant
-torture 20070824-1.c cc11 20070824-1.c:16: n = (struct S *) __builtin_alloca (sizeof (*n)); ^ cc11: alloca is not supported
 torture 20070919-1.c FAIL a structure with a variable-length array (GNU)
 torture 20080502-1.c cc11 20080502-1.c:7: return __builtin_signbit (x) ? 3.1415926535897932384626433832795029L : 0.0; ^ imp
 torture 20081117-1.c n/a clang (MSP430) fails it too; cc11: ?
@@ -171,7 +161,6 @@ torture 20120919-1.c n/a clang (MSP430) fails it too
 torture 20170401-2.c cc11 20170401-2.c:29: short *x; ^ expected '{'
 torture 20171008-1.c cc11 20171008-1.c:1: struct S { char c1, c2, c3, c4; } __attribute__((aligned(4))); ^ cc11: an alignme
 torture 20190820-1.c cc11 20190820-1.c:64: } __attribute__((__packed__)); ^ unknown attribute
-torture 20221006-1.c n/a clang (MSP430) fails it too; cc11: 20221006-1.c:10: int M1[len][len]; ^ cc11: variable-length arra
 torture 20230630-2.c n/a clang (MSP430) fails it too; cc11: 20230630-2.c:4: #define REVERSE_SSO __attribute__((scalar_stora
 torture 20230630-4.c n/a clang (MSP430) fails it too; cc11: 20230630-4.c:4: #define REVERSE_SSO __attribute__((scalar_stora
 torture 920302-1.c cc11 920302-1.c:10: register short *ip; ^ expected '{'
@@ -185,10 +174,8 @@ torture 920501-7.c n/a clang (MSP430) fails it too; cc11: 920501-7.c:14: __label
 torture 920501-9.c cc11 920501-9.c:12: long long x; ^ expected '{'
 torture 920604-1.c cc11 920604-1.c:5: long long a, b; ^ expected '{'
 torture 920612-1.c cc11 920612-1.c:6: int f(j)int j;{return++j>0;} ^ expected '{'
-torture 920721-2.c n/a clang (MSP430) fails it too; cc11: 920721-2.c:3: main(){int n=2;double x[n];f();exit(0);} ^ cc11: va
 torture 920721-4.c n/a clang (MSP430) fails it too; cc11: 920721-4.c:7: __label__ lab1, lab2, lab3, lab4, lab5, lab6, defau
 torture 920922-1.c cc11 920922-1.c:5: f(p)unsigned long*p; ^ expected '{'
-torture 920929-1.c cc11 920929-1.c:7: double v[n]; ^ cc11: variable-length arrays are not supported yet
 torture 921007-1.c cc11 921007-1.c:3: static int strcmp(){return-1;} ^ static declaration follows a non-static declaration
 torture 921013-1.c n/a clang (MSP430) fails it too; cc11: 921013-1.c:3: int*d; ^ expected '{'
 torture 921017-1.c n/a clang (MSP430) fails it too; cc11: 921017-1.c:9: return a[i]; ^ cc11: variable-length arrays are not
@@ -222,7 +209,6 @@ torture 940122-1.c n/a clang (MSP430) fails it too; cc11: 940122-1.c:7: int x; ^
 torture 941015-1.c cc11 941015-1.c:6: long long value; ^ expected '{'
 torture 941021-1.c cc11 941021-1.c:8: double *pdbl; ^ expected '{'
 torture 941025-1.c cc11 941025-1.c:5: long x,y; ^ expected '{'
-torture 941202-1.c cc11 941202-1.c:13: tmp = (int *) alloca (sizeof (i)); ^ cc11: alloca is not supported yet
 torture 950221-1.c cc11 950221-1.c:22: int a; ^ expected '{'
 torture 950426-1.c cc11 950426-1.c:15: if ( func1( &p1->m1 ) == -1 ) ^ implicit declaration of a function
 torture 950605-1.c n/a clang (MSP430) fails it too; cc11: 950605-1.c:4: unsigned char c; ^ expected '{'
@@ -349,7 +335,6 @@ torture pr17377.c n/a clang (MSP430) fails it too; cc11: pr17377.c:19: return __
 torture pr19449.c cc11 pr19449.c:6: int z = __builtin_choose_expr (!__builtin_constant_p (y), 3, 4); ^ implicit declaration
 torture pr19687.c cc11 pr19687.c:10: union U t = {}; ^ expected an expression
 torture pr19689.c n/a clang (MSP430) fails it too
-torture pr22061-1.c cc11 ?
 torture pr22061-3.c n/a clang (MSP430) fails it too; cc11: ?
 torture pr22061-4.c n/a clang (MSP430) fails it too; cc11: pr22061-4.c:8: int a[2][N]; ^ cc11: variable-length arrays are n
 torture pr22098-1.c n/a clang (MSP430) fails it too; cc11: pr22098-1.c:10: b = (uintptr_t)(p = &(int []){0, 1, 2}[++a]); ^ 
@@ -370,7 +355,6 @@ torture pr32244-1.c n/a clang (MSP430) fails it too; cc11: ?
 torture pr34154.c cc11 pr34154.c:5: case 1000000000000000000ULL ... 9999999999999999999ULL : return 19 ; ^ empty case range
 torture pr34971.c n/a clang (MSP430) fails it too; cc11: ?
 torture pr35456.c cc11 pr35456.c:18: if (!__builtin_signbit (y)) ^ implicit declaration of a function
-torture pr36321.c cc11 pr36321.c:10: char *a = (char *) __builtin_alloca (0); ^ cc11: alloca is not supported yet
 torture pr37573.c n/a clang (MSP430) fails it too
 torture pr38151.c cc11 pr38151.c:39: s2848.b = (723419448 + -218144346 * __extension__ 1i); ^ invalid numeric constant
 torture pr38969.c cc11 pr38969.c:3: __complex__ float ^ expected ','
@@ -428,7 +412,6 @@ torture pr84748.c n/a clang (MSP430) fails it too; cc11: pr84748.c:3: typedef un
 torture pr85095.c cc11 pr85095.c:6: unsigned long i = __builtin_add_overflow (a, b, &a); ^ implicit declaration of a functi
 torture pr85169.c cc11 pr85169.c:3: typedef char V __attribute__((vector_size (64))); ^ cc11: the attribute vector_size is 
 torture pr85331.c n/a clang (MSP430) fails it too; cc11: pr85331.c:4: typedef double V __attribute__((vector_size (2 * size
-torture pr86528.c cc11 pr86528.c:7: char *buf = __builtin_alloca (len + sizeof appended); ^ cc11: alloca is not supported y
 torture pr86659-1.c cc11 pr86659-1.c:1: #define ENDIANBIG __attribute((scalar_storage_order ("big-endian"))) ^ unknown attr
 torture pr86659-2.c cc11 pr86659-2.c:1: #define ENDIANBIG __attribute((scalar_storage_order ("little-endian"))) ^ unknown a
 torture pr87623.c cc11 pr87623.c:8: } __attribute__((scalar_storage_order("big-endian"))); ^ unknown attribute
@@ -475,7 +458,6 @@ torture user-printf.c ld11 ld11: build/cc11/picolibc/libpico.a(libc_stdlib_exitp
 torture usmul.c n/a clang (MSP430) fails it too
 torture va-arg-pack-1.c cc11 va-arg-pack-1.c:125: return foo1 (x, foo3 (), 5, __builtin_va_arg_pack ()); ^ implicit declara
 torture vector-div-neg-pow2.c cc11 vector-div-neg-pow2.c:3: typedef int v4si __attribute__ ((vector_size (16))); ^ cc11: th
-torture vla-dealloc-1.c cc11 vla-dealloc-1.c:20: int x[n % 1000 + 1]; ^ cc11: variable-length arrays are not supported yet
 torture vrp-5.c n/a clang (MSP430) fails it too
 torture vrp-6.c n/a clang (MSP430) fails it too
 torture zerolen-2.c cc11 zerolen-2.c:4: typedef int word __attribute__((mode(word))); ^ cc11: the attribute mode is not sup

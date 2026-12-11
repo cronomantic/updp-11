@@ -13,7 +13,7 @@ sim/c_check.py generates, each to end with exit(0) on the ISA model.
 
   python sim/cc11_check.py [NAME...]     (all by default; swc: the library only)
 
-The tests that need alloca or variable-length arrays are counted apart, as
+The tests that need what cc11 does not support yet are counted apart, as
 "later"; those of threads (atomic, tls) are not run. libcc11 is built from
 sw/cc11/libcc11 (its assembler, and its C if any) as libcc11.a.
 """

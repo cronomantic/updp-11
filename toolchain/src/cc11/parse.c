@@ -313,6 +313,9 @@ static Obj *new_var(char *name, Type *ty) {
 }
 
 static int lvar_seq;                  // (cc11) the locals declared so far
+static int vla_decls;                 // (cc11) the VLAs declared so far
+static Obj *vla_level;                // (cc11) SP after the last VLA in scope
+static int stmt_exprs;                // (cc11) statement expressions entered
 
 static Obj *new_lvar(char *name, Type *ty) {
   Obj *var = new_var(name, ty);
@@ -710,6 +713,9 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
   Type *cur = &head;
   bool is_variadic = false;
 
+  // (cc11) each parameter named for the later ones, whose types may use it,
+  // "int f(int n, int a[n][n])": its variable, which create_param_lvars takes
+  enter_scope();
   while (!equal(tok, ")")) {
     if (cur != &head)
       tok = skip(tok, ",");
@@ -726,7 +732,7 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
 
     Token *name = ty2->name;
 
-    if (ty2->kind == TY_ARRAY) {
+    if (ty2->kind == TY_ARRAY || ty2->kind == TY_VLA) {
       // "array of T" is converted to "pointer to T" only in the parameter
       // context. For example, *argv[] is converted to **argv by this.
       ty2 = pointer_to(ty2->base);
@@ -739,7 +745,17 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
     }
 
     cur = cur->next = copy_type(ty2);
+    if (name) {
+      Obj *var = calloc(1, sizeof(Obj));
+      var->name = get_ident(name);
+      var->ty = cur;
+      var->align = cur->align;
+      var->is_local = true;
+      push_scope(var->name)->var = var;
+      cur->param_var = var;
+    }
   }
+  leave_scope();
 
   if (cur == &head)
     is_variadic = true;
@@ -1018,6 +1034,7 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) 
       // Variable length arrays (VLAs) are translated to alloca() calls.
       // For example, `int x[n+2]` is translated to `tmp = n + 2,
       // x = alloca(tmp)`.
+      vla_decls++;
       Obj *var = new_lvar(get_ident(ty->name), ty);
       Token *tok = ty->name;
       Node *expr = new_binary(ND_ASSIGN, new_vla_ptr(var, tok),
@@ -1025,6 +1042,10 @@ static Node *declaration(Token **rest, Token *tok, Type *basety, VarAttr *attr) 
                               tok);
 
       cur = cur->next = new_unary(ND_EXPR_STMT, expr, tok);
+      // (cc11: SP after it, where a label after it in its scope puts SP back)
+      vla_level = new_lvar("", pointer_to(ty_char));
+      cur = cur->next = new_node(ND_SP_SAVE, tok);
+      cur->sp_save = vla_level;
       continue;
     }
 
@@ -1724,6 +1745,23 @@ static Token *static_assertion(Token *tok) {
 //      | ident ":" stmt
 //      | "{" compound-stmt
 //      | expr-stmt
+
+// (cc11) A loop whose body declared VLAs (vla_decls was `before` at its start):
+// SP saved before it (codegen.c), and back at the top of each turn, where the
+// last turn's VLAs are dead, and after it; else every turn would take more
+// stack. (Left by a goto, the label puts SP back to its own level: stmt.)
+static void vla_turns(Node *node, int before, Token *tok) {
+  if (vla_decls == before)
+    return;
+  node->sp_save = new_lvar("", pointer_to(ty_char));
+  Node *r = new_node(ND_SP_RESTORE, tok);
+  r->sp_save = node->sp_save;
+  r->next = node->then;
+  Node *blk = new_node(ND_BLOCK, tok);
+  blk->body = r;
+  node->then = blk;
+}
+
 static Node *stmt(Token **rest, Token *tok) {
   if (equal(tok, "return")) {
     Node *node = new_node(ND_RETURN, tok);
@@ -1817,6 +1855,7 @@ static Node *stmt(Token **rest, Token *tok) {
     tok = skip(tok->next, "(");
 
     enter_scope();
+    Obj *level = vla_level;               // (cc11: a VLA of its init lives in it)
 
     char *brk = brk_label;
     char *cont = cont_label;
@@ -1839,10 +1878,13 @@ static Node *stmt(Token **rest, Token *tok) {
     tok = skip(tok, ")");
 
     node->body_lo = lvar_seq + 1;
+    int vlas = vla_decls;
     node->then = stmt(rest, tok);
     node->body_hi = lvar_seq;
+    vla_turns(node, vlas, node->tok);
 
     leave_scope();
+    vla_level = level;
     brk_label = brk;
     cont_label = cont;
     return node;
@@ -1860,8 +1902,10 @@ static Node *stmt(Token **rest, Token *tok) {
     cont_label = node->cont_label = new_unique_name();
 
     node->body_lo = lvar_seq + 1;
+    int vlas = vla_decls;
     node->then = stmt(rest, tok);
     node->body_hi = lvar_seq;
+    vla_turns(node, vlas, node->tok);
 
     brk_label = brk;
     cont_label = cont;
@@ -1877,8 +1921,10 @@ static Node *stmt(Token **rest, Token *tok) {
     cont_label = node->cont_label = new_unique_name();
 
     node->body_lo = lvar_seq + 1;
+    int vlas = vla_decls;
     node->then = stmt(&tok, tok->next);
     node->body_hi = lvar_seq;
+    vla_turns(node, vlas, node->tok);
 
     brk_label = brk;
     cont_label = cont;
@@ -1933,6 +1979,11 @@ static Node *stmt(Token **rest, Token *tok) {
     Node *node = new_node(ND_LABEL, tok);
     node->label = strndup(tok->loc, tok->len);
     node->unique_label = new_unique_name();
+    // (cc11) SP back to where it is here: the VLAs a goto back leaves are freed
+    // (a jump into a VLA's scope is not C; not in a statement expression, whose
+    // statement may have pushed words; none if the function has no VLA)
+    if (!stmt_exprs)
+      node->sp_save = vla_level;
     node->lhs = stmt(rest, tok->next->next);
     node->goto_next = labels;
     labels = node;
@@ -1950,6 +2001,7 @@ static Node *compound_stmt(Token **rest, Token *tok) {
   Node *node = new_node(ND_BLOCK, tok);
   Node head = {};
   Node *cur = &head;
+  Obj *level = vla_level;
 
   enter_scope();
 
@@ -1992,6 +2044,7 @@ static Node *compound_stmt(Token **rest, Token *tok) {
   }
 
   leave_scope();
+  vla_level = level;
 
   node->body = head.next;
   *rest = tok->next;
@@ -3299,7 +3352,9 @@ static Node *primary(Token **rest, Token *tok) {
   if (equal(tok, "(") && equal(tok->next, "{")) {
     // This is a GNU statement expresssion.
     Node *node = new_node(ND_STMT_EXPR, tok);
+    stmt_exprs++;
     node->body = compound_stmt(&tok, tok->next->next)->body;
+    stmt_exprs--;
     *rest = skip(tok, ")");
     return node;
   }
@@ -3524,8 +3579,26 @@ static void create_param_lvars(Type *param) {
     create_param_lvars(param->next);
     if (!param->name)
       error_tok(param->name_pos, "parameter name omitted");
-    new_lvar(get_ident(param->name), param);
+    Obj *var = param->param_var;
+    if (!var) {
+      new_lvar(get_ident(param->name), param);
+      return;
+    }
+    // (cc11: the variable the later parameters' types refer to)
+    var->ty = param;
+    push_scope(var->name)->var = var;
+    var->seq = ++lvar_seq;
+    var->next = locals;
+    locals = var;
   }
+}
+
+// (cc11) A type with a variable length in it (a pointer to a VLA, a parameter's)
+static bool has_vla(Type *ty) {
+  for (; ty; ty = ty->base)
+    if (ty->kind == TY_VLA)
+      return true;
+  return false;
 }
 
 // This function matches gotos or labels-as-values with labels.
@@ -3629,6 +3702,16 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
   // argument is on the stack, and stdarg.h walks it)
   fn->alloca_bottom = new_lvar("__alloca_size__", pointer_to(ty_char));
 
+  // (cc11) the sizes of the parameters' variable types, at the start: the body
+  // reads them, "int (*a)[m]" of "int a[n][m]"
+  Node vla_head = {};
+  Node *vla_cur = &vla_head;
+  for (Obj *var = fn->params; var; var = var->next)
+    if (has_vla(var->ty)) {
+      vla_cur = vla_cur->next = new_unary(ND_EXPR_STMT, compute_vla_size(var->ty, tok), tok);
+      add_type(vla_cur);
+    }
+
   tok = skip(tok, "{");
 
   // [https://www.sigbus.info/n1570#6.4.2.2p1] "__func__" is
@@ -3641,7 +3724,21 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
   push_scope("__FUNCTION__")->var =
     new_string_literal(fn->name, array_of(ty_char, strlen(fn->name) + 1));
 
+  // (cc11) SP's level at the start: fn->alloca_bottom, set first by the body
+  // (codegen.c); kept, with the labels' levels, only if the function has VLAs
+  vla_level = fn->alloca_bottom;
+  int vlas = vla_decls;
   fn->body = compound_stmt(&tok, tok);
+  if (vla_decls == vlas) {
+    for (Node *l = labels; l; l = l->goto_next)
+      l->sp_save = NULL;
+    fn->alloca_bottom = NULL;
+  }
+  vla_level = NULL;
+  if (vla_head.next) {
+    vla_cur->next = fn->body->body;
+    fn->body->body = vla_head.next;
+  }
   fn->locals = locals;
   leave_scope();
   resolve_goto_labels();
