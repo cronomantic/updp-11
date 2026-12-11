@@ -409,6 +409,8 @@ ___main:
 	rts	pc
 """
 MAX_STEPS = 60_000_000
+STACK_TOP = 0o160000  # (crt0's SP)
+STACK_ROOM = 0o4000   # (2 KB for the stack: what a program may not use)
 CFLAGS = []           # (-I and -D for every compiler: sim/cc11_csmith.py)
 
 
@@ -422,7 +424,7 @@ def cc11_run(src, d, opt):
     """The program's output through cc11 (opt: [] or ["-O0"]), or (None, why)."""
     import asm11
     import cc11_check
-    tag = "o0" if opt else "o"
+    tag = opt[0][1:].lower() if opt else "o"       # (o, o0, os: each build its own files)
     s = os.path.join(d, f"cc11_{tag}.s")
     r = subprocess.run([asm11.tool("cc11"), "-S"] + opt + CFLAGS + ["-o", s, src], capture_output=True,
                        text=True, encoding="utf-8", errors="replace")
@@ -430,14 +432,22 @@ def cc11_run(src, d, opt):
         return None, "cc11: " + (r.stderr.strip().splitlines() or ["?"])[-1]
     o, err = cc11_check.assemble(s, d)
     if not o:
+        if "more than 177777 bytes" in err:
+            return None, "the program goes past 177777: " + err
         return None, "as11: " + err
     b = os.path.join(d, f"cc11_{tag}.bin")
-    r = subprocess.run([asm11.tool("ld11"), "--bin", "--base", "1000", "-o", b,
+    m = os.path.join(d, f"cc11_{tag}.map")
+    r = subprocess.run([asm11.tool("ld11"), "--bin", "--base", "1000", "-o", b, "-M", m,
                         os.path.join(d, "..", "rt", "crt0.o"), o,
                         os.path.join(d, "..", "rt", "libcc11", "libcc11.a")],
                        capture_output=True, text=True)
     if r.returncode:
         return None, "ld11: " + r.stderr.strip()
+    # (the stack comes down from 160000: a program whose BSS reaches into its
+    #  room gets overwritten, as the -O0 code of a big csmith program)
+    end = int(open(m).readline().split("end ")[1].split()[0], 8)
+    if end > STACK_TOP - STACK_ROOM:
+        return None, f"the program goes past {STACK_TOP - STACK_ROOM:o}, its stack's room: it ends at {end:o}"
     data = open(b, "rb").read()
     words = {0o1000 + i: data[i] | ((data[i + 1] if i + 1 < len(data) else 0) << 8)
              for i in range(0, len(data), 2)}
@@ -519,7 +529,7 @@ def compare(src, dd, orc):
     for name, run in ref_runs(orc, src, dd):
         out, e = run()
         if out is None:
-            return "SKIP" if orc != "none" else "DIFF", f"{name}: {e}"
+            return "SKIP" if orc != "none" or "goes past" in e else "DIFF", f"{name}: {e}"
         refs.append((name, out))
     (rn, ref), others = refs[0], refs[1:]
     for name, out in others:

@@ -13,7 +13,9 @@ parameter passed on, 2026-12-10), through pointers to functions, with
 variable arguments (va_arg of every promoted type and of a structure), and
 recursive.  Every function mixes what it receives into the checksum, which
 main prints after each call.  The oracle and the comparison are cc11_diff's
-(GCC pdp11, else clang for the MSP430, else cc11 -O0).
+(GCC pdp11, else clang for the MSP430, else cc11 -O0); each oracle leaves out
+what it cannot judge: clang the variadic functions, GCC float, double and the
+char members of structures (Gen).
 """
 import os
 import random
@@ -77,6 +79,11 @@ class Gen:
     # (lli runs the IR of variadic functions with the PC's va_list, not the
     # MSP430's: with clang as the oracle, none; they are compared with GCC)
     VARIADIC = True
+    # (with GCC pdp11 as the oracle, no float or double and no char members:
+    # GCC's -O0 and -Os disagree on its floating point in software, -O0 builds a
+    # compound literal of a structure with a char wrong, and both pass such a
+    # structure through "..." wrong; docs/cc11.md section 8)
+    GCC = False
 
     def __init__(self, seed):
         self.rnd = random.Random(seed)
@@ -89,9 +96,16 @@ class Gen:
     # ---- types
     def scalar(self):
         r = self.rnd.random()
-        if r < 0.12:
+        if r < 0.12 and not self.GCC:
             return self.rnd.choice(FLOATS)
         return self.rnd.choices([t for t, _ in INTS], [2, 2, 1, 1, 4, 3, 4, 3, 2, 2])[0]
+
+    def field(self):
+        """A structure's member (with GCC as the oracle, no char)."""
+        while True:
+            t = self.scalar()
+            if not self.GCC or not t.endswith("char"):
+                return t
 
     def ty(self, structs=True):
         r = self.rnd.random()
@@ -228,8 +242,8 @@ class Gen:
     def variadic(self, idx):
         """f(int n, ...): the types of its arguments chosen at each call (a code each)."""
         rnd = self.rnd
-        kinds = rnd.sample(["i", "u", "l", "q", "d", "p"] + (["s"] if self.structs else []),
-                           rnd.randint(2, 5))
+        kinds = rnd.sample(["i", "u", "l", "q", "p"] + (["d"] if not self.GCC else [])
+                           + (["s"] if self.structs else []), rnd.randint(2, 5))
         sname = rnd.choice(self.structs)[0] if self.structs else None
         body = ["va_list ap;", "va_start(ap, n);", "for (int i = 0; i < n; i++) {",
                 "    switch (kinds[i]) {"]
@@ -273,7 +287,7 @@ class Gen:
     def recursive(self, idx):
         """Counts down, passing its parameters on and changed."""
         rnd = self.rnd
-        t = rnd.choice(["long", "unsigned long", "long long", "int", "double"])
+        t = rnd.choice(["long", "unsigned long", "long long", "int"] + (["double"] if not self.GCC else []))
         u = self.ty(structs=True)
         params = [("n", "int"), ("x", t), ("y", u)]
         nxt = f"({t})((unsigned long long)x + 3)" if t != "double" else "x * 0.5"
@@ -313,8 +327,8 @@ class Gen:
         for t in [t for t, _ in INTS] + FLOATS:
             L.append(f"static {t} {self.pool(t)} = {self.const(t) if t in FLOATS else f'({t})' + str(rnd.randint(1, 120))};")
         for k in range(rnd.randint(1, 3)):
-            fs = [(f"m{j}", self.scalar()) for j in range(rnd.randint(1, 5))]
-            if rnd.random() < 0.3:
+            fs = [(f"m{j}", self.field()) for j in range(rnd.randint(1, 5))]
+            if rnd.random() < 0.3 and not self.GCC:
                 fs = [("c0", "signed char")] + fs if rnd.random() < 0.5 else fs + [("c9", "unsigned char")]
             self.structs.append((f"S{k}", fs))
             L.append(f"struct S{k} {{ " + " ".join(f"{t} {f};" for f, t in fs) + " };")
@@ -356,9 +370,12 @@ class Gen:
 
 
 def check(d, n=12, seed=1, keep=False):
-    Gen.VARIADIC = cc11_diff.oracle() != "clang"
+    orc = cc11_diff.oracle()
+    Gen.VARIADIC = orc != "clang"
+    Gen.GCC = orc == "gcc"
     return cc11_diff.check(d, n, seed, keep, gen=Gen, what="random programs of calls"
-                           + ("" if Gen.VARIADIC else " (no variadic ones: clang's oracle)"))
+                           + ("" if Gen.VARIADIC else " (no variadic ones: clang's oracle)")
+                           + (" (no float, double or char members: GCC's oracle)" if Gen.GCC else ""))
 
 
 if __name__ == "__main__":

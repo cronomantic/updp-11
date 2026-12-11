@@ -3368,7 +3368,7 @@ static Node *primary(Token **rest, Token *tok) {
     // (c evaluated too, for its side effects, as GCC does: "z++")
     if (is_const_expr(c))
       return node;
-    Node *tmp = new_lvar("", (add_type(node), node->ty));
+    Obj *tmp = new_lvar("", (add_type(node), node->ty));
     return new_binary(ND_COMMA, new_binary(ND_ASSIGN, new_var_node(tmp, start), node, start),
                       new_binary(ND_COMMA, new_cast(c, ty_void), new_var_node(tmp, start), start),
                       start);
