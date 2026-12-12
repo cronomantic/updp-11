@@ -37,7 +37,7 @@ Nano 20K y `--needs gpu`. `-D` pasa una macro:
 En el emulador: `python tools/emu.py tang20k --exec build/games/orewander/orewander.px` (o
 `primer20k`). En una placa, desde la microSD o la flash como los demás juegos
 ([gemfall.md](gemfall.md) §1), y `RUN "SD:OREWANDER"`. Probado así en la Tang Nano 20K
-(2026-12-12): la imagen y el sonido por HDMI como en el emulador.
+y la Tang Primer 20K (2026-12-12): la imagen y el sonido por HDMI como en el emulador.
 
 ## 2. El juego
 

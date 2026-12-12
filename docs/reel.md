@@ -40,6 +40,12 @@ setting its own; the emulator's `--exec`, with no BASIC, left CLIP as INIT does,
 VRAM. Reel now sets CLIP to the whole VRAM first, as Stardrift does, and its test runs it from
 the BASIC too.
 
+On the Tang Primer 20K (2026-12-12) the film plays and MEMORY is OK, but the DMA FAILS most
+times: the DDR3's read capture, now and then, takes a burst one beat pair off (a 16-byte
+burst's words come in shifted by one, mostly in the second of two bursts read back to back,
+as the GPU's DMA and the video read them; the CPU's cache, one burst at a time, is not hit).
+The Tang Primer 20K is parked with it ([primer20k.md](primer20k.md)).
+
 ## 2. How it works
 
 **The room.** The free blocks of 512 bytes under `rd_top` (libsys's `xm_free`, counted from

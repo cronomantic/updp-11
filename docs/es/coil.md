@@ -32,8 +32,8 @@ nombra otro ejecutable; `-D` pasa una macro:
 En el emulador: `python tools/emu.py tang9k --exec build/games/coil/coil.px` (o `tang20k`,
 `primer20k`), o *Archivo > Ejecutar…* en la aplicación de escritorio. En una placa, como los
 demás juegos ([gemfall.md](gemfall.md) §1): en la microSD mediante SERVE y `RUN "SD:COIL"`.
-Probado así en la Tang Nano 9K (2026-12-12): la imagen y el sonido por HDMI como en el
-emulador.
+Probado así en la Tang Nano 9K y la Tang Primer 20K (2026-12-12): la imagen y el sonido por
+HDMI como en el emulador.
 
 ## 2. El juego
 

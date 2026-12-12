@@ -29,6 +29,20 @@ memoria es una **DDR3** en la placa núcleo. El port va por pasos (fase 13 del [
    sus muestras oídas por HDMI y por el jack de auriculares.
 4. Un teclado USB, por el USB3317 del Dock (el Dock no tiene PS/2).
 
+**Aparcada** (2026-12-12): la placa cuesta más esfuerzo del que devuelve. Coil, Rebound y
+Orewander funcionan en ella como en las Tang Nano 9K y 20K, pero la comprobación del DMA de
+Reel falla ([reel.md](reel.md)): la captura de lecturas de la DDR3 de vez en cuando toma una
+ráfaga desplazada un par de beats, sobre todo la segunda de dos ráfagas leídas seguidas (el
+DMA de la GPU y el vídeo; la caché de la CPU lee de ráfaga en ráfaga y su prueba de memoria
+pasa). Un ciclo sin READ tras cada READ y una colocación con menos holgura negativa lo
+hicieron más raro (una prueba de DMA de unos 85 KB por pasada: de 54-120 bytes mal por pasada
+a ninguno en 9 pasadas), pero Reel, 1200 KB, siguió fallando 3 veces de 4 con la misma
+calibración, lo que apunta a un retardo de lectura elegido cerca del borde de su ventana; al
+86 % de la lógica, las rutas de la calibración no cumplen la temporización por 0,1-2,4 ns
+según la colocación. No se quedó ninguno de los dos cambios. Queda para quien la retome: leer
+los resultados de la calibración (el `diag` del controlador, sin conectar en el nivel superior
+de la placa) para ver esa ventana, y el teclado USB del paso 4.
+
 | | Tang Nano 20K | Tang Primer 20K (paso 3) |
 |---|---|---|
 | FPGA | GW2AR-18 (QN88) | GW2A-18 (PG256): la misma lógica, más pines |

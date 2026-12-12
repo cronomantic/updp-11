@@ -36,8 +36,8 @@ tables (`tools/pixart.py`), then the program with cc11, with the Tang Nano 20K's
 
 In the emulator: `python tools/emu.py tang20k --exec build/games/orewander/orewander.px` (or
 `primer20k`). On a board, from the microSD card or the flash as the other games
-([gemfall.md](gemfall.md) §1), and `RUN "SD:OREWANDER"`. Tried so on the Tang Nano 20K
-(2026-12-12): the picture and the sound through HDMI as on the emulator.
+([gemfall.md](gemfall.md) §1), and `RUN "SD:OREWANDER"`. Tried so on the Tang Nano 20K and the Tang
+Primer 20K (2026-12-12): the picture and the sound through HDMI as on the emulator.
 
 ## 2. The game
 

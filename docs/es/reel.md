@@ -41,6 +41,13 @@ comprobación del DMA fuera de ella sin fijar el suyo; el `--exec` del emulador,
 dejaba el CLIP como lo pone INIT, toda la VRAM. Ahora Reel pone primero el CLIP en toda la
 VRAM, como Stardrift, y su prueba lo lanza también desde el BASIC.
 
+En la Tang Primer 20K (2026-12-12) la película se reproduce y MEMORY da OK, pero el DMA da
+FAILED casi siempre: la captura de lecturas de la DDR3 de vez en cuando toma una ráfaga
+desplazada un par de beats (las palabras de una ráfaga de 16 bytes llegan corridas una, sobre
+todo en la segunda de dos ráfagas leídas seguidas, como las leen el DMA de la GPU y el vídeo;
+a la caché de la CPU, de ráfaga en ráfaga, no le toca). La Tang Primer 20K queda aparcada con
+ello ([primer20k.md](primer20k.md)).
+
 ## 2. Cómo funciona
 
 **El sitio.** Los bloques libres de 512 bytes bajo `rd_top` (`xm_free` de libsys, contados desde

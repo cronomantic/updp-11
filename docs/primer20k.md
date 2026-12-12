@@ -29,6 +29,19 @@ is a **DDR3** on the core board. The port goes in steps (phase 13 of the [plan](
    samples heard over HDMI and through the headphone jack.
 4. A USB keyboard, through the Dock's USB3317 (the Dock has no PS/2).
 
+**Parked** (2026-12-12): the board takes more effort than it gives back. Coil, Rebound and
+Orewander run on it as on the Tang Nano 9K and 20K, but Reel's DMA check fails
+([reel.md](reel.md)): the DDR3's read capture now and then takes a burst one beat pair
+off, mostly the second of two bursts read back to back (the GPU's DMA and the video; the
+CPU's cache reads one burst at a time and its memory test passes). A cycle without READ
+after each READ and a placement with less negative slack made it rarer (a DMA test of
+~85 KB a pass: from 54-120 bytes wrong a pass to none in 9 passes), but Reel, 1200 KB,
+still failed 3 times out of 4 with the same calibration, which points at a read delay
+chosen near the edge of its window; at 86 % of the logic, the calibration's paths miss
+timing by 0.1-2.4 ns depending on the placement. Neither change was kept. Left for whoever
+takes it up again: reading the calibration's results (the controller's `diag`, unconnected
+in the board's top level) to see that window, and the USB keyboard of step 4.
+
 | | Tang Nano 20K | Tang Primer 20K (step 3) |
 |---|---|---|
 | FPGA | GW2AR-18 (QN88) | GW2A-18 (PG256): the same logic, more pins |
