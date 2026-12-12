@@ -4,7 +4,9 @@
 ; The operands: a in R0:R1, b in R2:R3 (the high words in R0 and R2); the
 ; result in R0:R1. R2-R4 may change; R5 is kept. Shift and add or subtract,
 ; 32 steps (an optimizer can do better later). A division by 0 gives all ones
-; and the dividend as the remainder (as C leaves it undefined).
+; and the dividend as the remainder (as C leaves it undefined). __udiv32
+; leaves the remainder in R2:R3: cc11 takes both from one call when a program
+; wants the quotient and the remainder of the same operands.
 
         .case                   ; (names as C writes them)
         .text

@@ -3596,6 +3596,321 @@ static void create_param_lvars(Type *param) {
   }
 }
 
+// ---- (cc11, optimizing) A division and a remainder of the same operands,
+// "s += n % 10; n /= 10;", with one DIV (docs/cc11.md section 4). The first
+// is in a statement that does not write its operands, and is computed there
+// whatever happens (not under ?:, && or ||); the second is in a later
+// statement of the same sequence, with no label or case before it and
+// nothing writing the operands up to it, but for an assignment to one of them
+// that is that statement's last effect ("n /= 10"). The first becomes an
+// ND_DIVMOD that puts the value of the second also into a scratch local,
+// which the second reads. The operands: a local word (or a narrower one
+// widened) whose address is not taken, or a constant that is not 0, 1, -1 or
+// one that needs no DIV (an unsigned power of 2, a signed 2); or, unsigned
+// long, such a long (__udiv32 gives both), or a constant other than 0 or 1.
+
+static Obj **dm_addr;                 // the locals whose address is taken
+static int dm_naddr;
+static int dm_loops;                  // the loops around (a scratch local only in one)
+
+#define DM_KIDS(n) {(n)->lhs, (n)->rhs, (n)->cond, (n)->then, (n)->els, (n)->init, (n)->inc, \
+                    (n)->body, (n)->args, (n)->cas_addr, (n)->cas_old, (n)->cas_new, \
+                    (n)->atomic_expr}
+#define DM_NKIDS 13
+// (each walk loops down lhs, the deep side of a long initializer's commas,
+// and recurses into the rest: kids[1] on)
+
+static bool dm_addr_taken(Obj *v) {
+  for (int i = 0; i < dm_naddr; i++)
+    if (dm_addr[i] == v)
+      return true;
+  return false;
+}
+
+static void dm_find_addr(Node *n) {
+  for (; n; n = n->lhs) {
+    if (n->kind == ND_ADDR && n->lhs->kind == ND_VAR && n->lhs->var->is_local) {
+      dm_addr = realloc(dm_addr, sizeof(Obj *) * (dm_naddr + 1));
+      dm_addr[dm_naddr++] = n->lhs->var;
+    }
+    Node *kids[] = DM_KIDS(n);
+    for (int i = 1; i < DM_NKIDS; i++)
+      for (Node *m = kids[i]; m; m = m->next)
+        dm_find_addr(m);
+  }
+}
+
+static bool dm_simple(Node *n) {
+  if (!n->ty || !is_integer(n->ty) || n->ty->size > 4)
+    return false;
+  switch (n->kind) {
+  case ND_NUM:
+    return true;
+  case ND_VAR:
+    return n->var->is_local && !dm_addr_taken(n->var);
+  case ND_CAST:
+    return dm_simple(n->lhs);
+  }
+  return false;
+}
+
+static Node *dm_strip(Node *n) {
+  while (n->kind == ND_CAST)
+    n = n->lhs;
+  return n;
+}
+
+static Obj *dm_var(Node *n) {
+  n = dm_strip(n);
+  return n->kind == ND_VAR ? n->var : NULL;
+}
+
+static bool dm_same(Node *a, Node *b) {
+  if (a->kind != b->kind || a->ty->size != b->ty->size || a->ty->is_unsigned != b->ty->is_unsigned)
+    return false;
+  switch (a->kind) {
+  case ND_NUM:
+    return a->val == b->val;
+  case ND_VAR:
+    return a->var == b->var;
+  case ND_CAST:
+    return dm_same(a->lhs, b->lhs);
+  }
+  return false;
+}
+
+// A word / or % that DIV computes, or an unsigned long one (__udiv32, which
+// leaves the remainder in R2:R3), of operands as above
+static bool dm_cand(Node *n) {
+  int sz = n->ty ? n->ty->size : 0;
+  if ((n->kind != ND_DIV && n->kind != ND_MOD) || !n->ty || !is_integer(n->ty) ||
+      !(sz == 2 || (sz == 4 && n->ty->is_unsigned)) || n->lhs->ty->size != sz ||
+      n->rhs->ty->size != sz || !dm_simple(n->lhs) || !dm_simple(n->rhs) ||
+      dm_strip(n->lhs)->kind == ND_NUM)
+    return false;
+  Node *r = dm_strip(n->rhs);
+  if (r->kind == ND_NUM && sz == 4)
+    return (uint32_t)r->val > 1;
+  if (r->kind == ND_NUM) {
+    int16_t k = (int16_t)r->val;
+    if (k == 0 || k == 1 || k == -1 || (!n->ty->is_unsigned && k == 2) ||
+        (n->ty->is_unsigned && !(k & (k - 1))))
+      return false;
+  }
+  return true;
+}
+
+static bool dm_match(Node *n, Node *c) {
+  return dm_cand(n) && dm_same(n->lhs, c->lhs) && dm_same(n->rhs, c->rhs);
+}
+
+// The divisions of e like c (all: anywhere; else only those always computed)
+static void dm_collect(Node *e, Node *c, bool all, Node **v, int *cnt) {
+  while (e) {
+    if (c ? dm_match(e, c) : dm_cand(e)) {
+      if (*cnt < 16)
+        v[*cnt] = e;
+      ++*cnt;
+      return;
+    }
+    if (!all) {
+      switch (e->kind) {
+      case ND_COND:
+        e = e->cond;
+        continue;
+      case ND_LOGAND:
+      case ND_LOGOR:
+        e = e->lhs;
+        continue;
+      case ND_STMT_EXPR:
+        return;
+      }
+    }
+    Node *kids[] = DM_KIDS(e);
+    for (int i = 1; i < DM_NKIDS; i++)
+      for (Node *m = kids[i]; m; m = m->next)
+        dm_collect(m, c, all, v, cnt);
+    e = e->lhs;
+  }
+}
+
+static int dm_count(Node *e, Node *c, Node **one) {
+  Node *v[16];
+  int cnt = 0;
+  dm_collect(e, c, true, v, &cnt);
+  if (one)
+    *one = cnt ? v[0] : NULL;
+  return cnt;
+}
+
+// n (a node, not those after it) writes x or d, or has where a jump may land
+// (a label, a case) or asm
+static bool dm_writes(Node *n, Obj *x, Obj *d) {
+  for (; n; n = n->lhs) {
+    switch (n->kind) {
+    case ND_ASSIGN:
+      if (n->lhs->kind == ND_VAR && (n->lhs->var == x || n->lhs->var == d))
+        return true;
+      break;
+    case ND_MEMZERO:
+      if (n->var == x || n->var == d)
+        return true;
+      break;
+    case ND_ASM: case ND_LABEL: case ND_CASE: case ND_LABEL_VAL:
+      return true;
+    }
+    Node *kids[] = DM_KIDS(n);
+    for (int i = 1; i < DM_NKIDS; i++)
+      for (Node *m = kids[i]; m; m = m->next)
+        if (dm_writes(m, x, d))
+          return true;
+  }
+  return false;
+}
+
+// The uses of v in n (a node, not those after it)
+static int dm_refs(Node *n, Obj *v) {
+  int k = 0;
+  for (; n; n = n->lhs) {
+    k += (n->kind == ND_VAR || n->kind == ND_MEMZERO) && n->var == v;
+    Node *kids[] = DM_KIDS(n);
+    for (int i = 1; i < DM_NKIDS; i++)
+      for (Node *m = kids[i]; m; m = m->next)
+        k += dm_refs(m, v);
+  }
+  return k;
+}
+
+// c1 computes also c2's value: into dest, a local that the statement of c2
+// (e2, then gone) only set to it, "n = n / 10"; else into a scratch local
+static void dm_rewrite(Node *c1, Node *c2, Obj *dest, Node *e2) {
+  Obj *t = dest;
+  if (!t) {
+    t = new_lvar("", c2->ty);
+    t->is_scratch = true;
+  }
+  Node *inner = new_node(c1->kind, c1->tok);
+  *inner = *c1;
+  inner->next = NULL;
+  c1->kind = ND_DIVMOD;
+  c1->lhs = new_var_node(t, c1->tok);
+  add_type(c1->lhs);
+  c1->rhs = inner;
+  c1->val = c2->kind;
+  if (dest) {
+    *e2 = *new_node(ND_NULL_EXPR, e2->tok);
+    e2->ty = ty_void;
+    return;
+  }
+  Node *v = new_var_node(t, c2->tok);
+  add_type(v);
+  v->next = c2->next;
+  *c2 = *v;
+}
+
+// The expression of a statement always computed when it runs: an if's
+// condition, what a return returns
+static Node *dm_expr(Node *s) {
+  if (s->kind == ND_IF)
+    return s->cond;
+  return s->kind == ND_EXPR_STMT || s->kind == ND_RETURN ? s->lhs : NULL;
+}
+
+// The local that e only sets to c (then the value of c may go straight into
+// it), if it is used nowhere from c1 to e but in c1's operands
+static Obj *dm_dest(Node *e, Node *c, Node **s, int i, int j, Node *c1) {
+  if (e->kind != ND_ASSIGN || e->lhs->kind != ND_VAR || !dm_simple(e->lhs) ||
+      e->lhs->ty->size != c->ty->size)
+    return NULL;
+  Node *r = e->rhs;
+  while (r->kind == ND_CAST && r->ty->size == c->ty->size)
+    r = r->lhs;
+  Obj *v = e->lhs->var;
+  if (r != c || dm_refs(s[i], v) != dm_refs(c1, v))
+    return NULL;
+  for (int k = i + 1; k < j; k++)
+    if (dm_refs(s[k], v))
+      return NULL;
+  return v;
+}
+
+static void dm_walk(Node *n);
+
+// A sequence of statements (a declaration's become part of it)
+static void dm_seq(Node *list) {
+  Node **s = NULL;
+  int ns = 0;
+  for (Node *n = list; n; n = n->next) {
+    bool flat = n->kind == ND_BLOCK && n->body;
+    for (Node *m = n->kind == ND_BLOCK ? n->body : NULL; m && flat; m = m->next)
+      flat = m->kind == ND_EXPR_STMT;
+    for (Node *m = flat ? n->body : n; m; m = flat ? m->next : NULL) {
+      s = realloc(s, sizeof(Node *) * (ns + 1));
+      s[ns++] = m;
+    }
+  }
+  for (int i = 0; i < ns; i++) {
+    Node *e = dm_expr(s[i]);
+    if (!e)
+      continue;
+    Node *c[16];
+    int nc = 0;
+    dm_collect(e, NULL, false, c, &nc);
+    for (int a = 0; a < nc && a < 16; a++) {
+      Node *c1 = c[a];
+      if (c1->kind == ND_DIVMOD)              // (rewritten as the first of a pair)
+        continue;
+      Obj *x = dm_var(c1->lhs), *d = dm_var(c1->rhs);
+      if (dm_count(e, c1, NULL) != 1 || dm_writes(s[i], x, d))
+        continue;
+      for (int j = i + 1; j < ns && j <= i + 8; j++) {
+        Node *e2 = dm_expr(s[j]), *c2;
+        int n2 = e2 ? dm_count(e2, c1, &c2) : 0;
+        if (n2) {
+          Node *rest = e2;
+          if (e2->kind == ND_ASSIGN && e2->lhs->kind == ND_VAR &&
+              (e2->lhs->var == x || e2->lhs->var == d))
+            rest = e2->rhs;
+          Obj *dest = n2 == 1 && !dm_writes(rest, x, d) ? dm_dest(e2, c2, s, i, j, c1) : NULL;
+          if (n2 == 1 && !dm_writes(rest, x, d) && (dest || dm_loops))
+            dm_rewrite(c1, c2, dest, e2);
+          break;
+        }
+        if (dm_writes(s[j], x, d))
+          break;
+      }
+    }
+  }
+  for (int i = 0; i < ns; i++)
+    dm_walk(s[i]);
+  free(s);
+}
+
+static void dm_walk(Node *n) {
+  int loops = 0;
+  for (; n; n = n->lhs) {
+    if (n->kind == ND_BLOCK || n->kind == ND_STMT_EXPR) {
+      dm_seq(n->body);
+      break;
+    }
+    bool loop = n->kind == ND_FOR || n->kind == ND_DO;
+    dm_loops += loop;
+    loops += loop;
+    Node *kids[] = DM_KIDS(n);
+    for (int i = 1; i < DM_NKIDS; i++)
+      for (Node *m = kids[i]; m; m = m->next)
+        dm_walk(m);
+  }
+  dm_loops -= loops;
+}
+
+static void divmod_pairs(Node *body) {
+  dm_naddr = 0;
+  dm_loops = 0;
+  dm_find_addr(body);
+  dm_walk(body);
+}
+
 // (cc11) A type with a variable length in it (a pointer to a VLA, a parameter's)
 static bool has_vla(Type *ty) {
   for (; ty; ty = ty->base)
@@ -3748,6 +4063,8 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
     vla_cur->next = fn->body->body;
     fn->body->body = vla_head.next;
   }
+  if (opt_optimize)
+    divmod_pairs(fn->body);
   fn->locals = locals;
   leave_scope();
   resolve_goto_labels();

@@ -1604,6 +1604,21 @@ static void gen_void(Node *node) {
   gen_expr(node);
 }
 
+// (ND_DIVMOD) after a DIV or __udiv, the quotient in R0 and the remainder in
+// R1: the other result, wanted later, into its scratch local (parse.c)
+static Node *divmod_var;
+static int divmod_half;
+
+static void divmod_store(void) {
+  if (!divmod_var)
+    return;
+  char *o = lv_op(divmod_var);
+  if (!o)
+    error_tok(divmod_var->tok, "internal error: no operand for a quotient or remainder");
+  println("\tmov\t%s,%s", divmod_half == ND_DIV ? "r0" : "r1", o);
+  divmod_var = NULL;
+}
+
 // R0 = R0 op src for words (src: an operand, or "r1")
 static void bin16(Node *node, char *src) {
   bool uns = node->lhs->ty->is_unsigned || node->lhs->ty->base;
@@ -1687,6 +1702,7 @@ static void bin16(Node *node, char *src) {
       println("\tsxt\tr0");
       println("\tdiv\t%s,r0", src);
     }
+    divmod_store();
     if (node->kind == ND_MOD)
       println("\tmov\tr1,r0");
     return;
@@ -2168,6 +2184,7 @@ static void gen_binary16(Node *node) {
       println("\tsxt\tr0");
       println("\tdiv\t(sp)+,r0");
     }
+    divmod_store();
     if (node->kind == ND_MOD)
       println("\tmov\tr1,r0");
     return;
@@ -2231,10 +2248,26 @@ static void gen_binary32(Node *node, char *hi, char *lo, int64_t *k) {
     call_lib("__mul32");
     return;
   case ND_DIV:
-    call_lib(node->ty->is_unsigned ? "__udiv32" : "__div32");
-    return;
   case ND_MOD:
-    call_lib(node->ty->is_unsigned ? "__umod32" : "__mod32");
+    if (divmod_var) {
+      // (ND_DIVMOD, unsigned: __udiv32 leaves the remainder in R2:R3)
+      char *vh, *vl;
+      call_lib("__udiv32");
+      if (!lop(divmod_var, &vh, &vl))
+        error_tok(divmod_var->tok, "internal error: no operand for a quotient or remainder");
+      println("\tmov\t%s,%s", divmod_half == ND_DIV ? "r0" : "r2", vh);
+      println("\tmov\t%s,%s", divmod_half == ND_DIV ? "r1" : "r3", vl);
+      divmod_var = NULL;
+      if (node->kind == ND_MOD) {
+        println("\tmov\tr2,r0");
+        println("\tmov\tr3,r1");
+      }
+      return;
+    }
+    if (node->kind == ND_DIV)
+      call_lib(node->ty->is_unsigned ? "__udiv32" : "__div32");
+    else
+      call_lib(node->ty->is_unsigned ? "__umod32" : "__mod32");
     return;
   case ND_BITAND:
     if (k) {
@@ -3005,6 +3038,13 @@ static void gen_expr(Node *node) {
   case ND_LABEL_VAL:
     println("\tmov\t#%s,r0", node->unique_label);
     return;
+  case ND_DIVMOD:
+    divmod_var = node->lhs;
+    divmod_half = node->val;
+    gen_expr(node->rhs);
+    if (divmod_var)
+      error_tok(node->tok, "internal error: a division without DIV");
+    return;
   case ND_CAS:
   case ND_EXCH:
     error_tok(node->tok, "cc11: atomic operations are not supported yet");
@@ -3579,7 +3619,7 @@ static void live_ranges(Obj *fn) {
     for (Loop *l = live_loops; l; l = l->next)
       for (Obj *var = fn->locals; var; var = var->next) {
         RegUse *u = hashmap_get2(&reg_uses, (char *)&var, sizeof(Obj *));
-        if (!u || !u->seen || u->hi < l->lo || u->lo > l->hi ||
+        if (!u || !u->seen || u->hi < l->lo || u->lo > l->hi || var->is_scratch ||
             (var->seq >= l->body_lo && var->seq <= l->body_hi))
           continue;
         if (u->lo > l->lo || u->hi < l->hi) {
@@ -4229,12 +4269,22 @@ static bool peephole_round(Lines *L) {
     // and the like into its last use (a base: movb _a(r1),r0; a source: mov
     // r1,-(sp)), when R0 is written by that use or dead after it, and
     // nothing between reads R1 (free after a word's MUL or DIV)
+    // (a DIV whose other result goes first into a local, ND_DIVMOD: mov r0,X
+    // between, X without R0 or R1, and the quotient in R0 dead after it)
+    int jm = j;
+    Insn mx = nx;
+    bool has_mx = has_nx;
+    if (has_nx && !strcmp(in.op, "div") && !strcmp(nx.op, "mov") && nx.nargs == 2 &&
+        !strcmp(nx.a, "r0") && !uses_reg(nx.b, "r0") && !uses_reg(nx.b, "r1")) {
+      jm = next_line(L, j);
+      has_mx = jm < L->n && parse_insn(L->v[jm], &mx);
+    }
     if ((!strcmp(in.op, "mul") || !strcmp(in.op, "div")) && in.nargs == 2 && !strcmp(in.b, "r0") &&
         !uses_reg(in.a, "r1") &&
-        has_nx && !strcmp(nx.op, "mov") && !strcmp(nx.a, "r1") && !strcmp(nx.b, "r0")) {
+        has_mx && !strcmp(mx.op, "mov") && !strcmp(mx.a, "r1") && !strcmp(mx.b, "r0")) {
       static char *ARITH[] = {"add", "sub", "bis", "bic", "ash", NULL};
       static char *UNARY[] = {"inc", "dec", "asl", "asr", "neg", "com", NULL};
-      int k = next_line(L, j), c = -1;
+      int k = next_line(L, jm), c = -1;
       Insn ci;
       while (k < L->n && parse_insn(L->v[k], &ci)) {
         if (ci.nargs == 2 && !strcmp(ci.b, "r0") && in_list(ci.op, ARITH) && !uses_reg(ci.a, "r0") &&
@@ -4264,7 +4314,7 @@ static bool peephole_round(Lines *L) {
         }
       }
       if (ok) {
-        for (int m = next_line(L, j); m <= c; m = next_line(L, m)) {
+        for (int m = next_line(L, jm); m <= c; m = next_line(L, m)) {
           Insn mi;
           parse_insn(L->v[m], &mi);
           char *a = mi.nargs >= 1 ? rename_reg(mi.a, "r0", "r1") : NULL;
@@ -4272,7 +4322,7 @@ static bool peephole_round(Lines *L) {
           L->v[m] = mi.nargs == 2 ? format("\t%s\t%s,%s", mi.op, a, b)
                                   : format("\t%s\t%s", mi.op, a);
         }
-        L->v[j] = NULL;
+        L->v[jm] = NULL;
         changed = true;
         continue;
       }

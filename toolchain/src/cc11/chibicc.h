@@ -151,6 +151,8 @@ struct Obj {
   int offset;
   char *reg;     // (cc11) its register (r2-r4) when the optimizer keeps it in one
   int seq;       // (cc11) the order of a local's declaration (1, 2...)
+  bool is_scratch; // (cc11) set before each use, in the same statements: in a
+                   // loop, live only where it is used (parse.c, ND_DIVMOD)
 
   // Global variable or function
   bool is_function;
@@ -235,6 +237,8 @@ typedef enum {
   ND_VLA_PTR,   // VLA designator
   ND_SP_RESTORE, // (cc11) SP back from sp_save: a loop's VLAs freed
   ND_SP_SAVE,   // (cc11) SP into sp_save, after a VLA
+  ND_DIVMOD,    // (cc11) rhs, a word / or %, whose other result (val: ND_DIV, the
+                // quotient; ND_MOD, the remainder) goes also into lhs, a variable
   ND_NUM,       // Integer
   ND_CAST,      // Type cast
   ND_MEMZERO,   // Zero-clear a stack variable
