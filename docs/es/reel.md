@@ -33,6 +33,14 @@ En el emulador: `python tools/emu.py tang20k --exec build/demos/reel/reel.px` (o
 `primer20k`). En una placa, desde la microSD o la flash como los juegos
 ([gemfall.md](gemfall.md) §1), y `RUN "SD:REEL"`.
 
+En la Tang Nano 20K (2026-12-12, desde la tarjeta) la película se reproduce y las dos
+comprobaciones dan OK, con la película de `2C0000` a `3EBFFF`: lanzada desde el BASIC, queda
+por debajo de 4 MB. La primera vez la imagen era basura y el DMA dio FAILED: el BASIC deja el
+CLIP de la GPU en su página de dibujo (320 × 240), y Reel dibujaba su segunda página y la
+comprobación del DMA fuera de ella sin fijar el suyo; el `--exec` del emulador, sin BASIC,
+dejaba el CLIP como lo pone INIT, toda la VRAM. Ahora Reel pone primero el CLIP en toda la
+VRAM, como Stardrift, y su prueba lo lanza también desde el BASIC.
+
 ## 2. Cómo funciona
 
 **El sitio.** Los bloques libres de 512 bytes bajo `rd_top` (`xm_free` de libsys, contados desde
@@ -77,4 +85,6 @@ solo le dice a la GPU dónde está el fotograma.
 Prueba `reel` ([sim/reel_check.py](../../sim/reel_check.py)): compilado con `DEBUG` y
 `SHOWN=240`, en la Tang Nano 20K y la Tang Primer 20K del emulador a 30 s: 64 fotogramas
 creados, más allá de 4 MB, la memoria y el DMA OK, 240 fotogramas mostrados, la película en la
-imagen con muchos colores, y la misma pantalla e imagen en ambas placas.
+imagen con muchos colores, y la misma pantalla e imagen en ambas placas; y lanzado desde el
+BASIC de la Tang Nano 20K (`RUN "SD:REEL"`, la película por debajo de 4 MB, el CLIP como lo
+deja el BASIC): las dos comprobaciones OK.

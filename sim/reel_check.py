@@ -9,7 +9,11 @@ film), at 30 s:
     words of it through libsys's banks (MEMORY OK), a frame to the VRAM and
     back by DMAIN and DMAOUT (DMA OK);
   - the film in the picture: its frame within the screen, in many colours;
-  - the same screen and picture on both boards (but the frames dropped).
+  - the same screen and picture on both boards (but the frames dropped);
+  - and run from the BASIC of the Tang Nano 20K (RUN "SD:REEL"), where the film
+    lies below 4 MB and the BASIC has left the GPU's CLIP on its drawing page:
+    its checks passed too (Reel sets CLIP to the whole VRAM: the second page
+    and the DMA's check, past that page, were cut on the board, 2026-12-12).
 
   python sim/reel_check.py
 """
@@ -72,6 +76,20 @@ def check(d):
     if colours < 32 or dark > len(film) // 2:
         bad.append(f"the film: {colours} colours, {dark} of {len(film)} pixels dark")
     info.append(f"the film in {colours} colours")
+
+    # from the BASIC: the film where the BASIC leaves room, CLIP as it leaves it
+    import utils_check
+    img = utils_check.card(d, "tang20k", [(px, "REEL", False)])
+    lines = utils_check.emulate(d, "tang20k", img, ['RUN "SD:REEL"\n', "P", "P"], 40)
+    text = re.sub(r"\s+", " ", "\n".join(lines))
+    for want in ("MEMORY OK", "DMA OK"):
+        if want not in text:
+            bad.append(f"from the BASIC: no {want!r}")
+    m = re.search(r"FROM ([0-9A-F]{6}) TO ([0-9A-F]{6})", text)
+    if m:
+        info.append(f"from the BASIC at {m.group(1)}-{m.group(2)}")
+    else:
+        bad.append("from the BASIC: no FROM line")
 
     for b in bad:
         print("  " + b)

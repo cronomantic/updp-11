@@ -303,6 +303,14 @@ int main(void)
     film_colours();
     film_turn(0);
     GPU_DCTL = GPU_BMP | GPU_TXT | GPU_TRN;     /* (TCOL 0: the text's black shows the picture) */
+    /* the whole VRAM: the BASIC leaves CLIP on its drawing page (320 x 240), which
+       would cut the second page and the DMA's check (as INIT left it, the
+       emulator's --exec saw no difference) */
+    CMD(GC_CLIP);
+    CMD(0);
+    CMD(0);
+    CMD(2047);
+    CMD(1023);
     page(0);
     page(PAGE_W);
     gpu_show(0, 0);

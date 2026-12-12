@@ -32,6 +32,14 @@ In the emulator: `python tools/emu.py tang20k --exec build/demos/reel/reel.px` (
 `primer20k`). On a board, from the microSD card or the flash as the games
 ([gemfall.md](gemfall.md) §1), and `RUN "SD:REEL"`.
 
+On the Tang Nano 20K (2026-12-12, from the card) the film plays and both checks are OK,
+with the film from `2C0000` to `3EBFFF`: run from the BASIC, it lies below 4 MB. The first
+time, the picture was rubbish and the DMA FAILED: the BASIC leaves the GPU's CLIP on its
+drawing page (320 × 240), and Reel drew its second page and its DMA's check past it without
+setting its own; the emulator's `--exec`, with no BASIC, left CLIP as INIT does, the whole
+VRAM. Reel now sets CLIP to the whole VRAM first, as Stardrift does, and its test runs it from
+the BASIC too.
+
 ## 2. How it works
 
 **The room.** The free blocks of 512 bytes under `rd_top` (libsys's `xm_free`, counted from
@@ -75,4 +83,5 @@ where the frame is.
 Test `reel` ([sim/reel_check.py](../sim/reel_check.py)): built with `DEBUG` and `SHOWN=240`,
 on the emulator's Tang Nano 20K and Tang Primer 20K at 30 s: 64 frames made, past 4 MB, the
 memory and the DMA OK, 240 frames shown, the film in the picture in many colours, and the
-same screen and picture on both boards.
+same screen and picture on both boards; and run from the BASIC of the Tang Nano 20K
+(`RUN "SD:REEL"`, the film below 4 MB, CLIP as the BASIC leaves it): both checks OK.
