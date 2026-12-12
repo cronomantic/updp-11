@@ -9,9 +9,9 @@ configuration flash) too. The addresses come from the SoC description ([flash]).
 sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
 
   python tools/flash.py [-p COMn] id                 manufacturer, type and capacity
-  python tools/flash.py program [--boot]             the boot image (the BASIC with libsys,
+  python tools/flash.py program                      the boot image (the BASIC with libsys,
                                                      tools/firmware.py) at FL_FW
-  python tools/flash.py program prog.s [--boot]      or another program (asm11) instead
+  python tools/flash.py program prog.s               or another program (asm11) instead
   python tools/flash.py erase                        remove the firmware: the ROM
                                                      enters the monitor
   python tools/flash.py read ADDR [N]                N bytes (256) from ADDR
@@ -26,15 +26,18 @@ sw/flash/writer.s and the buffer into RAM with the debugger and lets it run.
   python tools/flash.py basic del NAME               delete a program
 
 The basic commands use the slots of the firmware (docs/basic.md §7), as
-tools/sdcard.py does on a card. The writer goes into the RAM, so the BASIC
-that was running is lost: when done, the board boots again (the firmware
-starts, and runs BOOT if there is one), unless --noboot.
+tools/sdcard.py does on a card.
+
+Every command loads the writer into the RAM, over what was running (the
+BASIC's tables among it): when done, the board boots again as from a cold
+boot, jumping to 174000 (the ROM boots the firmware and that runs BOOT if
+there is one; with no firmware, after erase, it enters the monitor), unless
+--noboot, which leaves the CPU halted (BTN1 resets it). On an error the CPU
+stays halted. --boot, which program once needed, is still accepted.
 
 Where the flash is also the configuration flash, the bitstream is at 0x000000:
 the tool does not write below the firmware's address.
-Flash addresses are in hexadecimal (0x optional). With --boot, after
-programming it jumps to 174000 as in a cold boot and the ROM boots the
-firmware; otherwise the CPU stays halted (BTN1 resets it).
+Flash addresses are in hexadecimal (0x optional).
 """
 import argparse
 import os
@@ -254,9 +257,9 @@ def main():
     ap.add_argument("command", choices=["id", "program", "erase", "read", "write", "cmd", "basic"])
     ap.add_argument("args", nargs="*")
     ap.add_argument("--boot", action="store_true",
-                    help="program: boot the firmware when done")
+                    help="boot when done (the default: kept for older command lines)")
     ap.add_argument("--noboot", action="store_true",
-                    help="basic: leave the CPU halted when done")
+                    help="leave the CPU halted when done (the writer is in the RAM)")
     o = ap.parse_intermixed_args()      # (Python < 3.13: options between positionals)
     BOARD = o.board
     INC = os.path.join(ROOT, "sw", "socs", o.board)
@@ -288,9 +291,6 @@ def main():
                 f.write(f.fw, img)
                 print(f"firmware: {len(img) - 10} bytes from {min(words):06o} to {max(words) + 2:06o},"
                       f" entry {entry:06o}, at 0x{f.fw:06X}; verified")
-                if o.boot:
-                    f.boot()
-                    print("booting")
             elif o.command == "erase":
                 f.erase_fw()
                 print("firmware erased: the ROM will enter the monitor")
@@ -303,15 +303,16 @@ def main():
                 print(" ".join(f"{b:02X}" for b in f.command(data)[:len(data)]))
             elif o.command == "basic":
                 basic(f, o.args)
-                if not o.noboot:
-                    f.boot()
-                    print("booting")
             elif o.command == "write":
                 if len(o.args) != 2:
                     ap.error("write ADDR FILE")
                 data = open(o.args[1], "rb").read()
                 f.write(hexnum(o.args[0]), data)
                 print(f"{len(data)} bytes at 0x{hexnum(o.args[0]):06X}; verified")
+            # (the writer is in the RAM, over the BASIC's tables: boot again)
+            if not o.noboot:
+                f.boot()
+                print("booting")
     except (FlashError, DebugError, load.LoadError) as e:
         print(f"error: {e}")
         return 1

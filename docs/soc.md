@@ -668,6 +668,9 @@ CPU, loads [sw/flash/writer.s](../sw/flash/writer.s) and the data (up to 52 KB p
 (`20h`), programs in 256-byte pages (`02h`, each after `06h`, waiting for BUSY to clear with
 `05h`) and verifies by reading. The tool does not write below the firmware's address, so as
 not to touch the bitstream. `--board` chooses the board (the Tang Nano 9K by default).
+Every command, since the writer has taken the RAM (the BASIC's tables among it), boots the
+board again when it is done, as a cold boot does (after `erase`, into the monitor);
+`--noboot` leaves the CPU halted, and so does an error.
 
 ```
 python tools/flash.py id                        JEDEC ID

@@ -663,6 +663,9 @@ la RAM [sw/flash/writer.s](../../sw/flash/writer.s) y los datos (hasta 52 KB por
 graba por páginas de 256 bytes (`02h`, cada una tras `06h`, esperando a que baje BUSY con
 `05h`) y verifica leyendo. La herramienta no escribe por debajo de la dirección del firmware,
 para no tocar el bitstream. `--board` elige la placa (la Tang Nano 9K por defecto).
+Cada orden, como el escritor ha ocupado la RAM (con las tablas del BASIC), arranca la placa
+de nuevo al terminar, como un arranque en frío (tras `erase`, en el monitor); `--noboot` deja
+la CPU parada, y también un error.
 
 ```
 python tools/flash.py id                        JEDEC ID
