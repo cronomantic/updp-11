@@ -178,3 +178,11 @@ On the way they found a bug of cc11: a `long` parameter passed on to another cal
 f(long n) { return g(n, 1); }`) pushed its second word from the wrong place, as SP had moved
 with the first. Fixed in `push_args` (the words taken again after each push), with its case in
 the test `cc11` ([toolchain/src/cc11/test/longmath.c](../toolchain/src/cc11/test/longmath.c)).
+
+**On the Tang Nano 9K** (2026-12-12, from the card): FILES listed the card, showed a BASIC
+program, copied it to the RAM disk, renamed and deleted the copy; MEMORY showed bank 0 in its
+three ways, wrote a byte in bank 4 and showed the mapping registers in the CPU's view; SYSTEM
+gave the board and its memory, and its test of the 3984 KB free found them good. The board had
+no keyboard: the keys went into each program's own keyboard buffer (`KB_BUF` of its libsys,
+from `ld11 --sym`) through the debugger, and the CPU halted and run again to end the `WAIT` of
+`ui_key`, which no keyboard interrupt would end.

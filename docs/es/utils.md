@@ -182,3 +182,11 @@ f(long n) { return g(n, 1); }`) apilaba su segunda palabra desde el sitio equivo
 SP se había movido con la primera. Corregido en `push_args` (las palabras se toman de nuevo
 tras cada apilado), con su caso en la prueba `cc11`
 ([toolchain/src/cc11/test/longmath.c](../../toolchain/src/cc11/test/longmath.c)).
+
+**En la Tang Nano 9K** (2026-12-12, desde la tarjeta): FILES listó la tarjeta, mostró un
+programa BASIC, lo copió al disco RAM, renombró y borró la copia; MEMORY mostró el banco 0 de
+sus tres formas, escribió un byte en el banco 4 y mostró los registros de mapeo en la vista de
+la CPU; SYSTEM dio la placa y su memoria, y su prueba de los 3984 KB libres los encontró
+buenos. La placa no tenía teclado: las teclas entraron en el búfer de teclado de cada programa
+(`KB_BUF` de su libsys, sacado de `ld11 --sym`) por el depurador, y la CPU se paró y siguió
+para terminar el `WAIT` de `ui_key`, que ninguna interrupción de teclado acabaría.

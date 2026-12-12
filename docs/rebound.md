@@ -28,7 +28,8 @@ builds `build/games/rebound/rebound.px` (16 KB), with no `--needs`. `-D` passes 
 | `LAPSE=n` | each second the bat looks away with a chance of (level + 2) in n (128) |
 
 In the emulator: `python tools/emu.py tang9k --exec build/games/rebound/rebound.px`; on a
-board, `RUN "SD:REBOUND"` as the other games.
+board, `RUN "SD:REBOUND"` as the other games. Tried so on the Tang Nano 9K (2026-12-12): the
+picture and the sound through HDMI as on the emulator.
 
 ## 2. The game
 

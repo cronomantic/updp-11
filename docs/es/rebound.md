@@ -28,7 +28,8 @@ genera `build/games/rebound/rebound.px` (16 KB), sin `--needs`. `-D` pasa una ma
 | `LAPSE=n` | cada segundo la pala se distrae con una probabilidad de (nivel + 2) entre n (128) |
 
 En el emulador: `python tools/emu.py tang9k --exec build/games/rebound/rebound.px`; en una
-placa, `RUN "SD:REBOUND"` como los demás juegos.
+placa, `RUN "SD:REBOUND"` como los demás juegos. Probado así en la Tang Nano 9K (2026-12-12):
+la imagen y el sonido por HDMI como en el emulador.
 
 ## 2. El juego
 
