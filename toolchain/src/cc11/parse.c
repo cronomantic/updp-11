@@ -731,6 +731,7 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
     ty2 = declarator(&tok, tok, ty2);
 
     Token *name = ty2->name;
+    Node *len = ty2->kind == TY_VLA ? ty2->vla_len : NULL;
 
     if (ty2->kind == TY_ARRAY || ty2->kind == TY_VLA) {
       // "array of T" is converted to "pointer to T" only in the parameter
@@ -745,6 +746,7 @@ static Type *func_params(Token **rest, Token *tok, Type *ty) {
     }
 
     cur = cur->next = copy_type(ty2);
+    cur->param_len = len;
     if (name) {
       Obj *var = calloc(1, sizeof(Obj));
       var->name = get_ident(name);
@@ -783,7 +785,8 @@ static Type *array_dimensions(Token **rest, Token *tok, Type *ty) {
     return array_of(ty, -1);
   }
 
-  Node *expr = conditional(&tok, tok);
+  // (cc11: an assignment-expression, C11 6.7.6: "int a[n = 4]", "int b[m *= 2]")
+  Node *expr = assign(&tok, tok);
   tok = skip(tok, "]");
   ty = type_suffix(rest, tok, ty);
 
@@ -3706,11 +3709,17 @@ static Token *function(Token *tok, Type *basety, VarAttr *attr) {
   // reads them, "int (*a)[m]" of "int a[n][m]"
   Node vla_head = {};
   Node *vla_cur = &vla_head;
-  for (Obj *var = fn->params; var; var = var->next)
+  for (Obj *var = fn->params; var; var = var->next) {
+    // the length the pointer lost, for its side effects: "int a[n++]" (C11 6.9.1p10)
+    if (var->ty->param_len) {
+      vla_cur = vla_cur->next = new_unary(ND_EXPR_STMT, var->ty->param_len, tok);
+      add_type(vla_cur);
+    }
     if (has_vla(var->ty)) {
       vla_cur = vla_cur->next = new_unary(ND_EXPR_STMT, compute_vla_size(var->ty, tok), tok);
       add_type(vla_cur);
     }
+  }
 
   tok = skip(tok, "{");
 

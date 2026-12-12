@@ -362,6 +362,8 @@ struct Type {
   Token *name;
   Token *name_pos;
   Obj *param_var;     // (cc11) a parameter's variable, named for the later ones
+  Node *param_len;    // (cc11) the length a parameter's VLA lost in becoming a
+                      // pointer, "int a[n++]": still evaluated at the start
 
   // Array
   int array_len;

@@ -133,6 +133,12 @@ static int vla2(int n) {
   return p[n - 1][n] + trace(n, n + 1, x);
 }
 
+// the length a parameter's VLA loses in becoming a pointer is still evaluated,
+// in order: n is 2 and m 6 in the body, and b points to int[2]
+static int lens(int n, int a[n++], int m, int b[m *= 2][n]) {
+  return n * 100 + m * 10 + sizeof(*b);
+}
+
 int main() {
   ASSERT(10, ({ int n=5; int x[n]; sizeof(x); }));
   ASSERT((5+1)*(8*2)*2, ({ int m=5, n=8; int x[m+1][n*2]; sizeof(x); }));
@@ -165,6 +171,7 @@ int main() {
     ASSERT(3 * 50 + 5 * 50, nested(50));
     ASSERT(0, leak);
   }
+  ASSERT(264, ({ int x[1]; int y[1][2]; lens(1, x, 3, y); }));
   ASSERT(100, reuse());
   ASSERT(20, keep());
   ASSERT(1 + 'q' + 3, ({ int n = 3; add3(1, ({ char *p = alloca(n); p[0] = 'q'; p; }), 3); }));

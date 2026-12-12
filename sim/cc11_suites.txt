@@ -223,7 +223,6 @@ torture 960521-1.c HANG malloc of 64 KB: more than this machine's memory
 torture 960608-1.c cc11 960608-1.c:15: a_struct *flags; ^ expected '{'
 torture 960909-1.c cc11 960909-1.c:6: int x; ^ expected '{'
 torture 961026-1.c cc11 961026-1.c:6: int arg; ^ expected '{'
-torture 970217-1.c cc11 970217-1.c:4: sub (int i, int array[i++]) ^ undefined variable
 torture 970923-1.c cc11 970923-1.c:6: int a; ^ expected '{'
 torture 980506-1.c cc11 980506-1.c:12: register struct decision *p; ^ expected '{'
 torture 980506-3.c cc11 980506-3.c:8: unsigned char *pattern; ^ expected '{'
@@ -403,7 +402,6 @@ torture pr71626-1.c cc11 pr71626-1.c:3: typedef __INTPTR_TYPE__ V __attribute__(
 torture pr71626-2.c cc11 pr71626-1.c:3: typedef __INTPTR_TYPE__ V __attribute__((__vector_size__(sizeof (__INTPTR_TYPE__)))
 torture pr7284-1.c n/a clang (MSP430) fails it too
 torture pr77718.c cc11 pr77718.c:3: char a[64] __attribute__((aligned (8))); ^ cc11: the attribute aligned is not supported
-torture pr77767.c cc11 pr77767.c:4: foo (int a, int b[a++], int c, int d[c++]) ^ undefined variable
 torture pr80692.c n/a clang (MSP430) fails it too; cc11: pr80692.c:5: _Decimal64 d64 = -0.DD; ^ invalid numeric constant
 torture pr82210.c n/a clang (MSP430) fails it too; cc11: pr82210.c:8: __attribute__((aligned (16))) struct T { short c; } a
 torture pr84169.c cc11 pr84169.c:14: __builtin_mul_overflow ((unsigned char) h, -16, &h); ^ implicit declaration of a funct
