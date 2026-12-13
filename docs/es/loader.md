@@ -16,8 +16,8 @@ un ejecutable en la tarjeta, la flash o el disco RAM.
 
 Un ejecutable es un fichero de un tercer tipo: la marca de la cabecera del hueco es `uPX1`
 (los programas del BASIC son `uPB1` y los datos `uPD1`, docs/basic.md §7), y sus bytes son el
-`.px` tal como lo escribió `ld11`. Un hueco guarda hasta 65024 bytes: suficiente para un
-programa que llene las páginas 0–6 (56 KB de datos más su cabecera). `DIR` lo muestra como
+`.px` tal como lo escribió `ld11`. Un fichero más largo que un hueco sigue en los siguientes
+([basic.md](basic.md) §7): un programa con bancos puede pasar de 64 KB. `DIR` lo muestra como
 `PROG`. En el PC, `tools/sdcard.py put` (y `tools/flash.py basic put`) reconoce un `.px` por
 sus primeros bytes y lo escribe como `uPX1` (en la tarjeta, una imagen de tarjeta o una imagen
 de la flash), y `get` lo saca tal cual. El BASIC no hace ejecutables: los ejecuta y los borra
@@ -44,6 +44,12 @@ el relevo, en las placas con paginación de 23 bits). Nada del BASIC se mueve ni
 marcos 0–6, sus matrices grandes y el disco RAM se quedan donde están, así que volver no cuesta
 nada. El precio: 56 KB de memoria libre, que a las placas les sobran. `ER_MEM` si no hay sitio.
 
+Un programa con **bancos** (`ld11 --bank`, [toolchain.md](toolchain.md) §4) recibe un marco
+más por cada uno, justo encima de sus siete, todos juntos: el banco n es su marco 7 + n (el
+primero es el marco 0). El cargador escribe sus valores de KISAR6 en la tabla de bancos de
+000600 (§3), de donde los toman las llamadas a bancos del enlazador; la página 6 empieza en el
+marco 6 del propio programa.
+
 Lo que ve el propio programa es lo de [toolchain.md](toolchain.md) §2: las páginas 0–6 suyas,
 la página 7 la de E/S, la zona del sistema en 000400–000777. Sus llamadas al disco RAM (los
 `rd_*` de libsys) ven el mismo disco RAM, y su `rd_top` es el principio de sus propios marcos
@@ -61,7 +67,7 @@ fuera (`--base` 001000); el programa no debe escribir ahí.
 |---|---|---|
 | 000400 | 64 bytes | el **trozo de cambio**: mapea los 7 marcos de una tabla y salta a una entrada con un SP dado |
 | 000500 | 64 bytes | el **bloque del sistema**, abajo |
-| 000600 | 96 bytes | del cargador: la cabecera del `.px` y sus segmentos (6 como mucho) |
+| 000600 | 96 bytes | la **tabla de bancos**: el valor de KISAR6 del banco n en 000600 + 2(n−1), 48 bancos como mucho (las llamadas a bancos del enlazador) |
 | 000740 | 32 bytes | del cargador: la tabla del trozo |
 
 El bloque del sistema (lo escribe el cargador en el marco 0 del programa; `SA_*` y `SB_*` en
@@ -84,19 +90,21 @@ El BASIC es el primer programa (lo arranca la ROM): su arranque borra el bloque.
 
 | Entrada | Entra | Sale |
 |---|---|---|
-| `exec` | el fichero de nombre `stname` (`st_sname`) | cuando el programa sale: C = 0, R0 su código de salida (R1–R5 y el PSW conservados); C = 1 si no existe; `ER_BADFILE` (no es un ejecutable, cabecera o suma mala, un segmento fuera de 001000–157777), `ER_UNAVAIL` (necesita lo que la máquina no tiene), `ER_MEM` (no hay 7 marcos libres) |
+| `exec` | el fichero de nombre `stname` (`st_sname`) | cuando el programa sale: C = 0, R0 su código de salida (R1–R5 y el PSW conservados); C = 1 si no existe; `ER_BADFILE` (no es un ejecutable, cabecera o suma mala, un segmento fuera de 001000–157777; un banco que no es el siguiente, o que no está en 140000–157777; con bancos, una parte residente que no acaba por debajo de 120000), `ER_UNAVAIL` (necesita lo que la máquina no tiene), `ER_MEM` (no hay 7 marcos libres, y uno por banco) |
 | `exit` | R0 el código de salida | al padre; si no hay, a la ROM (el BASIC arranca otra vez desde la flash) |
 
 `exec`:
 
-1. Busca el fichero y toma los 7 marcos; lee la cabecera del `.px` y su tabla de segmentos
-   (solo segmentos residentes: los bancos llegarán después, §7) y comprueba los indicadores
-   con la máquina (`GPU_CMD`, `AUDIO_CSR`, `MAPX` en `updp11_soc.mac`; EIS siempre).
-2. Pone los marcos a cero y lee cada segmento en ellos a través de la página 5, sumando
-   mientras tanto; la suma del `.px` y la del fichero tienen que cuadrar.
-3. Escribe el trozo de cambio y el bloque del sistema en el nuevo marco 0 (el bloque: los
-   marcos de quien llama, su SP y la dirección a la que volver, `rd_top`, la distribución, el
-   nombre).
+1. Busca el fichero; lee la cabecera del `.px` y su tabla de segmentos (en sus propios
+   datos, no en la zona del sistema: quien llama, si tiene bancos, tiene ahí su tabla de
+   bancos) y comprueba los indicadores con la máquina (`GPU_CMD`, `AUDIO_CSR`, `MAPX` en
+   `updp11_soc.mac`; EIS siempre); lo cierra, toma los marcos (7 y los de los bancos) y lo
+   abre otra vez.
+2. Pone los marcos a cero y lee cada segmento en ellos a través de la página 5 (un banco en
+   su marco), sumando mientras tanto; la suma del `.px` y la del fichero tienen que cuadrar.
+3. Escribe en el nuevo marco 0 el trozo de cambio, el bloque del sistema (los marcos de quien
+   llama, su SP y la dirección a la que volver, `rd_top`, la distribución, el nombre) y la
+   tabla de bancos.
 4. Con prioridad 7, apaga las interrupciones que enciende libsys (la del teclado y la de
    cuadro del VGA: los vectores del programa aún no están puestos) y salta al trozo en su
    propio 000400. El trozo carga KISAR1–6 (y MAPX1–6) de la tabla, luego KISAR0 (la siguiente
@@ -140,9 +148,6 @@ antes).
 
 ## 7. Lo que no está hecho
 
-- **Los bancos** (programas de más de 56 KB: `.bank n`, los trozos de llamada del enlazador,
-  segmentos en bancos en el `.px`): cuando un programa de verdad los necesite (el compilador
-  de C, paso 6).
 - Un ejecutable desde la flash al encender en lugar del BASIC.
 - Esc para matar un programa: el teclado es del programa (su `kb_isr`); solo el botón de
   reinicio para uno que se cuelga (y el BASIC arranca otra vez, perdiendo su programa).
@@ -155,7 +160,9 @@ antes).
 enlazado con libsys, puesto en la tarjeta emulada; un programa de BASIC con variables hace
 `RUN "SD:PROG"`; el programa escribe en pantalla, escribe un fichero en el disco RAM y sale con
 el código 3; de vuelta en el BASIC, su programa y sus variables están ahí, `EXITCODE` vale 3,
-el fichero está en el disco RAM. Un programa que lanza otro (`EXITCODE` 13). Los errores:
+el fichero está en el disco RAM. Un programa que lanza otro (`EXITCODE` 13). Un programa con
+dos bancos: una función del banco 1 llama a una del banco 2, lanza PROG y luego llama otra vez
+al banco 2 (su tabla de bancos, intacta; `EXITCODE` 28). Los errores:
 suma mala, un indicador que la placa no tiene, sin sitio (`ER_MEM`), un fichero de datos, sin
 fichero. `--exec` del mismo programa: su `exit` arranca el BASIC; `--exec` de uno que la
 máquina no puede ejecutar: código 2.

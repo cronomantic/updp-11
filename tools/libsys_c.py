@@ -130,7 +130,10 @@ ENTRIES = [
     ("st_create", "st_create", "int", [], "", "int", (R1,), None, "the slot to write stname in"),
     ("st_kill", "st_kill", "int", ["int slot"], "1", "void", (), None,
      "the file at that slot (st_find's) goes, its header in hdbuf"),
-    ("st_ropen", "st_ropen", "int", [], "", "void", (), None, "reading the slot st_slot (st_len set)"),
+    ("st_setlen", "st_setlen", "void", [], "", "void", (), None,
+     "st_len and st_lenh from the header in hdbuf (before st_ropen)"),
+    ("st_ropen", "st_ropen", "int", [], "", "void", (), None,
+     "reading the slot st_slot (st_len and st_lenh set)"),
     ("st_getc", "st_getc", "int", [], "", "int_c", (), None, "a byte, or -1 at the end"),
     ("st_rclose", "st_rclose", "int", [], "", "void", (), None, ""),
     ("st_wopen", "st_wopen", "int", [], "", "void", (), None, "writing the slot st_slot"),
@@ -143,6 +146,8 @@ ENTRIES = [
      "the header of that slot (RAM: its block) into hdbuf"),
     ("st_used", "st_used", "int", [], "", "c", (), None,
      "0 if hdbuf is a file's header (st_ftype its type), 1 if the slot is free"),
+    ("st_next", "st_next", "int", ["int slot"], "1", "int", (R1,), None,
+     "the slot after that one, whose header is in hdbuf: past all the slots of a file"),
     ("rd_next", "rd_next", "int", ["int block"], "1", "int", (R1,), None,
      "RAM: the block after the file whose header (at block) is in hdbuf"),
 ]
@@ -150,6 +155,7 @@ ENTRIES = [
 # libsys's variables, as C ones (their symbols, as as11 folds them)
 VARIABLES = [
     ("int", "st_slot", ""), ("unsigned", "st_len", "the length of the file to read"),
+    ("unsigned", "st_lenh", "its high word (a file longer than a slot)"),
     ("unsigned", "st_sum", "the sum of the bytes read or written"),
     ("int", "st_ftype", "the type st_find saw: 0 program, 1 data, 2 executable"),
     ("int", "st_wtype", "the type st_wclose writes"), ("int", "st_aux1", ""), ("int", "st_aux2", ""),

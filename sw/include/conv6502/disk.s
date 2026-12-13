@@ -81,8 +81,12 @@ dk_ropen:
         sec
         rts pc
 1$:     mov r1, st_slot
-        mov hdbuf+20., st_len
-        mov st_len, dk_len
+        mov hdbuf+20., st_len           ; (16 bits: past 64 KB, 64 KB)
+        clr st_lenh
+        tst hdbuf+28.
+        beq 11$
+        mov #-1, st_len
+11$:    mov st_len, dk_len
         mov st_ftype, dk_type
         mov hdbuf+24., dk_aux1
         mov hdbuf+26., dk_aux2
@@ -185,9 +189,12 @@ dk_cnext:
         jsr pc, st_nslots
         cmp r1, r0
         bhis 8$
-        inc dk_slot
         jsr pc, st_hdr
         jsr pc, st_used
+        mfps -(sp)                      ; (C: a free slot)
+        jsr pc, st_next                 ; (past all the slots of a file)
+        mov r1, dk_slot
+        mtps (sp)+
         bcc 9$
         inc dk_nfree                    ; a free slot
         br  1$

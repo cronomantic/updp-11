@@ -61,12 +61,16 @@ añade).
 - `000400`–`000777`: la **zona del sistema**, igual en todos los programas: el trozo de
   cambio del cargador (§6) y la dirección del bloque del sistema. El enlazador la reserva.
 - El programa se enlaza desde `001000` por defecto; la pila empieza en `160000` y crece hacia
-  abajo.
-- **Bancos**: un programa de más de 56 KB pone parte del código o de los datos en bancos:
-  segmentos de hasta 8 KB que comparten una **página ventana** (la elige el programa; por
-  defecto la página 6). Las llamadas a una función de un banco pasan por un trozo que hace el
-  enlazador: guarda el marco de la ventana, pone el banco, llama y vuelve a poner el marco.
-  A los datos de los bancos se llega con llamadas de `libsys` que los mapean.
+  abajo (`120000` con bancos).
+- **Bancos** (**hecho**): un programa de más de 56 KB pone parte de su código en bancos,
+  segmentos de hasta 8 KB que comparten **la página 6, la ventana** (140000–157777): el código
+  de los objetos que van tras `ld11 --bank n` va al banco n (§4). Una llamada a una función de
+  un banco desde fuera de él, o tomar su dirección, pasa por un trozo que hace el enlazador:
+  guarda el marco de la ventana, pone el banco, llama y vuelve a poner el marco. Los datos y
+  las bibliotecas siguen residentes. Con bancos la pila empieza en `120000` y la parte
+  residente acaba por debajo: la página 5 es la ventana de libsys a la memoria extra (el disco
+  RAM, `BANK`, el cargador), así que ni la pila ni nada que toque una interrupción puede estar
+  ahí.
 - **La memoria física** (8 MB en las placas): el cargador da a las
   páginas de cada programa marcos libres. Algunos marcos son del sistema y sobreviven de un
   programa al siguiente: el **bloque del sistema** (versión, distribución del teclado, el
@@ -138,14 +142,14 @@ absoluto, como antes, y `as11` da una imagen.
 | `.end x` | la entrada, en este objeto |
 
 El listado marca las palabras reubicadas con `'` y da la sección de cada símbolo, los
-externos y los tamaños de las secciones. Los bancos (`.bank n` y los cabos de llamada del
-enlazador) no están hechos todavía: llegan con el cargador (§6).
+externos y los tamaños de las secciones. Los bancos son cosa del enlazador (`--bank`, abajo):
+el ensamblador no sabe nada de ellos.
 
 **El enlazador**, [ld11](../../toolchain/src/ld11.c):
 
 ```
 ld11 [-o prog.px] [--base DIR] [--stack DIR] [--entry NOMBRE] [-M mapa] [--sym fichero]
-     [--defsym NOMBRE=VALOR]... fichero.o... lib.a...
+     [--defsym NOMBRE=VALOR]... fichero.o... lib.a... [--bank N fichero.o...]...
 ld11 --bin -o imagen.bin [--base DIR] [--size N] fichero.o...
 ```
 
@@ -161,6 +165,33 @@ global (un alias, como elige picolibc su `printf`: lo que se refiere a NOMBRE re
 traído de una biblioteca si algo quiere NOMBRE). Una definición débil cede ante otra que no lo
 sea (dos débiles: se queda la primera), y una referencia débil no trae nada. Errores: un
 símbolo sin definir o definido dos veces, dos entradas, un programa que no cabe.
+
+**Bancos** (`--bank N`, 1–48; `--bank 0`: residente otra vez). Las secciones de código de los
+objetos que van tras `--bank N` van al banco N, desde 140000 hasta 157777 (8 KB como mucho);
+sus datos y su BSS siguen residentes, y también las bibliotecas (una biblioteca tras
+`--bank N` es un error). Los bancos van 1, 2, 3... sin saltos, y cada uno es un segmento del
+`.px` (§5). La parte residente (su código, las llamadas a bancos, los datos de todos los
+objetos, la pila de las llamadas a bancos, la BSS) tiene que acabar por debajo de 120000,
+donde empieza la pila (`--stack`: 120000 como mucho). Una llamada a una función de un banco
+desde fuera del banco, y cualquier dirección absoluta de una (un puntero: `#f`, `.word f`),
+van a un **trozo** de 8 bytes de la parte residente, `jsr r0,@#__bkcall; .word f, 2 × banco`;
+una llamada dentro de un banco es directa. `__bkcall` pone la dirección de vuelta y el marco
+de la ventana (KISAR6) en una pila propia (64 llamadas unas dentro de otras; pasado eso, un
+`bpt`), pone el banco (su valor de KISAR6 sale de la tabla del cargador en 000600,
+[loader.md](loader.md) §3) y va a la función con todos los registros y la pila como los deja
+una llamada directa; a la vuelta `__bkret` vuelve a poner el marco de la ventana conservando
+el indicador C (solo `mov`: una rutina en ensamblador que contesta en C sigue funcionando a
+través de un trozo; N, Z y V no vuelven). Así un puntero a una función de un banco sirve desde
+cualquier sitio (la comparación de qsort, una función de retorno). Una función es un símbolo
+con nombre: un global, o uno local como una función `static` de C; las etiquetas de cc11
+(`L.N`) y las locales del ensamblador (`n$`) no lo son, y la dirección de una sigue siendo la
+de la etiqueta (la tabla de un `goto` calculado sirve dentro de su banco). Errores: un salto o
+una referencia a un banco desde fuera que no es una llamada a una de sus funciones
+(`jsr pc, f+2`), la entrada en un banco, un banco de más de 8 KB, un salto en los bancos,
+`--bin` con bancos. No se puede: una rutina de interrupción en un banco (un `rti` a través de
+`__bkret` estropearía el PSW), y un `longjmp` que salga de una llamada a través de un trozo
+(su entrada se queda en la pila de las llamadas a bancos). El mapa da los trozos y lo que
+tiene cada banco.
 
 **El bibliotecario**, [ar11](../../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (crear),
 `ar11 t lib.a` (los miembros y sus globales), `ar11 x lib.a [miembro...]` (extraer). La
@@ -181,15 +212,16 @@ segmentos  12 bytes cada uno: dirección virtual, tamaño en el fichero, tamaño
            resto a cero), banco (0: residente), dónde están sus datos en el fichero
 ```
 
-`ld11` escribe hoy un segmento residente (la bss es la parte de él que no está en el
-fichero).
+`ld11` escribe un segmento residente (la bss es la parte de él que no está en el fichero), y
+luego uno por banco, en orden: en 140000, banco n.
 
 Indicadores: lo que necesita (EIS, la GPU, el dispositivo de audio, mapeo de 23 bits;
 `ld11 --needs`, ninguno por defecto): el cargador rechaza un programa que la máquina no puede
-ejecutar. Los segmentos residentes van a las páginas 0–6; los de los bancos (aún no hechos)
-se cargarán en marcos propios y se mapearán en la página ventana cuando se usen. En la flash,
-la tarjeta SD y el disco RAM un ejecutable es un fichero de su propio tipo (`uPX1` en la
-cabecera del hueco, que DIR muestra como `PROG`).
+ejecutar. Los segmentos residentes van a las páginas 0–6; los bancos, a marcos propios que
+los trozos ponen en la página 6 ([loader.md](loader.md) §2). En la flash, la tarjeta SD y el
+disco RAM un ejecutable es un fichero de su propio tipo (`uPX1` en la cabecera del hueco, que
+DIR muestra como `PROG`); uno más largo que un hueco sigue en los siguientes
+([basic.md](basic.md) §7).
 
 ## 6. Cargar y cambiar de programa
 
@@ -248,14 +280,13 @@ entradas, sus registros y sus errores: [libsys.md](libsys.md).
 2. `as11`: la sintaxis de `asm11` e imágenes absolutas, byte a byte como `asm11`, y el
    relevo (**hecho**).
 3. Objetos, `ld11` y `ar11`; las secciones, los globales y las reubicaciones en `as11`
-   (**hecho**, salvo los bancos, que llegarán cuando un programa los necesite).
+   (**hecho**; los bancos también, §4).
 4. `libsys` a partir del firmware; el BASIC como ejecutable; la imagen de arranque a partir de él
    (**hecho**: 4a el reparto por ficheros; 4b los controladores de los ficheros mezclados a
    libsys, §7; el BASIC enlazado en `basic.px` y la imagen de arranque hecha a partir de él,
    §6).
 5. El cargador: `exec`/`exit` en `libsys`, la zona y el bloque del sistema, `--exec` en el
-   emulador (**hecho**, [loader.md](loader.md); los bancos se dejan para cuando un programa los
-   necesite).
+   emulador (**hecho**, con los bancos: [loader.md](loader.md)).
 6. `cc11`: el análisis del lenguaje de chibicc a 16 bits (`int` de 16, `long` de 32, `long long`
    de 64, punteros de 16), el generador de código para el PDP-11 (registros, autoincremento,
    `SOB`, EIS), la biblioteca de C sobre `libsys` y los programas de C como ejecutables (una

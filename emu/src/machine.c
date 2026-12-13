@@ -641,10 +641,13 @@ int machine_poke(machine_t *m, uint32_t pa, uint16_t v)
 static unsigned g16(const uint8_t *b) { return (unsigned)(b[0] | b[1] << 8); }
 
 /* An executable (.px, toolchain/src/obj.h) run as libsys's exec runs it
- * (docs/loader.md), right after the reset: its segments into frames 0-6 (zeroed
- * first), the mapping on with every page on its own frame, a system block with
- * no parent at 000500 (its exit goes to the ROM, which boots the BASIC), SP and
- * PC from its header, priority 7. Returns non-zero (and err) if it cannot run. */
+ * (docs/loader.md), right after the reset: its resident segments into frames
+ * 0-6 (zeroed first), its banks into the highest frames below 4 MB (bank n's
+ * KISAR6 value at 000600 + 2(n-1), the loader's table), the mapping on with
+ * every page on its own frame, a system block with no parent at 000500 (its
+ * exit goes to the ROM, which boots the BASIC; its rd_top below the banks), SP
+ * and PC from its header, priority 7. Returns non-zero (and err) if it cannot
+ * run. */
 int machine_exec(machine_t *m, const char *path, char *err, int errlen)
 {
     FILE *f = fopen(path, "rb");
@@ -652,7 +655,7 @@ int machine_exec(machine_t *m, const char *path, char *err, int errlen)
         snprintf(err, (size_t)errlen, "%s: cannot read", path);
         return 1;
     }
-    static uint8_t b[65536 + 2];
+    static uint8_t b[16ul * 65536 + 2];      /* (a .px up to 1 MB) */
     size_t n = fread(b, 1, sizeof b - 2, f);
     fclose(f);
     b[n] = b[n + 1] = 0;
@@ -683,21 +686,62 @@ int machine_exec(machine_t *m, const char *path, char *err, int errlen)
         snprintf(err, (size_t)errlen, "%s: a bad header", path);
         return 1;
     }
+    unsigned nbank = 0, rtop = 01000;               /* the banks: 1, 2... in order */
+    for (unsigned k = 0; k < nseg; k++) {
+        const uint8_t *s = b + 16 + 12 * k;
+        unsigned addr = g16(s), fsize = g16(s + 2), msize = g16(s + 4), bank = g16(s + 6);
+        unsigned long off = g16(s + 8) | (unsigned long)g16(s + 10) << 16;
+        if (off + fsize > n || fsize > msize || (addr & 1)) {
+            snprintf(err, (size_t)errlen, "%s: segment %u is bad", path, k);
+            return 1;
+        }
+        if (bank) {
+            if (bank != nbank + 1 || bank > 48 || addr != 0140000 || msize > 8192) {
+                snprintf(err, (size_t)errlen, "%s: segment %u: not bank %u at 140000-157777",
+                         path, k, nbank + 1);
+                return 1;
+            }
+            nbank++;
+        } else if (addr < 01000 || addr + msize > 0160000) {
+            snprintf(err, (size_t)errlen, "%s: segment %u is not resident in 001000-157777",
+                     path, k);
+            return 1;
+        } else if (addr + msize > rtop)
+            rtop = addr + msize;
+    }
+    unsigned top = m->ram_top >> 13;                /* the banks' frames: the highest below 4 MB */
+    if (top > 512)
+        top = 512;
+    if (nbank && rtop > 0120000) {
+        snprintf(err, (size_t)errlen, "%s: with banks the resident part ends below 120000", path);
+        return 1;
+    }
+    if (nbank && top < 8 + nbank) {
+        snprintf(err, (size_t)errlen, "%s: no room for its %u banks", path, nbank);
+        return 1;
+    }
+    unsigned bank0 = top - nbank;                   /* bank n in frame bank0 + n - 1 */
     memset(m->ram, 0, 0160000);
     unsigned sum = 0;
     for (unsigned k = 0; k < nseg; k++) {
         const uint8_t *s = b + 16 + 12 * k;
         unsigned addr = g16(s), fsize = g16(s + 2), msize = g16(s + 4), bank = g16(s + 6);
         unsigned long off = g16(s + 8) | (unsigned long)g16(s + 10) << 16;
-        if (bank || (addr & 1) || addr < 01000 || fsize > msize || addr + msize > 0160000 ||
-            off + fsize > n) {
-            snprintf(err, (size_t)errlen, "%s: segment %u is not resident in 001000-157777",
-                     path, k);
-            return 1;
-        }
-        memcpy(m->ram + addr, b + off, fsize);
+        uint8_t *to = m->ram + addr;
+        if (bank) {
+            to = m->ram + ((unsigned long)(bank0 + bank - 1) << 13);
+            memset(to, 0, 8192);
+            memcpy(to, b + off, fsize);
+        } else
+            memcpy(to, b + off, fsize);
+        (void)msize;
         for (unsigned i = 0; i < fsize; i += 2)
             sum += b[off + i] | (i + 1 < fsize ? b[off + i + 1] << 8 : 0);
+    }
+    for (unsigned k = 1; k <= nbank; k++) {         /* the loader's table */
+        unsigned v = (bank0 + k - 1) << 7;
+        m->ram[0600 + 2 * (k - 1)] = (uint8_t)v;
+        m->ram[0600 + 2 * (k - 1) + 1] = (uint8_t)(v >> 8);
     }
     if ((sum & 0xFFFF) != want) {
         snprintf(err, (size_t)errlen, "%s: its sum does not match (BAD FILE)", path);
@@ -710,6 +754,11 @@ int machine_exec(machine_t *m, const char *path, char *err, int errlen)
     base = b2 && (!base || b2 > base) ? b2 + 1 : base ? base + 1 : path;
     for (int i = 0; i < 16 && base[i] && base[i] != '.'; i++)
         blk[42 + i] = (uint8_t)(base[i] >= 'a' && base[i] <= 'z' ? base[i] - 32 : base[i]);
+    if (nbank) {                                    /* rd_top: the RAM disk below the banks */
+        unsigned rd = (bank0 - 7) * 16;
+        blk[38] = (uint8_t)rd;
+        blk[39] = (uint8_t)(rd >> 8);
+    }
     for (unsigned p = 0; p < 7; p++)
         m->frame[p] = (uint16_t)p;
     m->frame[7] = (uint16_t)(m->paw > 22 ? 0777 : m->io_base >> 13);

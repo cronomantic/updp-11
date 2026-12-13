@@ -137,7 +137,7 @@ ventana) y las imágenes del perfil, y lo arranca con las opciones; además conv
 | `--flash FICHERO`, `--sd FICHERO`, `--sdsc`, `--nosd` | otras imágenes; una tarjeta SDSC; sin tarjeta |
 | `--swr N` | registro de interruptores |
 | `--screen`, `--shot FICHERO.bmp`, `--wav FICHERO` | al final, la pantalla como texto o como imagen (con GPU, su mapa de bits bajo el texto); grabar el sonido (en estéreo con un dispositivo `audio`: su mezcla) |
-| `--exec FICHERO.px` | ejecuta un ejecutable en lugar de arrancar: cargado como lo hace el `exec` de libsys ([loader.md](loader.md) §6); su salida arranca el BASIC de la flash. Código 2 si la máquina no puede ejecutarlo |
+| `--exec FICHERO.px` | ejecuta un ejecutable en lugar de arrancar: cargado como lo hace el `exec` de libsys ([loader.md](loader.md) §6; sus bancos en los marcos más altos bajo 4 MB); su salida arranca el BASIC de la flash. Código 2 si la máquina no puede ejecutarlo |
 | `--load FICHERO@DIR`, `--dump FICHERO@DIR:LONG`, `--vram FICHERO` | un fichero a la RAM en una dirección física (octal con un 0 delante, hexadecimal con 0x) tras el reset; al final, parte de la RAM o la VRAM de la GPU (2 MB) a un fichero |
 | `--exact`, `--cctrace FICHERO` | modo exacto (§1); el ciclo de cada instrucción retirada |
 | `--program FICHERO.bas` | (lanzador) un programa BASIC tecleado en el teclado PS/2 (NEW, sus líneas, RUN) |

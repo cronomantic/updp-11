@@ -188,7 +188,7 @@ def basic(f, args):
             used, _ = s.scan()
             for u in used:
                 print(sdcard.dir_line(u))
-            print(f"{s.slots - len(used)} SLOTS FREE")
+            print(f"{s.free(used)} SLOTS FREE")
         elif c == "get" and len(args) >= 2:
             name = sdcard.check_name(args[1])
             u = s.find(name)
@@ -228,7 +228,7 @@ def basic(f, args):
             u = s.find(name)
             if not u:
                 raise FlashError(f'"{name}": FILE NOT FOUND')
-            s.kill(u[0])
+            s.kill_file(u)
             print(f'"{name}" deleted')
         else:
             raise FlashError("basic dir | get NAME [FILE] | put FILE [NAME] | del NAME")

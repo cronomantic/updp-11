@@ -15,7 +15,8 @@
 
 static int mode;                                /* 0 closed, 1 reading, 2 writing */
 static unsigned sum;                            /* the header's (reading) */
-static unsigned pos;                            /* the bytes read or written */
+static unsigned long pos;                       /* the bytes read or written */
+static unsigned long len;                       /* the file's (reading) */
 
 int open(const char *name, int flags, ...)
 {
@@ -38,7 +39,8 @@ int open(const char *name, int flags, ...)
             return -1;
         }
         st_slot = slot;
-        st_len = hdbuf[20] | hdbuf[21] << 8;
+        st_setlen();                            /* (st_len, st_lenh: 32 bits) */
+        len = st_len | (unsigned long)st_lenh << 16;
         sum = hdbuf[22] | hdbuf[23] << 8;
         if (st_ropen() < 0)
             return -1;
@@ -109,7 +111,7 @@ int __file_close(int fd)
         return st_wclose() < 0 ? -1 : 0;
     if (st_rclose() < 0)
         return -1;
-    if (pos == st_len && st_sum != sum) {       /* read whole, and the sum is wrong */
+    if (pos == len && st_sum != sum) {          /* read whole, and the sum is wrong */
         errno = ENOEXEC;
         return -1;
     }

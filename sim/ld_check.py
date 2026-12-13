@@ -7,7 +7,10 @@
   2. long jumps (Jxx) between modules and calls, run on the ISA model;
   3. a library: only the members that define something needed go in;
   4. the errors of as11 (what an object cannot do) and of ld11 and ar11;
-  5. the .px: header, segment and sum; ld11 --bin.
+  5. the .px: header, segment and sum; ld11 --bin;
+  6. banks (--bank): their segments, the stubs of the calls between banks and
+     of the addresses taken, direct calls inside a bank, and their errors (they
+     run in the emulator: tests exec and cc11px).
 
   python sim/ld_check.py [N]          (N split programs: 300)
 """
@@ -591,11 +594,111 @@ def names(d):
     return not errs
 
 
+# ------------------------------------------------------------------ 7. banks
+def banks(d):
+    dd = os.path.join(d, "banks")
+    shutil.rmtree(dd, ignore_errors=True)
+    os.makedirs(dd)
+    srcs = {"main": "\t.globl f1, f2\n\t.text\ns:\tjsr pc, f1\n\tmov #f2, r0\n\thalt\n"
+                    "\t.data\nt:\t.word f1\n\t.end s\n",
+            "b1": "\t.globl f1, f2\n\t.text\nf1:\tjsr pc, f2\n\tjsr pc, g1\n\trts pc\n"
+                  "g1:\trts pc\n",
+            "b2": "\t.globl f2\n\t.text\n\tnop\nf2:\tjsr pc, h2\n\trts pc\n"
+                  "\t.globl h2\nh2:\trts pc\n"}
+    objs = {}
+    for m, src in srcs.items():
+        o = os.path.join(dd, m + ".o")
+        rc, _, err = run([asm11.tool("as11"), "-o", o, write(os.path.join(dd, m + ".s"), src)])
+        if rc:
+            print(f"ERROR banks: as11 {m}: {err}")
+            return False
+        objs[m] = o
+    px, mp = os.path.join(dd, "p.px"), os.path.join(dd, "p.map")
+    errs = []
+    rc, _, err = run([asm11.tool("ld11"), "-o", px, "-M", mp, objs["main"], "--bank", "1", objs["b1"],
+                      "--bank", "2", objs["b2"]])
+    if rc:
+        errs.append(err)
+    else:
+        head, segs, b = read_px(px)
+        if (head["nseg"], head["stack"]) != (3, 0o120000):
+            errs.append(f"header {head}")
+        if [(x["addr"], x["fsize"], x["bank"]) for x in segs[1:]] != [(0o140000, 12, 1),
+                                                                     (0o140000, 10, 2)]:
+            errs.append(f"the banks' segments {segs[1:]}")
+        total = 0
+        for x in segs:
+            data = b[x["offset"]:x["offset"] + x["fsize"]]
+            total += sum(u16(data + b"\0", i) for i in range(0, len(data), 2))
+        if total & 0xFFFF != head["sum"]:
+            errs.append(f"sum {head['sum']:06o}, the data give {total & 0xFFFF:06o}")
+        res = b[segs[0]["offset"]:segs[0]["offset"] + segs[0]["fsize"]]
+        w = lambda a: u16(res, a - 0o1000)
+        b1 = b[segs[1]["offset"]:]
+        b2 = b[segs[2]["offset"]:]
+        stubs = dict((m.group(2), int(m.group(1), 8)) for m in
+                     re.finditer(r"^  ([0-7]{6}) \([0-9A-F]{4}\)  (\w+), bank \d$", open(mp).read(), re.M))
+        if sorted(stubs) != ["F1", "F2"]:
+            errs.append(f"stubs {stubs} (F1 and F2, not G1 nor H2)")
+        else:
+            call = w(stubs["F1"] + 2)
+            if [w(stubs["F1"] + i) for i in (0, 4, 6)] != [0o4037, 0o140000, 2] or \
+                    [w(stubs["F2"] + i) for i in (0, 4, 6)] != [0o4037, 0o140002, 4] or \
+                    w(stubs["F2"] + 2) != call:
+                errs.append("the stubs: jsr r0,@#__bkcall; .word function, 2 x bank")
+            if w(0o1002) + 0o1004 & 0xFFFF != stubs["F1"]:
+                errs.append("main's jsr pc, f1 does not go to its stub")
+            if w(0o1006) != stubs["F2"]:
+                errs.append("mov #f2, r0: not its stub's address")
+            if u16(b1, 2) + 0o140004 & 0xFFFF != stubs["F2"]:
+                errs.append("bank 1's call of f2 (bank 2) does not go to its stub")
+            if u16(b1, 6) + 0o140010 & 0xFFFF != 0o140012:
+                errs.append("bank 1's call of g1 (bank 1) is not direct")
+            if u16(b2, 4) + 0o140006 & 0xFFFF != 0o140010:
+                errs.append("bank 2's call of h2 (bank 2) is not direct")
+            if res.find(bytes([stubs["F1"] & 0xFF, stubs["F1"] >> 8])) < 0:
+                errs.append(".word f1: not its stub")
+    # the errors
+    lib = make_lib(dd, "l.a", {"lm": "\t.globl q\n\t.text\nq:\thalt\n"})
+    big = os.path.join(dd, "big.o")
+    run([asm11.tool("as11"), "-o", big, write(os.path.join(dd, "big.s"), "\t.text\n\t.blkw 4097.\n")])
+    res = os.path.join(dd, "res.o")
+    run([asm11.tool("as11"), "-o", res, write(os.path.join(dd, "res.s"), "\t.bss\n\t.blkw 20480.\n")])
+    plus = os.path.join(dd, "plus.o")
+    run([asm11.tool("as11"), "-o", plus, write(os.path.join(dd, "plus.s"),
+                                               "\t.globl f2\n\t.text\n\tjsr pc, f2+2\n")])
+    ent = os.path.join(dd, "ent.o")
+    run([asm11.tool("as11"), "-o", ent, write(os.path.join(dd, "ent.s"), "\t.text\ns:\thalt\n\t.end s\n")])
+    cases = [
+        (["--bank", "1", objs["b1"], lib], "a library is resident"),
+        ([ent, "--bank", "2", objs["b2"]], "bank 1 has no code"),
+        ([objs["b2"], "--bank", "1", big], "8192 at most"),
+        ([res, "--bank", "1", objs["b2"]], "the resident part goes past 117777"),
+        ([plus, "--bank", "1", objs["b2"]], "a jump or reference to bank 1"),
+        ([objs["b2"], "--bank", "1", ent], "the entry is in bank 1"),
+        (["--bin", objs["b2"], "--bank", "1", objs["b1"]], "no banks in an image"),
+        (["--stack", "140000", objs["main"], "--bank", "1", objs["b1"], "--bank", "2", objs["b2"]],
+         "with banks it is at most 120000"),
+    ]
+    for args, want in cases:
+        rc, _, err = run([asm11.tool("ld11"), "-o", os.path.join(dd, "e.px")] + args)
+        if rc == 0 or want not in err:
+            errs.append(f"ld11 {' '.join(os.path.basename(a) for a in args)}: {err.strip()!r}, "
+                        f"expected {want!r}")
+    for e in errs:
+        print(f"ERROR banks: {e}")
+    if not errs:
+        print(f"ok  banks: segments, sum, stubs (calls between banks, addresses), direct calls "
+              f"inside a bank, {len(cases)} errors")
+    return not errs
+
+
 def check(n=300):
     os.makedirs(D, exist_ok=True)
     for t in ("as11", "ld11", "ar11"):
         asm11.tool(t)
-    ok = all([split_programs(n, D), on_model(D), library(D), errors(D), formats(D), names(D)])
+    ok = all([split_programs(n, D), on_model(D), library(D), errors(D), formats(D), names(D),
+              banks(D)])
     print("PASS" if ok else "FAIL")
     return ok
 

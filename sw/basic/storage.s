@@ -16,7 +16,7 @@
         .globl  st_ready, st_ropen, st_slot, st_sname, st_sum, st_used, st_wclose
         .globl  st_wopen, st_wtype, s_dir, s_kill, s_load, s_save, s_serve, tmp_free
         .globl  txtbeg, txtend, run_file, excode, exec, color, p_init, k_init
-        .globl  snd_init, snd_stop, bs_stop, bg_reset, st_run
+        .globl  snd_init, snd_stop, bs_stop, bg_reset, st_run, st_setlen, st_next
         .text
 
 st_name:
@@ -115,7 +115,7 @@ ld_found:                       ; (autoboot) R1 = slot, header in hdbuf
         beq 1$
         jmp e_badfile
 1$:     mov r1, st_slot
-        mov hdbuf+20., st_len
+        jsr pc, st_setlen
         mov hdbuf+22., -(sp)    ; expected sum
         clr @#txtbeg            ; NEW
         mov #txtbeg, txtend
@@ -235,7 +235,7 @@ s_dir:  clr st_dev
         inc r2
         br  5$
 3$:     jsr pc, dir_entry
-5$:     inc r1
+5$:     jsr pc, st_next         ; (past all the slots of a file)
         cmp r1, r3
         blo 2$
 6$:     clr kb_break
@@ -483,8 +483,11 @@ dir_entry:
         cmp ccol, #20.
         blo 3$
         tst (sp)+
-        mov hdbuf+20., r0
-        jsr pc, pnum_u
+        mov r1, -(sp)
+        mov hdbuf+28., r0       ; the length: 32 bits
+        mov hdbuf+20., r1
+        jsr pc, pnum_l
+        mov (sp)+, r1
         mov st_ftype, r0        ; data, an executable
         beq 4$
         asl r0
@@ -493,6 +496,31 @@ dir_entry:
 4$:     mov #12, r0
         jsr pc, p_putc
         mov (sp)+, r4
+        rts pc
+
+; R0:R1 (unsigned, below 327,680,000) in decimal
+pnum_l: tst r0
+        bne 1$
+        mov r1, r0
+        jmp pnum_u
+1$:     mov r2, -(sp)
+        div #10000., r0         ; R0 = the ten thousands, R1 the rest
+        jsr pc, pnum_u
+        mov r1, r2
+        mov #1000., -(sp)       ; the rest in four digits
+2$:     mov r2, r1
+        clr r0
+        div (sp), r0
+        mov r1, r2
+        add #'0, r0
+        jsr pc, p_putc
+        mov (sp), r1
+        clr r0
+        div #10., r0
+        mov r0, (sp)
+        bne 2$
+        tst (sp)+
+        mov (sp)+, r2
         rts pc
 
 ; ---------------------------------------------------------------- data

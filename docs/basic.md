@@ -187,9 +187,14 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
 - Each device is divided into **64 KB slots**, one per file: 208 on the flash (from
   `0x300000`, after the bitstream, the factory data and the firmware) and 128 on the card (the
   first 8 MB; **the card is used as a whole, with this format**: whatever it had before, such
-  as a FAT, is lost when saving). A program text can take up to 65,024 bytes.
-- A slot starts with a 512-byte header: `uPB1`, the name (16 bytes), the text length and the
-  sum of its bytes (LOAD checks it: `?BAD FILE`); the text follows. **Data files**, which the
+  as a FAT, is lost when saving). A file longer than a slot (65,024 bytes) goes on into the
+  next slots, which have no header and must be free: SAVE (and any program that writes a
+  file) takes the file's own slot or the first free one, and if a used slot comes before the
+  file ends, `?DISK FULL`, even with free slots elsewhere (`tools/sdcard.py put` puts a file
+  where it fits). DIR, KILL and the free slots count all of a file's slots.
+- A slot starts with a 512-byte header: `uPB1`, the name (16 bytes), the text length (32
+  bits: its high word at +28) and the sum of its bytes (LOAD checks it: `?BAD FILE`); the
+  text follows. **Data files**, which the
   converted 6502 programs write ([conv6502.md](conv6502.md) §9) and `sdcard.py put --data`
   puts, have `uPD1` and two more words (the BBC load and execution addresses); DIR shows them
   as `DATA`, LOAD refuses them (`?BAD FILE`), SAVE with their name replaces them and KILL deletes
@@ -197,14 +202,13 @@ Programs are saved as text, as LIST prints them (one line per LF), on the
   with `RUN "NAME"` ([loader.md](loader.md)); DIR shows them as `PROG`. A slot with none of
   these is free.
 - Errors: `?FILE NOT FOUND`, `?DISK FULL` (no free slot), `?DEVICE ERROR` (no card, or it does
-  not answer), `?BAD FILE` (wrong sum or line too long), `?STRING TOO LONG` (program over
-  65,024 bytes), `?NAME TOO LONG` (a bad name). `RUN "NAME"` also: `?BAD FILE` (a data file,
+  not answer), `?BAD FILE` (wrong sum or line too long), `?NAME TOO LONG` (a bad name). `RUN "NAME"` also: `?BAD FILE` (a data file,
   or an executable with a bad sum), `?NOT AVAILABLE` (it needs what the board lacks: a GPU...),
   `?OUT OF MEMORY` (no 56 KB free for it in the extra memory).
 
 **The RAM disk** (`RAM:`) is the 192 KB above the BASIC's memory, in 512-byte blocks, with
 the same header as the card. The files are packed one after the other with no slots: there
-can be as many as fit, of any size (up to 65,024 bytes each). SAVE puts the file at the end
+can be as many as fit, of any size. SAVE puts the file at the end
 (replacing one with the same name), KILL moves the files behind it down, and `DIR "RAM:"`
 gives the KB free. It is fast and it survives the reset button (at power-up the chain of
 files is checked: if it does not look right, the disk starts empty), but not a power cut.
@@ -345,7 +349,7 @@ palette.
 | `VSYNC` | waits for the next frame, with everything drawn before it done (Esc gets out) |
 | `GLOAD "name", x, y, w` | the bytes of a file (`sdcard.py ... put --data`: one byte a pixel) to the VRAM at (x, y), rows of w pixels |
 | `PLOAD "name"` | a palette file: its first colour (a byte), then red, green and blue (0–255) of each colour from it on |
-| `GSAVE "name", x, y, w, h` | the w × h rectangle of the VRAM at (x, y) to a file, one byte a pixel, as GLOAD reads it (up to 65024 bytes) |
+| `GSAVE "name", x, y, w, h` | the w × h rectangle of the VRAM at (x, y) to a file, one byte a pixel, as GLOAD reads it (longer than a slot: the next ones too) |
 | `PSAVE "name" [, f, n]` | the colours f to f + n − 1 (all 256 if not given) to a file, as PLOAD reads it |
 | `TILEMAP mx, my, sx, sy, dx, dy, w, h [, ox, oy [, t]]` | draws a map of tiles ([gpu.md](gpu.md) §5): the map at (mx, my) and the tile sheet at (sx, sy) of the VRAM, into the w × h rectangle at (dx, dy) of the drawing page, from the map's pixel (ox, oy) (0, 0: the fine scroll); tiles of t × t, 8 or 16 (8) |
 | `TPUT x, y, n` | the map entry n (16 bits: the tile 0–1023, + 1024 horizontal flip, + 2048 vertical flip, + 4096 colour 0 transparent) at (x, y) of the VRAM; a map's entry (column c, row r) is at (mx + 2c, my + r) |

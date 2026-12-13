@@ -1,8 +1,10 @@
 ; exec.s - The loader: executables run, and come back (libsys, docs/loader.md)
 ;
 ; exec runs the executable (.px, toolchain/src/obj.h) named stname in seven
-; frames of its own: the highest free ones of the RAM below rd_top and below
-; 4 MB (so that no MAPX changes at the switch), above the RAM disk. Nothing of
+; frames of its own, and one more for each of its banks (ld11 --bank; frame
+; 7 + n is bank n, its KISAR6 value at 000600 + 2(n-1) for the linker's bank
+; calls): the highest free ones of the RAM below rd_top and below 4 MB (so that
+; no MAPX changes at the switch, nor at a bank call), above the RAM disk. Nothing of
 ; the caller moves: its frames, its big arrays and the RAM disk stay where they
 ; are. The new frame 0 gets the switch stub (000400) and the system block
 ; (000500: the caller's frames, SP and where it goes on, the program's rd_top,
@@ -31,15 +33,18 @@ EX_HAVE = EX_HAVE ! PX_AUDIO
         .if df MAPX
 EX_HAVE = EX_HAVE ! PX_MAP23
         .endc
-EX_MAXSEG = 6                     ; the most segments (SA_BUF: 16 + 6 x 12 bytes)
+EX_MAXSEG = 50.                 ; the most segments (ex_tab)
+EX_MAXBK = 48.                  ; the most banks (the table at 000600)
+EX_BKTAB = 600                  ; bank n's KISAR6 value at 000600 + 2(n-1)
 EX_WIN = 120000                 ; page 5: the window into a frame
 EX_TOP = 512.                   ; the frames below 4 MB
 
 ; Run the executable named stname (st_sname). It does not come back while the
 ; program runs; when it exits, C = 0 and R0 = its exit code (R1-R5 and the PSW
 ; kept). C = 1 if there is no such file. ER_BADFILE: not an executable, a bad
-; header or sum, a segment out of 001000-157777; ER_UNAVAIL: it needs what this
-; machine lacks; ER_MEM: no seven free frames.
+; header or sum, a segment out of 001000-157777 (a bank: not the next one, or
+; not at 140000-157777; with banks the resident part ends below 120000);
+; ER_UNAVAIL: it needs what this machine lacks; ER_MEM: not enough free frames.
 exec:   mov r1, -(sp)
         mov r2, -(sp)
         mov r3, -(sp)
@@ -59,54 +64,78 @@ exec:   mov r1, -(sp)
         rts pc
 1$:     cmp st_ftype, #2
         jne ex_bad
-        mov r1, st_slot
-        mov hdbuf+20., st_len
-        mov hdbuf+22., ex_fsum
-        jsr pc, ex_frames       ; (before the file is open: it reads the RAM disk)
-        jsr pc, st_ropen
-; the header and the segments' table
-        mov #SA_BUF, r1
+        jsr pc, ex_open
+; the header and the segments' table -> ex_hdr, ex_tab (not into the system
+; area: a caller with banks has its bank table there)
+        mov #ex_hdr, r1
         mov #16., r2
         jsr pc, ex_read
-        cmp @#SA_BUF, px_mag
+        cmp ex_hdr, px_mag
         jne ex_bad
-        cmp @#SA_BUF+2, px_mag+2
+        cmp ex_hdr+2, px_mag+2
         jne ex_bad
-        cmp @#SA_BUF+4, #1     ; version 1
+        cmp ex_hdr+4, #1        ; version 1
         jne ex_bad
-        mov @#SA_BUF+6, r0     ; what it needs
+        mov ex_hdr+6, r0        ; what it needs
         bic #EX_HAVE, r0
         jne ex_unav
-        mov @#SA_BUF+12., r3   ; the segments
+        mov ex_hdr+12., r3      ; the segments
         jeq ex_bad
         cmp r3, #EX_MAXSEG
         jhi ex_bad
         mov r3, ex_nseg
-2$:     mov #12., r2            ; (R1 goes on)
+        clr ex_nbank
+        clr ex_rend
+        mov #ex_tab, r4
+2$:     mov #ex_seg, r1         ; each: even, fsize <= msize
+        mov #12., r2
         jsr pc, ex_read
-        sob r3, 2$
-        mov #SA_BUF+16., r4    ; each: resident, even, inside 001000-157777
-        mov ex_nseg, r3
-3$:     tst 6(r4)               ; bank
-        jne ex_bad
-        tst 10.(r4)             ; the offset's high word
-        jne ex_bad
-        mov (r4), r0            ; addr
+        mov ex_seg, r0          ; addr
         bit #1, r0
         jne ex_bad
-        cmp r0, #1000
-        jlo ex_bad
-        cmp 2(r4), 4(r4)        ; fsize <= msize
+        cmp ex_seg+2, ex_seg+4
         jhi ex_bad
-        add 4(r4), r0           ; addr + msize <= 160000
+        mov ex_seg+6, r1        ; bank
+        bne 21$
+        cmp r0, #1000           ; resident: inside 001000-157777
+        jlo ex_bad
+        add ex_seg+4, r0
         jcs ex_bad
         cmp r0, #160000
         jhi ex_bad
-        add #12., r4
-        sob r3, 3$
-; the seven frames, zeroed
+        cmp r0, ex_rend
+        blos 22$
+        mov r0, ex_rend         ; (the resident part's end)
+        br  22$
+21$:    inc ex_nbank            ; bank n: the next one, at 140000, up to 8 KB
+        cmp r1, ex_nbank
+        jne ex_bad
+        cmp r1, #EX_MAXBK
+        jhi ex_bad
+        cmp r0, #140000
+        jne ex_bad
+        cmp ex_seg+4, #8192.
+        jhi ex_bad
+22$:    mov ex_seg, (r4)+       ; ex_tab: addr, bytes, bank, offset (2 words)
+        mov ex_seg+2, (r4)+
+        mov r1, (r4)+
+        mov ex_seg+8., (r4)+
+        mov ex_seg+10., (r4)+
+        dec r3
+        jne 2$
+        tst ex_nbank            ; with banks, the resident part below 120000
+        beq 3$
+        cmp ex_rend, #120000
+        jhi ex_bad
+3$:     jsr pc, st_rclose       ; the frames (they read the RAM disk), then the
+        jsr pc, ex_frames       ; file again, from its start
+        jsr pc, st_find
+        jcs ex_bad
+        jsr pc, ex_open
+; the frames, zeroed: the program's seven and its banks'
         mov ex_fr0, r3
-        mov #7, r4
+        mov ex_nbank, r4
+        add #7, r4
 4$:     mov r3, r0
         jsr pc, ex_map
         mov #EX_WIN, r1
@@ -117,12 +146,15 @@ exec:   mov r1, -(sp)
         sob r4, 4$
 ; the segments' data, each at its address of the program; R3 = their words' sum
         clr r3
-        mov #SA_BUF+16., r4
+        mov #ex_tab, r4
         mov ex_nseg, ex_n
-5$:     cmp st_pos, 8.(r4)      ; up to its data
+5$:     cmp st_posh, 8.(r4)     ; up to its data
+        jhi ex_bad
+        blo 52$
+        cmp st_pos, 6(r4)
         jhi ex_bad
         beq 51$
-        jsr pc, ex_getc
+52$:    jsr pc, ex_getc
         br  5$
 51$:    mov (r4), r1            ; the address
         mov 2(r4), r2           ; bytes
@@ -136,13 +168,14 @@ exec:   mov r1, -(sp)
         ash #-13., r0
         bic #177770, r0
         add ex_fr0, r0
+        add 4(r4), r0           ; (bank n: the frame 7 + n of the program's)
         jsr pc, ex_map
         mov r1, r0
         bic #160000, r0
         movb ex_byte, EX_WIN(r0)
         inc r1
         sob r2, 6$
-7$:     add #12., r4
+7$:     add #10., r4
         dec ex_n
         bne 5$
 8$:     jsr pc, st_getc         ; the rest of the file, for its sum
@@ -151,7 +184,7 @@ exec:   mov r1, -(sp)
         jsr pc, st_rclose
         cmp st_sum, ex_fsum
         jne ex_bad
-        cmp r3, @#SA_BUF+14.
+        cmp r3, ex_hdr+14.
         jne ex_bad
 ; the system block and the stub, into the new frame 0
         mov #KISAR0, r1         ; the caller's frames (page 5 on its own: xm_off)
@@ -201,7 +234,18 @@ exec:   mov r1, -(sp)
         mov #8., r0
 13$:    mov (r1)+, (r2)+
         sob r0, 13$
-        jsr pc, xm_off
+        mov #EX_WIN+EX_BKTAB, r2 ; the banks' frames: KISAR6 values
+        mov ex_fr0, r1
+        add #7, r1
+        mov ex_nbank, r0
+        beq 132$
+131$:   mov r1, -(sp)
+        ash #7, r1
+        mov r1, (r2)+
+        mov (sp)+, r1
+        inc r1
+        sob r0, 131$
+132$:   jsr pc, xm_off
 ; the stub's table: the program's frames, SP and entry
         mov #SA_TAB, r2
         mov ex_fr0, r1
@@ -215,8 +259,8 @@ exec:   mov r1, -(sp)
         mov #7, r0              ; MAPX0-6: 0 (below 4 MB)
 15$:    clr (r2)+
         sob r0, 15$
-        mov @#SA_BUF+10., (r2)+ ; SP
-        mov @#SA_BUF+8., (r2)+ ; the entry
+        mov ex_hdr+10., (r2)+   ; SP
+        mov ex_hdr+8., (r2)+    ; the entry
         mtps #340
         jsr pc, ex_quiet
         clr @#SPI0_CSR          ; (the SPI deselected)
@@ -271,8 +315,8 @@ ex_stub:
         jmp (r4)
 ex_end:
 
-; The frames: the seven highest free ones below rd_top and below 4 MB, above
-; the RAM disk's files -> ex_fr0 (the first), ex_rdtop; ER_MEM
+; The frames: the 7 + ex_nbank highest free ones below rd_top and below 4 MB,
+; above the RAM disk's files -> ex_fr0 (the first), ex_rdtop; ER_MEM
 ex_frames:
         mov st_dev, -(sp)
         mov #2, st_dev
@@ -288,6 +332,7 @@ ex_frames:
         blos 1$
         mov #EX_TOP, r0
 1$:     sub #7, r0
+        sub ex_nbank, r0
         cmp r0, r1
         blt 8$
         mov r0, ex_fr0
@@ -311,6 +356,13 @@ ex_quiet:
 ex_map: ash #7, r0
         mov r0, @#KISAR5
         rts pc
+
+; Open the file st_find found (R1 its slot)
+ex_open:
+        mov r1, st_slot
+        jsr pc, st_setlen
+        mov hdbuf+22., ex_fsum
+        jmp st_ropen
 
 ; R2 bytes of the file to R1 on (ER_BADFILE at its end)
 ex_read:
@@ -336,6 +388,11 @@ ex_unav: mov #ER_UNAVAIL, r0
 px_mag: .ascii /uPX1/
 ex_fsum: .word 0                ; the file's sum (its slot header)
 ex_nseg: .word 0
+ex_nbank: .word 0               ; its banks
+ex_rend: .word 0                ; the end of its resident part
+ex_hdr: .blkw 8.                ; the .px header
+ex_seg: .blkw 6                 ; a segment, as read
+ex_tab: .blkw 5*EX_MAXSEG       ; the segments: addr, bytes, bank, offset (2 words)
 ex_n:   .word 0
 ex_byte: .word 0
 ex_fr0: .word 0                 ; the program's first frame

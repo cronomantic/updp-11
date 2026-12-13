@@ -8,7 +8,7 @@
         .globl  g_tilemap, g_tput, g_show, g_vsync, g_pixel, g_load, g_pload
         .globl  g_save, g_psave, g_paint
         .globl  sys_err, color, kb_break, hdbuf, st_aux1, st_aux2, st_create
-        .globl  st_find, st_getc, st_len, st_putc, st_rclose, st_ready, st_ropen
+        .globl  st_find, st_getc, st_len, st_lenh, st_setlen, st_putc, st_rclose, st_ready, st_ropen
         .globl  st_slot, st_sum, st_wclose, st_wopen, st_wtype
         .text
         .include "../gfx.s"

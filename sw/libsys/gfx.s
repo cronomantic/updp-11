@@ -405,13 +405,13 @@ g_load: mov 4(r0), g_px         ; w
         sec
         rts pc
 1$:     mov r1, st_slot
-        mov hdbuf+20., st_len
+        jsr pc, st_setlen
         mov hdbuf+22., g_sum
         jsr pc, st_ropen
         jsr pc, g_clipall
         mov (sp), r2            ; the block
         mov st_len, r1          ; rows: length / w (1024 at most)
-        clr r0
+        mov st_lenh, r0
         div 4(r2), r0
         bvs 2$
         cmp r0, #1024.
@@ -476,7 +476,7 @@ g_pload:
         sec
         rts pc
 1$:     mov r1, st_slot
-        mov hdbuf+20., st_len
+        jsr pc, st_setlen
         mov hdbuf+22., g_sum
         jsr pc, st_ropen
         jsr pc, st_getc         ; the first colour
@@ -525,7 +525,7 @@ g_wfile:
 
 ; R0 -> {x, y, w, h}: that rectangle of the VRAM, row by row (through g_buf: a
 ; DMAOUT), to a data file named stname, for g_load. ER_VALUE if it is not in the
-; VRAM, ER_LONG if it is more than a file holds (both before the file is made)
+; VRAM (before the file is made); a file longer than a slot takes the next ones
 g_save: mov r1, -(sp)
         mov r2, -(sp)
         mov r0, r2              ; the block
@@ -539,12 +539,6 @@ g_save: mov r1, -(sp)
         add 2(r2), r0
         cmp r0, #1024.
         bhi 9$
-        mov 4(r2), r0           ; w x h: one file
-        mul 6(r2), r0           ; (R0:R1)
-        tst r0
-        bne 8$
-        cmp r1, #TXT_MAX
-        bhi 8$
         mov r2, -(sp)
         jsr pc, g_wfile
         mov (sp)+, r2
@@ -585,8 +579,6 @@ g_save: mov r1, -(sp)
         mov (sp)+, r2
         mov (sp)+, r1
         rts pc
-8$:     mov #ER_LONG, r0
-        jmp @sys_err
 9$:     jmp g_bad
 
 ; Colours R0 to R0 + R1 - 1 of the palette to a data file named stname: the

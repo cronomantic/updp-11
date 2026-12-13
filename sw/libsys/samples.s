@@ -138,8 +138,10 @@ sm_load:
         sec
         rts pc
 1$:     mov r1, st_slot
-        mov hdbuf+20., st_len
+        jsr pc, st_setlen
         mov hdbuf+22., sm_sum
+        tst st_lenh             ; (more than 64 KB: too long)
+        jne sm_bad
         mov st_len, r0
         jeq sm_bad              ; an empty file
         cmp r0, #-2

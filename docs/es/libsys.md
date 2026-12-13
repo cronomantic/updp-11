@@ -38,7 +38,7 @@ deselecciona el SPI (`clr SPI0_CSR`) y sigue en un sitio suyo.
 |---|---|---|---|
 | 2 | `ER_MEM` | OUT OF MEMORY | sin sitio: la franja de las muestras, el espacio de trabajo de PAINT, el disco RAM bajo las matrices grandes |
 | 7 | `ER_VALUE` | ILLEGAL QUANTITY | un argumento fuera de rango (una nota, una voz, un rectángulo...) |
-| 13 | `ER_LONG` | STRING TOO LONG | un fichero de más de 65024 bytes |
+| 13 | `ER_LONG` | STRING TOO LONG | (los ficheros ya no lo dan: un fichero sigue en los huecos siguientes) |
 | 16 | `ER_NAME` | NAME TOO LONG | un nombre de fichero incorrecto (antes del paso 4b, ILLEGAL QUANTITY) |
 | 17 | `ER_BUS` | BUS ERROR | DEEK de una dirección impar en un banco |
 | 20 | `ER_DEVICE` | DEVICE ERROR | no hay tarjeta, o no responde |
@@ -80,11 +80,16 @@ Los nombres en `código` son entradas (`jsr pc, nombre`); «→» es lo que vuel
 
 La flash, la tarjeta SD y el disco RAM, en las ranuras de docs/basic.md §7: `st_ready`,
 `st_find` (C = 1 no encontrado; R1 la ranura), `st_create`, `st_kill` (R1 la ranura que dio
-`st_find`), `st_ropen`, `st_getc` (C = 1 fin),
+`st_find`), `st_setlen` (`st_len` y `st_lenh`, las dos palabras de la longitud, de la
+cabecera de `hdbuf`: antes de `st_ropen`), `st_ropen`, `st_getc` (C = 1 fin; la posición en
+`st_pos` y `st_posh`),
 `st_rclose`, `st_wopen`, `st_putc` (también gancho de salida: conserva todos los registros),
-`st_wclose`, `st_sname`, `st_used`, los `rd_*` del disco RAM. El único cambio: donde antes
-saltaban a `e_device`, `e_full`, `e_long`, `e_value`, dan `ER_DEVICE`, `ER_FULL`, `ER_LONG`,
-`ER_NAME`.
+`st_wclose`, `st_sname`, `st_used`, `st_span` (R0 las ranuras del fichero cuya cabecera está en
+`hdbuf`), `st_next` (R1 la ranura tras la ranura R1: pasadas todas las de un fichero; para
+recorrer las ranuras), los `rd_*` del disco RAM. Un fichero más largo que una ranura sigue en
+las siguientes (docs/basic.md §7): quien escribe y llega a una ranura ocupada, o al final del
+dispositivo, recibe `ER_FULL`. Donde antes saltaban a `e_device`, `e_full`, `e_value`, dan
+`ER_DEVICE`, `ER_FULL`, `ER_NAME`.
 
 ### memoria extra (`xmem.s`; de xmem.s y stcore.s)
 
@@ -146,7 +151,7 @@ están `g_init` y `g_reclip` (no hacen nada).
 | `g_vsync` | | espera al siguiente cuadro con el dibujo hecho → C = 1 si Esc |
 | `g_fence` | | espera a que el dibujo esté hecho → C = 1 si Esc |
 | `g_load` | R0 → {x, y, an}; el fichero de nombre `stname` | sus bytes a la VRAM en filas de an → C = 1 si no existe; `ER_BADFILE` |
-| `g_save` | R0 → {x, y, an, al} (VRAM); el fichero de nombre `stname` | un fichero de datos con ese rectángulo; `ER_LONG` |
+| `g_save` | R0 → {x, y, an, al} (VRAM); el fichero de nombre `stname` | un fichero de datos con ese rectángulo (más largo que una ranura: también las siguientes) |
 | `g_pload` | el fichero de nombre `stname` | la paleta a partir de él → C = 1 si no existe; `ER_BADFILE` |
 | `g_psave` | R0 primer color, R1 cuántos; el fichero de nombre `stname` | un fichero de datos con ellos |
 

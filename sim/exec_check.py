@@ -9,6 +9,9 @@ a .px (as11 -o, ld11), on the emulated card (tools/sdcard.py put):
     the RAM disk and the program's lines are there (LIST);
   - NEST, a program that runs PROG and exits with 10 + its code: EXITCODE 13
     (the BASIC, NEST and PROG in their own frames; the stub of the first);
+  - BANKS, a program with two banks (ld11 --bank): a function of bank 1 calls
+    one of bank 2, then it runs PROG, then calls bank 2 again (its bank table,
+    at 000600, untouched by the loader): EXITCODE 28;
   - the errors: an executable whose sum does not match (BAD FILE), one that
     needs what the machine lacks (NOT AVAILABLE), a data file (BAD FILE), no
     file (FILE NOT FOUND), no room for its frames (OUT OF MEMORY, the big
@@ -95,6 +98,52 @@ pname:  .ascii /SD:PROG/
         .end start
 """
 
+BMAIN = """; The loader's test: a program with banks (sim/exec_check.py)
+        .include "updp11_soc.mac"
+        .include "libsys.mac"
+        .globl  exec, exit, kb_isr, k_init, st_sname, sys_err, xm_init, b1, b2
+        .text
+start:  mov #fail, sys_err
+        mov #kb_isr, @#VEC_KBD
+        mov #340, @#VEC_KBD+2
+        jsr pc, xm_init
+        jsr pc, k_init
+        mtps #0
+        jsr pc, b1              ; bank 1: b2() + 1 = 3
+        mov r0, r4
+        mov #7, r1              ; SD:PROG: its code, 3
+        mov #pname, r2
+        jsr pc, st_sname
+        jsr pc, exec
+        bcs 1$
+        add r0, r4
+        jsr pc, b2              ; bank 2 again: 2
+        add r0, r4
+        mov r4, r0
+        add #20., r0            ; 20 + 3 + 3 + 2
+        jmp exit
+1$:     mov #99., r0
+        jmp exit
+fail:   add #100., r0
+        jmp exit
+pname:  .ascii /SD:PROG/
+        .end start
+"""
+
+BANK1 = """        .globl  b1, b2
+        .text
+b1:     jsr pc, b2
+        inc r0
+        rts pc
+"""
+
+BANK2 = """        .globl  b2
+        .text
+b2:     mov #2, r0
+        rts pc
+        .blkw 2000.             ; (a bank of 4 KB)
+"""
+
 BOARDS = {
     # board: (what it lacks, for NOT AVAILABLE; a DIM BANK that leaves no 7 frames)
     "tang9k": ("gpu", 'DIM BANK C(2040,2030):PRINT "DIMOK"\n'),
@@ -118,6 +167,32 @@ def link(board, d, needs=None, name="prog", text=PROG):
         raise RuntimeError(r.stderr)
     cmd = [asm11.tool("ld11"), "-o", px] + (["--needs", needs] if needs else [])
     r = subprocess.run(cmd + [obj, os.path.join(fw.dir, "libsys.a")], capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(r.stderr)
+    return px
+
+
+def link_banks(board, d):
+    """BMAIN with BANK1 in bank 1 and BANK2 in bank 2 -> its path."""
+    import asm11
+    import firmware
+    fw = firmware.build(board, d=os.path.join(d, "fw"))
+    inc = [os.path.join(ROOT, "sw", "socs", board), firmware.LIBSYS_DIR, asm11.INCLUDE_DIR]
+    objs = []
+    for name, text in (("bmain", BMAIN), ("bank1", BANK1), ("bank2", BANK2)):
+        src, obj = os.path.join(d, name + ".s"), os.path.join(d, name + ".o")
+        open(src, "w", encoding="utf-8", newline="\n").write(text)
+        cmd = [asm11.tool("as11"), "-o", obj]
+        for i in inc:
+            cmd += ["-I", i]
+        r = subprocess.run(cmd + [src], capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(r.stderr)
+        objs.append(obj)
+    px = os.path.join(d, "banks.px")
+    r = subprocess.run([asm11.tool("ld11"), "-o", px, objs[0], os.path.join(fw.dir, "libsys.a"),
+                        "--bank", "1", objs[1], "--bank", "2", objs[2]],
+                       capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(r.stderr)
     return px
@@ -164,7 +239,8 @@ def check_board(board, d):
         os.remove(img)
     steps = [["create", img, "8"], [img, "put", px, "PROG"], [img, "put", bad, "BAD"],
              [img, "put", "--data", dat, "DAT"],
-             [img, "put", link(board, d, None, "nest", NEST), "NEST"]]
+             [img, "put", link(board, d, None, "nest", NEST), "NEST"],
+             [img, "put", link_banks(board, d), "BANKS"]]
     if lack:
         steps.append([img, "put", link(board, d, lack, "need"), "NEED"])
     for s in steps:
@@ -187,9 +263,9 @@ def check_board(board, d):
         print(f"FAIL: exec {board}: OUT is not a 2-byte data file\n" + "\n".join(lines))
         return False
 
-    # a program that runs another (the chain of stubs), then the errors
-    keys = 'RUN "SD:NEST":PRINT "NEST";EXITCODE\nRUN "SD:BAD"\nRUN "SD:DAT"\nRUN "SD:NOPE"\n'
-    want = ["NEST 13", "?BAD FILE", "?BAD FILE", "?FILE NOT FOUND"]
+    # the errors
+    keys = 'RUN "SD:BAD"\nRUN "SD:DAT"\nRUN "SD:NOPE"\n'
+    want = ["?BAD FILE", "?BAD FILE", "?FILE NOT FOUND"]
     if lack:
         keys += 'RUN "SD:NEED"\n'
         want.append("?NOT AVAILABLE")
@@ -199,6 +275,12 @@ def check_board(board, d):
     r, lines = run(board, d, img, keys)
     if not expect(f"{board} errors", lines, want, r):
         return False
+
+    # NEST and BANKS, each alone (what is typed while a program runs is lost)
+    for name, want in (("NEST", "NEST 13"), ("BANKS", "BANKS 28")):
+        r, lines = run(board, d, img, f'RUN "SD:{name}":PRINT "{name}";EXITCODE\n')
+        if not expect(f"{board} {name}", lines, [want], r):
+            return False
 
     # --exec: straight away; its exit boots the BASIC, whose RAM disk has OUT
     r, lines = run(board, d, img, '\n\nDIR "RAM:"\n', extra=["--exec", px])
@@ -217,7 +299,7 @@ def check(d):
         if not check_board(board, os.path.join(d, board)):
             return False
     print(f"PASS: the loader in the emulator ({', '.join(BOARDS)}: RUN \"NAME\" and back, "
-          "its errors, --exec)")
+          "banks, its errors, --exec)")
     return True
 
 

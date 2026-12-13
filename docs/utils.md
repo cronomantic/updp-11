@@ -62,7 +62,9 @@ into one.
 
 The kinds are the slots' ([basic.md](basic.md) §7): BASIC (`uPB1`), DATA (`uPD1`), PROG, an
 executable (`uPX1`). A copy keeps the kind, and data its two words (the BBC addresses of the
-converted programs).
+converted programs). A file longer than 64 KB (one over several slots) shows its length in
+KB and can be deleted, but not shown, copied nor renamed (FILE TOO LONG: the copy goes
+through a scratch of 64 KB).
 
 **How a copy works.** libsys reads or writes one file at a time (one stream, `stcore`), and
 the program has no room for a file of 64 KB: the copy goes through the extra memory. The file

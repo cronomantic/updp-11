@@ -86,7 +86,8 @@ int st_ready(void);
 int st_find(void);                                            /* the slot of the file stname (its header in hdbuf), or -1 if it is not there */
 int st_create(void);                                          /* the slot to write stname in */
 int st_kill(int slot);                                        /* the file at that slot (st_find's) goes, its header in hdbuf */
-int st_ropen(void);                                           /* reading the slot st_slot (st_len set) */
+void st_setlen(void);                                         /* st_len and st_lenh from the header in hdbuf (before st_ropen) */
+int st_ropen(void);                                           /* reading the slot st_slot (st_len and st_lenh set) */
 int st_getc(void);                                            /* a byte, or -1 at the end */
 int st_rclose(void);
 int st_wopen(void);                                           /* writing the slot st_slot */
@@ -95,11 +96,13 @@ int st_wclose(void);                                          /* the header with
 int st_nslots(void);                                          /* the slots of the flash or the SD (st_dev) */
 int st_hdr(int slot);                                         /* the header of that slot (RAM: its block) into hdbuf */
 int st_used(void);                                            /* 0 if hdbuf is a file's header (st_ftype its type), 1 if the slot is free */
+int st_next(int slot);                                        /* the slot after that one, whose header is in hdbuf: past all the slots of a file */
 int rd_next(int block);                                       /* RAM: the block after the file whose header (at block) is in hdbuf */
 
 /* libsys's variables */
 extern int st_slot __asm__("ST_SLOT");
 extern unsigned st_len __asm__("ST_LEN");                     /* the length of the file to read */
+extern unsigned st_lenh __asm__("ST_LENH");                   /* its high word (a file longer than a slot) */
 extern unsigned st_sum __asm__("ST_SUM");                     /* the sum of the bytes read or written */
 extern int st_ftype __asm__("ST_FTYPE");                      /* the type st_find saw: 0 program, 1 data, 2 executable */
 extern int st_wtype __asm__("ST_WTYPE");                      /* the type st_wclose writes */

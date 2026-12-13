@@ -24,8 +24,9 @@ emulator's emu/build/tang9k/flash.img).
 
 The format is the firmware's (sw/libsys/stcore.s, docs/basic.md §7): 64 KB
 slots, each with a 512-byte header ("uPB1" for a program, "uPD1" for data,
-"uPX1" for an executable; the name, the length, the sum and, for data, two
-words: the BBC load and execution addresses) and the file: a program's text as
+"uPX1" for an executable; the name, the length (32 bits), the sum and, for
+data, two words: the BBC load and execution addresses) and the file, on into
+the next slots if it is longer than 65024 bytes (they have no header): a program's text as
 LIST prints it, one line per LF, the bytes of a data file (the files of
 converted programs) or of an executable (the .px of ld11, docs/loader.md). The
 card is used whole: 128 slots from block 0. The flash: as the SoC description
@@ -50,7 +51,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 SLOT = 64 * 1024
 HDR = 512
-TXT_MAX = SLOT - HDR
+HDR_LEN = 30                        # the bytes of a header that are used
+TXT_MAX = SLOT - HDR                # (what one slot holds)
 MAGIC = b"uPB1"                     # a BASIC program
 MAGIC_D = b"uPD1"                   # data
 MAGIC_X = b"uPX1"                   # an executable (the .px as it is)
@@ -100,6 +102,11 @@ def to_console(text):
 def to_pc(data):
     to_ch, _ = charset()
     return "".join(to_ch.get(b, chr(b)) for b in data)
+
+
+def span(length):
+    """The slots of a file of length bytes."""
+    return (length + HDR - 1) // SLOT + 1
 
 
 def check_name(name):
@@ -338,24 +345,33 @@ class Store:
         return self.base + k * SLOT
 
     def header(self, k):
-        return self.t.read(self.at(k), 28)
+        return self.t.read(self.at(k), HDR_LEN)
 
     def scan(self):
-        """[(slot, name, length, sum, kind, aux1, aux2)] of the used slots (kind: 0 a
-        program, 1 data, 2 an executable: KINDS); ours: does it
-        look like our format?
+        """[(slot, name, length, sum, kind, aux1, aux2)] of the files (kind: 0 a
+        program, 1 data, 2 an executable: KINDS; a file longer than a slot takes the
+        next ones too: span); ours: does it look like our format?
         (a program in some slot, or every header empty: the firmware takes any slot without
         "uPB1" as free, so on a card it used unformatted the rest keeps what it had)"""
         used, foreign = [], False
-        for k in range(self.slots):
-            h = self.t.read(self.at(k), 28 if self.quick else HDR)
+        k = 0
+        while k < self.slots:
+            h = self.t.read(self.at(k), HDR_LEN if self.quick else HDR)
             if h[:4] in KINDS:
                 name = h[4:20].rstrip(b"\0").decode("latin-1")
-                w = [int.from_bytes(h[i:i + 2], "little") for i in (20, 22, 24, 26)]
-                used.append((k, name, w[0], w[1], KINDS.index(h[:4]), w[2], w[3]))
-            elif any(b != self.empty for b in h):
+                w = [int.from_bytes(h[i:i + 2], "little") for i in (20, 22, 24, 26, 28)]
+                length = w[0] | (0 if w[4] == 0xFFFF else w[4]) << 16   # (an old file on the flash)
+                used.append((k, name, length, w[1], KINDS.index(h[:4]), w[2], w[3]))
+                k += span(length)
+                continue
+            if any(b != self.empty for b in h):
                 foreign = True
+            k += 1
         return used, bool(used) or not foreign
+
+    def free(self, used):
+        """The free slots, with the files of scan()."""
+        return self.slots - sum(min(span(u[2]), self.slots - u[0]) for u in used)
 
     def find(self, name):
         return next((u for u in self.scan()[0] if u[1] == name), None)
@@ -367,39 +383,54 @@ class Store:
         return data
 
     def save(self, name, data, kind=MAGIC, aux=(0, 0)):
-        if len(data) > TXT_MAX:
-            raise CardError(f"{len(data)} bytes: the most is {TXT_MAX}")
+        """The file into free slots that hold it, one after the other: the same
+        name's place if it fits there, else the first place where it does."""
+        n = span(len(data))
+        if n > self.slots:
+            raise CardError(f"{len(data)} bytes: the device holds {self.slots * SLOT - HDR}")
         used, _ = self.scan()
         old = next((u for u in used if u[1] == name), None)
+        taken = set()
+        for u in used:
+            if u is not old:
+                taken.update(range(u[0], u[0] + span(u[2])))
+
+        def fits(i):
+            return i + n <= self.slots and not taken.intersection(range(i, i + n))
+        k = old[0] if old and fits(old[0]) else next((i for i in range(self.slots) if fits(i)), None)
+        if k is None:
+            raise CardError(f"no {n} free slots one after the other (DISK FULL)")
         if old:
-            k = old[0]
-        else:
-            taken = {u[0] for u in used}
-            k = next((i for i in range(self.slots) if i not in taken), None)
-            if k is None:
-                raise CardError("no free slot (DISK FULL)")
+            self.kill_file(old)
         h = bytearray([self.empty]) * HDR if self.empty == 0xFF else bytearray(HDR)
         h[0:4] = kind
         h[4:20] = name.encode("latin-1").ljust(16, b"\0")
-        h[20:22] = len(data).to_bytes(2, "little")
+        h[20:22] = (len(data) & 0xFFFF).to_bytes(2, "little")
         h[22:24] = (sum(data) & 0xFFFF).to_bytes(2, "little")
         if kind == MAGIC_D:
             h[24:26] = (aux[0] & 0xFFFF).to_bytes(2, "little")
             h[26:28] = (aux[1] & 0xFFFF).to_bytes(2, "little")
+        h[28:30] = (len(data) >> 16).to_bytes(2, "little")
         if hasattr(self.t, "write_slot"):
             self.t.write_slot(self.at(k), bytes(h) + data)
             return k
-        if self.empty == 0xFF:              # flash: the slot is erased first
-            self.t.write(self.at(k), b"\xff" * SLOT)
+        if self.empty == 0xFF:              # flash: the slots are erased first
+            self.t.write(self.at(k), b"\xff" * (SLOT * n))
         self.t.write(self.at(k) + HDR, data)
         self.t.write(self.at(k), bytes(h))
         return k
 
     def kill(self, k):
+        """Slot k free (its header cleared)."""
         if hasattr(self.t, "write_slot"):
             self.t.write_slot(self.at(k), bytes([self.empty]) * 16)
         else:
             self.t.write(self.at(k), bytes([self.empty]) * HDR)
+
+    def kill_file(self, u):
+        """The file u of scan() deleted: every slot it takes free."""
+        for k in range(u[0], min(u[0] + span(u[2]), self.slots)):
+            self.kill(k)
 
 
 # ---------------------------------------------------------------- commands
@@ -407,7 +438,7 @@ def dir_line(u):
     """A line of dir, as the BASIC's DIR (an entry of scan())."""
     k, name, length, _, kind, a1, a2 = u
     tail = f" DATA  {a1:04X} {a2:04X}" if kind == 1 else " PROG" if kind == 2 else ""
-    return (f'"{name}"'.ljust(20) + f"{length:6}   slot {k:<4}" + tail).rstrip()
+    return (f'"{name}"'.ljust(20) + f"{length:7}  slot {k:<4}" + tail).rstrip()
 
 
 def cmd_devices():
@@ -477,7 +508,7 @@ def main(argv=None):
             if o.command == "dir":
                 for u in used:
                     print(dir_line(u))
-                print(f"{s.slots - len(used)} SLOTS FREE" + ("" if ours else
+                print(f"{s.free(used)} SLOTS FREE" + ("" if ours else
                       "   (the rest of the headers are not ours)"))
             elif o.command == "get":
                 if not o.args:
@@ -536,7 +567,7 @@ def main(argv=None):
                 u = s.find(name)
                 if not u:
                     raise CardError(f'"{name}": FILE NOT FOUND')
-                s.kill(u[0])
+                s.kill_file(u)
                 print(f'"{name}" deleted')
             elif o.command == "format":
                 if t.device and not o.yes:

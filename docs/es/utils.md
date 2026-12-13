@@ -61,7 +61,9 @@ convierte en una.
 
 Las clases son las de las ranuras ([basic.md](basic.md) §7): BASIC (`uPB1`), DATA (`uPD1`),
 PROG, un ejecutable (`uPX1`). Una copia conserva la clase, y los datos sus dos palabras (las
-direcciones BBC de los programas convertidos).
+direcciones BBC de los programas convertidos). Un fichero de más de 64 KB (uno de varias
+ranuras) muestra su longitud en KB y se puede borrar, pero no mostrar, copiar ni renombrar
+(FILE TOO LONG: la copia pasa por un espacio de 64 KB).
 
 **Cómo se copia.** libsys lee o escribe un fichero cada vez (un solo flujo, `stcore`), y el
 programa no tiene sitio para un fichero de 64 KB: la copia pasa por la memoria extra. El

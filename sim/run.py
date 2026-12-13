@@ -305,6 +305,11 @@ def post_exec():
     return exec_check.check(os.path.join(BUILD, "exec"))
 
 
+def post_bigfile():
+    import bigfile_check
+    return bigfile_check.check(os.path.join(BUILD, "bigfile"))
+
+
 def post_cc11():
     import cc11_check
     return cc11_check.check(os.path.join(BUILD, "cc11"))
@@ -620,6 +625,8 @@ TESTS = {
     "emu_audio": (None, [], None, [], post_emu_audio),
     "emu_sample": (None, [], None, [], post_emu_sample),
     "exec": (None, [], None, [], post_exec),
+    # files longer than a slot: the firmware, tools/sdcard.py and a banked executable over 64 KB
+    "bigfile": (None, [], None, [], post_bigfile),
     "cc11": (None, [], None, [], post_cc11),
     # the same without the optimizer (cc11 -O0)
     "cc11_o0": (None, [], None, [], post_cc11_o0),

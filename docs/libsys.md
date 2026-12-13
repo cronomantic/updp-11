@@ -38,7 +38,7 @@ carries on in a place of its own.
 |---|---|---|---|
 | 2 | `ER_MEM` | OUT OF MEMORY | no room: the samples' strip, PAINT's scratch, the RAM disk under the big arrays |
 | 7 | `ER_VALUE` | ILLEGAL QUANTITY | an argument out of range (a note, a voice, a rectangle...) |
-| 13 | `ER_LONG` | STRING TOO LONG | a file over 65024 bytes |
+| 13 | `ER_LONG` | STRING TOO LONG | (no longer raised by the files: a file goes on into the next slots) |
 | 16 | `ER_NAME` | NAME TOO LONG | a bad file name (before step 4b, ILLEGAL QUANTITY) |
 | 17 | `ER_BUS` | BUS ERROR | DEEK of an odd address in a bank |
 | 20 | `ER_DEVICE` | DEVICE ERROR | no card, or it does not answer |
@@ -80,11 +80,16 @@ Names in `code` are entries (`jsr pc, name`); "→" is what comes back.
 
 The flash, the SD card and the RAM disk, in the slots of docs/basic.md §7: `st_ready`,
 `st_find` (C = 1 not found; R1 the slot), `st_create`, `st_kill` (R1 the slot `st_find`
-gave), `st_ropen`, `st_getc` (C = 1 end),
+gave), `st_setlen` (`st_len` and `st_lenh`, the length's two words, from the header in
+`hdbuf`: before `st_ropen`), `st_ropen`, `st_getc` (C = 1 end; the position in `st_pos` and
+`st_posh`),
 `st_rclose`, `st_wopen`, `st_putc` (also an output hook: keeps every register),
-`st_wclose`, `st_sname`, `st_used`, the RAM disk's `rd_*`. The only change: where they jumped
-to `e_device`, `e_full`, `e_long`, `e_value` before, they raise `ER_DEVICE`, `ER_FULL`,
-`ER_LONG`, `ER_NAME`.
+`st_wclose`, `st_sname`, `st_used`, `st_span` (R0 the slots of the file whose header is in
+`hdbuf`), `st_next` (R1 the slot after slot R1: past all of a file's slots; for walking the
+slots), the RAM disk's `rd_*`. A file longer than a slot goes on into the next ones
+(docs/basic.md §7): a writer that reaches a used slot, or the device's end, gets `ER_FULL`.
+Where they jumped to `e_device`, `e_full`, `e_value` before, they raise `ER_DEVICE`,
+`ER_FULL`, `ER_NAME`.
 
 ### extra memory (`xmem.s`; from xmem.s and stcore.s)
 
@@ -145,7 +150,7 @@ The state: the drawing page (its rows offset), the clip rectangle on it. Colours
 | `g_vsync` | | waits for the next frame with the drawing done → C = 1 if Esc |
 | `g_fence` | | waits for the drawing done → C = 1 if Esc |
 | `g_load` | R0 → {x, y, w}; the file named `stname` | its bytes to the VRAM in rows of w → C = 1 if there is no such file; `ER_BADFILE` |
-| `g_save` | R0 → {x, y, w, h} (VRAM); the file named `stname` | a data file with that rectangle; `ER_LONG` |
+| `g_save` | R0 → {x, y, w, h} (VRAM); the file named `stname` | a data file with that rectangle (longer than a slot: the next ones too) |
 | `g_pload` | the file named `stname` | the palette from it → C = 1 if there is no such file; `ER_BADFILE` |
 | `g_psave` | R0 first colour, R1 how many; the file named `stname` | a data file with them |
 

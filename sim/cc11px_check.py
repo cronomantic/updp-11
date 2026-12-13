@@ -11,6 +11,11 @@ the Tang Nano 20K.
     a bus error: its message, and the exit code 255; RUN "SD:CPAGE5", its
     initialized data in page 5 still there after libsys used the RAM disk
     (page 5 back on the program's frame, not the BASIC's): the exit code 5;
+  - BANKS, a program in banks (cc11 --bank: ld11's bank calls), with --exec:
+    calls from bank to bank, recursion through two banks, a pointer to a static
+    function of a bank, qsort (resident) calling a function of a bank, the C
+    flag kept on the way back from an assembler routine in a bank; it prints
+    "BANKS PASS 0";
   - the examples of sw/cc11/examples build (graphics on the 20K, with its GPU)
     and hello prints what it should.
 
@@ -166,6 +171,73 @@ int main(void)
 }
 """
 
+BMAIN = r"""/* bmain.c: a program in banks (sim/cc11px_check.py) */
+#include <stdio.h>
+#include <stdlib.h>
+
+int a1(int);
+int fib_a(int);
+int (*get_fp(void))(int);
+int cmp_b(const void *, const void *);
+int testc(void);
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { printf("FAIL %d\n", __LINE__); fails++; } } while (0)
+
+int main(void)
+{
+    CHECK(a1(5) == 5 * 3 + 7);
+    CHECK(fib_a(15) == 610);
+    int (*f)(int) = get_fp();
+    CHECK(f(7) == 49);
+    int v[5] = {5, 3, 9, 1, 4};
+    qsort(v, 5, sizeof v[0], cmp_b);
+    CHECK(v[0] == 1 && v[1] == 3 && v[4] == 9);
+    CHECK(testc() == 1);
+    printf("BANKS %s %d\n", fails ? "FAIL" : "PASS", fails);
+    getchar();
+    return 0;
+}
+"""
+
+BANK1 = """/* bank1.c: bank 1 (sim/cc11px_check.py) */
+int b1(int);
+int fib_b(int);
+int a1(int x) { return b1(x) + 7; }
+int fib_a(int n) { return n < 2 ? n : fib_b(n - 1) + fib_b(n - 2); }
+"""
+
+BANK2 = """/* bank2.c: bank 2 (sim/cc11px_check.py) */
+int fib_a(int);
+int b1(int x) { return x * 3; }
+int fib_b(int n) { return n < 2 ? n : fib_a(n - 1) + fib_a(n - 2); }
+static int sq(int x) { return x * x; }
+int (*get_fp(void))(int) { return sq; }
+int cmp_b(const void *a, const void *b) { return *(const int *)a - *(const int *)b; }
+"""
+
+BCARRY = """; bcarry.s: bank 3, a routine that answers in the C flag (sim/cc11px_check.py)
+        .case
+        .text
+        .globl  _setc
+_setc:  mov     #1, r0
+        sec
+        rts     pc
+"""
+
+BTESTC = """; btestc.s: resident, the C flag back through a bank call (sim/cc11px_check.py)
+        .case
+        .text
+        .globl  _testc, _setc
+_testc: clc
+        jsr     pc, _setc
+        bcs     1$
+        clr     r0
+        rts     pc
+1$:     mov     #1, r0
+        rts     pc
+"""
+
 HELLO = ["Hello from C on the uPDP-11", "1 squared: 1 (1 octal, 1 hex)",
          "5 squared: 25 (31 octal, 19 hex)", "123456789 / 1000 = 123456, rest 789",
          "sqrt(2) is about 1414213/1000000", "Press Enter"]
@@ -224,6 +296,10 @@ def check_board(board, d):
         cexit = cc11(board, os.path.join(d, "cexit.px"), [src("cexit.c", CEXIT)])
         ctrap = cc11(board, os.path.join(d, "ctrap.px"), [src("ctrap.c", CTRAP)])
         cpage5 = cc11(board, os.path.join(d, "cpage5.px"), [src("cpage5.c", CPAGE5)])
+        banks = cc11(board, os.path.join(d, "banks.px"),
+                     [src("bmain.c", BMAIN), src("btestc.s", BTESTC), "--bank", "1",
+                      src("bank1.c", BANK1), "--bank", "2", src("bank2.c", BANK2), "--bank", "3",
+                      src("bcarry.s", BCARRY)])
         ex = {}
         for e in sorted(os.listdir(EXAMPLES)):
             if not e.endswith(".c") or (e == "graphics.c" and board != "tang20k"):
@@ -237,6 +313,10 @@ def check_board(board, d):
     r, lines = emulate(board, d, ["--exec", ctest])
     if "CTEST PASS 0" not in lines:
         bad.append("CTEST:\n    " + "\n    ".join(x for x in lines if x.strip()) + r.stderr[-300:])
+
+    r, lines = emulate(board, d, ["--exec", banks])
+    if "BANKS PASS 0" not in lines:
+        bad.append("BANKS:\n    " + "\n    ".join(x for x in lines if x.strip()) + r.stderr[-300:])
 
     r, lines = emulate(board, d, ["--exec", ex["hello"]])
     m = missing(lines, HELLO)
@@ -262,7 +342,7 @@ def check_board(board, d):
     for b in bad:
         print(f"FAIL  cc11px {board}: {b}")
     if not bad:
-        print(f"ok    cc11px {board}: the C library, exit codes, a trap; examples "
+        print(f"ok    cc11px {board}: the C library, banks, exit codes, a trap; examples "
               f"{', '.join(f'{k} {os.path.getsize(v)} bytes' for k, v in ex.items())}")
     return not bad
 

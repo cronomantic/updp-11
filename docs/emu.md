@@ -134,7 +134,7 @@ without a window) and the profile's images, then starts it with the options; it 
 | `--flash FILE`, `--sd FILE`, `--sdsc`, `--nosd` | other images; an SDSC card; no card |
 | `--swr N` | switch register |
 | `--screen`, `--shot FILE.bmp`, `--wav FILE` | at the end, the screen as text or as a picture (with a GPU, its bitmap under the text); record the sound (in stereo with an `audio` device: its mix) |
-| `--exec FILE.px` | run an executable instead of booting: loaded as libsys's `exec` does it ([loader.md](loader.md) §6); its exit boots the BASIC from the flash. Status 2 if the machine cannot run it |
+| `--exec FILE.px` | run an executable instead of booting: loaded as libsys's `exec` does it ([loader.md](loader.md) §6; its banks into the highest frames below 4 MB); its exit boots the BASIC from the flash. Status 2 if the machine cannot run it |
 | `--load FILE@ADDR`, `--dump FILE@ADDR:LEN`, `--vram FILE` | a file into the RAM at a physical address (octal with a leading 0, hex with 0x) after the reset; at the end, part of the RAM or the GPU's VRAM (2 MB) to a file |
 | `--exact`, `--cctrace FILE` | exact mode (§1); the cycle of every retired instruction |
 | `--program FILE.bas` | (launcher) a BASIC program typed on the PS/2 keyboard (NEW, its lines, RUN) |

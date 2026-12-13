@@ -24,6 +24,7 @@ struct file {
     char name[17];
     unsigned char kind;         /* 0 BASIC, 1 data, 2 executable */
     unsigned len, sum, aux1, aux2;
+    unsigned lenh;              /* the length's high word: longer than 64 KB */
     int slot;                   /* flash, SD: the slot; RAM: the header's block */
 };
 
@@ -98,6 +99,7 @@ static void take(int slot)
     f->name[16] = 0;
     f->kind = (unsigned char)st_ftype;
     f->len = hdbuf[20] | hdbuf[21] << 8;
+    f->lenh = hdbuf[28] | hdbuf[29] << 8;
     f->sum = hdbuf[22] | hdbuf[23] << 8;
     f->aux1 = hdbuf[24] | hdbuf[25] << 8;
     f->aux2 = hdbuf[26] | hdbuf[27] << 8;
@@ -124,7 +126,7 @@ static int list(int d)
         return 0;
     }
     nslots = st_nslots();
-    for (int s = 0; s < nslots; s++) {
+    for (int s = 0; s < nslots; s = st_next(s)) {   /* (past all the slots of a file) */
         if (st_hdr(s) < 0)
             return -1;
         if (st_used())
@@ -160,7 +162,12 @@ static void draw_entry(int k)
     ui_fill(0, row, UI_COLS, colour);
     ui_text(1, row, f->name, colour);
     ui_text(19, row, kinds[f->kind], colour);
-    ui_text(26, row, ui_dec(n, f->len, 6), colour);
+    if (f->lenh) {                                  /* (longer than 64 KB: in KB) */
+        ui_text(26, row, ui_dec(n, (unsigned)((((unsigned long)f->lenh << 16) | f->len) >> 10), 5),
+                colour);
+        ui_text(31, row, "K", colour);
+    } else
+        ui_text(26, row, ui_dec(n, f->len, 6), colour);
 }
 
 static void draw(void)
@@ -262,12 +269,17 @@ static int sb(unsigned off) { return *at(off); }
 /* file f of device d into the scratch -> 0, or -1 (errno) */
 static int load(int d, struct file *f)
 {
+    if (f->lenh) {                              /* (the scratch holds 64 KB) */
+        errno = EFBIG;
+        return -1;
+    }
     if (scratch(0) < 0)
         return -1;
     if (st_name(path(d, f->name)) < 0 || st_ready() < 0)
         return -1;
     st_slot = f->slot;
     st_len = f->len;
+    st_lenh = 0;
     if (st_ropen() < 0)
         return -1;
     unsigned off = 0;

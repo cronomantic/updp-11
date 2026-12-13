@@ -57,12 +57,16 @@ files are looked up next to the file that includes them and then in the `-I` dir
 - `000000`–`000377`: the vectors, set by the program (its start-up code, from `libsys`).
 - `000400`–`000777`: the **system area**, the same in every program: the switch stub of the
   loader (§6) and the system block's address. The linker reserves it.
-- The program is linked from `001000` by default; the stack starts at `160000` and goes down.
-- **Banks**: a program bigger than 56 KB puts some code or data in banks: segments of up to
-  8 KB that share a **window page** (the program chooses which, by default page 6). Calls to
-  a function in a bank go through a stub the linker makes: it saves the window's frame, maps
-  the bank, calls, and puts the frame back. Data in banks are reached through `libsys` calls
-  that map them.
+- The program is linked from `001000` by default; the stack starts at `160000` and goes down
+  (`120000` with banks).
+- **Banks** (**done**): a program bigger than 56 KB puts some of its code in banks, segments
+  of up to 8 KB that share **page 6, the window** (140000–157777): the code of the objects
+  after `ld11 --bank n` goes to bank n (§4). A call to a function of a bank from outside it,
+  or its address taken, goes through a stub the linker makes: it saves the window's frame,
+  maps the bank, calls, and puts the frame back. The data and the libraries stay resident. With
+  banks the stack starts at `120000` and the resident part ends below it: page 5 is libsys's
+  window into the extra memory (the RAM disk, `BANK`, the loader), so neither the stack nor
+  anything an interrupt touches can be there.
 - **Physical memory** (8 MB on the boards): the loader gives each
   program's pages free frames. Some frames are the system's and survive from one program to
   the next: the **system block** (version, keyboard layout, the RAM disk's place, the BASIC
@@ -129,14 +133,14 @@ absolute, as before, and `as11` gives an image.
 | `.end x` | the entry, in this object |
 
 The listing marks the relocated words with `'` and gives the section of each symbol, the
-externals and the sizes of the sections. The banks (`.bank n` and the linker's call stubs)
-are not done yet: they come with the loader (§6).
+externals and the sizes of the sections. The banks are the linker's (`--bank`, below): the
+assembler knows nothing of them.
 
 **The linker**, [ld11](../toolchain/src/ld11.c):
 
 ```
 ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [-M map] [--sym file]
-     [--defsym NAME=VALUE]... file.o... lib.a...
+     [--defsym NAME=VALUE]... file.o... lib.a... [--bank N file.o...]...
 ld11 --bin -o image.bin [--base ADDR] [--size N] file.o...
 ```
 
@@ -153,6 +157,30 @@ to one that is not weak (two weak ones: the first stays), and a weak reference p
 nothing. Errors: a symbol undefined or defined twice, two entries, a program that does not
 fit.
 
+**Banks** (`--bank N`, 1–48; `--bank 0`: resident again). The code sections of the objects
+after `--bank N` go to bank N, from 140000 up to 157777 (8 KB at most); their data and BSS
+stay resident, and so do the libraries (a library after `--bank N` is an error). The banks go
+1, 2, 3... without a gap, and each is a segment of the `.px` (§5). The resident part (its
+code, the bank calls, every object's data, the bank calls' stack, the BSS) must end below
+120000, where the stack starts (`--stack`: 120000 at most). A call to a function of a bank
+from outside the bank, and any absolute address of one (a pointer: `#f`, `.word f`), go to a
+**stub** of 8 bytes in the resident part, `jsr r0,@#__bkcall; .word f, 2 × bank`; a call
+inside a bank is direct. `__bkcall` puts the return address and the window's frame (KISAR6)
+on a stack of its own (64 calls inside each other; past that a `bpt`), maps the bank (its
+KISAR6 value from the loader's table at 000600, [loader.md](loader.md) §3) and goes to the
+function with every register and the stack as a direct call leaves them; on the way back
+`__bkret` puts the window's frame back, keeping the C flag (only `mov`: an assembler routine
+that answers in C still works through a stub; N, Z and V do not come back). So a pointer to
+a function of a bank works from anywhere (qsort's comparison, a callback). A function is a
+named symbol: a global, or a local one such as a C `static` function; cc11's labels (`L.N`)
+and the assembler's local ones (`n$`) are not, and an address of one stays the label's (a
+computed `goto`'s table works inside its bank). Errors: a jump or a reference to a bank from
+outside it that is not a call of one of its functions (`jsr pc, f+2`), the entry in a bank,
+a bank over 8 KB, a gap in the banks, `--bin` with banks. Not allowed: an interrupt routine
+in a bank (an `rti` through `__bkret` would spoil the PSW), and a `longjmp` out of a call
+through a stub (its entry stays on the bank calls' stack). The map lists the stubs and what
+each bank holds.
+
 **The librarian**, [ar11](../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (create),
 `ar11 t lib.a` (the members and their globals), `ar11 x lib.a [member...]` (extract). The
 library keeps whole objects and an index of the globals they define (a weak one may be in
@@ -161,7 +189,9 @@ two members, the other names only in one).
 `tools/asm11.py` builds the three (`asm11.tool("ld11")`); the test `ld`
 ([sim/ld_check.py](../sim/ld_check.py)) links random programs split into 2 to 4 modules and
 compares them with the same program in one piece, byte for byte, runs calls and long
-jumps between modules on the ISA model, and checks `.case`, `.weak` and `--defsym`.
+jumps between modules on the ISA model, and checks `.case`, `.weak` and `--defsym`, and the
+banks: their segments, the stubs and the direct calls, and their errors (they run in the
+tests `exec`, `cc11px` and `bigfile`).
 
 ## 5. Executables: `.px`
 
@@ -172,13 +202,15 @@ segments  12 bytes each: virtual address, size in the file, size in memory (the 
           zero-filled), bank (0: resident), where its data is in the file
 ```
 
-`ld11` writes one resident segment today (the bss is the part of it not in the file).
+`ld11` writes one resident segment (the bss is the part of it not in the file), then one for
+each bank, in order: at 140000, bank n.
 
 Flags: what it needs (EIS, the GPU, the audio device, 23-bit mapping; `ld11 --needs`, none
 by default): the loader refuses a program the machine cannot run. Resident segments go to
-pages 0–6; banked ones (not done yet) will be loaded into frames of their own and mapped
-into the window page when used. On the flash, the SD card and the RAM disk an executable is a
-file of its own kind (`uPX1` in the slot header, shown as `PROG` by DIR).
+pages 0–6; the banks into frames of their own, which the stubs map into page 6
+([loader.md](loader.md) §2). On the flash, the SD card and the RAM disk an executable is a
+file of its own kind (`uPX1` in the slot header, shown as `PROG` by DIR); one longer than a
+slot goes on into the next ones ([basic.md](basic.md) §7).
 
 ## 6. Loading and switching programs
 
@@ -231,13 +263,13 @@ registers and their errors: [libsys.md](libsys.md).
 1. The formats (this document, then their exact layout in a header shared by the tools).
 2. `as11`: the `asm11` syntax and absolute images, byte for byte as `asm11`, and the
    switch-over (**done**).
-3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11` (**done**,
-   but the banks, which come when a program needs them).
+3. Objects, `ld11` and `ar11`; the sections, globals and relocations in `as11` (**done**;
+   the banks too, §4).
 4. `libsys` out of the firmware; the BASIC as an executable; the boot image from it
    (**done**: 4a the split along the files; 4b the drivers of the mixed files to libsys, §7;
    the BASIC linked into `basic.px` and the boot image made from it, §6).
 5. The loader: `exec`/`exit` in `libsys`, the system area and block, the emulator's `--exec`
-   (**done**, [loader.md](loader.md); the banks are left for when a program needs them).
+   (**done**, with the banks: [loader.md](loader.md)).
 6. `cc11`: chibicc's front end at 16 bits (`int` 16, `long` 32, `long long` 64, pointers 16),
    the PDP-11 code generator (registers, autoincrement, `SOB`, EIS), the C library on
    `libsys` and C programs as executables (a small library of our own, **done** to 6d), then

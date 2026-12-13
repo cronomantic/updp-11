@@ -5,15 +5,20 @@
 ; the RAM: disk, the slots and a byte stream to read or write a file.
 ;
 ; Both devices are divided into 64 KB slots. The first 512 bytes of a slot are
-; its header, the file follows:
+; its header, the file follows, on into the next slots if it is longer than
+; 65024 bytes (a file of n slots holds n x 64 KB - 512 bytes; the slots after
+; the first have no header: the ones that walk the slots go past a file's,
+; st_next):
 ;   +0  "uPB1"   a BASIC program (its text as LIST prints it, one line per LF)
 ;       "uPD1"   data: any bytes (the files of converted programs)
 ;       "uPX1"   an executable: the .px as ld11 wrote it (docs/loader.md)
 ;   +4  name     16 bytes, upper case, padded with 0
-;   +20 length   bytes of the file (up to 65024)
+;   +20 length   bytes of the file: the low word
 ;   +22 sum      of its bytes, modulo 2^16
 ;   +24 aux1     data: free for the program (the BBC load address)
 ;   +26 aux2     data: idem (the BBC execution address)
+;   +28 length   the high word (177777 on the flash, as an old file has it there:
+;                0; st_hdr makes it 0)
 ; A slot without one of these magics is free. Flash (CS1 of the SPI): FL_SLOTS slots
 ; from FL_BASE, as the SoC description has them ([flash]: FLASH_SLOTS and
 ; FLASH_NSLOTS in updp11_soc.mac; on the Tang Nano 9K, 60 from 0x040000). SD
@@ -23,15 +28,16 @@
 ; on the SD; its "slot" is the block of the header.
 ;
 ; Errors go through libsys's vector (sys.s, docs/libsys.md): ER_DEVICE (no card,
-; or it does not answer), ER_FULL, ER_LONG (a file over 65024 bytes) and ER_NAME
-; (a bad name). docs/basic.md section 7 and docs/firmware.md.
+; or it does not answer), ER_FULL (no free slot, or the next slot of a growing
+; file is not free, or the device ends) and ER_NAME (a bad name). docs/basic.md
+; section 7 and docs/firmware.md.
 
         .include "libsys.mac"
 
 FL_SLOTS = FLASH_NSLOTS
 FL_BASE  = FLASH_SLOTS          ; address bits 23-16 of slot 0
 SD_SLOTS = 128.                 ; 8 MB of the card
-HDR_LEN  = 28.                  ; bytes of the header that are used
+HDR_LEN  = 30.                  ; bytes of the header that are used
 FL_CS    = 1000                 ; CS1: the flash
 SD_CS    = 400                  ; CS0: the card
 
@@ -44,8 +50,6 @@ RD_BASE = 160000                ; physical address of block 0 (frame 7)
 st_edev: mov #ER_DEVICE, r0
         jmp @sys_err
 st_efull: mov #ER_FULL, r0
-        jmp @sys_err
-st_elong: mov #ER_LONG, r0
         jmp @sys_err
 st_ename: mov #ER_NAME, r0
         jmp @sys_err
@@ -405,6 +409,9 @@ st_hdr: mov r2, -(sp)
         movb r0, (r4)+
         sob r3, 1$
         jsr pc, fl_des
+        cmp hdbuf+28., #-1      ; (an old file on the flash: 0)
+        bne 9$
+        clr hdbuf+28.
         br  9$
 2$:     jsr pc, st_b0           ; SD or RAM: the first block
         mov #sdbuf, r4
@@ -454,6 +461,34 @@ st_used:
 1$:     sec
         rts pc
 
+; The length of the file whose header is in hdbuf -> st_len, st_lenh (to read it)
+st_setlen:
+        mov hdbuf+20., st_len
+        mov hdbuf+28., st_lenh
+        rts pc
+
+; R0 = the slots of the file whose header is in hdbuf: (length + 511) / 64 KB + 1
+st_span:
+        mov hdbuf+20., r0
+        add #511., r0
+        mov hdbuf+28., r0
+        adc r0
+        inc r0
+        rts pc
+
+; R1 = the slot after slot R1, whose header is in hdbuf: after all the slots of
+; its file, or the next one if it is free (flash, SD)
+st_next:
+        mov r0, -(sp)
+        jsr pc, st_used
+        bcs 1$
+        jsr pc, st_span
+        add r0, r1
+        br  2$
+1$:     inc r1
+2$:     mov (sp)+, r0
+        rts pc
+
 ; Number of slots of the device -> R0
 st_nslots:
         mov #FL_SLOTS, r0
@@ -497,7 +532,9 @@ st_find:
         clc
         rts pc
 21$:    cmp (sp)+, (sp)+
-        br  4$
+        jsr pc, st_span         ; past all its slots
+        add r0, r1
+        br  1$
 3$:     tst r2
         bpl 4$
         mov r1, r2
@@ -510,8 +547,9 @@ st_find:
         rts pc
 
 ; The slot to write the file stname in -> R1 (and st_slot): its own if it
-; exists (RAM: the old one goes, the new one at the end of the chain), or a free
-; one; ER_FULL if there is none
+; exists (deleted first, so its other slots are free; RAM: the old one goes,
+; the new one at the end of the chain), or a free one; ER_FULL if there is none.
+; A file longer than a slot goes on into the next ones while they are free.
 st_create:
         jsr pc, st_find
         bcc 4$
@@ -521,8 +559,10 @@ st_create:
         bpl 1$
         jmp st_efull
 4$:     cmp st_dev, #2
-        bne 1$
-        jsr pc, rd_del
+        beq 6$
+        jsr pc, st_kill
+        br  1$
+6$:     jsr pc, rd_del
         jsr pc, rd_end
 5$:     cmp r1, rd_top
         blo 1$
@@ -530,7 +570,8 @@ st_create:
 1$:     mov r1, st_slot
         rts pc
 
-; Delete the file at slot R1 (header in hdbuf, as st_find leaves it)
+; Delete the file at slot R1 (header in hdbuf, as st_find leaves it): the
+; start of each of its slots cleared
 st_kill:
         mov r2, -(sp)
         mov r3, -(sp)
@@ -539,14 +580,17 @@ st_kill:
         bne 1$
         jsr pc, rd_del          ; RAM: the files behind move down
         br  9$
-1$:     tst st_dev
+1$:     mov r1, -(sp)
+        jsr pc, st_span
+        mov r0, -(sp)           ; its slots
+10$:    tst st_dev
         bne 2$
-        mov r1, r2              ; flash: erase its first sector
+        mov r1, r2              ; flash: erase the slot's first sector
         add #FL_BASE, r2
         clr r3
         jsr pc, fl_erase
-        br  9$
-2$:     mov #sdbuf, r0          ; SD: a block of zeros as its header
+        br  7$
+2$:     mov #sdbuf, r0          ; SD: a block of zeros as the slot's header
         mov #256., r2
 3$:     clr (r0)+
         sob r2, 3$
@@ -554,18 +598,28 @@ st_kill:
         ash #7, r3
         mov #sdbuf, r4
         jsr pc, sd_write
-        bcc 9$
+        bcc 7$
         jmp st_edev
+7$:     inc r1
+        jsr pc, st_nslots       ; (not past the device's end)
+        cmp r1, r0
+        bhis 8$
+        dec (sp)
+        bne 10$
+8$:     tst (sp)+
+        mov (sp)+, r1
 9$:     mov (sp)+, r4
         mov (sp)+, r3
         mov (sp)+, r2
         rts pc
 
 ; ---------------------------------------------------------- byte stream
-; Reading: st_ropen (slot st_slot; the length into st_len first), st_getc -> R0
-; (C = 1 at the end), st_rclose
+; Reading: st_ropen (slot st_slot; the length into st_len and st_lenh first:
+; st_setlen), st_getc -> R0 (C = 1 at the end), st_rclose. The position, bytes
+; read: st_pos, st_posh (its high word).
 st_ropen:
         clr st_pos
+        clr st_posh
         clr st_sum
         tst st_dev
         bne 1$
@@ -590,12 +644,17 @@ st_ropen:
         rts pc
 
 st_getc:
+        cmp st_posh, st_lenh
+        blo 1$
+        bhi 8$
         cmp st_pos, st_len
         blo 1$
-        sec
+8$:     sec
         rts pc
 1$:     inc st_pos
-        tst st_dev
+        bne 11$
+        inc st_posh
+11$:    tst st_dev
         bne 2$
         clr r0
         jsr pc, spx
@@ -627,10 +686,13 @@ st_rclose:
         jsr pc, fl_des
 1$:     rts pc
 
-; Writing: st_wopen (slot st_slot; on the flash, erases the 64 KB), st_putc R0,
-; st_wclose (writes the rest and the header with stname, length and sum)
+; Writing: st_wopen (slot st_slot), st_putc R0, st_wclose (writes the rest and
+; the header with stname, length and sum). On the flash each 4 KB sector is
+; erased when the file reaches it; a file that reaches the next slot needs it
+; free (ER_FULL).
 st_wopen:
         clr st_pos
+        clr st_posh
         clr st_sum
         clr st_bix
         mov r1, -(sp)
@@ -642,14 +704,12 @@ st_wopen:
         mov (sp)+, r1
         tst st_dev
         bne 9$
-        mov r2, -(sp)           ; flash: 16 sectors of 4 KB
+        mov r2, -(sp)           ; flash: the first sector (the header's)
         mov r3, -(sp)
         mov st_slot, r2
         add #FL_BASE, r2
         clr r3
-1$:     jsr pc, fl_erase
-        add #10000, r3
-        bne 1$
+        jsr pc, fl_erase
         mov (sp)+, r3
         mov (sp)+, r2
 9$:     rts pc
@@ -658,10 +718,15 @@ st_wopen:
 st_putc:
         mov r0, -(sp)
         bic #177400, r0
+        tst st_bix              ; a slot's first byte (512 + pos = n x 64 KB)
+        bne 7$
         cmp st_pos, #TXT_MAX
-        bhis 8$
-        inc st_pos
-        add r0, st_sum
+        bne 7$
+        jsr pc, st_cross
+7$:     inc st_pos
+        bne 71$
+        inc st_posh
+71$:    add r0, st_sum
         mov r1, -(sp)
         mov st_bix, r1
         movb r0, sdbuf(r1)
@@ -679,7 +744,27 @@ st_putc:
         jsr pc, st_flush
 9$:     mov (sp)+, r0
         rts pc
-8$:     jmp st_elong              ; more than TXT_MAX bytes: STRING TOO LONG
+
+; The file goes on into the next slot: it must be on the device, and free
+; (ER_FULL); flash and SD (keeps every register; sdbuf is empty)
+st_cross:
+        cmp st_dev, #2
+        beq 9$
+        mov r0, -(sp)
+        mov r1, -(sp)
+        mov st_slot, r1
+        add st_posh, r1
+        inc r1
+        jsr pc, st_nslots
+        cmp r1, r0
+        bhis 8$
+        jsr pc, st_hdr
+        jsr pc, st_used
+        bcc 8$
+        mov (sp)+, r1
+        mov (sp)+, r0
+9$:     rts pc
+8$:     jmp st_efull
 
 ; Write what is in sdbuf (st_bix bytes) at the current position of the file
 st_flush:
@@ -693,10 +778,16 @@ st_flush:
         bne 1$
         mov st_slot, r2         ; flash: page at slot + 512 + pos - bix
         add #FL_BASE, r2
+        add st_posh, r2
         mov st_pos, r3
         sub r1, r3
+        sbc r2
         add #1000, r3
-        mov #sdbuf, r4
+        adc r2
+        bit #7777, r3           ; a sector's first page: erase it first
+        bne 11$
+        jsr pc, fl_erase
+11$:    mov #sdbuf, r4
         jsr pc, fl_prog
         br  8$
 1$:     mov #sdbuf, r4          ; SD: pad the block with 0 and write it
@@ -744,6 +835,7 @@ st_wclose:
         mov st_sum, sdbuf+22.
         mov st_aux1, sdbuf+24.
         mov st_aux2, sdbuf+26.
+        mov st_posh, sdbuf+28.
         tst st_dev
         bne 3$
         mov st_slot, r2         ; flash: page 0 of the slot (erased)
@@ -871,15 +963,17 @@ rd_mark:
 
 ; R1 = the block after the file whose header is in hdbuf (at block R1)
 rd_next:
-        mov r0, -(sp)
-        mov hdbuf+20., r0       ; 1 + (length + 511) / 512
-        add #511., r0
-        ror r0                  ; (the carry of the add is bit 16)
-        ash #-8., r0
-        bic #177400, r0
-        add r0, r1
+        mov r2, -(sp)
+        mov r3, -(sp)
+        mov hdbuf+28., r2       ; 1 + (length + 511) / 512
+        mov hdbuf+20., r3
+        add #511., r3
+        adc r2
+        ashc #-9., r2
+        add r3, r1
         inc r1
-        mov (sp)+, r0
+        mov (sp)+, r3
+        mov (sp)+, r2
         rts pc
 
 ; Look for the file stname -> R1 = its block, C = 0, header in hdbuf; if it is
@@ -926,7 +1020,7 @@ rd_check:
         jsr pc, st_hdr
         jsr pc, st_used
         bcs 9$
-        cmp hdbuf+20., #TXT_MAX
+        cmp hdbuf+28., #RD_BLKS/128.    ; (not longer than the disk)
         bhi 8$
         jsr pc, rd_next
         br  1$
@@ -1033,7 +1127,9 @@ st_dev: .word 0                 ; 0 flash, 1 SD, 2 RAM
 xm_p5:  .word XM_ID5            ; page 5's frame between windows (xm_off)
 st_slot: .word 0
 st_pos: .word 0                 ; bytes read or written
+st_posh: .word 0                ; (its high word)
 st_len: .word 0                 ; length (reading)
+st_lenh: .word 0                ; (its high word)
 st_sum: .word 0
 st_bix: .word 0                 ; position in sdbuf
 st_blk: .word 0                 ; SD: current block

@@ -68,7 +68,7 @@ static int dev_files(const char *dev, int *slots)
     if (st_name(dev) < 0 || st_ready() < 0)
         return -1;
     *slots = st_nslots();
-    for (int s = 0; s < *slots; s++) {
+    for (int s = 0; s < *slots; s = st_next(s)) {  /* (past all the slots of a file) */
         if (st_hdr(s) < 0)
             return -1;
         if (!st_used())

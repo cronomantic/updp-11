@@ -188,9 +188,15 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
 - Cada dispositivo se divide en **huecos de 64 KB**, uno por fichero: 208 en la flash (desde
   `0x300000`, tras el bitstream, lo de fábrica y el firmware) y 128 en la tarjeta (los 8 MB
   primeros; **la tarjeta se usa entera, con este formato**: lo que tuviera, como un FAT, se
-  pierde al guardar). El texto de un programa puede ocupar hasta 65.024 bytes.
+  pierde al guardar). Un fichero más largo que un hueco (65.024 bytes) sigue en los huecos
+  siguientes, que no llevan cabecera y tienen que estar libres: SAVE (y cualquier programa que
+  escriba un fichero) toma el hueco del propio fichero o el primero libre, y si antes de que
+  acabe el fichero llega un hueco ocupado, `?DISK FULL`, aunque queden huecos libres en otro
+  sitio (`tools/sdcard.py put` pone el fichero donde quepa). DIR, KILL y los huecos libres
+  cuentan todos los huecos de un fichero.
 - Un hueco empieza con una cabecera de 512 bytes: `uPB1`, el nombre (16 bytes), la longitud
-  del texto y la suma de sus bytes (LOAD la comprueba: `?BAD FILE`); detrás va el texto. **Los
+  del texto (32 bits: su palabra alta en +28) y la suma de sus bytes (LOAD la comprueba:
+  `?BAD FILE`); detrás va el texto. **Los
   ficheros de datos**, que escriben los programas 6502 convertidos ([conv6502.md](conv6502.md)
   §9) y que mete `sdcard.py put --data`, llevan `uPD1` y dos palabras más (las direcciones de
   carga y de ejecución del BBC); DIR los muestra como `DATA`, LOAD los rechaza (`?BAD FILE`),
@@ -198,15 +204,15 @@ Los programas se guardan como texto, tal como los escribe LIST (una línea por L
   `ld11`, que `sdcard.py put` reconoce) se ejecutan con `RUN "NOMBRE"` ([loader.md](loader.md));
   DIR los muestra como `PROG`. Un hueco sin ninguna de estas marcas está libre.
 - Errores: `?FILE NOT FOUND`, `?DISK FULL` (no queda hueco), `?DEVICE ERROR` (no hay tarjeta,
-  o no contesta), `?BAD FILE` (suma mala o línea demasiado larga), `?STRING TOO LONG`
-  (programa de más de 65.024 bytes), `?NAME TOO LONG` (nombre no válido). `RUN "NOMBRE"`
+  o no contesta), `?BAD FILE` (suma mala o línea demasiado larga), `?NAME TOO LONG` (nombre no
+  válido). `RUN "NOMBRE"`
   además: `?BAD FILE` (un fichero de datos, o un ejecutable con la suma mala), `?NOT AVAILABLE`
   (necesita lo que la placa no tiene: una GPU...), `?OUT OF MEMORY` (no quedan 56 KB libres para
   él en la memoria extra).
 
 **El disco RAM** (`RAM:`) son los 192 KB por encima de la memoria del BASIC, en bloques de 512
 bytes, con la misma cabecera que la tarjeta. Los ficheros van seguidos, sin huecos fijos:
-caben tantos como quepan, del tamaño que sean (hasta 65.024 bytes cada uno). SAVE pone el
+caben tantos como quepan, del tamaño que sean. SAVE pone el
 fichero al final (sustituyendo al del mismo nombre), KILL baja los que van detrás y
 `DIR "RAM:"` da los KB libres. Es rápido y sobrevive al botón de reset (al encender se revisa
 la cadena de ficheros: si no parece buena, el disco empieza vacío), pero no a un corte de
@@ -351,7 +357,7 @@ paleta.
 | `VSYNC` | espera al siguiente cuadro, con todo lo dibujado antes hecho (Esc sale) |
 | `GLOAD "nombre", x, y, w` | los bytes de un fichero (`sdcard.py ... put --data`: un byte por píxel) a la VRAM en (x, y), en filas de w píxeles |
 | `PLOAD "nombre"` | un fichero de paleta: su primer color (un byte), y después el rojo, el verde y el azul (0–255) de cada color desde él |
-| `GSAVE "nombre", x, y, w, h` | el rectángulo de w × h de la VRAM en (x, y) a un fichero, un byte por píxel, como lo lee GLOAD (hasta 65024 bytes) |
+| `GSAVE "nombre", x, y, w, h` | el rectángulo de w × h de la VRAM en (x, y) a un fichero, un byte por píxel, como lo lee GLOAD (más largo que un hueco: también los siguientes) |
 | `PSAVE "nombre" [, f, n]` | los colores de f a f + n − 1 (los 256 si no se dan) a un fichero, como lo lee PLOAD |
 | `TILEMAP mx, my, sx, sy, dx, dy, w, h [, ox, oy [, t]]` | dibuja un mapa de tiles ([gpu.md](gpu.md) §5): el mapa en (mx, my) y la hoja de tiles en (sx, sy) de la VRAM, en el rectángulo de w × h en (dx, dy) de la página de dibujo, desde el píxel (ox, oy) del mapa (0, 0: el desplazamiento fino); tiles de t × t, 8 o 16 (8) |
 | `TPUT x, y, n` | la entrada n del mapa (16 bits: el tile 0–1023, + 1024 volteo horizontal, + 2048 volteo vertical, + 4096 color 0 transparente) en (x, y) de la VRAM; la entrada (columna c, fila r) de un mapa está en (mx + 2c, my + r) |

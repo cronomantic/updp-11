@@ -2,6 +2,7 @@
  *
  *   ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME] [--needs LIST]
  *        [-M map] [--sym file] [--defsym NAME=VALUE]... file.o... lib.a...
+ *        [--bank N file.o...]...
  *   ld11 --bin -o image.bin [--base ADDR] [--size N] ... (an absolute image)
  *
  * It links objects (as11 -o) and the members of libraries (ar11) that define
@@ -14,7 +15,19 @@
  * symbol +- constant, absolute or PC relative.
  *   --entry NAME   the entry (else the .end of the one object that has one, else
  *                  the base)
- *   --stack ADDR   the initial SP of the .px (160000)
+ *   --stack ADDR   the initial SP of the .px (160000; 120000 with banks)
+ *   --bank N       the code of the objects after it goes to bank N (1-48; 0:
+ *                  resident again): a program bigger than 56 KB. Each bank is up
+ *                  to 8 KB at 140000-157777 (page 6, the window), mapped when one
+ *                  of its functions is called; the resident part ends below
+ *                  120000, where the stack starts (page 5 is libsys's window
+ *                  into the extra memory). Their data and the libraries
+ *                  stay resident. A call to a function of a bank from outside it,
+ *                  or its address taken (a pointer), goes through a stub the
+ *                  linker makes (the registers and the stack as a direct call
+ *                  leaves them; on the way back the C flag kept, not N Z V); a
+ *                  jump into another bank is an error. Interrupt routines stay
+ *                  resident.
  *   --needs LIST   what the program needs, the .px flags: some of eis, gpu,
  *                  audio, map23, separated by commas (none: it runs anywhere;
  *                  the loader refuses it on a machine without them)
@@ -50,6 +63,8 @@ typedef struct {                    /* an output section */
 typedef struct {                    /* a loaded object */
     obj_t *o;
     long *base;                     /* the address of each of its sections */
+    int bank;                       /* --bank: where its code goes (0: resident) */
+    int *stub;                      /* each symbol's bank call (-1: none) */
 } lobj_t;
 
 typedef struct {                    /* a library */
@@ -67,6 +82,25 @@ static int nlibs;
 static osec_t osecs[256];
 static int nosecs;
 static int errors;
+
+/* ---- banks: the code of the objects after --bank n goes to bank n, from
+   140000 (page 6, the window) up to 157777; the stack starts at 120000 (page 5
+   is libsys's window into the extra memory) and the resident part ends below */
+#define MAX_BANKS 48                /* (the loader's table, 000600-000737) */
+#define BANK_WIN 0140000
+#define BANK_TOP 0120000            /* the resident part's end and the stack's start */
+#define BANK_DEPTH 64               /* bank calls inside each other */
+#define KISAR6 0172354
+#define BANK_TABLE 0600             /* the loader's: bank n's KISAR6 value at 0600 + 2(n-1) */
+static int cur_bank, nbanks;
+static long bank_size[MAX_BANKS + 1];
+typedef struct {                    /* a bank call: a stub for a function in a bank */
+    int obj, sym;
+    long addr;
+} stub_t;
+static stub_t *stubs;
+static int nstubs;
+static long bk_call, bk_ret, bk_sp, bk_stack;   /* the bank calls' code and stack */
 
 static void error(const char *f, ...)
 {
@@ -148,6 +182,10 @@ static void add_object(obj_t *o)
     int k = nobjs++;
     objs[k].o = o;
     objs[k].base = calloc((size_t)o->nsect + 1, sizeof(long));
+    objs[k].bank = 0;
+    objs[k].stub = malloc(((size_t)o->nsym + 1) * sizeof(int));
+    for (int i = 0; i <= o->nsym; i++)
+        objs[k].stub[i] = -1;
     char *used = calloc((size_t)o->nsym + 1, 1);   /* the externals a relocation uses */
     for (int r = 0; r < o->nreloc; r++)
         if (!(o->reloc[r].kind & (REL_SECT | REL_NOTARG)))
@@ -242,8 +280,61 @@ static int kind_order(int flags)
     return (flags & SECT_CODE) ? 0 : (flags & SECT_BSS) ? 2 : 1;
 }
 
+/* The bank of a piece: its object's for code, else 0 (data stay resident) */
+static int piece_bank(int k, int i)
+{
+    return (objs[k].o->sect[i].flags & SECT_CODE) ? objs[k].bank : 0;
+}
+
+/* The bank calls' code (from bk_call: __bkcall, __bkret, __bksp), 44 words.
+   A stub is "jsr r0,@#__bkcall; .word function, 2 x bank": __bkcall puts the
+   return address and the window's frame (KISAR6) on its own stack, the return
+   address on the stack becomes __bkret's, maps the bank (the loader's table)
+   and goes to the function with every register and the stack as a direct call
+   leaves them; __bkret puts back the frame and returns, the C flag kept (only
+   mov). 64 calls inside each other at most (else a bpt). */
+#define BK_WORDS 44
+static void bank_code(uint16_t *w)
+{
+    const uint16_t sp = (uint16_t)bk_sp, stk = (uint16_t)bk_stack, ret = (uint16_t)bk_ret;
+    const uint16_t code[BK_WORDS] = {
+        /* __bkcall: R0 -> {function, 2 x bank}; on the stack R0, the return address */
+        0010146,                    /* mov r1,-(sp)             */
+        0013701, sp,                /* mov @#__bksp,r1          */
+        0162701, 4,                 /* sub #4,r1                */
+        0020127, stk,               /* cmp r1,#__bkstk          */
+        0103001,                    /* bhis .+4                 */
+        0000003,                    /* bpt (too deep)           */
+        0010137, sp,                /* mov r1,@#__bksp          */
+        0016661, 4, 2,              /* mov 4(sp),2(r1)  the return address */
+        0013711, KISAR6,            /* mov @#KISAR6,(r1)  the window's frame */
+        0012766, ret, 4,            /* mov #__bkret,4(sp)       */
+        0016001, 2,                 /* mov 2(r0),r1             */
+        0016137, BANK_TABLE - 2, KISAR6,   /* mov 576(r1),@#KISAR6  the bank */
+        0011001,                    /* mov (r0),r1  the function */
+        0016600, 2,                 /* mov 2(sp),r0             */
+        0010166, 2,                 /* mov r1,2(sp)             */
+        0012601,                    /* mov (sp)+,r1             */
+        0000207,                    /* rts pc  (to the function; SP on __bkret) */
+        /* __bkret */
+        0010146,                    /* mov r1,-(sp)             */
+        0013701, sp,                /* mov @#__bksp,r1          */
+        0012137, KISAR6,            /* mov (r1)+,@#KISAR6       */
+        0012146,                    /* mov (r1)+,-(sp)          */
+        0010137, sp,                /* mov r1,@#__bksp          */
+        0016601, 2,                 /* mov 2(sp),r1             */
+        0012616,                    /* mov (sp)+,(sp)           */
+        0000207,                    /* rts pc                   */
+        /* __bksp */
+        (uint16_t)(bk_stack + 4 * BANK_DEPTH),
+    };
+    memcpy(w, code, sizeof code);
+}
+
 /* Addresses for every piece: returns the end (one past the last byte), and in
-   *data_end the end of what is not BSS */
+   *data_end the end of what is not BSS. The resident code, then the bank calls
+   (if there are banks), the data of every object, the bank calls' stack, the
+   BSS; each bank's code from 140000. */
 static long layout(long base, long *data_end)
 {
     for (int k = 0; k < nobjs; k++)                 /* the sections, by first appearance */
@@ -251,7 +342,13 @@ static long layout(long base, long *data_end)
             osec_find(objs[k].o->sect[i].name, objs[k].o->sect[i].flags);
     long at = base;
     *data_end = base;
-    for (int kind = 0; kind < 3; kind++)
+    for (int kind = 0; kind < 3; kind++) {
+        if (kind == 2 && nbanks) {                  /* the bank calls' stack: before the BSS
+                                                       (crtend's __end, malloc's, stays last) */
+            at = (at + 1) & ~1L;
+            bk_stack = at;
+            at += 4 * BANK_DEPTH;
+        }
         for (int s = 0; s < nosecs; s++) {
             if (kind_order(osecs[s].flags) != kind)
                 continue;
@@ -260,7 +357,7 @@ static long layout(long base, long *data_end)
             for (int k = 0; k < nobjs; k++)
                 for (int i = 0; i < objs[k].o->nsect; i++) {
                     const osect_t *p = &objs[k].o->sect[i];
-                    if (strcmp(p->name, osecs[s].name))
+                    if (strcmp(p->name, osecs[s].name) || piece_bank(k, i))
                         continue;
                     at = (at + 1) & ~1L;
                     objs[k].base[i] = at;
@@ -270,7 +367,115 @@ static long layout(long base, long *data_end)
             if (kind < 2)
                 *data_end = at;
         }
+        if (kind == 0 && nbanks) {                  /* the bank calls */
+            at = (at + 1) & ~1L;
+            bk_call = at;
+            bk_ret = at + 62;
+            bk_sp = at + 2 * (BK_WORDS - 1);
+            at += 2 * BK_WORDS;
+            for (int i = 0; i < nstubs; i++, at += 8)
+                stubs[i].addr = at;
+            *data_end = at;
+        }
+    }
+    for (int b = 1; b <= nbanks; b++) {
+        long bat = BANK_WIN;
+        for (int s = 0; s < nosecs; s++)
+            for (int k = 0; k < nobjs; k++)
+                for (int i = 0; i < objs[k].o->nsect; i++)
+                    if (piece_bank(k, i) == b && !strcmp(objs[k].o->sect[i].name, osecs[s].name)) {
+                        bat = (bat + 1) & ~1L;
+                        objs[k].base[i] = bat;
+                        bat += objs[k].o->sect[i].size;
+                    }
+        bank_size[b] = bat - BANK_WIN;
+    }
     return at;
+}
+
+/* ---- the targets of the relocations, for the bank calls */
+
+/* A name that may be a function (not a label of cc11, L.N, or a local one, n$) */
+static int fname(const char *s)
+{
+    return strncmp(s, "L.", 2) && !strchr(s, '$');
+}
+
+/* The symbol a relocation of object k reaches, as (*tk, return value), or -1:
+   a symbol of another object, of this one, or a section of this one at the
+   offset of one of its named symbols (the word: offset + constant, constant 0) */
+static int reloc_target(int k, const oreloc_t *x, int *tk)
+{
+    const obj_t *o = objs[k].o;
+    if (x->kind & REL_NOTARG)
+        return -1;
+    const uint8_t *d = o->sect[x->sect].data;
+    long a = d ? d[x->offset] | d[x->offset + 1] << 8 : 0;
+    if (x->kind & REL_SECT) {
+        int best = -1;
+        for (int i = 0; i < o->nsym; i++)
+            if (o->sym[i].sect == x->target && o->sym[i].value == a && fname(o->sym[i].name) &&
+                (best < 0 || (o->sym[i].flags & SYM_GLOBAL)))
+                best = i;
+        *tk = k;
+        return best;
+    }
+    if (a)
+        return -1;                                  /* (f+2: not a call of f) */
+    const osym_t *s = &o->sym[x->target];
+    if (s->sect != OBJ_NONE) {
+        *tk = k;
+        return fname(s->name) ? x->target : -1;
+    }
+    int g = glob_find(s->name);
+    for (int n = 0; g >= 0 && globs[g].alias >= 0 && n <= nglobs; n++)
+        g = globs[g].alias;
+    if (g < 0 || globs[g].obj < 0)
+        return -1;
+    *tk = globs[g].obj;
+    return globs[g].sym;
+}
+
+/* The bank of symbol i of object k (0: resident, or not code) */
+static int sym_bank(int k, int i)
+{
+    unsigned s = objs[k].o->sym[i].sect;
+    return s < (unsigned)objs[k].o->nsect ? piece_bank(k, (int)s) : 0;
+}
+
+/* The bank of what symbol i of object k names (defined there or elsewhere) */
+static int ref_bank(int k, int i)
+{
+    const osym_t *s = &objs[k].o->sym[i];
+    if (s->sect != OBJ_NONE)
+        return sym_bank(k, i);
+    int g = glob_find(s->name);
+    for (int n = 0; g >= 0 && globs[g].alias >= 0 && n <= nglobs; n++)
+        g = globs[g].alias;
+    return g < 0 || globs[g].obj < 0 ? 0 : sym_bank(globs[g].obj, globs[g].sym);
+}
+
+/* The stubs: every function in a bank whose address is taken (an absolute
+   relocation) or that is called from outside its bank */
+static void find_stubs(void)
+{
+    for (int k = 0; k < nobjs; k++) {
+        const obj_t *o = objs[k].o;
+        for (int r = 0; r < o->nreloc; r++) {
+            int tk, t = reloc_target(k, &o->reloc[r], &tk);
+            if (t < 0 || objs[tk].stub[t] >= 0)
+                continue;
+            int bt = sym_bank(tk, t);
+            if (!bt || ((o->reloc[r].kind & REL_KIND) == REL_PCREL16 &&
+                        piece_bank(k, o->reloc[r].sect) == bt))
+                continue;
+            if (nstubs % 64 == 0)
+                stubs = realloc(stubs, (size_t)(nstubs + 64) * sizeof *stubs);
+            stubs[nstubs].obj = tk;
+            stubs[nstubs].sym = t;
+            objs[tk].stub[t] = nstubs++;
+        }
+    }
 }
 
 /* The final value of a symbol of an object (-1: undefined) */
@@ -288,37 +493,61 @@ static long sym_value(int k, int i)
 
 /* ---- output */
 static uint8_t image[65536 + 2];
+static uint8_t *bank_image[MAX_BANKS + 1];          /* (each from 140000) */
+
+/* Where address p of bank b is in the images */
+static uint8_t *at_addr(int b, long p)
+{
+    return b ? bank_image[b] + (p - BANK_WIN) : image + p;
+}
 
 static void relocate_all(void)
 {
+    for (int b = 1; b <= nbanks; b++)
+        bank_image[b] = calloc(8192 + 2, 1);
     for (int k = 0; k < nobjs; k++) {
         const obj_t *o = objs[k].o;
         for (int i = 0; i < o->nsect; i++)          /* the data first */
             if (o->sect[i].data)
-                memcpy(image + objs[k].base[i], o->sect[i].data, (size_t)o->sect[i].size);
+                memcpy(at_addr(piece_bank(k, i), objs[k].base[i]), o->sect[i].data,
+                       (size_t)o->sect[i].size);
         for (int r = 0; r < o->nreloc; r++) {
             const oreloc_t *x = &o->reloc[r];
             long p = objs[k].base[x->sect] + x->offset, s = 0;
-            if (x->kind & REL_SECT)
+            int bp = piece_bank(k, x->sect), bt = 0, tk = k, t = reloc_target(k, x, &tk);
+            int stub = t >= 0 ? objs[tk].stub[t] : -1;
+            int pcrel = (x->kind & REL_KIND) == REL_PCREL16;
+            uint8_t *w = at_addr(bp, p);
+            if (stub >= 0 && !(pcrel && bp == sym_bank(tk, t))) {
+                s = stubs[stub].addr;               /* (a bank call: the stub instead) */
+                w[0] = w[1] = 0;
+            } else if (x->kind & REL_SECT) {
                 s = objs[k].base[x->target];
-            else if (!(x->kind & REL_NOTARG)) {
+                bt = piece_bank(k, x->target);
+            } else if (!(x->kind & REL_NOTARG)) {
                 s = sym_value(k, x->target);
                 if (s < 0) {
                     error("%s: undefined: %s", o->name, o->sym[x->target].name);
                     continue;
                 }
+                bt = ref_bank(k, x->target);
+            }
+            if (bt && pcrel && bt != bp) {
+                error("%s: a jump or reference to bank %d from %s", o->name, bt,
+                      bp ? "another bank" : "outside it");
+                continue;
             }
             if (p & 1) {
                 error("%s: a relocation at an odd address", o->name);
                 continue;
             }
-            long a = image[p] | image[p + 1] << 8, v;
+            long a = w[0] | w[1] << 8, v;
             if ((x->kind & REL_KIND) == REL_ABS16)
                 v = s + a;
             else
                 v = s + a - (p + 2);
-            image[p] = (uint8_t)(v & 0xFF);
-            image[p + 1] = (uint8_t)((v >> 8) & 0xFF);
+            w[0] = (uint8_t)(v & 0xFF);
+            w[1] = (uint8_t)((v >> 8) & 0xFF);
         }
     }
 }
@@ -333,11 +562,14 @@ typedef struct {
     const char *name;
     long value;
     int global;
+    int bank;
 } out_sym_t;
 
 static int by_value(const void *a, const void *b)
 {
     const out_sym_t *x = a, *y = b;
+    if (x->bank != y->bank)
+        return x->bank < y->bank ? -1 : 1;
     if (x->value != y->value)
         return x->value < y->value ? -1 : 1;
     return strcmp(x->name, y->name);
@@ -358,6 +590,7 @@ static out_sym_t *all_symbols(int *n, int globals_only)
             v[*n].name = s->name;
             v[*n].value = sym_value(k, i);
             v[*n].global = s->flags & SYM_GLOBAL;
+            v[*n].bank = sym_bank(k, i);
             (*n)++;
         }
     qsort(v, (size_t)*n, sizeof *v, by_value);
@@ -378,16 +611,38 @@ static int write_map(const char *path, long base, long end, long entry)
                 (osecs[s].flags & SECT_CODE) ? "code" : "data");
         for (int k = 0; k < nobjs; k++)
             for (int i = 0; i < objs[k].o->nsect; i++)
-                if (!strcmp(objs[k].o->sect[i].name, osecs[s].name))
+                if (!strcmp(objs[k].o->sect[i].name, osecs[s].name) && !piece_bank(k, i))
                     fprintf(f, "    %06lo (%04lX)  %06o (%04X)  %s\n", objs[k].base[i],
                             objs[k].base[i], objs[k].o->sect[i].size, objs[k].o->sect[i].size,
                             objs[k].o->name);
+    }
+    if (nbanks) {
+        fprintf(f, "\nBank calls %06lo (%04lX), their stack %06lo (%04lX)\n", bk_call, bk_call,
+                bk_stack, bk_stack);
+        for (int i = 0; i < nstubs; i++)
+            fprintf(f, "  %06lo (%04lX)  %s, bank %d\n", stubs[i].addr, stubs[i].addr,
+                    objs[stubs[i].obj].o->sym[stubs[i].sym].name,
+                    sym_bank(stubs[i].obj, stubs[i].sym));
+    }
+    for (int b = 1; b <= nbanks; b++) {
+        fprintf(f, "\nBank %d  %06o (%04X) bytes\n", b, (unsigned)bank_size[b], (unsigned)bank_size[b]);
+        for (int s = 0; s < nosecs; s++)
+            for (int k = 0; k < nobjs; k++)
+                for (int i = 0; i < objs[k].o->nsect; i++)
+                    if (!strcmp(objs[k].o->sect[i].name, osecs[s].name) && piece_bank(k, i) == b)
+                        fprintf(f, "    %06lo (%04lX)  %06o (%04X)  %s %s\n", objs[k].base[i],
+                                objs[k].base[i], objs[k].o->sect[i].size,
+                                objs[k].o->sect[i].size, osecs[s].name, objs[k].o->name);
     }
     int n;
     out_sym_t *v = all_symbols(&n, 1);
     fputs("\nGlobals\n", f);
     for (int i = 0; i < n; i++)
-        fprintf(f, "  %06lo (%04lX)  %s\n", v[i].value, v[i].value, v[i].name);
+        if (v[i].bank)
+            fprintf(f, "  %06lo (%04lX)  %s  [bank %d]\n", v[i].value, v[i].value, v[i].name,
+                    v[i].bank);
+        else
+            fprintf(f, "  %06lo (%04lX)  %s\n", v[i].value, v[i].value, v[i].name);
     return fclose(f);
 }
 
@@ -407,7 +662,7 @@ static void usage(void)
 {
     fputs("usage: ld11 [-o prog.px] [--base ADDR] [--stack ADDR] [--entry NAME]\n"
           "            [--needs eis,gpu,audio,map23] [-M map] [--sym file]\n"
-          "            [--defsym NAME=VALUE]... file.o... lib.a...\n"
+          "            [--defsym NAME=VALUE]... file.o... lib.a... [--bank N file.o...]...\n"
           "       ld11 --bin -o image.bin [--base ADDR] [--size N] ...\n", stderr);
     exit(2);
 }
@@ -450,7 +705,7 @@ static int needs(const char *s)
 int main(int argc, char **argv)
 {
     const char *out = "a.px", *map = NULL, *symf = NULL, *entry_name = NULL;
-    long base = 01000, stack = 0160000, size = -1;
+    long base = 01000, stack = -1, size = -1;
     int bin = 0, ninputs = 0, pxflags = 0;
     char err[512];
     for (int i = 1; i < argc; i++) {
@@ -493,6 +748,11 @@ int main(int argc, char **argv)
                 globs[g].absval = v;
             } else
                 globs[g].alias = glob_add(eq + 1);
+        } else if (!strcmp(a, "--bank") && i + 1 < argc) {
+            long b;
+            if (!number(argv[++i], &b) || b > MAX_BANKS)    /* (decimal or octal: 1-7 alike) */
+                usage();
+            cur_bank = (int)b;
         } else if (!strcmp(a, "--bin"))
             bin = 1;
         else if (a[0] == '-')
@@ -506,6 +766,8 @@ int main(int argc, char **argv)
                 continue;
             }
             if (is_library(b, n)) {
+                if (cur_bank)
+                    error("%s: a library is resident (put it before --bank, or after --bank 0)", a);
                 lib_t *L = &libs[nlibs++];
                 L->path = a;
                 L->b = b;
@@ -520,8 +782,10 @@ int main(int argc, char **argv)
                 obj_t *o = obj_parse(a, b, n, err, sizeof err);
                 if (!o)
                     error("%s", err);
-                else
+                else {
                     add_object(o);
+                    objs[nobjs - 1].bank = cur_bank;
+                }
             }
         }
     }
@@ -548,9 +812,40 @@ int main(int argc, char **argv)
         }
     if (errors)
         return 1;
+    for (int k = 0; k < nobjs; k++)                 /* the banks: 1, 2... each with code */
+        for (int i = 0; i < objs[k].o->nsect; i++)
+            if (piece_bank(k, i) > nbanks && objs[k].o->sect[i].size)
+                nbanks = piece_bank(k, i);
+    for (int b = 1; b <= nbanks; b++) {
+        int any = 0;
+        for (int k = 0; k < nobjs; k++)
+            for (int i = 0; i < objs[k].o->nsect; i++)
+                any |= piece_bank(k, i) == b && objs[k].o->sect[i].size;
+        if (!any)
+            error("bank %d has no code (the banks go 1, 2, 3... without a gap)", b);
+    }
+    if (nbanks && bin)
+        error("--bin: no banks in an image");
+    if (stack < 0)
+        stack = nbanks ? BANK_TOP : 0160000;
+    else if (nbanks && stack > BANK_TOP)
+        error("--stack %06lo: with banks it is at most 120000 (pages 5 and 6 are libsys's and "
+              "the banks' windows)", stack);
+    if (errors)
+        return 1;
+    if (nbanks)
+        find_stubs();
     long data_end, end = layout(base, &data_end);
     if (errors)
         return 1;
+    for (int b = 1; b <= nbanks; b++)
+        if (bank_size[b] > 8192)
+            error("bank %d: %ld bytes (8192 at most)", b, bank_size[b]);
+    if (nbanks && end > BANK_TOP) {
+        error("the resident part goes past 117777 (pages 5 and 6 are libsys's and the banks' "
+              "windows): it ends at %06lo", end);
+        return 1;
+    }
     if (end > 0x10000) {
         error("the program goes past 177777 (from %06lo, %ld bytes)", base, end - base);
         return 1;
@@ -564,6 +859,23 @@ int main(int argc, char **argv)
         return 1;
     }
     relocate_all();
+    if (nbanks) {
+        uint16_t w[BK_WORDS];
+        bank_code(w);
+        for (int i = 0; i < BK_WORDS; i++) {
+            image[bk_call + 2 * i] = (uint8_t)(w[i] & 0xFF);
+            image[bk_call + 2 * i + 1] = (uint8_t)(w[i] >> 8);
+        }
+        for (int i = 0; i < nstubs; i++) {          /* jsr r0,@#__bkcall; .word f, 2 x bank */
+            long f = sym_value(stubs[i].obj, stubs[i].sym);
+            uint16_t sw[4] = {0004037, (uint16_t)bk_call, (uint16_t)f,
+                              (uint16_t)(2 * sym_bank(stubs[i].obj, stubs[i].sym))};
+            for (int j = 0; j < 4; j++) {
+                image[stubs[i].addr + 2 * j] = (uint8_t)(sw[j] & 0xFF);
+                image[stubs[i].addr + 2 * j + 1] = (uint8_t)(sw[j] >> 8);
+            }
+        }
+    }
     if (errors)
         return 1;
     /* the entry */
@@ -574,6 +886,9 @@ int main(int argc, char **argv)
         if (o->entry_sect == OBJ_NONE)
             continue;
         entry = o->entry_sect == OBJ_ABS ? o->entry : (objs[k].base[o->entry_sect] + o->entry) & 0xFFFF;
+        if (o->entry_sect != OBJ_ABS && piece_bank(k, o->entry_sect) && !entry_name)
+            error("%s: the entry is in bank %d (it must be resident)", o->name,
+                  piece_bank(k, o->entry_sect));
         if (nentry++ && !entry_name)
             error("%s: another .end with an entry (only one object can have it)", o->name);
     }
@@ -583,6 +898,11 @@ int main(int argc, char **argv)
             error("--entry %s: no such global", entry_name);
             return 1;
         }
+        for (int n = 0; globs[g].alias >= 0 && n <= nglobs; n++)
+            g = globs[g].alias;
+        if (globs[g].obj >= 0 && sym_bank(globs[g].obj, globs[g].sym))
+            error("--entry %s: in bank %d (it must be resident)", entry_name,
+                  sym_bank(globs[g].obj, globs[g].sym));
     }
     if (errors)
         return 1;
@@ -601,20 +921,36 @@ int main(int argc, char **argv)
         unsigned sum = 0;
         for (long a = base; a < data_end; a += 2)
             sum += image[a] | (a + 1 < data_end ? image[a + 1] << 8 : 0);
+        for (int b = 1; b <= nbanks; b++)
+            for (long a = 0; a < bank_size[b]; a += 2)
+                sum += bank_image[b][a] | (a + 1 < bank_size[b] ? bank_image[b][a + 1] << 8 : 0);
         fwrite(PX_MAGIC, 1, 4, f);
         put16(f, PX_VERSION);
         put16(f, (unsigned)pxflags);                /* flags: what it needs */
         put16(f, (unsigned)entry);
         put16(f, (unsigned)stack);
-        put16(f, 1);
+        put16(f, (unsigned)(1 + nbanks));
         put16(f, sum & 0xFFFF);
+        unsigned long off = 16 + 12ul * (unsigned)(1 + nbanks);
         put16(f, (unsigned)base);                   /* one resident segment */
         put16(f, (unsigned)fsize);
         put16(f, (unsigned)msize);
         put16(f, 0);
-        put16(f, 16 + 12);
-        put16(f, 0);
+        put16(f, (unsigned)(off & 0xFFFF));
+        put16(f, (unsigned)(off >> 16));
+        off += (unsigned long)fsize;
+        for (int b = 1; b <= nbanks; b++) {         /* then one segment a bank */
+            put16(f, BANK_WIN);
+            put16(f, (unsigned)bank_size[b]);
+            put16(f, (unsigned)bank_size[b]);
+            put16(f, (unsigned)b);
+            put16(f, (unsigned)(off & 0xFFFF));
+            put16(f, (unsigned)(off >> 16));
+            off += (unsigned long)bank_size[b];
+        }
         fwrite(image + base, 1, (size_t)fsize, f);
+        for (int b = 1; b <= nbanks; b++)
+            fwrite(bank_image[b], 1, (size_t)bank_size[b], f);
     }
     if (fclose(f)) {
         error("%s: cannot write", out);

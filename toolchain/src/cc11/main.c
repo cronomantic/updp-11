@@ -8,13 +8,15 @@
 //
 //   cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]
 //        [-E | -S | -c] [-O0 | -Os] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]
-//        file.c file.s file.o lib.a...
+//        file.c file.s file.o lib.a... [--bank N file.c file.s file.o...]...
 //
 // The executable (.px, a.px by default) is crt0.o, the inputs, libc.a,
 // libpico.a (picolibc), libsys.a, libcc11.a and crtend.o of
 // build/<board>/cc11 (tools/cc11lib.py; tools/images.py builds them), the
 // board tang9k by default; --printf chooses picolibc's printf and scanf
-// (minimal, int by default, long: long long, float: double too). The
+// (minimal, int by default, long: long long, float: double too); --bank N
+// puts the code of the files after it in bank N (ld11's --bank: a program
+// bigger than 56 KB; 0: resident again). The
 // headers: the -I given, then the machine's (sw/cc11/include), the board's
 // (sw/socs/<board>: updp11_soc.h), picolibc's (sw/cc11/picolibc) and cc11's
 // (toolchain/src/cc11/include). The
@@ -34,6 +36,8 @@ bool opt_size;                                  // (-Os: smaller, maybe slower: 
 static StringArray opt_include;
 static StringArray pass_args;                   // -I, -D, -U, -include as given (for the children)
 static StringArray inputs;
+static StringArray input_bank;                  // --bank: each input's ("0": resident)
+static char *cur_bank = "0";
 static bool opt_E, opt_S, opt_c, opt_v, opt_keep;
 static char *opt_o;
 static char *opt_board = "tang9k";
@@ -47,7 +51,7 @@ static void usage(int status) {
   fprintf(stderr,
           "usage: cc11 [-I dir] [-D name[=value]] [-U name] [-include file] [--board NAME]\n"
           "            [-E | -S | -c] [-O0 | -Os] [-o out] [--needs LIST] [--printf LEVEL] [-v] [--keep]\n"
-          "            file.c file.s file.o lib.a...\n");
+          "            file.c file.s file.o lib.a... [--bank N file.c file.s file.o...]...\n");
   exit(status);
 }
 
@@ -104,6 +108,10 @@ static void parse_args(int argc, char **argv) {
       if (strcmp(opt_printf, "minimal") && strcmp(opt_printf, "int") &&
           strcmp(opt_printf, "long") && strcmp(opt_printf, "float"))
         error("cc11: --printf: minimal, int, long or float");
+    } else if (!strcmp(a, "--bank")) {
+      if (++i >= argc)
+        usage(1);
+      cur_bank = argv[i];
     } else if (!strcmp(a, "--needs")) {
       if (++i >= argc)
         usage(1);
@@ -130,6 +138,7 @@ static void parse_args(int argc, char **argv) {
       error("cc11: unknown option: %s", a);
     } else {
       strarray_push(&inputs, a);
+      strarray_push(&input_bank, cur_bank);
     }
   }
   if (!inputs.len)
@@ -327,7 +336,7 @@ int main(int argc, char **argv) {
 
   // Objects: each source compiled (cc11 -S, as11) or assembled
   char *out = opt_o ? opt_o : "a.px";
-  StringArray objs = {}, temps = {};
+  StringArray objs = {}, objs_bank = {}, temps = {};
   for (int i = 0; i < inputs.len; i++) {
     char *in = inputs.data[i];
     bool c = ends_with(in, ".c"), s = ends_with(in, ".s");
@@ -335,6 +344,7 @@ int main(int argc, char **argv) {
       if (opt_c)
         error("cc11: -c: %s is not a source", in);
       strarray_push(&objs, in);                 // (an object or a library)
+      strarray_push(&objs_bank, input_bank.data[i]);
       continue;
     }
     char *obj = opt_c ? (opt_o ? opt_o : replace_extn(in, ".o"))
@@ -344,6 +354,7 @@ int main(int argc, char **argv) {
     else
       assemble_object(in, obj);
     strarray_push(&objs, obj);
+    strarray_push(&objs_bank, input_bank.data[i]);
     if (!opt_c)
       strarray_push(&temps, obj);
   }
@@ -372,8 +383,18 @@ int main(int argc, char **argv) {
       strarray_push(&a, format("_vfscanf=___%s_vfscanf", v));
     }
     strarray_push(&a, format("%s/crt0.o", lib));
-    for (int i = 0; i < objs.len; i++)
+    char *bank = "0";
+    for (int i = 0; i < objs.len; i++) {
+      if (strcmp(objs_bank.data[i], bank)) {
+        strarray_push(&a, "--bank");
+        strarray_push(&a, bank = objs_bank.data[i]);
+      }
       strarray_push(&a, objs.data[i]);
+    }
+    if (strcmp(bank, "0")) {                    // (the libraries are resident)
+      strarray_push(&a, "--bank");
+      strarray_push(&a, "0");
+    }
     strarray_push(&a, format("%s/libc.a", lib));
     strarray_push(&a, format("%s/libpico.a", lib));
     strarray_push(&a, format("%s/libsys.a", lib));

@@ -329,8 +329,8 @@ def check_ramdisk(s):
     if s2.after("SAVE")[1:2] != ["?DISK FULL"] or s2.after("DIR")[1:3] != [
             '"B"                 22', "0 KB FREE"]:
         errors.append(f"disk full: {s2.after('SAVE')}")
-    s.m.xmem[0o160000 + 20] = 0xFF              # a length that cannot be: not ours
-    s.m.xmem[0o160000 + 21] = 0xFF
+    s.m.xmem[0o160000 + 28] = 0xFF              # a length longer than the disk: not ours
+    s.m.xmem[0o160000 + 29] = 0xFF
     s3 = Session(media=s.media())
     s3.lines('DIR "RAM:"')
     if s3.after("DIR")[1:2] != ["8128 KB FREE"]:
