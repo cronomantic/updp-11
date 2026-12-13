@@ -4,11 +4,23 @@
 
 The firmware's console reads the PS/2 keyboard only; this tool puts the
 characters into its keyboard buffer (kb_buf, a ring of 16) through the
-debugger, with the CPU running, waiting for room as the BASIC takes them, so
-each line is entered as if typed (and checked as such). --new types NEW
-first; --run, RUN at the end. The program is UTF-8 text (the Spanish letters
-become the console's codes, as in tools/sdcard.py). For a long program,
-tools/flash.py basic put is faster.
+debugger, waiting for room as the BASIC takes them, so each line is entered as
+if typed (and checked as such). --new types NEW first; --run, RUN at the end.
+The program is UTF-8 text (the Spanish letters become the console's codes, as
+in tools/sdcard.py). For a long program, tools/flash.py basic put is faster.
+
+The keys go to whatever runs: the BASIC, or an executable started from it
+(docs/loader.md), which has its own copy of libsys and so its own buffer, at
+other addresses, in its own frames. So the buffer is looked for at every key,
+with the CPU halted for a moment (if it ran): the keyboard vector (VEC_KBD)
+gives the running libsys's kb_isr, kb_put is at the same distance from it as
+in the boot image, and kb_put's code gives kb_buf, kb_head and kb_tail. The
+key waits while the keyboard's interrupt is off (IE in KBD_CSR): exec turns it
+off when switching, and k_init, on either side, empties the buffer before
+turning it on again; and while the vector leads to no such code. As from a
+real keyboard, what is typed while the BASIC loads an executable stays in the
+BASIC's buffer (k_init empties it when the program ends): wait for the program
+before typing for it.
 """
 import argparse
 import os
@@ -21,33 +33,92 @@ sys.path.insert(0, HERE)
 BOARD = "tang9k"                    # --board: whose boot image runs there
 
 
+VEC_KBD = 0o320                     # the keyboard's vector (every board's SoC)
+KBD_CSR = 0o176040                  # and its CSR: IE is bit 6
+KBD_IE = 0o100
+# kb_put in sw/libsys/keyboard.s: None, a word to skip, else what must be there
+#   mov r1,-(sp); mov kb_tail,r1; movb r0,kb_buf(r1); inc r1; bic #177760,r1;
+#   cmp r1,kb_head
+KB_PUT = (0o010146, 0o016701, None, 0o110061, None, 0o005201, 0o042701, 0o177760,
+          0o020167, None)
+SCAN = 0o4000                       # bytes looked through after kb_isr, if needed
+
+
 def symbols():
-    """kb_buf, kb_head and kb_tail of the boot image (built as it is now)."""
+    """How far kb_put is from kb_isr in the boot image (built as it is now)."""
     import firmware
     sym = firmware.build(BOARD).sym
-    return sym["KB_BUF"], sym["KB_HEAD"], sym["KB_TAIL"]
+    return (sym["KB_PUT"] - sym["KB_ISR"],)
 
 
 class Typist:
     N = 16                              # KB_N in sw/libsys/keyboard.s
 
-    def __init__(self, dbg, buf, head, tail):
-        self.d, self.buf, self.head, self.tail = dbg, buf, head, tail
+    def __init__(self, dbg, put_off=None):
+        self.d, self.put_off = dbg, put_off
+        self.known = {}                 # kb_isr -> kb_put
+
+    def _is_put(self, a):
+        """kb_buf, kb_head, kb_tail if kb_put's code is at a (else None)."""
+        w = []
+        for want in KB_PUT:
+            v = self.d.rmem(a + 2 * len(w))
+            if want is not None and v != want:
+                return None
+            w.append(v)
+        return w[4], (a + 20 + w[9]) & 0xFFFF, (a + 6 + w[2]) & 0xFFFF
+
+    def where(self):
+        """kb_buf, kb_head and kb_tail of the libsys that runs now, or None;
+        with the CPU halted."""
+        isr = self.d.rmem(VEC_KBD)
+        if isr in self.known:
+            r = self._is_put(self.known[isr])
+            if r:
+                return r
+        if self.put_off is not None and (r := self._is_put((isr + self.put_off) & 0xFFFF)):
+            self.known[isr] = (isr + self.put_off) & 0xFFFF
+            return r
+        if not 0o1000 <= isr < 0o160000:
+            return None
+        for a in range(isr, min(isr + SCAN, 0o160000 - 20), 2):
+            if self.d.rmem(a) == KB_PUT[0] and (r := self._is_put(a)):
+                self.known[isr] = a
+                return r
+        return None
+
+    def _try(self, code):
+        """Put code in the buffer if there is room: True if done. The CPU is
+        halted meanwhile, and left as it was."""
+        halted = self.d.status().halted
+        if not halted:
+            self.d.halt()
+        try:
+            if not self.d.rmem(KBD_CSR) & KBD_IE:
+                return False            # (switching, or before k_init)
+            w = self.where()
+            if not w:
+                return False
+            buf, head_a, tail_a = w
+            head, tail = self.d.rmem(head_a), self.d.rmem(tail_a)
+            if (tail + 1) % self.N == head:
+                return False
+            a = buf + tail
+            v = self.d.rmem(a & ~1)
+            v = (v & 0x00FF) | (code << 8) if a & 1 else (v & 0xFF00) | code
+            self.d.wmem(a & ~1, v)
+            self.d.wmem(tail_a, (tail + 1) % self.N)
+            return True
+        finally:
+            if not halted:
+                self.d.run()
 
     def key(self, code, timeout=30.0):
         t0 = time.time()
-        while True:                     # room in the ring?
-            head, tail = self.d.rmem(self.head), self.d.rmem(self.tail)
-            if (tail + 1) % self.N != head:
-                break
+        while not self._try(code):      # room in the ring?
             if time.time() - t0 > timeout:
-                raise RuntimeError("the BASIC does not take the keys (is it running?)")
+                raise RuntimeError("nothing takes the keys (is the BASIC running?)")
             time.sleep(0.005)
-        a = self.buf + tail
-        w = self.d.rmem(a & ~1)
-        w = (w & 0x00FF) | (code << 8) if a & 1 else (w & 0xFF00) | code
-        self.d.wmem(a & ~1, w)
-        self.d.wmem(self.tail, (tail + 1) % self.N)
 
     def line(self, data):
         for c in data:

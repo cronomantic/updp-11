@@ -244,7 +244,8 @@ escritura en la RAM, así que el BASIC que corría se pierde, y la placa arranca
 terminar (`--noboot`: se queda parada). [tools/typein.py](../../tools/typein.py), en cambio,
 teclea el programa en el BASIC en marcha, metiendo los caracteres en el búfer del teclado por
 el depurador, como si se tecleara: más lento, pero el programa en memoria y las variables se
-quedan.
+quedan. Las teclas van a lo que esté en marcha, también a un ejecutable lanzado desde el BASIC,
+que tiene su propio búfer: la herramienta lo busca en cada tecla, por el vector del teclado.
 
 **En el PC**, [tools/sdcard.py](../../tools/sdcard.py) lee y escribe los programas de una
 tarjeta con este formato, de una imagen de ella (como la `emu/build/tang9k/sd.img` del
