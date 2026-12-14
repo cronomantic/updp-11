@@ -680,16 +680,32 @@ def banks(d):
         (["--stack", "140000", objs["main"], "--bank", "1", objs["b1"], "--bank", "2", objs["b2"]],
          "with banks it is at most 120000"),
     ]
+    # without banks too, libsys and crt0 end below page 5 (libsys's window)
+    big40 = os.path.join(dd, "big40.o")             # (40 KB of code: to 121000)
+    run([asm11.tool("as11"), "-o", big40, write(os.path.join(dd, "big40.s"), "\t.text\n\t.blkw 20480.\n")])
+    refq = os.path.join(dd, "refq.o")
+    run([asm11.tool("as11"), "-o", refq, write(os.path.join(dd, "refq.s"),
+                                               "\t.globl q\n\t.text\ns:\tjsr pc, q\n\thalt\n\t.end s\n")])
+    libsys = make_lib(dd, "libsys.a", {"sysm": "\t.globl q\n\t.text\nq:\trts pc\n"})
+    os.makedirs(os.path.join(dd, "c0"), exist_ok=True)
+    crt0 = os.path.join(dd, "c0", "crt0.o")
+    run([asm11.tool("as11"), "-o", crt0, write(os.path.join(dd, "c0", "crt0.s"), "\t.text\n\tnop\n")])
+    page5 = "page 5 is libsys's window"
+    cases += [([refq, big40, libsys], page5), ([big40, crt0], page5)]
     for args, want in cases:
         rc, _, err = run([asm11.tool("ld11"), "-o", os.path.join(dd, "e.px")] + args)
         if rc == 0 or want not in err:
             errs.append(f"ld11 {' '.join(os.path.basename(a) for a in args)}: {err.strip()!r}, "
                         f"expected {want!r}")
+    for args in ([crt0, big40], [refq, libsys], [refq, big40, lib]):  # (below it; another library)
+        rc, _, err = run([asm11.tool("ld11"), "-o", os.path.join(dd, "e.px")] + args)
+        if rc:
+            errs.append(f"ld11 {' '.join(os.path.basename(a) for a in args)}: {err.strip()!r}")
     for e in errs:
         print(f"ERROR banks: {e}")
     if not errs:
         print(f"ok  banks: segments, sum, stubs (calls between banks, addresses), direct calls "
-              f"inside a bank, {len(cases)} errors")
+              f"inside a bank, {len(cases)} errors (libsys and crt0 below page 5 without banks too)")
     return not errs
 
 

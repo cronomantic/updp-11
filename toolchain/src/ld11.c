@@ -286,6 +286,20 @@ static int piece_bank(int k, int i)
     return (objs[k].o->sect[i].flags & SECT_CODE) ? objs[k].bank : 0;
 }
 
+/* An object of libsys (a member of a libsys.a) or crt0.o: what runs, or is
+   touched, while libsys has page 5 on another frame, or by an interrupt then */
+static int system_object(const char *name)
+{
+    const char *p = strstr(name, "libsys.a(");
+    if (p && (p == name || p[-1] == '/' || p[-1] == '\\'))
+        return 1;
+    const char *b = name;
+    for (const char *q = name; *q && *q != '('; q++)
+        if (*q == '/' || *q == '\\')
+            b = q + 1;
+    return !strcmp(b, "crt0.o");
+}
+
 /* The bank calls' code (from bk_call: __bkcall, __bkret, __bksp), 44 words.
    A stub is "jsr r0,@#__bkcall; .word function, 2 x bank": __bkcall puts the
    return address and the window's frame (KISAR6) on its own stack, the return
@@ -846,6 +860,20 @@ int main(int argc, char **argv)
               "windows): it ends at %06lo", end);
         return 1;
     }
+    if (!bin && !nbanks)                            /* libsys and crt0 below page 5 */
+        for (int k = 0; k < nobjs; k++) {
+            if (!system_object(objs[k].o->name))
+                continue;
+            for (int i = 0; i < objs[k].o->nsect; i++) {
+                long a = objs[k].base[i], n = objs[k].o->sect[i].size;
+                if (n && a + n > BANK_TOP) {
+                    error("%s: at %06lo-%06lo, past 117777: page 5 is libsys's window into the "
+                          "extra memory, so libsys and crt0 must end below it; put some of the "
+                          "program's code in banks (--bank)", objs[k].o->name, a, a + n - 1);
+                    return 1;
+                }
+            }
+        }
     if (end > 0x10000) {
         error("the program goes past 177777 (from %06lo, %ld bytes)", base, end - base);
         return 1;

@@ -70,7 +70,10 @@ añade).
   las bibliotecas siguen residentes. Con bancos la pila empieza en `120000` y la parte
   residente acaba por debajo: la página 5 es la ventana de libsys a la memoria extra (el disco
   RAM, `BANK`, el cargador), así que ni la pila ni nada que toque una interrupción puede estar
-  ahí.
+  ahí. Sin bancos también, libsys y `crt0` deben acabar por debajo de `120000`, porque corren o
+  se tocan mientras la página 5 está en otro marco (si no, el enlazador lo rechaza): el código
+  y los datos propios del programa pueden seguir en las páginas 5 y 6, pero un programa con
+  más de unos 40 KB de código pone parte en bancos.
 - **La memoria física** (8 MB en las placas): el cargador da a las
   páginas de cada programa marcos libres. Algunos marcos son del sistema y sobreviven de un
   programa al siguiente: el **bloque del sistema** (versión, distribución del teclado, el
@@ -188,7 +191,8 @@ con nombre: un global, o uno local como una función `static` de C; las etiqueta
 de la etiqueta (la tabla de un `goto` calculado sirve dentro de su banco). Errores: un salto o
 una referencia a un banco desde fuera que no es una llamada a una de sus funciones
 (`jsr pc, f+2`), la entrada en un banco, un banco de más de 8 KB, un salto en los bancos,
-`--bin` con bancos. No se puede: una rutina de interrupción en un banco (un `rti` a través de
+`--bin` con bancos; con bancos o sin ellos, un trozo de libsys (un miembro de una `libsys.a`)
+o de `crt0.o` más allá de `117777` (§2). No se puede: una rutina de interrupción en un banco (un `rti` a través de
 `__bkret` estropearía el PSW), y un `longjmp` que salga de una llamada a través de un trozo
 (su entrada se queda en la pila de las llamadas a bancos). El mapa da los trozos y lo que
 tiene cada banco.

@@ -11,7 +11,8 @@ optimizer), the default and -Os, run on the emulator, playing by itself.
 -O0 only for Gemfall and Crosstide, at 150 s (slower, their frames lag; on
 the Tang Nano 9K Crosstide's play then parts, as its pilot sees the frames
 dropped): with -O0 Deepkeep and Stardrift do not fit in the memory, and
-Salvo (45 KB, its end at 0150160) does not start. The others are compared
+Salvo's 41 KB of code would put libsys in page 5, libsys's window into the
+extra memory (ld11 refuses it: it did not start). The others are compared
 with -O and -Os.
 
 A game plays by its frames, the same whatever the code's speed: a

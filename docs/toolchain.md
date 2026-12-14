@@ -66,7 +66,10 @@ files are looked up next to the file that includes them and then in the `-I` dir
   maps the bank, calls, and puts the frame back. The data and the libraries stay resident. With
   banks the stack starts at `120000` and the resident part ends below it: page 5 is libsys's
   window into the extra memory (the RAM disk, `BANK`, the loader), so neither the stack nor
-  anything an interrupt touches can be there.
+  anything an interrupt touches can be there. Without banks too, libsys and `crt0` must end
+  below `120000`, as they run or are touched while page 5 is on another frame (the linker
+  refuses it otherwise): the program's own code and data may go on into pages 5 and 6, but a
+  program with more than about 40 KB of code puts some of it in banks.
 - **Physical memory** (8 MB on the boards): the loader gives each
   program's pages free frames. Some frames are the system's and survive from one program to
   the next: the **system block** (version, keyboard layout, the RAM disk's place, the BASIC
@@ -176,7 +179,8 @@ named symbol: a global, or a local one such as a C `static` function; cc11's lab
 and the assembler's local ones (`n$`) are not, and an address of one stays the label's (a
 computed `goto`'s table works inside its bank). Errors: a jump or a reference to a bank from
 outside it that is not a call of one of its functions (`jsr pc, f+2`), the entry in a bank,
-a bank over 8 KB, a gap in the banks, `--bin` with banks. Not allowed: an interrupt routine
+a bank over 8 KB, a gap in the banks, `--bin` with banks; with banks or without them, a piece
+of libsys (a member of a `libsys.a`) or of `crt0.o` past `117777` (§2). Not allowed: an interrupt routine
 in a bank (an `rti` through `__bkret` would spoil the PSW), and a `longjmp` out of a call
 through a stub (its entry stays on the bank calls' stack). The map lists the stubs and what
 each bank holds.
