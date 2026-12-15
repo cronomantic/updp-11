@@ -13,6 +13,7 @@ unsigned tx_len(void);
 int tx_get(unsigned pos);               /* (then scr_unmap, some time) */
 int tx_insert(unsigned pos, int c);      /* a character at pos; -1: the text is full */
 void tx_delete(unsigned pos);           /* the one at pos (there is one) */
+void tx_together(void);                 /* the gap to the end: the scratch from its start */
 unsigned tx_bol(unsigned pos);          /* the start of pos's line */
 unsigned tx_eol(unsigned pos);          /* its LF, or the text's end */
 

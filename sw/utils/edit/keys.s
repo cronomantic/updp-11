@@ -3,11 +3,11 @@
 ; libsys's keyboard interrupt calls kb_hook, if there is one, with each key's
 ; code (set 2) in R0 and its prefixes in kb_prefix (bit 0 E0, bit 1 released).
 ; End, Page Up, Page Down and Ctrl with a key are left in xkey, the last one
-; only; libsys ignores them (but Ctrl+C, its Esc).
+; only; libsys ignores them (but Ctrl+C, its Esc). down is the key that is down.
 
         .case
         .text
-        .globl  _keys_on, _keys_extra, KB_HOOK, KB_MOD, KB_PREFIX
+        .globl  _keys_on, _keys_extra, _keys_down, KB_HOOK, KB_MOD, KB_PREFIX
 
 _keys_on:                       ; void keys_on(void)
         mov     #hook, KB_HOOK
@@ -19,8 +19,17 @@ _keys_extra:                    ; int keys_extra(void): the key, or 0
         clr     xkey
 1$:     rts     pc
 
+_keys_down:                     ; int keys_down(void): the key that is down, or 0
+        mov     down, r0
+        rts     pc
+
 hook:   bit     #2, KB_PREFIX   ; (R0 kept; R1 is the interrupt's)
+        beq     1$
+        cmp     r0, down        ; released
         bne     9$
+        clr     down
+        br      9$
+1$:     mov     r0, down
         bit     #1, KB_PREFIX
         bne     2$
         bit     #10, KB_MOD     ; Ctrl: 1000 + the key's code
@@ -42,3 +51,4 @@ hook:   bit     #2, KB_PREFIX   ; (R0 kept; R1 is the interrupt's)
 
         .data
 xkey:   .word   0
+down:   .word   0

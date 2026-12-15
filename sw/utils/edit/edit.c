@@ -21,13 +21,16 @@
 /* keys.s: the keys libsys does not give */
 void keys_on(void);
 int keys_extra(void);
+int keys_down(void);
 #define K_END  0401
 #define K_PGUP 0402
 #define K_PGDN 0403
+#define K_SAVE (01000 | 0x1b)   /* Ctrl+S */
 #define K_MENU 0404             /* Esc: not K_ESC, which is also the code of a letter */
 
-static struct file doc;         /* the file being edited */
+static struct file doc;         /* the file being edited (no name: a new one) */
 static int doc_dev;
+static int have;                /* there is a text, new or not */
 static int dirty;               /* it has changes not saved */
 
 static unsigned cur;            /* the cursor: a position of the text, */
@@ -147,7 +150,7 @@ static void status(void)
 {
     char n[8];
     ui_bar(0, " EDIT");
-    ui_text(7, 0, dk_path(doc_dev, doc.name), UI_BAR);
+    ui_text(7, 0, doc.name[0] ? dk_path(doc_dev, doc.name) : "(NEW)", UI_BAR);
     strcpy(line, "L");
     strcat(line, ui_dec(n, (unsigned long)cur_line + 1, 1));
     strcat(line, " C");
@@ -160,8 +163,9 @@ static void status(void)
 static void help(void)
 {
     char n[8];
-    ui_bar(MSG_ROW, " ESC FILES");
-    ui_text(14, MSG_ROW, dk_kinds[doc.kind], UI_BAR);
+    ui_bar(MSG_ROW, " ESC MENU");
+    if (doc.name[0])
+        ui_text(14, MSG_ROW, dk_kinds[doc.kind], UI_BAR);
     ui_text(26, MSG_ROW, ui_dec(n, tx_len(), 5), UI_BAR);
     ui_text(32, MSG_ROW, "BYTES", UI_BAR);
 }
@@ -342,30 +346,212 @@ static int press(int c)
     return move(c);
 }
 
+/* the cursor to pos, anywhere */
+static void go_to(unsigned pos)
+{
+    cur_line = 0;
+    for (unsigned k = 0; k < pos; k++)
+        if (tx_get(k) == '\n')
+            cur_line++;
+    cur_bol = tx_bol(pos);
+    go(pos);
+}
+
 /* are the changes to be lost, if any? */
 static int lose(void)
 {
     return !dirty || ui_yes(MSG_ROW, "LOSE THE CHANGES? (Y/N)");
 }
 
-static void edit(void)
+/* a text of len characters in the scratch, from its start */
+static void start(unsigned len)
 {
-    dirty = full = 0;
+    tx_loaded(len);
     cur = cur_bol = cur_line = top = top_line = 0;
     cur_col = want = left = 0;
+    dirty = full = 0;
+    have = 1;
+}
+
+static void start_new(void)
+{
+    memset(&doc, 0, sizeof doc);
+    doc.kind = 1;
+    start(0);
+}
+
+/* --------------------------------------------------------------- saving */
+
+/* The first line LOAD would not take as it is, for a BASIC program: longer
+   than 80 characters (it refuses the file) or without a number (it forgets
+   the line; a blank one does not matter) -> 0 none, 1 long, 2 no number; its
+   start in *pos. *lines: how many are not blank */
+#define BASIC_LINE 80
+static int not_basic(unsigned *pos, unsigned *lines)
+{
+    unsigned end = tx_len(), p = 0;
+    *lines = 0;
+    while (p < end) {
+        unsigned e = tx_eol(p), k = p;
+        while (k < e && tx_get(k) == ' ')
+            k++;
+        *pos = p;
+        if (e - p > BASIC_LINE)
+            return 1;
+        if (k < e) {
+            int c = tx_get(k);
+            if (c < '0' || c > '9')
+                return 2;
+            ++*lines;
+        }
+        p = e + 1;
+        if (!p)                         /* (cannot be: 65024 at most) */
+            break;
+    }
+    return 0;
+}
+
+/* is there room on device d for the text as name? -> 0, or -1 (errno) */
+static int fits(int d, const char *name)
+{
+    unsigned old = 0, need = 1 + dk_blocks(tx_len());
+    if (dk_list(d) < 0)
+        return -1;
+    for (int k = 0; k < nfiles; k++)
+        if (!strcmp(files[k].name, name)) {
+            if (d != 2)                 /* (its own slot) */
+                return 0;
+            old = 1 + dk_blocks(files[k].len);
+        }
+    if (d != 2 ? nfree > 0 : scr_room(need > old ? need - old : 0) == 0)
+        return 0;
+    errno = ENOSPC;
+    return -1;
+}
+
+/* the text to device d as name -> 1 if it was */
+static int write_to(int d, const char *name)
+{
+    message("SAVING...", UI_TEXT);
+    tx_together();
+    struct file f = doc;
+    f.len = tx_len();
+    if (fits(d, name) < 0 || scr_save(d, &f, name) < 0) {
+        failed("NOT SAVED");
+        return 0;
+    }
+    if (doc.name != name)
+        strcpy(doc.name, name);
+    doc_dev = d;
+    dirty = 0;
+    message("SAVED", UI_GOOD);
+    return 1;
+}
+
+/* a program as LOAD takes it, or saved anyway? (else the cursor goes there) */
+static int good_basic(void)
+{
+    unsigned pos, lines;
+    int bad = not_basic(&pos, &lines);
+    if (!bad)
+        return 1;
+    go_to(pos);
+    show(ALL);
+    int yes = ui_yes(MSG_ROW, bad == 1 ? "LOAD TAKES 80 A LINE. SAVE ANYWAY? (Y/N)"
+                                       : "LOAD FORGETS THIS LINE. SAVE? (Y/N)");
+    cursor(0);
+    return yes;
+}
+
+static int ask_device(void)
+{
+    message("TO WHICH? F FLASH  S SD  R RAM  ESC NO", UI_WARN);
+    for (;;) {
+        int c = key();
+        if (c == K_MENU) return -1;
+        c = ui_upper(c);
+        if (c == 'F') return 0;
+        if (c == 'S') return 1;
+        if (c == 'R') return 2;
+    }
+}
+
+/* the text saved, where it was or (as, or if it is new) where one says; the
+   bottom row keeps how it went */
+static void save(int as)
+{
+    char name[17];
+    int d = doc_dev;
+    as |= !doc.name[0];
+    strcpy(name, doc.name);
+    if (as) {
+        if ((d = ask_device()) < 0) {
+            help();
+            return;
+        }
+        message("AS:", UI_WARN);
+        if (ui_input(4, MSG_ROW, UI_COLS - 4, name, 16, 1) <= 0) {
+            help();
+            return;
+        }
+        if (d != doc_dev || strcmp(name, doc.name)) {
+            int e = dk_exists(d, name);
+            if (e < 0) {
+                failed("NOT SAVED");
+                return;
+            }
+            if (e && !ui_yes(MSG_ROW, "IT IS THERE: REPLACE IT? (Y/N)")) {
+                help();
+                return;
+            }
+        }
+        if (!doc.name[0]) {             /* (a new one: of which kind?) */
+            unsigned pos, lines;
+            doc.kind = !not_basic(&pos, &lines) && lines &&
+                       ui_yes(MSG_ROW, "AS A BASIC PROGRAM? (Y/N)") ? 0 : 1;
+        }
+    }
+    if (doc.kind == 0 && !good_basic()) {
+        help();
+        return;
+    }
+    write_to(d, name);
+}
+
+/* The editing, until the menu says -> 'O' open another, 'N' a new one, 'Q' */
+static int edit(void)
+{
+    ui_clear(UI_TEXT);
     help();
     show(ALL);
     for (;;) {
         int c = key();
-        if (c == K_MENU && lose())
-            break;
-        unsigned len = tx_len();
-        int was_full = full;
-        full = 0;
         cursor(0);
-        show(c == K_MENU ? 0 : press(c));
-        if (c == K_MENU || ((was_full || tx_len() != len) && !full))
+        int redraw = 0, said = 0;       /* (said: the bottom row has a message) */
+        if (c == K_MENU) {
+            ui_bar(MSG_ROW, " S SAVE  A AS  O OPEN  N NEW  Q QUIT");
+            c = key();
+            c = c == K_MENU ? 0 : ui_upper(c);
+            if (c == 'O' || ((c == 'N' || c == 'Q') && lose())) {
+                scr_unmap();
+                return c;
+            }
+            if (c == 'S' || c == 'A') {
+                save(c == 'A');
+                said = 1;
+            }
+        } else if (c == K_SAVE) {
+            save(0);
+            said = 1;
+        } else {
+            full = 0;
+            redraw = press(c);
+            said = full;
+        }
+        show(redraw);
+        if (!said)
             help();
+        scr_unmap();
     }
 }
 
@@ -392,10 +578,10 @@ static void draw_files(int ok)
     }
     if (ok && !nfiles)
         ui_text(1, LIST_ROW, "(NO FILES)", UI_DIM);
-    ui_bar(28, " ENTER EDIT  TAB DEVICE  ESC THE BASIC");
+    ui_bar(28, " ENTER EDIT  TAB DEVICE  N NEW  ESC BACK");
 }
 
-/* a file chosen from the lists -> its number, or -1 with Esc */
+/* a file chosen from the lists -> its number, -1 with Esc, -2 a new one */
 static int choose(void)
 {
     int again = 1, ok = 0;
@@ -413,6 +599,8 @@ static int choose(void)
         int c = key();
         if (c == K_MENU)
             return -1;
+        if (ui_upper(c) == 'N')
+            return -2;
         if (c == K_TAB || c == K_RIGHT || c == K_LEFT) {
             dev = (dev + (c == K_LEFT ? 2 : 1)) % 3;
             sel = first = 0;
@@ -432,38 +620,68 @@ static int choose(void)
     }
 }
 
-static int open_file(struct file *f)
+/* a file instead of the text (with its message if it could not be; the text
+   stays if it was not begun) */
+static void open_file(struct file *f)
 {
     if (f->kind == 2) {
         message("A PROGRAM FOR THE CPU: NOT A TEXT", UI_WARN);
-        return -1;
+        key();
+        return;
     }
-    message("READING...", UI_TEXT);
-    if (!f->lenh && f->len > TEXT_MAX)
+    if (f->lenh || f->len > TEXT_MAX) {
         errno = EFBIG;
-    else if (scr_load(dev, f) == 0) {
-        doc = *f;
-        doc_dev = dev;
-        tx_loaded(f->len);
-        return 0;
+        failed("OPEN");
+        key();
+        return;
+    }
+    if (!lose())
+        return;
+    message("READING...", UI_TEXT);
+    doc = *f;
+    doc_dev = dev;
+    if (scr_load(dev, f) == 0) {
+        start(f->len);
+        return;
     }
     failed("OPEN");
-    return -1;
+    key();
+    start_new();
+    have = 0;
 }
 
 int main(void)
 {
     keys_on();
+    ui_clear(UI_TEXT);
+    if (scr_room(0) < 0) {              /* (where the text goes, from the first one) */
+        failed("EDIT");
+        key();
+        return 1;
+    }
     dev = 1;                            /* (the card first) */
     for (;;) {
-        int k = choose();
-        if (k < 0)
+        int c = have ? edit() : 'O';
+        if (c == 'Q')
             break;
-        if (open_file(&files[k]) == 0)
-            edit();
-        else
-            key();                      /* (the message seen) */
+        if (c == 'N') {
+            start_new();
+            continue;
+        }
+        int k = choose();
+        if (k >= 0)
+            open_file(&files[k]);
+        else if (k == -2) {
+            if (lose())
+                start_new();
+        } else if (!have)
+            break;
     }
     ui_clear(UI_TEXT);
+    /* the key let go before leaving: the BASIC would take the end of its
+       release (its code, without what went before) for another key */
+    unsigned t = VGA_FRM;
+    while (keys_down() && VGA_FRM - t < 120)
+        ;
     return 0;
 }

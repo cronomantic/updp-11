@@ -85,6 +85,12 @@ void tx_delete(unsigned pos)
     gap_end++;
 }
 
+void tx_together(void)
+{
+    gap_to(tx_len());
+    scr_unmap();
+}
+
 unsigned tx_bol(unsigned pos)
 {
     while (pos && tx_get(pos - 1) != '\n')
