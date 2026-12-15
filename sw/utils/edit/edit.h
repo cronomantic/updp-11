@@ -14,6 +14,8 @@
 #define MSG_ROW 29              /* the bottom row */
 
 void keys_on(void);                             /* keys.s: from the start, after k_init */
+extern int doc_dev;             /* the device of the file being edited */
+
 int key(void);                                  /* waits for one */
 void let_go(void);                              /* waits for the keys to be up (2 s at most) */
 void message(const char *s, int colour);        /* on the bottom row */

@@ -3,7 +3,8 @@
  * A symbol: the next one of its list (2), its value (2), the one it had after
  * the pass before (2), its flags (1), whether it was there then (1), the length
  * of its name (1) and the name, in capitals. The name of a local label is a 1
- * (no name begins so), its stretch and its digits. The lists' heads are here.
+ * (no name begins so), its stretch, its expansion and its digits; a macro's has
+ * a 2 before. The lists' heads are here.
  */
 #include <string.h>
 #include "disk.h"
@@ -12,12 +13,12 @@
 #define HEAD 9
 #define LISTS 256
 
-uint16_t sym_block;
+uint16_t sym_block, sym_scope;
 static uint16_t heads[LISTS];
 static uint16_t top;                    /* the first free byte (0 is no symbol) */
 static int count;
 static struct {
-    uint8_t h[HEAD], name[AS_NAME + 4];
+    uint8_t h[HEAD], name[AS_NAME + 6];
 } e;                                    /* the symbol looked at */
 
 static uint16_t word(const uint8_t *p)
@@ -43,16 +44,19 @@ int sym_count(void)
     return count;
 }
 
-static uint8_t key[AS_NAME + 4];
+static uint8_t key[AS_NAME + 6];
 static int keyn, hash;
 
-static void make_key(const char *s, int n)
+static void make_key(const char *s, int n, int macro)
 {
     keyn = hash = 0;
+    if (macro)
+        key[keyn++] = 2;
     if (is_digit(*s)) {
         key[0] = 1;
         put(key + 1, sym_block);
-        keyn = 3;
+        put(key + 3, sym_scope);
+        keyn = 5;
         n--;                            /* (the $) */
     }
     if (n > AS_NAME) {
@@ -83,17 +87,17 @@ static uint16_t look(void)
 
 int sym_get(const char *s, int n, uint16_t *v)
 {
-    make_key(s, n);
+    make_key(s, n, 0);
     if (!look())
         return 0;
     *v = word(e.h + 2);
     return e.h[6];
 }
 
-void sym_set(const char *s, int n, uint16_t v, int flags)
+static void set(const char *s, int n, uint16_t v, int flags)
 {
     uint16_t at;
-    make_key(s, n);
+    make_key(s, n, flags & S_MACRO);
     if (as_err)
         return;
     at = look();
@@ -116,13 +120,33 @@ void sym_set(const char *s, int n, uint16_t v, int flags)
     scr_put(R_SYM, at, e.h, HEAD);
 }
 
+void sym_set(const char *s, int n, uint16_t v, int flags)
+{
+    set(s, n, v, flags);
+}
+
+void sym_macro(const char *name, uint16_t at)
+{
+    if (!as_err)
+        set(name, (int)strlen(name), at, S_MACRO | S_HERE);
+}
+
+uint16_t sym_is_macro(const char *name)
+{
+    int n = (int)strlen(name);
+    if (n > AS_NAME || !is_name1(*name))
+        return 0;
+    make_key(name, n, 1);
+    return look() && (e.h[6] & S_HERE) ? word(e.h + 2) : 0;
+}
+
 /* (and the values are kept, for the next pass) */
 int sym_settled(void)
 {
     int same = 1;
     for (uint16_t at = 2; at < top; at = (uint16_t)(at + HEAD + e.h[8])) {
         scr_get(R_SYM, at, e.h, HEAD);
-        if (e.h[7] && e.h[2] == e.h[4] && e.h[3] == e.h[5])
+        if ((e.h[6] & S_MACRO) || (e.h[7] && e.h[2] == e.h[4] && e.h[3] == e.h[5]))
             continue;
         same = 0;
         e.h[4] = e.h[2];
@@ -135,7 +159,7 @@ int sym_settled(void)
 
 void sym_pass(void)
 {
-    sym_block = 0;
+    sym_block = sym_scope = 0;
     for (uint16_t at = 2; at < top; at = (uint16_t)(at + HEAD + e.h[8])) {
         scr_get(R_SYM, at, e.h, HEAD);
         if (e.h[6] & S_HERE) {

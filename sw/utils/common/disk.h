@@ -13,7 +13,9 @@
 #ifndef DISK_H
 #define DISK_H
 
+#ifndef MAXF
 #define MAXF 200                /* files listed */
+#endif
 
 struct file {
     char name[17];

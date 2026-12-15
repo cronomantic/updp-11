@@ -75,6 +75,11 @@ static const struct op *find_jump(const char *name)
     return o && o->kind == BRANCH ? o : 0;
 }
 
+int ins_known(const char *name)
+{
+    return find(name) || find_jump(name);
+}
+
 /* the next argument, or 0 with the error */
 static char *need(char **args)
 {
@@ -163,8 +168,10 @@ void instruction(const char *name, char *args)
     char *x, *y;
     int r;
     if (!o) {
-        if (!(o = find_jump(name)))
-            fail("unknown instruction", name);
+        if (!(o = find_jump(name))) {
+            if (!mac_call(name, args))
+                fail("unknown instruction", name);
+        }
         else if ((x = need(&args))) {
             undef = 0;
             v = expr(x);

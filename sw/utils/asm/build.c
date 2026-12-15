@@ -26,9 +26,58 @@ static void add_number(unsigned long n)
     add(ui_dec(s, n, 1));
 }
 
+/* --------------------------------------------------- the files included */
+static long include_from(int d, const char *name, unsigned off, unsigned max)
+{
+    static unsigned char buf[256];
+    unsigned n = 0, k = 0;
+    int c;
+    if (st_name(dk_path(d, name)) < 0 || st_ready() < 0 || (c = st_find()) < 0 || st_ftype == 2)
+        return -1;
+    st_slot = c;
+    st_setlen();
+    if (st_lenh || st_len > max || st_ropen() < 0)
+        return -1;
+    for (n = 0; n < st_len; n++) {
+        if ((c = st_getc()) < 0)
+            return -1;
+        buf[k++] = (unsigned char)c;
+        if (k == sizeof buf || n + 1 == st_len) {
+            scr_put(R_INC, off, buf, k);
+            scr_unmap();
+            off += k;
+            k = 0;
+        }
+    }
+    return st_rclose() < 0 ? -1 : (long)n;
+}
+
+/* on the device of the text, or else on the card, the flash or the RAM disk */
+long as_include(const char *name, unsigned off, unsigned max)
+{
+    static const unsigned char others[3] = {1, 0, 2};
+    char s[17];
+    long n;
+    int k;
+    for (k = 0; k < 16 && name[k]; k++)
+        s[k] = (char)ui_upper(name[k]);
+    s[k] = 0;
+    n = include_from(doc_dev, s, off, max);
+    for (k = 0; k < 3 && n < 0; k++)
+        if (others[k] != doc_dev)
+            n = include_from(others[k], s, off, max);
+    return n;
+}
+
 /* ----------------------------------------------------------- the errors */
 static void describe(const struct as_error *e)
 {
+    if (e->file) {                      /* (in one included, its line) */
+        add(src_name(e->file));
+        add(" ");
+        add_number((unsigned long)e->file_line + 1);
+        add(": ");
+    }
     if (e->what[0]) {
         add(e->what);
         add(": ");

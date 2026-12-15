@@ -35,7 +35,7 @@ int keys_down(void);
 #endif
 
 static struct file doc;         /* the file being edited (no name: a new one) */
-static int doc_dev;
+int doc_dev;
 static int have;                /* there is a text, new or not */
 static int dirty;               /* it has changes not saved */
 

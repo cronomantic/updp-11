@@ -2,8 +2,8 @@
  * with as11 (sim/asm_native_check.py)
  *
  *   asm_native FILE...     for each source: "OK passes entry low length" and the
- *                          code in hexadecimal, or "ERR n" and "line|message|word"
- *                          for each error kept
+ *                          code in hexadecimal, or "ERR n" and "file|line|message|word"
+ *                          for each error kept (file: empty, or one included)
  *
  * The regions of the extra memory are seen a frame at a time, as through page 5:
  * what is not mapped is garbage.
@@ -58,6 +58,22 @@ void scr_put(int r, unsigned off, const void *from, unsigned n)
         *at(r, off + k) = ((const unsigned char *)from)[k];
 }
 
+/* (next to the source: the tests run there) */
+long as_include(const char *name, unsigned off, unsigned max)
+{
+    static unsigned char buf[65536];
+    FILE *f = fopen(name, "rb");
+    unsigned n;
+    if (!f)
+        return -1;
+    n = (unsigned)fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    if (n > max)
+        return -1;
+    scr_put(R_INC, off, buf, n);
+    return (long)n;
+}
+
 int main(int argc, char **argv)
 {
     for (int a = 1; a < argc; a++) {
@@ -85,7 +101,9 @@ int main(int argc, char **argv)
         } else {
             printf("ERR %u\n", as_nerrors);
             for (unsigned k = 0; k < as_nerrors && k < AS_ERRORS; k++)
-                printf("%u|%s|%s\n", as_errors[k].line + 1, as_errors[k].msg, as_errors[k].what);
+                printf("%s|%u|%s|%s\n", as_errors[k].file ? src_name(as_errors[k].file) : "",
+                       (as_errors[k].file ? as_errors[k].file_line : as_errors[k].line) + 1,
+                       as_errors[k].msg, as_errors[k].what);
         }
     }
     return 0;

@@ -2,7 +2,8 @@
 as11, on the PC: the same code, entry address and errors (test "asm_native").
 
   - every instruction with every operand mode, the directives, expressions,
-    local labels and long jumps, in random programs;
+    local labels and long jumps, in random programs; and others with macros,
+    repetitions, conditionals and files included, one inside another;
   - what is at the limits of each thing (edges), right and wrong;
   - the same programs with characters changed at random: the errors are told on
     the same lines, with the same words (the native's messages are shorter);
@@ -131,6 +132,99 @@ class Gen:
         return "\n".join(out) + r.choice(["", "\n"])
 
 
+class Gen2(Gen):
+    """Programs with macros, repetitions, conditionals and files included"""
+    INC = {"one.mac": "ONE = 1\n\t.macro incm a\n\t.word a, ONE\n\t.endm\n; a comment\nIN1:\tnop\n",
+           "two.mac": "\t.include \"one.mac\"\nTWO = ONE+1\n\t.if df FLAG\n\t.word 77\n\t.iff\n\t.word 66\n\t.endc\n",
+           "bad.mac": "\tnop\n\tmov nothere,r0\n\tfoo\n", "body.mac": "\tinc r1\n\tdec r1\n"}
+
+    def args(self):
+        r = self.r
+        return r.choice([lambda: "r" + str(r.randrange(6)), lambda: f"#{r.randrange(8)}", lambda: f"<{self.expr()}>", lambda: f"<r1, r2>",
+                         lambda: "", lambda: "K1", lambda: f"({r.choice(REGS)})", lambda: f"{r.randrange(100):o}", lambda: "<>", lambda: "< x >"])()
+
+    def cond(self):
+        r = self.r
+        return r.choice([lambda: f"{r.choice(['eq', 'ne', 'gt', 'lt', 'ge', 'le', 'z', 'nz', 'g', 'l', 'EQ'])} {self.expr()}",
+                         lambda: f"{r.choice(['df', 'ndf'])} {r.choice(['L0', 'K1', 'nope', 'ONE', 'K0', 'M'])}",
+                         lambda: f"{r.choice(['b', 'nb'])} {r.choice(['', '<>', '<a>', 'x', '< >'])}",
+                         lambda: f"{r.choice(['idn', 'dif'])} {r.choice(['a,A', 'a,b', '<a>,a', '<a,b>,<a,b>', 'r0, R0'])}",
+                         lambda: f"eq, {r.randrange(2)}"])()
+
+    def block(self, depth, params):
+        """Some lines, with params to use in them"""
+        r = self.r
+        out = []
+        for _ in range(r.randrange(1, 5)):
+            x = r.random()
+            if x < .30 and params:
+                q = r.choice(params)
+                out.append(r.choice([f"\tmov {q}, r0", f"\tclr {q}", f"\t.word {q}", f"\t.ascii /a {q} b'{q}'c/\n\t.even", f"\t.iif nb <{q}>, .word 1",
+                                     f"\t.word 1'{q}", f"v'{q} = 5", f"\t.if b {q}\n\tnop\n\t.iff\n\thalt\n\t.endc", f"\t.asciz |{q}x, x{q}|\n\t.even",
+                                     f"\t.irp z,<{q}>\n\t.asciz /z/\n\t.even\n\t.endr", f"\t.if idn <{q}>,r1\n\tinc r1\n\t.endc"]))
+            elif x < .45:
+                k = r.randrange(1, 90)
+                out.append(r.choice([f"{k}$:\tdec r0\n\tbne {k}$", f"\tbr {k}$\n\tnop\n{k}$:", f"\tjne {k}$\n\t.blkw 10\n{k}$:\tnop"])
+                           if r.random() < .97 else "lab:")
+            elif x < .60 and depth < 3:
+                out.append(f"\t.if {self.cond()}\n" + self.block(depth + 1, params) +
+                           r.choice(["", "", "\t.iff\n" + self.block(depth + 1, params), "\t.iftf\n\tnop\n\t.ift\n\twait\n"]) + "\t.endc")
+            elif x < .68 and depth < 3:
+                out.append(f"\t.rept {r.choice(['0', '1', '2', '3', 'K1&3', '-1'])}\n" + self.block(depth + 1, params) + "\t.endr")
+            elif x < .76 and depth < 3:
+                out.append(f"\t.irp {r.choice([f'q{depth},', f'Q{depth},', f'q{depth} ,', f'q{depth},', 'q'])} {r.choice(['<a,b,r1>', 'r1,r2', '<r1>', '<>', '', '1,<2,3>, 4', '<<1,2>,3>'])}\n" +
+                           self.block(depth + 1, params + [f"q{depth}"]) + "\t.endr")
+            elif x < .80 and depth < 3:
+                out.append(f"\t.irpc c{depth}, {r.choice(['<abc>', '123', '<1 2>', 'a,b', '<>', '< ab >, c'])}\n" + self.block(depth + 1, params + [f"c{depth}"]) + "\t.endr")
+            elif x < .86 and self.macros:
+                out.append(self.call())
+            elif x < .89:
+                out.append("\t.if " + self.cond() + "\n\t.mexit\n\t.endc" if depth else "\tnop")
+            elif x < .91 and depth < 2:
+                out.append(self.define(depth + 1))
+            elif x < .94:
+                out.append(f"\t.iif {self.cond()}, {r.choice(['nop', '.word 5, 6', 'K2 = 7', 'mov r0,r1', '.byte 1,2'])}")
+            else:
+                out.append("\t" + r.choice(["mov r0, r1", "nop", ".word .", "add #1, (r2)+", ".word K1, K2"]))
+        return "\n".join(out) + "\n"
+
+    def call(self):
+        r = self.r
+        m, n = r.choice(self.macros)
+        return f"\t{self.case(m)} {', '.join(self.args() for _ in range(r.randrange(0, n + 1)))}{r.choice(['', '', ' ; x'])}"
+
+    def define(self, depth=0):
+        r = self.r
+        n = r.randrange(0, 4)
+        ps = r.sample(["a", "b", "xx", "reg", "a1", "Long.name$"], n)
+        name = f"mac{r.randrange(5)}"
+        head = ", ".join(q + r.choice(["", "", "=r1", "=<1,2>", " = 5"]) for q in ps)
+        body = self.block(depth + 1, ps)
+        self.macros = [m for m in self.macros if m[0] != name] + [(name, n)]
+        return f"\t.macro {name}{r.choice([' ', ', ']) if ps else ''}{head}\n{body}\t.endm"
+
+    def program(self, n):
+        r = self.r
+        self.labels, self.macros = [f"L{k}" for k in range(n)], []
+        self.consts = ["K1", "ab", "a", "b"]
+        out = ["\t. = 1000", "K1 = 2", "K2 = 3", "a = 1", "b = 2", "c = 3", "ab = 4", "x = 5"]
+        if r.random() < .4:
+            out.append(f'\t.include "{r.choice(["one.mac", "two.mac", "one.mac", "dir/one.mac", "bad.mac"])}"' + r.choice(["", " ; x"]))
+            if "bad" not in out[-1]:
+                self.macros.append(("incm", 1))
+        for _ in range(r.randrange(1, 4)):
+            out.append(self.define())
+        for k in range(n):
+            out.append(f"L{k}:\t{self.line(k, n) if r.random() < .3 else r.choice(['nop', 'clr r0', ''])}")
+            if r.random() < .6:
+                out.append(self.block(0, []).rstrip("\n"))
+            if r.random() < .05:
+                out.append("\t.rept 2\n\t.include \"body.mac\"\n\t.endr")
+        if r.random() < .2:
+            out.append("\t.if ne 1\n\t.end L0\n\t.endc" if r.random() < .5 else "\t.macro fin\n\t.end L0\n\t.endm\n\tfin\n\tfoo")
+        return "\n".join(x for x in out if max(map(len, x.split("\n"))) <= 120) + "\n"
+
+
 def edges():
     """Programs at the limits: the last distance a jump reaches and the first it does not..."""
     out = []
@@ -161,6 +255,20 @@ def edges():
                  ".byte 400,-1", ".blkb 65535.", "foo bar", ".foo", "mov r0,r1 r2", "; mov", "a: .word a ;x;y", ".ascii ;x;", ".word 2+3*4!1&7",
                  "xor r1,(r2)", "xor (r2),r1", "ash #-1,r0", "ashc r1", "mtps #340", "swab (r1)", "reset", "wait;", "wait:", ".end 5", ".end zz", ".end 1,2"):
         out.append(f"\t. = 1000\na:\tnop\n\t{line}\nc:\t.word c\n")
+    for t in (".macro m a, a\n\t.word a\n\t.endm\n\tm 1, 2\n\tm 3", ".irp x, < a >, b , <c>\n\t.asciz /x/\n\t.endr",
+              ".irp x, < a , b >\n\t.asciz /x/\n\t.endr", ".macro m a\n\t.asciz |'a'a''a a'b|\n\t.endm\n\tm 5\n\tm <x y>",
+              # (what the expansions take is let go)
+              f".macro m a\n\t.iif nb a, x = x + 1\n\t.endm\nx = 0\n\t.rept 3000.\n\tm <{'1+' * 40}1>\n\t.endr\n\t.word x",
+              ".macro m n\n\t.if ne n\n\t.word n\n\tm n-1\n\t.endc\n\t.endm\n\tm 10.", ".macro m n\n\tm n+1\n\t.endm\n\tm 1\n\tnop",
+              ".macro m\n\t.macro k\n\t.word 5\n\t.endm\n\t.endm\n\tm\n\tk\n\tm\n\tk", ".rept 3\n\t.rept 2\n1$:\tbr 1$\n\t.endr\n1$:\tbr 1$\n\t.endr",
+              ".macro m\n\t.if eq 0\n\t.mexit\n\t.endc\n\tnop\n\t.endm\n\tm\n\thalt", ".rept 3\n\t.if ne 0\n\t.iff\n\tnop\n\t.mexit\n\t.endc\n\thalt\n\t.endr",
+              ".if eq 0\n\tnop\n\t.macro m\n\t.endc\n\t.endm\n\tm\n\thalt\n\t.endc", ".if eq 0\n\tnop", ".macro m\n\t.if eq 0\n\tnop\n\t.endm\n\tm\n\thalt",
+              ".irp a,<1,2>\n\t.irp b,<a,3>\n\t.word a,b\n\t.endr\n\t.word a\n\t.endr", ".irpc a,12\n\t.irpc b,34\n\t.word a'b\n\t.endr\n\t.word a\n\t.endr",
+              ".macro mov a\n\tnop\n\t.endm\n\tmov r0,r1", ".macro jne a\n\t.endm", ".macro m.x$ a\n\t.word a\n\t.endm\n\tM.X$ 7\n\tm.x 7",
+              ".if df x\n\tnop\n\t.endc\nx = 1\n\t.if df x\n\thalt\n\t.endc", ".include \"one.mac\"\n\t.include \"two.mac\"\n\tincm 6",
+              ".macro m\n\t.include \"body.mac\"\n\t.endm\n\tm\n\tm", ".macro m\n\t.end\n\t.endm\n\tm\n\tfoo", ".macro m\n\t.if eq 0\n\t.end\n\t.endc\n\t.endm\n\tm"):
+        out.append("\t. = 1000\n\t" + t + "\n")
+    out.append("\t.macro m\n\tnop\n\t.endm\na:\n1$:\tnop\n 1: x\n\t1$ x\n\tm\n")  # (no macro begins so)
     out += ["", "\n", "nop", "\t.word 1", ".end", ". = 1\n.byte 1\n", ". = 177776\n.word 1", "x = y\ny = z\nz = 5\n.word x\n", "w = x\nx = y\ny = z\nz = 400\n.word w\n",
             "x = x+1\n.word x\n", "x = 1\n.word x\nx = 2\n.word x\n", "a: nop\na = 5\n", "a = 5\na: nop\n", "a:\nA:\n",
             "a: 1$: br 1$\nb: br 1$\n", "a: 1$: br 1$\nb: 1$: br 1$\n", "v: .blkb e-v\ne: .word e\n", "\t.word " + ",".join("1" for _ in range(70))]
@@ -201,7 +309,7 @@ def sources():
         except (StopIteration, UnicodeDecodeError):
             continue
         code = "\n".join(x.split(";")[0] for x in t.split("\n")).lower()
-        if re.search(r"^\s*(\w+:\s*)?\.(text|data|bss|psect|globl|weak|case|if|iif|macro|rept|irp|irpc)\b", code, re.M):
+        if re.search(r"^\s*(\w+:\s*)?\.(text|data|bss|psect|globl|weak|case)\b", code, re.M):
             continue
         if not t.isascii() or max(map(len, t.split("\n"))) > 160 or len(t) > 65000:
             continue
@@ -215,11 +323,11 @@ def as11(d, name):
     if r.returncode:
         errs = []
         for line in r.stderr.splitlines():
-            m = re.match(rf"{re.escape(name)}:(\d+): (.*)$", line)
+            m = re.match(r"([\w.]+):(\d+)(?: \([\w.$]+\))*: (.*)$", line)
             if m:
-                errs.append((int(m.group(1)), m.group(2)))
-            elif re.match(r"\.\.\. and \d+ more", line):
-                errs.append((0, line))
+                errs.append(("" if m.group(1) == name else m.group(1), int(m.group(2)), m.group(3)))
+            elif re.match(r"\.\.\. and \d+ more|\.if without|the sizes", line):
+                errs.append(("", 0, line))      # (of no line)
             elif not errs:
                 return "odd", r.stderr
         return "err", errs
@@ -249,12 +357,19 @@ def native(exe, d, names):
             if head[0] == "OK":
                 out[lines[0]] = "ok", (int(head[2]), int(head[3]), int(head[3]) + int(head[4]), bytes.fromhex(lines[2]))
             else:
-                out[lines[0]] = "err", [(int(x.split("|")[0]), x.split("|")[1]) for x in lines[2:] if x]
+                out[lines[0]] = "err", [(x.split("|")[0], int(x.split("|")[1]), x.split("|")[2]) for x in lines[2:] if x]
     return out
 
 
+# (what only the native says: its limits)
+LIMITS = ("the line is over 160 characters", "the arguments are too long", "the name is too long", "the macros are too long",
+          ".if nested too deeply")
+
+
 def compare(want, got):
-    """What is different, or None"""
+    """What is different, None, or "limit" if the program is too much for the native"""
+    if got[0] == "err" and any(e[2] in LIMITS for e in got[1]):
+        return "limit"
     if want[0] != got[0]:
         return f"as11 {want[0]} {str(want[1])[:300]}; native {got[0]} {str(got[1])[:300]}"
     if want[0] == "ok":
@@ -263,12 +378,17 @@ def compare(want, got):
             k = next((i for i in range(min(len(c1), len(c2))) if c1[i] != c2[i]), None)
             return f"entry {e1:o} {e2:o}, {l1:o}-{h1:o} {l2:o}-{h2:o}, the code from {k if k is None else oct(l1 + k)}"
         return None
-    for k, (line, msg) in enumerate(got[1]):
+    if re.match("cannot find|.include nested", want[1][0][2]):  # (as11 stops there, before anything else)
+        f, line, msg = want[1][0]
+        if "/" in msg:                  # (the machine has no directories)
+            return None
+        return None if any(e[:2] == (f, line) and e[2] in msg for e in got[1]) else f"as11 {want[1][0]}; native {got[1][:3]}"
+    for k, (f, line, msg) in enumerate(got[1]):
         if k >= len(want[1]):
-            return f"one more error: {line}: {msg}"
-        line1, msg1 = want[1][k]
-        if line1 != line or not (msg in msg1 or any(b == msg and re.match(a, msg1) for a, b in SAME)):
-            return f"error {k + 1}: as11 {line1}: {msg1}; native {line}: {msg}"
+            return f"one more error: {f}:{line}: {msg}"
+        f1, line1, msg1 = want[1][k]
+        if line1 and (f1, line1) != (f, line) or not (msg in msg1 or any(b == msg and re.match(a, msg1) for a, b in SAME)):
+            return f"error {k + 1}: as11 {f1}:{line1}: {msg1}; native {f}:{line}: {msg}"
     if len(got[1]) < 20 and len(got[1]) != len(want[1]):
         return f"{len(want[1])} errors, the native {len(got[1])}"
     return None
@@ -282,16 +402,23 @@ def check(d, n=400, seed=1):
     exe = os.path.join(d, "asm_native" + (".exe" if os.name == "nt" else ""))
     u = os.path.join(ROOT, "sw", "utils")
     cmd = [emu.compiler(), "-O1", "-std=c11", "-Wall", "-Wextra", "-o", exe, os.path.join(HERE, "asm_native.c")]
-    cmd += [os.path.join(u, "asm", f) for f in ("asm_sym.c", "asm_expr.c", "asm_ins.c", "asm_line.c")]
+    cmd += [os.path.join(u, "asm", f) for f in ("asm_sym.c", "asm_expr.c", "asm_ins.c", "asm_line.c", "asm_src.c", "asm_mac.c")]
     cmd += [os.path.join(u, "edit", "text.c")] + sum([["-I", os.path.join(u, x)] for x in ("common", "edit", "asm")], [])
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode or r.stderr.strip():
         print(f"FAIL: the native assembler does not build:\n{r.stderr}")
         return False
     r = random.Random(seed)
+    for name, text in Gen2.INC.items():
+        for path in (d, os.path.join(d, "dir")):
+            os.makedirs(path, exist_ok=True)
+            with open(os.path.join(path, name), "w", newline="\n") as f:
+                f.write(text)
     tests = [(f"p{k}.s", Gen(r).program(r.choice([3, 10, 40, 150, 400]))) for k in range(n)]
-    tests += [(f"q{k}.s", t) for k in range(2 * n) for t in [spoil(r, Gen(r).program(r.choice([3, 10, 30])))]
-              if not re.search(r"(?i)\.(text|data|bss|psect|globl|weak|case|if|iff|endc|iif|macro|endm|mexit|rept|irp|irpc|endr|include)\b", t)
+    tests += [(f"m{k}.s", Gen2(r).program(r.choice([1, 2, 4, 10, 30]))) for k in range(2 * n)]
+    tests += [(f"q{k}.s", t) for k in range(3 * n)
+              for t in [spoil(r, Gen2(r).program(r.choice([1, 3, 8])) if k % 3 else Gen(r).program(r.choice([3, 10, 30])))]
+              if not re.search(r"(?i)\.(text|data|bss|psect|globl|weak|case)\b", t)
               and max(map(len, t.split("\n"))) <= 160]
     tests += [(f"e{k}.s", t) for k, t in enumerate(edges())]
     real = sources()
@@ -303,11 +430,13 @@ def check(d, n=400, seed=1):
     got = native(exe, d, names)
     with ThreadPoolExecutor(os.cpu_count()) as ex:
         want = list(ex.map(lambda x: as11(d, x), names))
-    bad, count = [], {"ok": 0, "err": 0, "odd": 0}
+    bad, count = [], {"ok": 0, "err": 0, "odd": 0, "limit": 0}
     for name, w in zip(names, want):
-        count[w[0]] += 1
         e = compare(w, got[name]) if w[0] != "odd" else None
-        if e:
+        if e == "limit" and name[0] == "e":
+            e = f"too much for the native: {got[name][1][:2]}"
+        count["limit" if e == "limit" else w[0]] += 1
+        if e and e != "limit":
             bad.append(f"{real[int(name[1:-2])][0] if name[0] == 'r' else name}: {e}")
     for b in bad[:20]:
         print("  " + b)
@@ -315,7 +444,7 @@ def check(d, n=400, seed=1):
         print(f"FAIL: the native assembler, unlike as11 in {len(bad)} of {len(tests)} programs (in {d})")
     else:
         print(f"PASS: the native assembler as as11: {count['ok']} programs with the same code, {count['err']} with the same "
-              f"errors ({len(real)} sources of the repository)")
+              f"errors ({len(real)} sources of the repository; {count['limit']} too long for it)")
     return not bad
 
 

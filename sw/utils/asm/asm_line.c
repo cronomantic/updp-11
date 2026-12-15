@@ -15,6 +15,12 @@ static char err_what[20];
 uint8_t final_pass, changed;
 uint16_t pc;
 static uint8_t ended, has_entry, wrote;
+
+void as_stop(void)
+{
+    ended = 1;
+}
+
 static uint16_t last;                   /* the highest byte written */
 
 void fail_n(const char *msg, const char *what, int n)
@@ -237,9 +243,28 @@ static void text(char *p)
     }
 }
 
-enum { D_ASCII, D_ASCIZ, D_BYTE, D_WORD, D_BLKB, D_BLKW, D_EVEN, D_END, D_ERROR, DIRECTIVES };
-static const char directives[DIRECTIVES][7] = {
-    ".ASCII", ".ASCIZ", ".BYTE", ".WORD", ".BLKB", ".BLKW", ".EVEN", ".END", ".ERROR"};
+static const char directives[DIRECTIVES][8] = {
+    "IF", "IFF", "IFT", "IFTF", "ENDC", "MACRO", "REPT", "IRP", "IRPC", "MEXIT", "ENDM", "ENDR",
+    "ASCII", "ASCIZ", "BYTE", "WORD", "BLKB", "BLKW", "EVEN", "END", "ERROR", "IIF", "INCLUDE"};
+
+int as_directive(const char *s)
+{
+    const char *w;
+    int d;
+    s = skip((char *)s);
+    if (*s++ != '.')
+        return -1;
+    for (d = 0; d < DIRECTIVES; d++) {
+        int k = 0;
+        for (w = directives[d]; w[k] && upper(s[k]) == w[k]; k++)
+            ;
+        if (!w[k] && (!s[k] || s[k] == ';' || s + k != skip((char *)s + k)))
+            return d;
+    }
+    return -1;
+}
+
+static void statement(char *s);
 
 static void directive(int d, char *rest)
 {
@@ -296,7 +321,11 @@ static void directive(int d, char *rest)
     case D_ERROR:
         if (final_pass)
             fail(".error", rest);
-    }
+        break;
+    case D_IIF:
+        if ((a = mac_iif(rest)))
+            statement(a);
+    }                                   /* (D_INCLUDE: src_line has gone into it) */
 }
 
 static void statement(char *s)
@@ -348,21 +377,49 @@ static void statement(char *s)
         *e = (char)upper(*e);
     r = skip(e);
     *e = 0;
-    if (*s == '.')
-        for (n = 0; n < DIRECTIVES; n++)
-            if (!strcmp(s, directives[n])) {
-                directive(n, r);
-                return;
-            }
-    instruction(s, *r ? r : 0);
+    if ((n = as_directive(s)) > D_ENDR)
+        directive(n, r);
+    else
+        instruction(s, *r ? r : 0);
+}
+
+/* a line */
+static void assemble(char *raw)
+{
+    char *s, *rest;
+    int d;
+    uncomment(raw);
+    s = trim(out);
+    d = as_directive(s);
+    for (rest = s; *rest && rest == skip(rest); rest++)
+        ;
+    rest = skip(rest);
+    if (d >= 0 && d <= D_ENDC)
+        mac_if(d, rest);
+    else if (!mac_active())
+        ;
+    else if (d < 0 || d > D_ENDR)
+        statement(s);
+    else if (d <= D_IRPC)
+        mac_open(d, rest);
+    else if (d != D_MEXIT)
+        fail("without its opening", d == D_ENDM ? ".endm" : ".endr");
+    else if (mac_depth)
+        mac_end(1);
+    else
+        fail(".mexit outside a macro", "");
 }
 
 /* ----------------------------------------------------------- the passes */
-static void keep_error(unsigned line)
+static void keep_error(void)
 {
+    if (!as_err || !final_pass)
+        return;
     if (as_nerrors < AS_ERRORS) {
         struct as_error *e = &as_errors[as_nerrors];
-        e->line = line;
+        e->file = at_line.file;
+        e->file_line = at_line.line;
+        e->line = at_line.file ? main_line : at_line.line;
         e->msg = as_err;
         strcpy(e->what, err_what);
     }
@@ -371,30 +428,30 @@ static void keep_error(unsigned line)
 
 static void pass(void)
 {
-    static char raw[AS_LINE + 2];
-    unsigned pos = 0, len = tx_len(), line = 0;
+    char raw[AS_LINE + 2];
     pc = 0;
     ended = has_entry = wrote = changed = 0;
     ins_pass();
     sym_pass();
-    while (pos < len && !ended) {
-        unsigned n = len - pos < AS_LINE + 1 ? len - pos : AS_LINE + 1, k = 0;
-        tx_read(pos, raw, n);
-        while (k < n && raw[k] != '\n')
-            k++;
-        as_err = 0;
-        if (k > AS_LINE) {
-            fail("the line is over 160 characters", "");
-            pos = tx_eol(pos) + 1;
-        } else {
-            raw[k] = 0;
-            pos += k + 1;
-            uncomment(raw);
-            statement(trim(out));
-        }
-        if (as_err && final_pass)
-            keep_error(line);
-        line++;
+    src_pass();
+    mac_pass();
+    while (!ended) {
+        if (src_line(raw)) {
+            if (!as_err)
+                assemble(raw);
+        } else if (mac_depth)
+            mac_end(0);
+        else
+            break;
+        keep_error();
+    }
+    while (mac_depth) {                 /* (.end inside them) */
+        mac_end(2);
+        keep_error();
+    }
+    if (mac_conds()) {
+        fail(".if without .endc", "");
+        keep_error();
     }
 }
 
@@ -409,14 +466,18 @@ int as_run(void)
     final_pass = 0;
     sym_clear();
     ins_clear();
+    src_clear();
     do {
         pass();
         settled = sym_settled() && !changed && as_passes;
         as_passes++;
     } while (!settled && as_passes < MAX_PASSES);
     if (!settled) {
+        final_pass = 1;
+        at_line.file = 0;
+        at_line.line = 0;
         fail("the sizes do not settle", "");
-        keep_error(0);
+        keep_error();
         scr_unmap();
         return 0;
     }
