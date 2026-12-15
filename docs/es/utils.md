@@ -348,3 +348,12 @@ la CPU; SYSTEM dio la placa y su memoria, y su prueba de los 3984 KB libres los 
 buenos. La placa no tenía teclado: las teclas entraron en el búfer de teclado de cada programa
 (`KB_BUF` de su libsys, sacado de `ld11 --sym`) por el depurador, y la CPU se paró y siguió
 para terminar el `WAIT` de `ui_key`, que ninguna interrupción de teclado acabaría.
+
+**EDIT y ASM en la Tang Nano 9K** (2026-12-15, desde la tarjeta, con las teclas escritas por
+`tools/typein.py`): EDIT cambió un texto con todas las órdenes de su menú salvo Guardar como y
+Buscar otra vez, y otro de 57 KB por los dos extremos (guardado en menos de 3 s), comparados
+los dos byte a byte en el PC, y escribió un programa BASIC en la flash, que el BASIC cargó y
+ejecutó. ASM construyó `greet.s` con libsys en 2,3 s, un programa con macros en 1,3 s y uno de
+1080 líneas en 7,0 s (6,8 en el emulador), con los mismos bytes que `as11` y `ld11`; ejecutó
+los dos primeros y volvió al texto, y enseñó los errores de uno equivocado. Fin, RePág, AvPág
+y las teclas con Ctrl no se probaron allí: necesitan un teclado.

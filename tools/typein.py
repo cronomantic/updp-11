@@ -17,8 +17,9 @@ that takes them one by one (the utilities, docs/utils.md): \\n is Enter, \\t
 Tab, \\b Backspace, \\e Esc, \\\\ a backslash, and \\xHH any code of the console
 (docs/firmware.md section 2: \\x01 to \\x04 the arrows, \\x05 Home, \\x0B Delete).
 Esc is not a character: it sets libsys's kb_break, once the program has read
-what was typed before. There are no Ctrl keys, End or Page Up here: those go
-from the keyboard itself to the program.
+what was typed before; what is typed after it waits until the program reads it
+(5 s at most: the BASIC leaves it there at its prompt). There are no Ctrl keys,
+End or Page Up here: those go from the keyboard itself to the program.
 
 The keys go to whatever runs: the BASIC, or an executable started from it
 (docs/loader.md), which has its own copy of libsys and so its own buffer, at
@@ -88,10 +89,12 @@ def parse_keys(text):
 
 class Typist:
     N = 16                              # KB_N in sw/libsys/keyboard.s
+    ESC_WAIT = 5.0                      # s for a program to read an Esc
 
     def __init__(self, dbg, put_off=None, break_off=None):
         self.d, self.put_off, self.break_off = dbg, put_off, break_off
         self.known = {}                 # kb_isr -> kb_put
+        self.esc = None                 # when the last Esc was typed, if the last key
 
     def _is_put(self, a):
         """kb_buf, kb_head, kb_tail if kb_put's code is at a (else None)."""
@@ -141,7 +144,12 @@ class Typist:
                 if head != tail or self.d.rmem(a):
                     return False
                 self.d.wmem(a, 1)
+                self.esc = time.time()
                 return True
+            if self.esc is not None:    # (or this key would go before the Esc)
+                if time.time() - self.esc < self.ESC_WAIT and self.d.rmem((buf + self.break_off) & 0xFFFF):
+                    return False
+                self.esc = None
             if (tail + 1) % self.N == head:
                 return False
             a = buf + tail

@@ -48,7 +48,7 @@ print:  movb    (r2)+, r0
 
         .data
 ask:    .asciz  /WHAT IS YOUR NAME? /
-hello:  .asciz  <15>/HELLO, /
+hello:  .asciz  <12>/HELLO, /
 
         .bss
 name:   .blkb   20.

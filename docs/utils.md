@@ -338,3 +338,12 @@ gave the board and its memory, and its test of the 3984 KB free found them good.
 no keyboard: the keys went into each program's own keyboard buffer (`KB_BUF` of its libsys,
 from `ld11 --sym`) through the debugger, and the CPU halted and run again to end the `WAIT` of
 `ui_key`, which no keyboard interrupt would end.
+
+**EDIT and ASM on the Tang Nano 9K** (2026-12-15, from the card, the keys typed by
+`tools/typein.py`): EDIT changed a text with every order of its menu but Save as and Find
+again, and one of 57 KB at both ends (saved in under 3 s), both compared byte by byte on the
+PC, and wrote a BASIC program on the flash, which the BASIC loaded and ran. ASM built
+`greet.s` with libsys in 2.3 s, a program with macros in 1.3 s and one of 1080 lines in 7.0 s
+(6.8 on the emulator), the same bytes as `as11` and `ld11`; it ran the first two and came back
+to the text, and showed the errors of a wrong one. End, Page Up, Page Down and the Ctrl keys
+were not tried there: they need a keyboard.
