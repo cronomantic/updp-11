@@ -16,5 +16,9 @@ void tx_delete(unsigned pos);           /* the one at pos (there is one) */
 void tx_together(void);                 /* the gap to the end: the scratch from its start */
 unsigned tx_bol(unsigned pos);          /* the start of pos's line */
 unsigned tx_eol(unsigned pos);          /* its LF, or the text's end */
+#define TX_NONE 0xffffu
+/* the first place from from on, before to, where s is (capitals or not), or
+   TX_NONE */
+unsigned tx_find(unsigned from, unsigned to, const char *s);
 
 #endif

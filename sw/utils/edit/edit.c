@@ -25,7 +25,7 @@ int keys_down(void);
 #define K_END  0401
 #define K_PGUP 0402
 #define K_PGDN 0403
-#define K_SAVE (01000 | 0x1b)   /* Ctrl+S */
+#define K_CTRL 01000            /* + a key's code: with Ctrl */
 #define K_MENU 0404             /* Esc: not K_ESC, which is also the code of a letter */
 
 static struct file doc;         /* the file being edited (no name: a new one) */
@@ -68,6 +68,37 @@ static int key(void)
         if ((c = keys_extra()) || (c = k_key()) >= 0)
             return c;
         cpu_wait();             /* (the keyboard interrupts) */
+    }
+}
+
+/* A line asked for on the bottom row, after what: into buf (up to max
+   characters), which has the last answer; a first character typed instead of
+   Enter or Backspace writes over it -> its length, or -1 with Esc */
+static int ask(const char *what, char *buf, int max, int upper)
+{
+    int col = strlen(what) + 2, w = UI_COLS - col, len = strlen(buf), fresh = 1;
+    for (;;) {
+        message(what, UI_WARN);
+        int from = len >= w ? len - w + 1 : 0;
+        ui_fill(col - 1, MSG_ROW, w + 1, UI_SEL);
+        ui_text(col, MSG_ROW, buf + from, UI_SEL);
+        ui_char(col + len - from, MSG_ROW, ' ', UI_TEXT);       /* the cursor */
+        int c = key();
+        if (c == K_MENU)
+            return -1;
+        if (c == K_ENTER)
+            return len;
+        if (c == K_BS || c == K_DEL || c == K_LEFT) {
+            if (len)
+                buf[--len] = 0;
+        } else if (c >= 020 && c < 0400) {
+            if (fresh)
+                len = 0;
+            if (len < max)
+                buf[len++] = (char)(upper ? ui_upper(c) : c);
+            buf[len] = 0;
+        }
+        fresh = 0;
     }
 }
 
@@ -132,6 +163,7 @@ static void draw_text(void)
         else
             pos = draw_line(TOP_ROW + r, pos);
     }
+    scr_unmap();                /* (a file may come next: disk.h) */
 }
 
 static uint16_t under;          /* the cell under the cursor */
@@ -349,8 +381,10 @@ static int press(int c)
 /* the cursor to pos, anywhere */
 static void go_to(unsigned pos)
 {
-    cur_line = 0;
-    for (unsigned k = 0; k < pos; k++)
+    unsigned k = cur_bol;               /* (its line counted from the cursor's) */
+    if (pos < cur_bol)
+        k = cur_line = 0;
+    for (; k < pos; k++)
         if (tx_get(k) == '\n')
             cur_line++;
     cur_bol = tx_bol(pos);
@@ -489,8 +523,7 @@ static void save(int as)
             help();
             return;
         }
-        message("AS:", UI_WARN);
-        if (ui_input(4, MSG_ROW, UI_COLS - 4, name, 16, 1) <= 0) {
+        if (ask("AS:", name, 16, 1) <= 0) {
             help();
             return;
         }
@@ -518,6 +551,179 @@ static void save(int as)
     write_to(d, name);
 }
 
+/* ------------------------------------------------------------ searching */
+#define FIND 32
+static char find[FIND + 1], with[FIND + 1];
+
+/* the next place from from on, or else from the start -> 1 if there is one */
+static int next(unsigned from)
+{
+    message("LOOKING...", UI_TEXT);
+    unsigned p = tx_find(from, tx_len(), find);
+    int again = p == TX_NONE;
+    if (again)
+        p = tx_find(0, from, find);
+    if (p == TX_NONE) {
+        message("NOT FOUND", UI_WARN);
+        return 0;
+    }
+    if (again && p == cur)
+        message("NO OTHER", UI_WARN);
+    else if (again)
+        message("FOUND, FROM THE START AGAIN", UI_GOOD);
+    else
+        help();
+    go_to(p);
+    return 1;
+}
+
+static void replace(void)
+{
+    char n[8];
+    unsigned done = 0, all = 0, fn, wn, p = cur;
+    if (ask("FIND:", find, FIND, 0) <= 0 || ask("WITH:", with, FIND, 0) < 0) {
+        help();
+        return;
+    }
+    fn = strlen(find);
+    wn = strlen(with);
+    message("LOOKING...", UI_TEXT);
+    while ((p = tx_find(p, tx_len(), find)) != TX_NONE) {
+        if (!all) {
+            go_to(p);
+            show(ALL);
+            message("Y THIS ONE  N SKIP IT  A ALL  ESC STOP", UI_WARN);
+            int c;
+            do {
+                c = key();
+                c = c == K_MENU ? 0 : ui_upper(c);
+            } while (c && c != 'Y' && c != 'N' && c != 'A');
+            cursor(0);
+            if (!c)
+                break;
+            if (c == 'N') {
+                p++;
+                continue;
+            }
+            all = c == 'A';
+            if (all)
+                message("REPLACING...", UI_TEXT);
+        }
+        if (tx_len() - fn > TEXT_MAX - wn) {
+            go_to(p);
+            message("THE TEXT IS FULL: 65024 CHARACTERS", UI_WARN);
+            return;
+        }
+        for (unsigned k = 0; k < fn; k++)
+            tx_delete(p);
+        for (unsigned k = 0; k < wn; k++)
+            tx_insert(p++, with[k] & 0377);
+        dirty = 1;
+        go_to(p);
+        done++;
+    }
+    strcpy(line, ui_dec(n, done, 1));
+    strcat(line, " REPLACED");
+    message(line, done ? UI_GOOD : UI_WARN);
+}
+
+static void to_line(void)
+{
+    static char num[6];
+    if (ask("LINE:", num, 5, 0) <= 0) {
+        help();
+        return;
+    }
+    unsigned long n = 0;
+    for (char *p = num; *p >= '0' && *p <= '9'; p++)
+        n = n * 10 + *p - '0';
+    go_to(0);
+    while (n > 1 && line_down())        /* (no further than the last one) */
+        n--;
+    go(cur_bol);
+    help();
+}
+
+/* ------------------------------------------------------------- the menu */
+static const struct item {
+    char letter;
+    unsigned char code;                 /* its key with Ctrl (set 2) */
+    unsigned char col, row;
+    const char *text;
+} items[] = {
+    {'S', 0x1b, 1, 0, "SAVE"},
+    {'A', 0x1c, 1, 1, "SAVE AS"},
+    {'O', 0x44, 1, 2, "OPEN"},
+    {'N', 0x31, 1, 3, "NEW"},
+    {'Q', 0x15, 1, 4, "QUIT"},
+    {'F', 0x2b, 14, 0, "FIND"},
+    {'G', 0x34, 14, 1, "FIND AGAIN"},
+    {'R', 0x2d, 14, 2, "REPLACE"},
+    {'L', 0x4b, 14, 3, "LINE"},
+};
+#define ITEMS (sizeof items / sizeof items[0])
+#define MENU_ROW 23                     /* (five rows of items, one above and below) */
+
+/* the menu on the last rows -> a letter, or 0 with Esc */
+static int menu(void)
+{
+    for (int r = MENU_ROW; r < UI_ROWS; r++)
+        ui_fill(0, r, UI_COLS, UI_BAR);
+    for (unsigned k = 0; k < ITEMS; k++) {
+        ui_char(items[k].col, MENU_ROW + 1 + items[k].row, items[k].letter, UI_SEL);
+        ui_text(items[k].col + 2, MENU_ROW + 1 + items[k].row, items[k].text, UI_BAR);
+    }
+    ui_text(1, MSG_ROW, "A LETTER (OR CTRL WITH IT)  ESC BACK", UI_BAR);
+    int c = key();
+    if (c == K_MENU)
+        return 0;
+    return c >= K_CTRL ? c : ui_upper(c);
+}
+
+/* A letter of the menu, or the key with Ctrl -> 1 if the editing ends (then
+   *c is the letter). Each leaves the bottom row as it should be */
+static int command(int *c)
+{
+    if (*c >= K_CTRL) {
+        unsigned k = 0;
+        while (k < ITEMS && items[k].code != *c - K_CTRL)
+            k++;
+        *c = k < ITEMS ? items[k].letter : 0;
+    }
+    switch (*c) {
+    case 'S':
+    case 'A':
+        save(*c == 'A');
+        return 0;
+    case 'F':
+        if (ask("FIND:", find, FIND, 0) > 0)
+            next(cur);
+        else
+            help();
+        return 0;
+    case 'G':
+        if (find[0])
+            next(cur + 1);
+        else
+            help();
+        return 0;
+    case 'R':
+        replace();
+        return 0;
+    case 'L':
+        to_line();
+        return 0;
+    case 'O':
+        return 1;
+    case 'N':
+    case 'Q':
+        if (lose())
+            return 1;
+    }
+    help();
+    return 0;
+}
+
 /* The editing, until the menu says -> 'O' open another, 'N' a new one, 'Q' */
 static int edit(void)
 {
@@ -525,33 +731,25 @@ static int edit(void)
     help();
     show(ALL);
     for (;;) {
-        int c = key();
+        int c = key(), redraw = ALL;
         cursor(0);
-        int redraw = 0, said = 0;       /* (said: the bottom row has a message) */
-        if (c == K_MENU) {
-            ui_bar(MSG_ROW, " S SAVE  A AS  O OPEN  N NEW  Q QUIT");
-            c = key();
-            c = c == K_MENU ? 0 : ui_upper(c);
-            if (c == 'O' || ((c == 'N' || c == 'Q') && lose())) {
+        if (c == K_MENU || c >= K_CTRL) {
+            if (c == K_MENU) {
+                c = menu();
+                draw_text();            /* (over the menu) */
+                help();
+            }
+            if (command(&c)) {
                 scr_unmap();
                 return c;
             }
-            if (c == 'S' || c == 'A') {
-                save(c == 'A');
-                said = 1;
-            }
-        } else if (c == K_SAVE) {
-            save(0);
-            said = 1;
         } else {
             full = 0;
             redraw = press(c);
-            said = full;
+            if (!full)
+                help();
         }
         show(redraw);
-        if (!said)
-            help();
-        scr_unmap();
     }
 }
 
@@ -678,8 +876,9 @@ int main(void)
             break;
     }
     ui_clear(UI_TEXT);
-    /* the key let go before leaving: the BASIC would take the end of its
-       release (its code, without what went before) for another key */
+    /* the keys let go before leaving: the BASIC would take the end of a
+       release (its code, without what went before) for a key pressed, Ctrl
+       for good */
     unsigned t = VGA_FRM;
     while (keys_down() && VGA_FRM - t < 120)
         ;

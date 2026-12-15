@@ -105,3 +105,29 @@ unsigned tx_eol(unsigned pos)
         pos++;
     return pos;
 }
+
+static int fold(int c)
+{
+    return c >= 'a' && c <= 'z' ? c - 32 : c;
+}
+
+unsigned tx_find(unsigned from, unsigned to, const char *s)
+{
+    unsigned n = strlen(s), end = tx_len();
+    if (!n || n > end)
+        return TX_NONE;
+    end -= n - 1;                       /* (past the last place for it) */
+    if (to > end)
+        to = end;
+    int first = fold(s[0] & 0377);
+    for (; from < to; from++) {
+        if (fold(tx_get(from)) != first)
+            continue;
+        unsigned k = 1;
+        while (k < n && fold(tx_get(from + k)) == fold(s[k] & 0377))
+            k++;
+        if (k == n)
+            return from;
+    }
+    return TX_NONE;
+}

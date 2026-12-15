@@ -19,8 +19,10 @@ _keys_extra:                    ; int keys_extra(void): the key, or 0
         clr     xkey
 1$:     rts     pc
 
-_keys_down:                     ; int keys_down(void): the key that is down, or 0
-        mov     down, r0
+_keys_down:                     ; int keys_down(void): not 0 if a key is down, or
+        mov     KB_MOD, r0      ; Shift, Ctrl or AltGr
+        bic     #177741, r0
+        bis     down, r0
         rts     pc
 
 hook:   bit     #2, KB_PREFIX   ; (R0 kept; R1 is the interrupt's)
