@@ -13,7 +13,9 @@
 
 #define MSG_ROW 29              /* the bottom row */
 
+void keys_on(void);                             /* keys.s: from the start, after k_init */
 int key(void);                                  /* waits for one */
+void let_go(void);                              /* waits for the keys to be up (2 s at most) */
 void message(const char *s, int colour);        /* on the bottom row */
 void failed(const char *what);                  /* the same, with errno's text */
 int yes(const char *question);
@@ -22,9 +24,11 @@ int which_device(const char *question);         /* -> 0 F, 1 S, 2 R, or -1 */
 int fits(int d, const char *name, unsigned long len);       /* room for a file -> 0, or -1 (errno) */
 void to_line(unsigned n);                       /* the cursor to the line n (from 0) */
 int is_text(int d, const char *name);           /* is it the file being edited? */
+int save_first(void);                           /* asks, if it has changes -> 0 if it could not be */
 
 /* build.c: assembles the text, and writes the program or goes to an error; the
    bottom row keeps how it went */
 void build(void);
+void run_it(void);              /* assembles it, runs the program and comes back */
 
 #endif

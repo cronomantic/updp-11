@@ -12,7 +12,10 @@
         .globl  _keys_on, _keys_extra, _keys_down
         .globl  KB_HEAD, KB_HOOK, KB_MOD, KB_PREFIX, KB_TAIL
 
-_keys_on:                       ; void keys_on(void)
+_keys_on:                       ; void keys_on(void): from the start (after k_init)
+        clr     qhead
+        clr     qtail
+        clr     down
         mov     #hook, KB_HOOK
         rts     pc
 

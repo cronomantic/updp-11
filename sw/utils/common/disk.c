@@ -137,6 +137,11 @@ int scr_room(unsigned extra)
     return 0;
 }
 
+unsigned scr_low(void)
+{
+    return scr_block;
+}
+
 volatile unsigned char *scr_at(unsigned off)
 {
     unsigned f = scr_frame + (off >> 13);

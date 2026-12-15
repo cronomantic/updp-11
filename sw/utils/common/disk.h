@@ -40,6 +40,7 @@ unsigned dk_blocks(unsigned len);           /* the 512-byte blocks of len bytes 
 unsigned dk_ram_end(void);                  /* the block after the RAM disk's last file */
 
 int scr_room(unsigned extra);               /* free, and extra blocks more for the RAM disk (ENOMEM) */
+unsigned scr_low(void);                     /* where the regions begin, as rd_top (after scr_room) */
 volatile unsigned char *scr_at(unsigned off);
 int scr_byte(unsigned off);
 extern unsigned scr_regions;                /* (1; before scr_room) */

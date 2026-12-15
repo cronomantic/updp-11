@@ -1,6 +1,6 @@
-/* build.c - Asm: the editor's order B, which assembles the text, and then writes
+/* build.c - Asm: the editor's orders B, which assembles the text, and then writes
  * the program as an executable (.px, docs/toolchain.md section 5) or shows the
- * errors and goes to one
+ * errors and goes to one, and E, which runs it and comes back
  */
 #include <errno.h>
 #include <string.h>
@@ -94,14 +94,15 @@ static void show_errors(void)
 static char name[17];
 static int named;               /* it has been written before, there */
 static int dev;
+static unsigned frames;         /* what the assembling took */
 
 static int put2(unsigned v)
 {
     return st_putc(v & 0377) < 0 || st_putc(v >> 8 & 0377) < 0;
 }
 
-/* the code as an executable of one segment -> 0, or -1 (errno) */
-static int write_px(void)
+/* the code as an executable of one segment, to device d -> 0, or -1 (errno) */
+static int write_px(int d, const char *as)
 {
     static unsigned char buf[256];
     unsigned len = (unsigned)as_len, sum = 0;
@@ -112,7 +113,8 @@ static int write_px(void)
             sum += (k + i) & 1 ? (unsigned)buf[i] << 8 : buf[i];
     }
     scr_unmap();
-    if (st_name(dk_path(dev, name)) < 0 || st_ready() < 0 || st_create() < 0)
+    if (fits(d, as, as_len + PX_HEAD) < 0 || st_name(dk_path(d, as)) < 0 || st_ready() < 0 ||
+        st_create() < 0)
         return -1;
     st_wtype = 2;
     st_aux1 = st_aux2 = 0;
@@ -133,31 +135,39 @@ static int write_px(void)
     return st_wclose() < 0 ? -1 : 0;
 }
 
-void build(void)
+/* -> 1 if there is a program, or 0 with what is wrong */
+static int assemble(void)
 {
-    unsigned t = VGA_FRM;
-    int d;
-    char to[17];
+    frames = VGA_FRM;
     message("ASSEMBLING...", UI_TEXT);
     if (!as_run()) {
         show_errors();
-        return;
+        return 0;
     }
-    t = VGA_FRM - t;
+    frames = VGA_FRM - frames;
     if (!as_len) {
         message("THERE IS NO CODE", UI_WARN);
-        return;
+        return 0;
     }
     if (as_low < 01000 || as_low + as_len > 0160000ul || as_low & 1) {
         message("THE CODE GOES OUT OF 001000-157777", UI_WARN);
-        return;
+        return 0;
     }
+    return 1;
+}
+
+void build(void)
+{
+    int d;
+    char to[17];
+    if (!assemble())
+        return;
     line[0] = 0;                        /* "512 BYTES 1.2 S: F FLASH S SD R RAM" */
     add_number(as_len);
     add(" BYTES ");
-    add_number(t / 60);
+    add_number(frames / 60);
     add(".");
-    add_number(t % 60 / 6);
+    add_number(frames % 60 / 6);
     add(" S: F FLASH S SD R RAM");
     if ((d = which_device(line)) < 0) {
         message("NOT WRITTEN", UI_WARN);
@@ -187,7 +197,7 @@ void build(void)
     dev = d;
     strcpy(name, to);
     named = 0;
-    if (fits(d, name, as_len + PX_HEAD) < 0 || write_px() < 0) {
+    if (write_px(d, name) < 0) {
         failed("NOT WRITTEN");
         return;
     }
@@ -197,4 +207,62 @@ void build(void)
     add(dk_path(d, name));
     add("\"");
     message(line, UI_GOOD);
+}
+
+/* ------------------------------------------------------------ running it */
+#define RUN_NAME "ASM$RUN"      /* the program, on the RAM disk */
+
+void run_it(void)
+{
+    unsigned csr, top;
+    int code;
+    if (!assemble() || !save_first())
+        return;
+    message("", UI_TEXT);
+    if (write_px(2, RUN_NAME) < 0) {
+        failed("RAM");
+        return;
+    }
+    let_go();
+    csr = VGA_CSR & VGA_UCH;
+    top = rd_top;
+    rd_top = scr_low();         /* (its frames below the text and the rest: exec) */
+    errno = 0;
+    ui_clear(UI_COLOUR(15, 0));
+    code = sys_exec(dk_path(2, RUN_NAME));
+    rd_top = top;
+    /* the devices as they were: it may have changed any */
+    SOUND_VOL = 0;
+#ifdef AUDIO_ON
+    AUDIO_ON = 0;
+#endif
+    VGA_CSR = csr;
+    k_init();
+    keys_on();
+    if (code < 0 && errno) {
+        failed("RUN");
+        dk_kill(2, RUN_NAME);
+        return;
+    }
+#ifdef GPU_DCTL
+    if (GPU_DCTL & GPU_BMP)     /* (what it drew, until a key, with the text over it) */
+        GPU_DCTL |= GPU_TXT | GPU_TRN;
+    else
+        GPU_DCTL = GPU_TXT;
+#endif
+    line[0] = 0;
+    add("EXIT CODE ");
+    if (code < 0)
+        add("-");
+    add_number(code < 0 ? -(long)code : code);
+    unsigned n = strlen(line);
+    add(": A KEY FOR THE TEXT");
+    message(line, UI_BAR);
+    key();
+    line[n] = 0;
+#ifdef GPU_DCTL
+    GPU_DCTL = GPU_TXT;
+#endif
+    dk_kill(2, RUN_NAME);
+    message(line, UI_TEXT);
 }

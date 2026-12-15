@@ -23,7 +23,6 @@
 #define MARKED UI_COLOUR(15, 4)  /* white on red */
 
 /* keys.s: the keys libsys does not give */
-void keys_on(void);
 int keys_extra(void);
 int keys_down(void);
 
@@ -351,6 +350,11 @@ static int move(int c)
             ;
         keep_col();
         break;
+    }
+    if (c == K_PGDN && cur_line - was < ROWS - 1) {     /* (the last line: at the bottom) */
+        if (cur_line - top_line < ROWS)
+            return 0;
+        row = ROWS - 1;
     }
     if ((c == K_PGUP || c == K_PGDN) && cur_line != was) {
         set_top(row);                   /* (the cursor on the same row) */
@@ -845,6 +849,7 @@ static const struct item {
     {'L', 0x4b, 14, 3, "LINE"},
 #ifdef ASM
     {'B', 0x32, 14, 4, "BUILD"},
+    {'E', 0x24, 14, 5, "EXECUTE"},
 #endif
     {'M', 0x3a, 28, 0, "MARK"},
     {'C', 0, 28, 1, "COPY"},            /* (Ctrl+C is Esc: then C) */
@@ -853,7 +858,11 @@ static const struct item {
     {'U', 0x3c, 28, 4, "UNDO"},
 };
 #define ITEMS (sizeof items / sizeof items[0])
-#define MENU_ROW 23                     /* (five rows of items, one above and below) */
+#ifdef ASM
+#define MENU_ROW 22                     /* (six rows of items, one above and below) */
+#else
+#define MENU_ROW 23                     /* (five) */
+#endif
 
 /* the menu on the last rows -> a letter, or 0 with Esc */
 static int menu(void)
@@ -911,6 +920,10 @@ static int command(int *c)
         unmark();
         build();
         return 0;
+    case 'E':
+        unmark();
+        run_it();
+        return 0;
 #endif
     case 'M':
         mark = mark == TX_NONE ? cur : TX_NONE;
@@ -935,6 +948,17 @@ static int command(int *c)
     help();
     return 0;
 }
+
+#ifdef ASM
+int save_first(void)
+{
+    if (dirty && yes("SAVE THE TEXT FIRST? (Y/N)")) {
+        save(0);
+        return !dirty;
+    }
+    return 1;
+}
+#endif
 
 /* The editing, until the menu says -> 'O' open another, 'N' a new one, 'Q' */
 static int edit(void)
@@ -1060,6 +1084,16 @@ static void open_file(struct file *f)
     have = 0;
 }
 
+/* (before another program takes the keyboard: it would take the end of a
+   release, its code without what went before, for a key pressed, Ctrl for
+   good) */
+void let_go(void)
+{
+    unsigned t = VGA_FRM;
+    while (keys_down() && VGA_FRM - t < 120)
+        ;
+}
+
 int main(void)
 {
     keys_on();
@@ -1089,11 +1123,6 @@ int main(void)
             break;
     }
     ui_clear(UI_TEXT);
-    /* the keys let go before leaving: the BASIC would take the end of a
-       release (its code, without what went before) for a key pressed, Ctrl
-       for good */
-    unsigned t = VGA_FRM;
-    while (keys_down() && VGA_FRM - t < 120)
-        ;
+    let_go();
     return 0;
 }
