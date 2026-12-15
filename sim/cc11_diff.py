@@ -409,6 +409,7 @@ ___main:
 	rts	pc
 """
 MAX_STEPS = 60_000_000
+LONG_ASIDE = False      # a program cc11's builds do not end in MAX_STEPS: aside, not a failure
 STACK_TOP = 0o160000  # (crt0's SP)
 STACK_ROOM = 0o4000   # (2 KB for the stack: what a program may not use)
 CFLAGS = []           # (-I and -D for every compiler: sim/cc11_csmith.py)
@@ -538,20 +539,30 @@ def compare(src, dd, orc):
             o, _ = cc11_run(src, dd, [])
             side = lambda x: rn if x == ref else name if x == out else "neither"
             return "SKIP", f"{rn} and {name} differ (cc11 as {side(o)})"
-    res = []
+    res, ended, hung = [], [], []
     for tag, opt in CC11_OPTS:
         if orc == "none" and opt == ["-O0"]:
             continue
         out, e = cc11_run(src, dd, opt)
         if out is None and "goes past" in e:
             continue                    # (too big to judge: -O0's code of a csmith program)
+        if out is None and e == "hangs":
+            hung.append(tag)
+            continue
+        ended.append(tag)
         if out is None:
             res.append(f"{tag}: {e}")
         elif out != ref:
             k, got, want = first_diff(ref, out)
             res.append(f"{tag}: check {k + 1} (after f{k}) is {got}, {rn} {want}")
+    # (with LONG_ASIDE: too long for the model if no build ends, or only -O0, the
+    #  slowest, does not; an optimized build that does not end when -O0 does is wrong)
+    if hung and not (LONG_ASIDE and (not ended or hung == ["cc11 -O0"])):
+        res += [f"{tag}: hangs" for tag in hung]
     if res:
         return "DIFF", "; ".join(res)
+    if hung and not ended:
+        return "SKIP", f"cc11: no end in {MAX_STEPS // 1_000_000} million instructions"
     return "SAME", f"{len(ref.splitlines())} checks"
 
 

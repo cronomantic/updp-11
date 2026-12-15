@@ -5,8 +5,9 @@ clang for the MSP430 has the sizes of cc11 (char 8 and signed, short and int
 semantics (promotions, overflow of unsigned int, conversions): a program
 without undefined behaviour gives the same output.  clang writes it as LLVM's
 IR, and lli runs that IR on the PC, its layout kept but for the pointers (64
-bits on the PC: a program must not depend on the size of a pointer).  The
-program's output goes through putchar (the program sees __MSP430__).
+bits on the PC: a program must not depend on the size of a pointer).  Nor on
+the order of a long's words: the PDP-11's high one is first, the MSP430's last
+(a char and a long in a union are not on the same byte).  The program's output goes through putchar (the program sees __MSP430__).
 
     out, err = oracle16.run(src, workdir, "-O0")
 

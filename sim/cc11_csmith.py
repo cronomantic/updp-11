@@ -15,7 +15,12 @@ of 32 bits).
 
 The comparison is cc11_diff's: GCC pdp11 at -O0 and -Os if it is installed,
 else clang for the MSP430 at -O0 and -O2 (sim/oracle16.py), against cc11, -O0
-and -Os; a program the oracle cannot run (too long for it) is set aside.
+and -Os; a program the oracle cannot run (too long for it) is set aside.  With
+clang the programs have no unions: a long is the high word first on the PDP-11
+and the low one on the MSP430, so writing a union's char and reading its long
+gives each its own value (GCC pdp11 has cc11's order: the unions stay).  And a
+program none of cc11's builds end in MAX_STEPS is set aside: csmith's are
+sometimes long, and cc11 keeps the dead 64-bit arithmetic that GCC drops.
 """
 import os
 import shutil
@@ -124,12 +129,13 @@ def build():
 
 class Gen:
     EXE = None
+    OPTS = OPTIONS
 
     def __init__(self, seed):
         self.seed = seed
 
     def program(self):
-        r = subprocess.run([self.EXE, "--seed", str(self.seed)] + OPTIONS,
+        r = subprocess.run([self.EXE, "--seed", str(self.seed)] + self.OPTS,
                            capture_output=True, text=True)
         return r.stdout
 
@@ -140,8 +146,10 @@ def check(d, n=12, seed=1, keep=False):
         print("csmith could not be built (git, cmake, a C++ compiler): skipped")
         return None
     Gen.EXE, incs = b
+    Gen.OPTS = OPTIONS + (["--no-unions"] if cc11_diff.oracle() == "clang" else [])
     cc11_diff.CFLAGS[:] = sum([["-I", i] for i in incs], []) + ["-DSTANDALONE", "-DMSP430"]
     cc11_diff.MAX_STEPS = 100_000_000
+    cc11_diff.LONG_ASIDE = True         # (clang's builds run on the PC, GCC drops dead code)
     return cc11_diff.check(d, n, seed, keep, gen=Gen, what="csmith programs")
 
 
