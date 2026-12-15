@@ -1,10 +1,10 @@
-# uPDP-11 — Las utilidades nativas: Files, Memory, System y Edit
+# uPDP-11 — Las utilidades nativas: Files, Memory, System, Edit y Asm
 
 *[English](../utils.md)*
 
-*Cuatro programas en C que se ejecutan en la propia máquina, desde el BASIC:
+*Cinco programas en C que se ejecutan en la propia máquina, desde el BASIC:
 [sw/utils](../../sw/utils). Hacen lo que el BASIC no puede (copiar o renombrar un fichero, ver
-toda la memoria, probarla, escribir un texto) y no necesitan un PC. Un ejecutable de cada una para cada placa,
+toda la memoria, probarla, escribir un texto, ensamblar un programa) y no necesitan un PC. Un ejecutable de cada una para cada placa,
 porque las ranuras de la flash y los marcos de la RAM son los de la placa.*
 
 | Programa | Hace |
@@ -13,18 +13,19 @@ porque las ranuras de la flash y los marcos de la RAM son los de la placa.*
 | **MEMORY** | la memoria física en bancos de 64 KB, o la vista propia del programa con la página de E/S: palabras en octal, bytes en hexadecimal, instrucciones; cualquier palabra o byte cambiado |
 | **SYSTEM** | la placa, su memoria y cómo se usa, sus dispositivos; una prueba de la memoria libre |
 | **EDIT** | un editor de texto para programas BASIC y textos, de hasta 64 KB |
+| **ASM** | el mismo editor con un ensamblador: construye y ejecuta el programa que se escribe, con libsys si quiere |
 
 ## 1. Compilarlas y ejecutarlas
 
 ```
-python sw/utils/build.py                    (las cuatro, para las tres placas)
+python sw/utils/build.py                    (las cinco, para las tres placas)
 python sw/utils/build.py files --board tang9k
 ```
 
 crea `build/utils/<placa>/FILES.px`, `MEMORY.px`, `SYSTEM.px` y `EDIT.px` (de 14 a 24 KB cada
-uno) con cc11 (`--board`); todas comparten [sw/utils/common/ui.c](../../sw/utils/common/ui.c) (la
-pantalla, las teclas, un editor de línea, los números, la ventana a la memoria física), y FILES
-y EDIT, [disk.c](../../sw/utils/common/disk.c) (los ficheros y la memoria extra). Se
+uno), `ASM.px` (50 KB, en bancos) y su biblioteca `LIBSYS.A`, con cc11 (`--board`); todas comparten [sw/utils/common/ui.c](../../sw/utils/common/ui.c) (la
+pantalla, las teclas, un editor de línea, los números, la ventana a la memoria física), y FILES,
+EDIT y ASM, [disk.c](../../sw/utils/common/disk.c) (los ficheros y la memoria extra). Se
 ponen en la tarjeta (`python tools/sdcard.py IMAGEN put build/utils/tang9k/FILES.px FILES`, o
 con `SERVE`) o en la flash (`tools/flash.py basic put`), y desde el BASIC:
 
@@ -218,11 +219,81 @@ AvPág ni de Ctrl con una tecla: Edit las toma de su gancho (`kb_hook`,
 **Desde el PC**, para una placa sin teclado: `python tools/typein.py --keys '\es'` le teclea Esc
 y S a través del depurador.
 
-## 6. Pruebas
+## 6. ASM
+
+Edit con un ensamblador dentro: se ensambla el texto de la pantalla, se ven los errores donde
+están, y el programa se escribe como ejecutable o se ejecuta, sin salir del editor y sin un PC.
+Es el editor del §5, con dos órdenes más:
+
+| Letra | |
+|---|---|
+| B | ensambla el texto, guardado o no; luego F, S o R para el dispositivo, y su nombre allí: un ejecutable, que el BASIC lanza con `RUN "SD:NOMBRE"` |
+| E | lo ensambla y lo ejecuta; al acabar, su pantalla con el código de salida hasta pulsar una tecla, y otra vez el texto como estaba. Si hay cambios pregunta antes si los guarda, porque un programa que se cuelgue se los lleva |
+
+Un solo error pone el cursor en su línea; si hay varios, salen antes en una lista (los 20
+primeros), y Enter va al elegido. Un error en un fichero incluido o en una macro dice ese
+fichero y su línea, y el cursor va a la línea del texto que lo usa.
+
+**El lenguaje** es el de `as11` ([programming.md](programming.md) §4), con los mismos bytes: las
+instrucciones y los saltos largos, las etiquetas locales, `.include`, `.if`, macros y
+repeticiones, `.text`, `.data`, `.bss` y `.globl`. No hay `.psect`, `.weak` ni `.case` (son de
+cc11), ni listado, ni bancos. Sus límites: líneas de 160 caracteres, nombres de 31, 8 ficheros
+incluidos, 64 `.if` y 50 expansiones unas dentro de otras, 61 KB de macros, 4096 `jbr`, `jne`... y
+`jsob`; si se pasa alguno, lo dice. El texto, los ficheros incluidos y los símbolos tienen 64 KB cada
+uno.
+
+**`.include "nombre"`** busca el fichero en el dispositivo del texto, y luego en la tarjeta, la
+flash y el disco RAM: no hace caso del directorio que lleve el nombre, que se corta a 16
+caracteres. Los registros de la placa están en `updp11_soc.mac`, las constantes de libsys en
+`libsys.mac`:
+
+```
+python tools/sdcard.py IMAGEN put build/utils/tang9k/ASM.px ASM
+python tools/sdcard.py IMAGEN put --data build/utils/tang9k/LIBSYS.A LIBSYS.A
+python tools/sdcard.py IMAGEN put --data sw/socs/tang9k/updp11_soc.mac UPDP11_SOC.MAC
+python tools/sdcard.py IMAGEN put --data sw/examples/greet.s GREET.S
+```
+
+**Con libsys.** Un programa con secciones empieza en 001000 y se enlaza con los módulos de
+`LIBSYS.A` que use: su pantalla, teclado, ficheros, sonido ([libsys.md](libsys.md)).
+[greet.s](../../sw/examples/greet.s) es uno completo. `LIBSYS.A` es la `libsys.a` de la placa
+solo con lo que hace falta para enlazar (`ar11 s`, [toolchain.md](toolchain.md) §4; 16 KB en la
+Tang Nano 9K, 23 en la 20K); se busca como los ficheros incluidos, se lee una vez, y no es la
+misma para dos placas. Un nombre que no está en ningún sitio es un error en la línea que lo usa.
+
+**Sin ella** el programa es absoluto, en la dirección que diga su `. =` (entre 001000 y 157777),
+y lo hace todo él. Vuelve a quien lo ejecutó, el editor o el BASIC, con su código de salida en
+R0:
+
+```
+        mtps    #340            ; sin más interrupciones
+        mov     #504, r1        ; quien lo ejecutó
+        mov     #0, r0          ; el código de salida
+        jmp     @#400           ; (el área del sistema: loader.md, apartado 3)
+```
+
+**Cómo funciona.** Está escrito de nuevo, no es `as11` compilado, que guarda en memoria el
+programa entero y una imagen de 128 KB. Los símbolos, el código, los ficheros incluidos, las
+macros y la biblioteca están en otras cinco regiones de 64 KB de la memoria extra, debajo de las
+tres del editor, así que no arranca si el disco RAM llega hasta ellas (NO ROOM IN THE EXTRA
+MEMORY). Lee el texto varias veces, hasta que los tamaños de los saltos se asientan, y una más
+para escribir el código. No hay objetos: para entonces sabe qué externos se usan, trae sus
+módulos, da a todo su sitio, y esa última pasada escribe las direcciones definitivas. El código
+va en cuatro bancos ([toolchain.md](toolchain.md) §4): el editor, las instrucciones y las
+órdenes, las macros, el enlazador. Para ejecutar un programa lo escribe en el disco RAM como
+`ASM$RUN`, que borra al final.
+
+| En el emulador | Tang Nano 9K | Tang Nano 20K |
+|---|---|---|
+| 1080 líneas, 3228 bytes | 6,8 s | 3,4 s |
+| 200 líneas | 0,9 s | 0,4 s |
+| un programa corto con libsys | 1,8 s | 1,1 s |
+
+## 7. Pruebas
 
 Prueba `utils` ([sim/utils_check.py](../../sim/utils_check.py), `python sim/run.py utils`):
 
-- las cuatro compiladas para las tres placas;
+- las cinco compiladas para las tres placas;
 - el desensamblador contra el del emulador ([emu/src/dis.c](../../emu/src/dis.c)) en el PC,
   de la palabra 000000 a la 177777, con las palabras de extensión 1234 y 177670: todas
   iguales, salvo los indicadores juntos (el `.WORD` del emulador);
@@ -247,7 +318,22 @@ Prueba `utils` ([sim/utils_check.py](../../sim/utils_check.py), `python sim/run.
   cargado y ejecutado por el BASIC, un programa con una línea que `LOAD` olvidaría, y una
   tarjeta llena, con el texto todavía ahí. Destapó que Fin, Esc y las teclas con Ctrl
   adelantaban a los caracteres tecleados mientras se leía un fichero: de ahí la cola de
-  `keys.s`.
+  `keys.s`;
+- ASM en la Tang Nano 9K y la 20K: [greet.s](../../sw/examples/greet.s), con libsys, y un
+  programa con macros y ficheros incluidos, ensamblados desde la tarjeta, y sus ejecutables
+  comparados byte a byte con los de `as11` y `ld11`; ejecutados desde el editor, con su
+  código de salida, y uno desde el BASIC; ensamblados otra vez a la vuelta; la lista de errores, y el
+  cursor en el elegido; y en la 9K con el disco RAM casi lleno (las matrices grandes del BASIC
+  le bajan el techo): su fichero intacto, y ASM que no arranca cuando no hay sitio.
+
+**El propio ensamblador**, prueba `asm_native`
+([sim/asm_native_check.py](../../sim/asm_native_check.py)): sus fuentes compiladas para el PC
+([sim/asm_native.c](../../sim/asm_native.c)) contra `as11`: programas al azar con todas las
+instrucciones y operandos, macros, condicionales y ficheros incluidos, los mismos estropeados al
+azar, los límites, y 22 fuentes del repositorio; el mismo código, la misma entrada y los mismos
+errores, en las mismas líneas. Y contra `as11` + `ld11`, programas con secciones y externos con
+bibliotecas hechas al azar y con la `libsys.a` de las placas. Unos 3.500 programas cada vez; sus
+casos se comprobaron metiendo errores a propósito en el ensamblador.
 
 Por el camino destaparon un fallo de cc11: un parámetro `long` pasado a otra llamada (`long
 f(long n) { return g(n, 1); }`) apilaba su segunda palabra desde el sitio equivocado, porque

@@ -1,5 +1,5 @@
-"""The native utilities (test "utils"; docs/utils.md): Files, Memory, System
-and Edit, built for each board (sw/utils/build.py) and run from the BASIC on
+"""The native utilities (test "utils"; docs/utils.md): Files, Memory, System,
+Edit and Asm, built for each board (sw/utils/build.py) and run from the BASIC on
 the emulator, from its card, with the keys typed on its PS/2 keyboard.
 
   - the disassembler of Memory (sw/utils/memory/disasm.c) against the
@@ -23,7 +23,13 @@ the emulator, from its card, with the keys typed on its PS/2 keyboard.
     edited in every way and saved, the files compared byte by byte (one of 57
     KB, edited at both ends); a BASIC program written and saved on the flash,
     which the BASIC loads and runs; and what it must not lose: a full card, a
-    program with lines that LOAD would forget.
+    program with lines that LOAD would forget;
+  - Asm, on the Tang Nano 9K and 20K: a program with libsys and one with macros
+    and a file included, assembled from the card, the executables byte by byte
+    as as11's and ld11's; run from the editor, which comes back with its text,
+    and assembled again; the errors listed, and the cursor on the one chosen;
+    and with the RAM disk nearly full (9K), its file untouched, or no room. (Its
+    language, against as11 on the PC: the test asm_native.)
 
   python sim/utils_check.py
 """
@@ -51,7 +57,7 @@ SPECIAL = {"UP": "E0 75 E0 F0 75", "DOWN": "E0 72 E0 F0 72", "LEFT": "E0 6B E0 F
            "PGDN": "E0 7A E0 F0 7A", "DEL": "E0 71 E0 F0 71"}
 SPECIAL.update({"^" + k: f"14 {c} F0 {c} F0 14" for k, c in      # (with Ctrl)
                 {"F": "2B", "L": "4B", "M": "3A", "O": "44", "Q": "15", "R": "2D", "S": "1B",
-                 "U": "3C", "V": "2A", "X": "22"}.items()})
+                 "U": "3C", "V": "2A", "X": "22", "B": "32", "E": "24"}.items()})
 
 DISASM_CMP = r"""
 #include <ctype.h>
@@ -337,6 +343,120 @@ def check_edit(d, board, px, bad):
              ["^ EDIT (NEW) * L1 C4", "abc", "NOT SAVED: DISK FULL"], {"F0": b"one\n"})
 
 
+MACROS = """; my macros
+        .macro  put c, n=1
+        .rept   n
+        mov     #<17400+''c>, (r1)+
+        .endr
+        .endm
+        .macro  leave code
+        mtps    #340
+        mov     #504, r1
+        mov     #code, r0
+        jmp     @#400
+        .endm
+"""
+WITH_MACROS = """        .include "updp11_soc.mac"
+        .include "macros.mac"
+        . = 1000
+start:  mov     #VGA_SCREEN, r1
+        .irpc   x, <MACROS>
+        put     x
+        .endr
+        .if     ge VGA_COLS-40.
+        put     *, 5
+        .iff
+        halt
+        .endc
+        leave   7
+        .end    start
+"""
+
+
+def check_asm(d, board, px, bad):
+    """Asm: what it makes is what as11 and ld11 make, and the editor goes on"""
+    import asm11
+    import sdcard
+
+    def put(name, data):
+        path = os.path.join(d, name.lower())
+        with open(path, "wb") as f:
+            f.write(data.encode("latin-1") if isinstance(data, str) else data)
+        return path
+
+    def tool(name, *args):
+        r = subprocess.run([asm11.tool(name)] + list(args), cwd=d, capture_output=True, text=True)
+        if r.returncode:
+            raise RuntimeError(f"{name} {' '.join(args)}: {r.stderr}")
+
+    def read(path):
+        with open(path, "rb") as f:
+            return f.read()
+
+    greet = read(os.path.join(ROOT, "sw", "examples", "greet.s")).replace(b"\r", b"")
+    soc = read(os.path.join(ROOT, "sw", "socs", board, "updp11_soc.mac")).replace(b"\r", b"")
+    wrong = WITH_MACROS.replace("leave   7", "leave   nowhere\n        mov     #1, r8") + "1$:\n"
+    paths = {n: put(n, t) for n, t in (("greet.s", greet), ("updp11_soc.mac", soc), ("macros.mac", MACROS),
+                                       ("with.s", WITH_MACROS), ("wrong.s", wrong))}
+    # what it must give: as11 and ld11 (an absolute source: its code, from 001000)
+    tool("as11", "-o", "greet.o", "greet.s")
+    tool("ld11", "-o", "greet.px", "greet.o", os.path.join(ROOT, "build", board, "cc11", "libsys.a"))
+    r = subprocess.run([asm11.tool("as11"), "--dump", "with.s"], cwd=d, capture_output=True, text=True)
+    code = b"".join(bytes.fromhex(x.split()[2]) for x in r.stdout.splitlines() if x.startswith("B "))
+
+    lib = os.path.join(os.path.dirname(px["asm"]), "LIBSYS.A")
+    files = [(px["asm"], "ASM", False), (paths["greet.s"], "GREET.S", True), (paths["with.s"], "WITH.S", True),
+             (paths["wrong.s"], "WRONG.S", True), (paths["updp11_soc.mac"], "UPDP11_SOC.MAC", True),
+             (paths["macros.mac"], "MACROS.MAC", True), (lib, "LIBSYS.A", True), (px["files"], "FILES", False)]
+    run = ['RUN "SD:ASM"\n', "P", "P", "P"]
+    wait = ["P"] * 12
+    nth = lambda k: ["DOWN"] * k + ["\n", "P", "P"]
+    build = lambda name: ["^B"] + wait + ["s", "P", name + "\n"] + ["P"] * 6
+
+    def asm(tag, seq, seconds, expected, made=()):
+        img = card(d, board, files)
+        lines = emulate(d, board, img, seq, seconds)
+        want(f"asm {board} {tag}", lines, expected, bad)
+        for name, data in made:
+            out = os.path.join(d, "got")
+            if os.path.exists(out):
+                os.remove(out)
+            with QUIET, contextlib.redirect_stdout(io.StringIO()):
+                sdcard.main([img, "get", name, out])
+            got = read(out) if os.path.exists(out) else None
+            if got is None or got[len(got) - len(data):] != data:
+                bad.append(f"asm {board} {tag}: {name} on the card is not as11's: {got and len(got)} bytes, {len(data)}")
+
+    linked = read(os.path.join(d, "greet.px"))
+    asm("with libsys", run + nth(1) + build("greet"), 14,
+        ["^ ASM SD:GREET.S L1 C1", '^WRITTEN: RUN "SD:GREET"'], [("GREET", linked)])
+    asm("macros", run + nth(2) + build("out"), 14, ['^WRITTEN: RUN "SD:OUT"'], [("OUT", code)])
+    asm("run", run + nth(2) + ["^E"] + wait, 12, ["MACROS*****", "EXIT CODE 7: A KEY FOR THE TEXT"])
+    asm("run, and back", run + nth(1) + ["^E"] + wait + ["ana\n", "P", "P", " ", "P"] + build("greet"), 20,
+        ["^ ASM SD:GREET.S L1 C1", '^WRITTEN: RUN "SD:GREET"'], [("GREET", linked)])
+    asm("its program, from the BASIC", run + nth(2) + build("out") + ["^Q", "P", "P", 'RUN "SD:OUT"\n'] + ["P"] * 4 +
+        ['PRINT "CODE";EXITCODE\n'], 18, ["CODE 7"])
+    asm("errors", run + nth(3) + ["^B"] + wait, 12,
+        ["^ 2 ERRORS", "^13 MACROS.MAC 10: NOWHERE: UNDEFINED", "14 R8: UNDEFINED SYMBOL"])
+    asm("an error chosen", run + nth(3) + ["^B"] + wait + ["DOWN", "\n", "P"], 12,
+        ["^ ASM SD:WRONG.S L14 C1", "R8: UNDEFINED SYMBOL"])
+    if board != "tang9k":
+        return
+    # the big arrays of the BASIC leave the RAM disk some 48 blocks below Asm's memory:
+    # a file of 45 there stays as it was, and with one of 60 Asm does not begin
+    for blocks in (45, 60):
+        big = bytes((i * 7 + (i >> 8)) & 255 for i in range(blocks * 512 - 600))
+        files.append((put("big", big), "BIG", True))
+        seq = ['RUN "SD:FILES"\n', "P", "TAB", "P", "P"] + ["DOWN"] * 8 + ["c", "r", "P", "\n"] + ["P"] * 5 + ["ESC", "P", "P", "P",
+               "DIM BANK A(1959,1959)\n"] + ["P"] * 20 + run
+        if blocks == 45:
+            asm("the RAM disk nearly full", seq + nth(1) + build("greet") + ["^Q", "P", "P", "P", 'RUN "SD:FILES"\n', "P", "TAB", "P", "TAB",
+                "P", "P", "c", "s", "P", "\b\b\bback\n"] + ["P"] * 6, 45, ["^ BIG DATA"], [("GREET", linked), ("BACK", big)])
+        else:
+            asm("no room", seq, 24, ["^ASM: NO ROOM IN THE EXTRA MEMORY"])
+        files.pop()
+
+
 def check(d):
     import asm11
     import build
@@ -360,6 +480,8 @@ def check(d):
             (check_memory, os.path.join(d, "memory"), px["tang9k"]),
             (check_edit, os.path.join(d, "edit9"), "tang9k", px["tang9k"]),
             (check_edit, os.path.join(d, "edit20"), "tang20k", px["tang20k"]),
+            (check_asm, os.path.join(d, "asm9"), "tang9k", px["tang9k"]),
+            (check_asm, os.path.join(d, "asm20"), "tang20k", px["tang20k"]),
             (check_system, os.path.join(d, "system9"), "tang9k", px["tang9k"], test_px["tang9k"],
              fault_px["tang9k"]),
             (check_system, os.path.join(d, "system20"), "tang20k", px["tang20k"], test_px["tang20k"],
@@ -380,7 +502,7 @@ def check(d):
     for b in bad:
         print("  " + b)
     sizes = ", ".join(f"{os.path.basename(p)} {os.path.getsize(p)}" for p in px["tang9k"].values())
-    print("FAIL" if bad else f"PASS: the native utilities (Files, Memory, System, Edit; the disassembler "
+    print("FAIL" if bad else f"PASS: the native utilities (Files, Memory, System, Edit, Asm; the disassembler "
                              f"as the emulator's; {sizes} bytes)")
     return not bad
 

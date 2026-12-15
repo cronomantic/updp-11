@@ -74,7 +74,7 @@ def library(board, out=None, quiet=False):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Builds the native utilities.")
     ap.add_argument("utils", nargs="*", choices=[[]] + list(UTILS), metavar="UTILITY",
-                    help="files, memory, system, edit (all of them by default)")
+                    help="files, memory, system, edit, asm (all of them by default)")
     ap.add_argument("--board", action="append", choices=BOARDS)
     a = ap.parse_args(argv)
     try:
