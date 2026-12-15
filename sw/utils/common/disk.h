@@ -5,9 +5,10 @@
  * device is 0 the flash, 1 the card, 2 the RAM disk.
  *
  * The scratch is the 64 KB of the extra memory just below the program's own
- * frames, free unless the RAM disk reaches them (scr_room). It is seen through
- * page 5 a frame at a time: after scr_at, scr_unmap before anything else that
- * uses page 5 (libsys's files).
+ * frames, free unless the RAM disk reaches them (scr_room); a program that sets
+ * scr_regions has as many of 64 KB, 0 the scratch and the rest below it. They
+ * are seen through page 5 a frame at a time: after scr_at, scr_get or scr_put,
+ * scr_unmap before anything else that uses page 5 (libsys's files).
  */
 #ifndef DISK_H
 #define DISK_H
@@ -41,6 +42,9 @@ unsigned dk_ram_end(void);                  /* the block after the RAM disk's la
 int scr_room(unsigned extra);               /* free, and extra blocks more for the RAM disk (ENOMEM) */
 volatile unsigned char *scr_at(unsigned off);
 int scr_byte(unsigned off);
+extern unsigned scr_regions;                /* (1; before scr_room) */
+void scr_get(int region, unsigned off, void *to, unsigned n);       /* n bytes of a region */
+void scr_put(int region, unsigned off, const void *from, unsigned n);
 void scr_unmap(void);
 int scr_load(int d, struct file *f);        /* a file into it (its sum checked) */
 int scr_save(int d, struct file *f, const char *name);  /* f->len bytes of it, of f's kind */

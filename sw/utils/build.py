@@ -19,7 +19,7 @@ BOARDS = ("tang9k", "tang20k", "primer20k")
 
 # utility: (its file name on the machine, its sources in sw/utils/<utility>)
 UTILS = {
-    "edit": ("EDIT", ["edit.c", "text.c", "keys.s", "../common/disk.c"]),
+    "edit": ("EDIT", ["edit.c", "text.c", "undo.c", "keys.s", "../common/disk.c"]),
     "files": ("FILES", ["files.c", "../common/disk.c"]),
     "memory": ("MEMORY", ["memory.c", "disasm.c"]),
     "system": ("SYSTEM", ["system.c"]),

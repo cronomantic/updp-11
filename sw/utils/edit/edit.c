@@ -10,6 +10,7 @@
 #include "disk.h"
 #include "text.h"
 #include "ui.h"
+#include "undo.h"
 
 #define ROWS 28                 /* of text, from row 1 */
 #define TOP_ROW 1
@@ -17,6 +18,7 @@
 #define LIST_ROWS 24
 #define MSG_ROW 29
 #define TAB_W 8
+#define MARKED UI_COLOUR(15, 4)  /* white on red */
 
 /* keys.s: the keys libsys does not give */
 void keys_on(void);
@@ -40,6 +42,7 @@ static int cur_col;             /* and its column on the screen (tabs counted) *
 static int want;                /* the column up and down try to keep */
 static unsigned top, top_line;  /* the first line shown: its start, its number */
 static int left;                /* the first column shown */
+static unsigned mark = TX_NONE; /* the other end of what is marked, if any */
 
 static char line[48];
 
@@ -137,14 +140,17 @@ static unsigned at_col(unsigned bol, int col)
    0xffff after the last one */
 static unsigned draw_line(int row, unsigned pos)
 {
+    unsigned a = mark < cur ? mark : cur, b = mark == TX_NONE ? 0 : mark < cur ? cur : mark;
     volatile uint16_t *p = &UI_CELL(0, row);
     unsigned end = tx_len();
     int col = 0, c = 0;
     ui_fill(0, row, UI_COLS, UI_TEXT);
     while (pos < end && (c = tx_get(pos)) != '\n' && col < left + UI_COLS) {
-        if (c != '\t' && col >= left)
-            p[col - left] = (c < 020 ? '.' : c) | (c < 020 ? UI_DIM : UI_TEXT) << 8;
-        col += char_w(c, col);
+        int colour = pos >= a && pos < b ? MARKED : c < 020 && c != '\t' ? UI_DIM : UI_TEXT;
+        int to = col + char_w(c, col);
+        for (; col < to; col++)
+            if (col >= left && col < left + UI_COLS)
+                p[col - left] = (c == '\t' ? ' ' : c < 020 ? '.' : c) | colour << 8;
         pos++;
     }
     if (pos < end && c != '\n') {               /* (it goes on to the right) */
@@ -196,6 +202,11 @@ static void help(void)
 {
     char n[8];
     ui_bar(MSG_ROW, " ESC MENU");
+    if (mark != TX_NONE) {
+        ui_text(14, MSG_ROW, "MARKED", UI_BAR);
+        ui_text(21, MSG_ROW, ui_dec(n, mark < cur ? cur - mark : mark - cur, 1), UI_BAR);
+        return;
+    }
     if (doc.name[0])
         ui_text(14, MSG_ROW, dk_kinds[doc.kind], UI_BAR);
     ui_text(26, MSG_ROW, ui_dec(n, tx_len(), 5), UI_BAR);
@@ -329,14 +340,30 @@ static int move(int c)
 /* -------------------------------------------------------------- editing */
 static int full;                        /* (its message is shown) */
 
+/* What the last keys did, to undo them together: a word typed, characters
+   erased one after the other */
+enum { NOTHING, TYPED, ERASED, ERASED_BACK };
+static int run;
+static int last;                        /* (the last character typed) */
+
+static void too_long(void)
+{
+    message("THE TEXT IS FULL: 65024 CHARACTERS", UI_WARN);
+    full = 1;
+}
+
 /* a character at the cursor -> what to draw again */
 static int type(int c)
 {
-    if (tx_insert(cur, c) < 0) {
-        message("THE TEXT IS FULL: 65024 CHARACTERS", UI_WARN);
-        full = 1;
+    char ch = (char)c;
+    if (run != TYPED || c == '\n' || (c != ' ' && last == ' '))
+        ud_group();
+    if (ud_insert(cur, &ch, 1) < 0) {
+        too_long();
         return 0;
     }
+    run = c == '\n' ? NOTHING : TYPED;
+    last = c;
     dirty = 1;
     cur++;
     if (c != '\n') {
@@ -349,33 +376,19 @@ static int type(int c)
     return ALL;
 }
 
-/* the character at the cursor goes -> what to draw again */
-static int erase(void)
+/* the character at the cursor goes (as: ERASED; or ERASED_BACK, the cursor was
+   past it) -> what to draw again */
+static int erase(int as)
 {
     if (cur == tx_len())
         return 0;
+    if (run != as)
+        ud_group();
+    run = as;
     int lf = tx_get(cur) == '\n';
-    tx_delete(cur);
+    ud_delete(cur, 1, as == ERASED_BACK);
     dirty = 1;
     return lf ? ALL : LINE;
-}
-
-/* a key -> what to draw again */
-static int press(int c)
-{
-    if (c == K_ENTER)
-        return type('\n');
-    if (c == K_TAB || (c >= 020 && c < 0400))   /* (020-037: the Spanish letters) */
-        return type(c);
-    if (c == K_DEL)
-        return erase();
-    if (c == K_BS) {
-        if (!cur)
-            return 0;
-        move(K_LEFT);
-        return erase();
-    }
-    return move(c);
 }
 
 /* the cursor to pos, anywhere */
@@ -391,6 +404,138 @@ static void go_to(unsigned pos)
     go(pos);
 }
 
+/* --------------------------------------------------------------- blocks */
+#define CLIP 2                          /* the region of what is copied */
+static unsigned clip_len;
+
+/* what is marked, or the cursor's line with its LF -> its length, from *a */
+static unsigned block(unsigned *a)
+{
+    unsigned b;
+    if (mark != TX_NONE) {
+        *a = mark < cur ? mark : cur;
+        return (mark < cur ? cur : mark) - *a;
+    }
+    *a = cur_bol;
+    b = tx_eol(cur);
+    return (b < tx_len() ? b + 1 : b) - *a;
+}
+
+static void unmark(void)
+{
+    mark = TX_NONE;
+}
+
+/* the marked text goes */
+static void drop(unsigned a, unsigned n)
+{
+    ud_group();
+    ud_delete(a, n, cur > a);
+    dirty = 1;
+    unmark();
+    go_to(a);
+}
+
+static void said(unsigned n, const char *what)
+{
+    char s[8];
+    strcpy(line, ui_dec(s, n, 1));
+    strcat(line, what);
+    message(line, n ? UI_GOOD : UI_WARN);
+}
+
+static void copy(int cut)
+{
+    static char buf[256];
+    unsigned a, n = block(&a);
+    if (!n) {
+        unmark();
+        message("NOTHING TO COPY", UI_WARN);
+        return;
+    }
+    for (unsigned k = 0, m; k < n; k += m) {
+        m = n - k < sizeof buf ? n - k : sizeof buf;
+        tx_read(a + k, buf, m);
+        scr_put(CLIP, k, buf, m);
+    }
+    clip_len = n;
+    if (cut)
+        drop(a, n);
+    else
+        unmark();
+    said(n, cut ? " CUT" : " COPIED");
+}
+
+static void paste(void)
+{
+    static char buf[256];
+    unmark();
+    if (!clip_len) {
+        message("NOTHING TO PASTE", UI_WARN);
+        return;
+    }
+    if (clip_len > TEXT_MAX - tx_len()) {
+        message("IT DOES NOT FIT: 65024 CHARACTERS", UI_WARN);
+        return;
+    }
+    ud_group();
+    unsigned p = cur;
+    for (unsigned k = 0, m; k < clip_len; k += m) {
+        m = clip_len - k < sizeof buf ? clip_len - k : sizeof buf;
+        scr_get(CLIP, k, buf, m);
+        ud_insert(p, buf, m);
+        p += m;
+    }
+    dirty = 1;
+    go_to(p);
+    said(clip_len, " PASTED");
+}
+
+static void undo(void)
+{
+    unsigned p, t = top_line;
+    unmark();
+    if (!ud_undo(&p)) {
+        message("NOTHING TO UNDO", UI_WARN);
+        return;
+    }
+    dirty = 1;
+    cur_bol = cur_line = 0;             /* (the text may have changed anywhere) */
+    go_to(p);
+    set_top(cur_line >= t && cur_line - t < ROWS ? cur_line - t : ROWS / 2);
+    help();
+}
+
+/* a key -> what to draw again */
+static int press(int c)
+{
+    if (c == K_BS || c == K_DEL) {
+        unsigned a;
+        if (mark != TX_NONE && mark != cur) {
+            unsigned n = block(&a);
+            drop(a, n);
+            run = NOTHING;
+            return ALL;
+        }
+        unmark();
+        if (c == K_DEL)
+            return erase(ERASED);
+        if (!cur)
+            return 0;
+        move(K_LEFT);
+        return erase(ERASED_BACK);
+    }
+    if (c == K_ENTER || c == K_TAB || (c >= 020 && c < 0400)) {     /* (020-037: the Spanish letters) */
+        int was = mark != TX_NONE;
+        unmark();
+        int r = type(c == K_ENTER ? '\n' : c);
+        return was ? ALL : r;
+    }
+    run = NOTHING;
+    int r = move(c);
+    return mark != TX_NONE ? ALL : r;
+}
+
 /* are the changes to be lost, if any? */
 static int lose(void)
 {
@@ -403,8 +548,10 @@ static void start(unsigned len)
     tx_loaded(len);
     cur = cur_bol = cur_line = top = top_line = 0;
     cur_col = want = left = 0;
-    dirty = full = 0;
+    dirty = full = run = 0;
     have = 1;
+    unmark();
+    ud_clear();
 }
 
 static void start_new(void)
@@ -579,14 +726,15 @@ static int next(unsigned from)
 
 static void replace(void)
 {
-    char n[8];
     unsigned done = 0, all = 0, fn, wn, p = cur;
+    unmark();
     if (ask("FIND:", find, FIND, 0) <= 0 || ask("WITH:", with, FIND, 0) < 0) {
         help();
         return;
     }
     fn = strlen(find);
     wn = strlen(with);
+    ud_group();
     message("LOOKING...", UI_TEXT);
     while ((p = tx_find(p, tx_len(), find)) != TX_NONE) {
         if (!all) {
@@ -614,17 +762,15 @@ static void replace(void)
             message("THE TEXT IS FULL: 65024 CHARACTERS", UI_WARN);
             return;
         }
-        for (unsigned k = 0; k < fn; k++)
-            tx_delete(p);
-        for (unsigned k = 0; k < wn; k++)
-            tx_insert(p++, with[k] & 0377);
+        ud_delete(p, fn, 0);
+        if (wn)
+            ud_insert(p, with, wn);
+        p += wn;
         dirty = 1;
         go_to(p);
         done++;
     }
-    strcpy(line, ui_dec(n, done, 1));
-    strcat(line, " REPLACED");
-    message(line, done ? UI_GOOD : UI_WARN);
+    said(done, " REPLACED");
 }
 
 static void to_line(void)
@@ -660,6 +806,11 @@ static const struct item {
     {'G', 0x34, 14, 1, "FIND AGAIN"},
     {'R', 0x2d, 14, 2, "REPLACE"},
     {'L', 0x4b, 14, 3, "LINE"},
+    {'M', 0x3a, 28, 0, "MARK"},
+    {'C', 0, 28, 1, "COPY"},            /* (Ctrl+C is Esc: then C) */
+    {'X', 0x22, 28, 2, "CUT"},
+    {'V', 0x2a, 28, 3, "PASTE"},
+    {'U', 0x3c, 28, 4, "UNDO"},
 };
 #define ITEMS (sizeof items / sizeof items[0])
 #define MENU_ROW 23                     /* (five rows of items, one above and below) */
@@ -686,10 +837,12 @@ static int command(int *c)
 {
     if (*c >= K_CTRL) {
         unsigned k = 0;
-        while (k < ITEMS && items[k].code != *c - K_CTRL)
+        int code = *c == K_CTRL + 0x1a ? 0x3c : *c - K_CTRL;    /* (Ctrl+Z: U too) */
+        while (k < ITEMS && items[k].code != code)
             k++;
         *c = k < ITEMS ? items[k].letter : 0;
     }
+    run = NOTHING;
     switch (*c) {
     case 'S':
     case 'A':
@@ -712,6 +865,19 @@ static int command(int *c)
         return 0;
     case 'L':
         to_line();
+        return 0;
+    case 'M':
+        mark = mark == TX_NONE ? cur : TX_NONE;
+        break;
+    case 'C':
+    case 'X':
+        copy(*c == 'X');
+        return 0;
+    case 'V':
+        paste();
+        return 0;
+    case 'U':
+        undo();
         return 0;
     case 'O':
         return 1;
@@ -852,7 +1018,8 @@ int main(void)
 {
     keys_on();
     ui_clear(UI_TEXT);
-    if (scr_room(0) < 0) {              /* (where the text goes, from the first one) */
+    scr_regions = 3;                    /* the text, its changes and what is copied */
+    if (scr_room(0) < 0) {
         failed("EDIT");
         key();
         return 1;

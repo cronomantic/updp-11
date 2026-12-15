@@ -114,21 +114,22 @@ unsigned dk_ram_end(void)
 }
 
 /* ---------------------------------------------------------- the scratch */
-static unsigned scr_block;      /* its first block of the RAM disk's numbering */
-static unsigned scr_frame;      /* its first frame */
+unsigned scr_regions = 1;
+static unsigned scr_block;      /* the first block of them all, of the RAM disk's numbering */
+static unsigned scr_frame;      /* the scratch's first frame */
 static unsigned mapped = 0xffff;
 
-/* the scratch (64 KB below the program's frames) free of the RAM disk -> 0,
-   or -1 (ENOMEM). extra: RAM blocks that a file will take there */
+/* the regions (64 KB each, below the program's frames) free of the RAM disk
+   -> 0, or -1 (ENOMEM). extra: RAM blocks that a file will take there */
 int scr_room(unsigned extra)
 {
     unsigned top_blk = (unsigned)rd_top & ~15u;
-    if (top_blk < SCR_BLOCKS) {
+    if (top_blk < SCR_BLOCKS * scr_regions) {
         errno = ENOMEM;
         return -1;
     }
-    scr_block = top_blk - SCR_BLOCKS;
-    scr_frame = 7 + scr_block / 16;
+    scr_block = top_blk - SCR_BLOCKS * scr_regions;
+    scr_frame = 7 + (top_blk - SCR_BLOCKS) / 16;
     if (dk_ram_end() + extra > scr_block) {
         errno = ENOMEM;
         return -1;
@@ -138,9 +139,9 @@ int scr_room(unsigned extra)
 
 volatile unsigned char *scr_at(unsigned off)
 {
-    unsigned f = off >> 13;
+    unsigned f = scr_frame + (off >> 13);
     if (f != mapped) {
-        ui_map(scr_frame + f);
+        ui_map(f);
         mapped = f;
     }
     return UI_WIN + (off & 017777);
@@ -155,6 +156,38 @@ void scr_unmap(void)
 }
 
 int scr_byte(unsigned off) { return *scr_at(off); }
+
+/* the byte off of region r on page 5 -> its address; *n, the bytes wanted,
+   no more than its frame has from there */
+static char *part(int r, unsigned off, unsigned *n)
+{
+    unsigned f = scr_frame - 8 * r + (off >> 13), room = 020000 - (off & 017777);
+    if (f != mapped) {
+        ui_map(f);
+        mapped = f;
+    }
+    if (*n > room)
+        *n = room;
+    return (char *)UI_WIN + (off & 017777);
+}
+
+void scr_get(int r, unsigned off, void *to, unsigned n)
+{
+    for (unsigned k = 0, m; k < n; k += m) {
+        m = n - k;
+        char *p = part(r, off + k, &m);
+        memcpy((char *)to + k, p, m);
+    }
+}
+
+void scr_put(int r, unsigned off, const void *from, unsigned n)
+{
+    for (unsigned k = 0, m; k < n; k += m) {
+        m = n - k;
+        char *p = part(r, off + k, &m);
+        memcpy(p, (const char *)from + k, m);
+    }
+}
 
 /* file f of device d into the scratch -> 0, or -1 (errno) */
 int scr_load(int d, struct file *f)

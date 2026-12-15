@@ -22,29 +22,29 @@ int tx_get(unsigned pos)
     return *scr_at(pos < gap ? pos : pos + (gap_end - gap));
 }
 
-/* n characters of the scratch from src to dst, which do not overlap or do it
-   so that each chunk is read before it is written over; up: from the first
-   chunk, else from the last */
+void tx_read(unsigned pos, char *to, unsigned n)
+{
+    if (pos < gap) {
+        unsigned k = gap - pos < n ? gap - pos : n;
+        scr_get(0, pos, to, k);
+        pos += k;
+        to += k;
+        n -= k;
+    }
+    scr_get(0, pos + (gap_end - gap), to, n);
+}
+
+/* n characters of the scratch from src to dst; up: from the first chunk, else
+   from the last (they may overlap: each chunk is read before it is written
+   over) */
 #define CHUNK 256
 static void slide(unsigned dst, unsigned src, unsigned n, int up)
 {
     static char buf[CHUNK];
     while (n) {
         unsigned k = n < CHUNK ? n : CHUNK;
-        unsigned s = up ? src : src + n - k, d = up ? dst : dst + n - k;
-        for (int part = 0; part < 2; part++) {  /* (no further than its frame) */
-            unsigned at = part ? d : s;
-            for (unsigned i = 0; i < k; ) {
-                unsigned room = 020000 - ((at + i) & 017777);
-                unsigned m = k - i < room ? k - i : room;
-                char *p = (char *)scr_at(at + i);
-                if (part)
-                    memcpy(p, buf + i, m);
-                else
-                    memcpy(buf + i, p, m);
-                i += m;
-            }
-        }
+        scr_get(0, up ? src : src + n - k, buf, k);
+        scr_put(0, up ? dst : dst + n - k, buf, k);
         n -= k;
         if (up) {
             src += k;
@@ -70,19 +70,20 @@ static void gap_to(unsigned pos)
     }
 }
 
-int tx_insert(unsigned pos, int c)
+int tx_insert(unsigned pos, const char *s, unsigned n)
 {
-    if (gap == gap_end)
+    if (n > gap_end - gap)
         return -1;
     gap_to(pos);
-    *scr_at(gap++) = (unsigned char)c;
+    scr_put(0, gap, s, n);
+    gap += n;
     return 0;
 }
 
-void tx_delete(unsigned pos)
+void tx_delete(unsigned pos, unsigned n)
 {
     gap_to(pos);
-    gap_end++;
+    gap_end += n;
 }
 
 void tx_together(void)
