@@ -1,4 +1,4 @@
-"""Builds the native utilities (docs/utils.md): Files, Memory and System, an
+"""Builds the native utilities (docs/utils.md): Files, Memory, System and Edit, an
 executable of each for each board (cc11 --board: the flash's slots and the
 RAM's frames are the board's), build/utils/<board>/<NAME>.px.
 
@@ -52,7 +52,7 @@ def build(util, board, out=None, defines=(), quiet=False):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Builds the native utilities.")
     ap.add_argument("utils", nargs="*", choices=[[]] + list(UTILS), metavar="UTILITY",
-                    help="files, memory, system (all of them by default)")
+                    help="files, memory, system, edit (all of them by default)")
     ap.add_argument("--board", action="append", choices=BOARDS)
     a = ap.parse_args(argv)
     try:

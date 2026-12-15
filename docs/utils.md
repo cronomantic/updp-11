@@ -1,10 +1,10 @@
-# uPDP-11 — The native utilities: Files, Memory and System
+# uPDP-11 — The native utilities: Files, Memory, System and Edit
 
 *[Español](es/utils.md)*
 
-*Three programs in C that run on the machine itself, from the BASIC: [sw/utils](../sw/utils).
-They do what the BASIC cannot (copy or rename a file, look at the whole memory, test it) and
-need no PC. One executable of each for each board, as the flash's slots and the RAM's frames
+*Four programs in C that run on the machine itself, from the BASIC: [sw/utils](../sw/utils).
+They do what the BASIC cannot (copy or rename a file, look at the whole memory, test it, write a
+text) and need no PC. One executable of each for each board, as the flash's slots and the RAM's frames
 are the board's.*
 
 | Program | Does |
@@ -12,17 +12,19 @@ are the board's.*
 | **FILES** | the files of the flash, the SD card and the RAM disk: listed, shown as text or in hexadecimal, copied from any device to any other, renamed, deleted |
 | **MEMORY** | the physical memory in banks of 64 KB, or the program's own view with the I/O page: words in octal, bytes in hexadecimal, instructions; any word or byte changed |
 | **SYSTEM** | the board, its memory and how it is used, its devices; a test of the free memory |
+| **EDIT** | a text editor for BASIC programs and texts, of up to 64 KB |
 
 ## 1. Building and running
 
 ```
-python sw/utils/build.py                    (all three, for the three boards)
+python sw/utils/build.py                    (all four, for the three boards)
 python sw/utils/build.py files --board tang9k
 ```
 
-builds `build/utils/<board>/FILES.px`, `MEMORY.px` and `SYSTEM.px` (13–16 KB each) with cc11
-(`--board`), the three sharing [sw/utils/common/ui.c](../sw/utils/common/ui.c) (the screen,
-the keys, a line editor, the numbers, the window on the physical memory). Put them on the card
+builds `build/utils/<board>/FILES.px`, `MEMORY.px`, `SYSTEM.px` and `EDIT.px` (14–24 KB each)
+with cc11 (`--board`), all sharing [sw/utils/common/ui.c](../sw/utils/common/ui.c) (the screen,
+the keys, a line editor, the numbers, the window on the physical memory), and FILES and EDIT
+[disk.c](../sw/utils/common/disk.c) (the files and the extra memory). Put them on the card
 (`python tools/sdcard.py IMAGE put build/utils/tang9k/FILES.px FILES`, or through `SERVE`), or
 on the flash (`tools/flash.py basic put`), and from the BASIC:
 
@@ -156,11 +158,68 @@ take about 36 s a pass at 25.2 MHz.
 `-D FRAMES=n` tests only the first n frames, and `-D FAULT=n` changes a bit of the n-th frame
 between the first pass's writing and reading, for the test below.
 
-## 5. Tests
+## 5. EDIT
+
+```
+ EDIT  SD:NOTES            *  L12 C8
+Shopping
+  - bread
+  - milk
+...
+ ESC MENU     DATA          831 BYTES
+```
+
+A text editor for BASIC programs and texts (data), of the flash, the card or the RAM disk, of
+up to 65,024 characters (a slot). It begins with the files of a device: Enter opens one, Tab
+and ← → change the device, N begins a new one, Esc goes back. Row 0 says the file, `*` if it
+has changes not saved, and the cursor's line and column. A line longer than the screen goes on
+to the right, its last cell in another colour; the text goes sideways with the cursor.
+
+| Key | |
+|---|---|
+| arrows | the cursor |
+| Home, End | the line's start, its end; pressed there, the text's |
+| Page Up, Page Down | a page |
+| Enter, Tab, Backspace, Delete | as usual; Backspace and Delete erase what is marked |
+| Esc | the menu: a letter, or Esc back to the text |
+
+Every order of the menu is also its letter with Ctrl, but for Copy, as Ctrl+C is libsys's Esc:
+it opens the menu, and then C.
+
+| Letter | |
+|---|---|
+| S, A | saves it; saves it as another, or on another device |
+| O, N, Q | opens another, a new one, quits to the BASIC; they ask first if there are changes |
+| F, G | finds a text (capitals or not), from the cursor and then from the start; finds it again |
+| R | replaces a text with another, from the cursor on: Y this one, N skip it, A all of them, Esc stop |
+| L | goes to a line |
+| M | marks: from here to wherever the cursor goes; M again, nothing |
+| C, X, V | copies, cuts, pastes; with nothing marked, the cursor's line. What is copied stays when another file is opened |
+| U (and Ctrl+Z) | undoes, as many times as wanted: a word typed, a cut, a whole replacement |
+
+**Saving** keeps the file's kind. A new one is a text, unless all its lines begin with a
+number: then it asks if it is a BASIC program. A program is checked first against what `LOAD`
+does ([basic.md](basic.md) §7): it refuses a file with a line of over 80 characters, and
+forgets a line without a number without a word; Edit goes to that line and asks. It also sees
+first that the text fits, and the text stays in the editor if it could not be saved; but libsys
+deletes the old file before it writes the new one, so a power cut then loses both.
+
+**How it works.** The text is in the extra memory, in the same 64 KB as the files that FILES
+copies ([common/disk.c](../sw/utils/common/disk.c)), with a gap where it is edited
+([text.c](../sw/utils/edit/text.c)): typing there moves nothing. The 64 KB below are the
+changes, in groups ([undo.c](../sw/utils/edit/undo.c); when they do not fit, the oldest are
+forgotten), and the next 64 KB what is copied. libsys's keyboard ignores End, Page Up, Page
+Down and Ctrl with a key: Edit takes them from its hook (`kb_hook`,
+[keys.s](../sw/utils/edit/keys.s)) and keeps them in order with the characters.
+
+**From the PC**, for a board without a keyboard: `python tools/typein.py --keys '\es'` types Esc
+and S into it through the debugger.
+
+## 6. Tests
 
 Test `utils` ([sim/utils_check.py](../sim/utils_check.py), `python sim/run.py utils`):
 
-- the three built for the three boards;
+- the four built for the three boards;
 - the disassembler against the emulator's ([emu/src/dis.c](../emu/src/dis.c)) on the PC,
   word 000000 to 177777, with the extension words 1234 and 177670: all alike, but the flags
   set or cleared together (the emulator's `.WORD`);
@@ -174,7 +233,15 @@ Test `utils` ([sim/utils_check.py](../sim/utils_check.py), `python sim/run.py ut
   that word, and the console's registers in the CPU's view, with dashes past them;
 - SYSTEM on the Tang Nano 9K and 20K: the board, the memory, the GPU (on the 20K), the card;
   the memory test on 16 frames good, and with `FAULT=3` that error reported with its address
-  and both values.
+  and both values;
+- EDIT: its text, its undo and its search against plain arrays on the PC
+  ([sim/edit_model.c](../sim/edit_model.c): some 9,000 groups of changes, a third of them
+  undone, the whole text compared each time); on the Tang Nano 9K and 20K, files of the card
+  edited in every way and saved, then compared byte by byte (one of 57 KB changed at both
+  ends), a BASIC program written, saved on the flash, and loaded and run by the BASIC, a
+  program with a line that `LOAD` would forget, and a full card, with the text still there.
+  It found that End, Esc and the Ctrl keys went before the characters typed while a file was
+  read: hence the queue of `keys.s`.
 
 On the way they found a bug of cc11: a `long` parameter passed on to another call (`long
 f(long n) { return g(n, 1); }`) pushed its second word from the wrong place, as SP had moved

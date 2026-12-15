@@ -75,6 +75,8 @@ Names in `code` are entries (`jsr pc, name`); "→" is what comes back.
 | `k_getc` | | waits for a key → R0 (with the cursor) |
 | `k_key` | | → R0 a key, or C = 1 if there is none |
 | `kb_break`, `kb_layout` | (variables) Esc/Ctrl+C seen; 0 Spanish, 1 US | |
+| `kb_hook` | (variable) a routine called by the interrupt with each key, or 0: R0 its code (set 2), to be kept, as R2–R5; `kb_prefix` bit 0 E0, bit 1 released; `kb_mod` Shift, Ctrl, AltGr | |
+| `kb_head`, `kb_tail` | (variables) the buffer's next character to read, and to write | |
 
 ### files (`stcore.s`) — as today, the errors through `sys_err`
 

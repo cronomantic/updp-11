@@ -75,6 +75,8 @@ Los nombres en `código` son entradas (`jsr pc, nombre`); «→» es lo que vuel
 | `k_getc` | | espera una tecla → R0 (con el cursor) |
 | `k_key` | | → R0 una tecla, o C = 1 si no hay ninguna |
 | `kb_break`, `kb_layout` | (variables) Esc/Ctrl+C visto; 0 español, 1 EE. UU. | |
+| `kb_hook` | (variable) una rutina que la interrupción llama con cada tecla, o 0: R0 su código (set 2), que conserva, como R2–R5; `kb_prefix` bit 0 E0, bit 1 soltada; `kb_mod` Mayúsculas, Ctrl, AltGr | |
+| `kb_head`, `kb_tail` | (variables) el siguiente carácter del búfer por leer, y por escribir | |
 
 ### ficheros (`stcore.s`) — como estaba, los errores por `sys_err`
 

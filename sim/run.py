@@ -658,7 +658,7 @@ TESTS = {
     "orewander": (None, [], None, [], post_orewander),
     # Reel, sw/demos/reel: a film in the extra memory (mapping, past 4 MB) played by the GPU's DMA
     "reel": (None, [], None, [], post_reel),
-    # the native utilities of sw/utils (Files, Memory, System), run from the BASIC on the emulator
+    # the native utilities of sw/utils (Files, Memory, System, Edit), run from the BASIC on the emulator
     "utils": (None, [], None, [], post_utils),
     # cc11 against GCC pdp11 (or clang for the MSP430, sim/oracle16.py) on 12 random C
     # programs (sim/cc11_diff.py: more with its options)

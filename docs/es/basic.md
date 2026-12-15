@@ -246,7 +246,8 @@ teclea el programa en el BASIC en marcha, metiendo los caracteres en el búfer d
 el depurador, como si se tecleara: más lento, pero el programa en memoria y las variables se
 quedan. Las teclas van a lo que esté en marcha, también a un ejecutable lanzado desde el BASIC,
 que tiene su propio búfer: la herramienta lo busca en cada tecla, por el vector del teclado.
-Una línea vacía del fichero es un Enter solo.
+Una línea vacía del fichero es un Enter solo, y `--keys TEXTO` teclea teclas sueltas, también Esc
+(`\e`).
 
 **En el PC**, [tools/sdcard.py](../../tools/sdcard.py) lee y escribe los programas de una
 tarjeta con este formato, de una imagen de ella (como la `emu/build/tang9k/sd.img` del

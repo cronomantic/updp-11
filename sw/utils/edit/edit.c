@@ -64,13 +64,30 @@ static int key(void)
 {
     int c;
     for (;;) {
-        if (kb_break) {
+        if ((c = keys_extra())) {
+            if (c == K_MENU)
+                kb_break = 0;
+            return c;
+        }
+        if ((c = k_key()) >= 0)
+            return c;
+        if (kb_break) {         /* (set by a debugger: tools/typein.py) */
             kb_break = 0;
             return K_MENU;
         }
-        if ((c = keys_extra()) || (c = k_key()) >= 0)
-            return c;
         cpu_wait();             /* (the keyboard interrupts) */
+    }
+}
+
+static int yes(const char *question)
+{
+    message(question, UI_WARN);
+    for (;;) {
+        int c = key();
+        if (c == K_MENU || c == 'N' || c == 'n')
+            return 0;
+        if (c == 'Y' || c == 'y')
+            return 1;
     }
 }
 
@@ -539,7 +556,7 @@ static int press(int c)
 /* are the changes to be lost, if any? */
 static int lose(void)
 {
-    return !dirty || ui_yes(MSG_ROW, "LOSE THE CHANGES? (Y/N)");
+    return !dirty || yes("LOSE THE CHANGES? (Y/N)");
 }
 
 /* a text of len characters in the scratch, from its start */
@@ -638,10 +655,10 @@ static int good_basic(void)
         return 1;
     go_to(pos);
     show(ALL);
-    int yes = ui_yes(MSG_ROW, bad == 1 ? "LOAD TAKES 80 A LINE. SAVE ANYWAY? (Y/N)"
-                                       : "LOAD FORGETS THIS LINE. SAVE? (Y/N)");
+    int anyway = yes(bad == 1 ? "LOAD TAKES 80 A LINE. SAVE ANYWAY? (Y/N)"
+                              : "LOAD FORGETS THIS LINE. SAVE? (Y/N)");
     cursor(0);
-    return yes;
+    return anyway;
 }
 
 static int ask_device(void)
@@ -680,7 +697,7 @@ static void save(int as)
                 failed("NOT SAVED");
                 return;
             }
-            if (e && !ui_yes(MSG_ROW, "IT IS THERE: REPLACE IT? (Y/N)")) {
+            if (e && !yes("IT IS THERE: REPLACE IT? (Y/N)")) {
                 help();
                 return;
             }
@@ -688,7 +705,7 @@ static void save(int as)
         if (!doc.name[0]) {             /* (a new one: of which kind?) */
             unsigned pos, lines;
             doc.kind = !not_basic(&pos, &lines) && lines &&
-                       ui_yes(MSG_ROW, "AS A BASIC PROGRAM? (Y/N)") ? 0 : 1;
+                       yes("AS A BASIC PROGRAM? (Y/N)") ? 0 : 1;
         }
     }
     if (doc.kind == 0 && !good_basic()) {

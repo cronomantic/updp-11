@@ -1,5 +1,5 @@
-"""The native utilities (test "utils"; docs/utils.md): Files, Memory and
-System, built for each board (sw/utils/build.py) and run from the BASIC on
+"""The native utilities (test "utils"; docs/utils.md): Files, Memory, System
+and Edit, built for each board (sw/utils/build.py) and run from the BASIC on
 the emulator, from its card, with the keys typed on its PS/2 keyboard.
 
   - the disassembler of Memory (sw/utils/memory/disasm.c) against the
@@ -17,7 +17,13 @@ the emulator, from its card, with the keys typed on its PS/2 keyboard.
     the CPU's view (dashes where there is nothing);
   - System, on the Tang Nano 9K and 20K: the board, the memory, the GPU (on
     the 20K) and the card's files; the memory test (16 frames) good, and with
-    a word changed on purpose, that error reported with its address.
+    a word changed on purpose, that error reported with its address;
+  - Edit: its text and its undo against plain arrays on the PC
+    (sim/edit_model.c); on the Tang Nano 9K and 20K, texts of the card opened,
+    edited in every way and saved, the files compared byte by byte (one of 57
+    KB, edited at both ends); a BASIC program written and saved on the flash,
+    which the BASIC loads and runs; and what it must not lose: a full card, a
+    program with lines that LOAD would forget.
 
   python sim/utils_check.py
 """
@@ -40,7 +46,12 @@ QUIET = threading.Lock()
 
 # keys that are not characters: their PS/2 bytes (set 2), then a pause
 SPECIAL = {"UP": "E0 75 E0 F0 75", "DOWN": "E0 72 E0 F0 72", "LEFT": "E0 6B E0 F0 6B",
-           "RIGHT": "E0 74 E0 F0 74", "TAB": "0D F0 0D", "ESC": "76 F0 76"}
+           "RIGHT": "E0 74 E0 F0 74", "TAB": "0D F0 0D", "ESC": "76 F0 76",
+           "HOME": "E0 6C E0 F0 6C", "END": "E0 69 E0 F0 69", "PGUP": "E0 7D E0 F0 7D",
+           "PGDN": "E0 7A E0 F0 7A", "DEL": "E0 71 E0 F0 71"}
+SPECIAL.update({"^" + k: f"14 {c} F0 {c} F0 14" for k, c in      # (with Ctrl)
+                {"F": "2B", "L": "4B", "M": "3A", "O": "44", "Q": "15", "R": "2D", "S": "1B",
+                 "U": "3C", "V": "2A", "X": "22"}.items()})
 
 DISASM_CMP = r"""
 #include <ctype.h>
@@ -245,6 +256,87 @@ def check_system(d, board, px, test_px, fault_px, bad):
                                           "^ ERRORS: 1", "^ 00220366 WROTE 011006 READ 011406"], bad)
 
 
+def check_edit_model(d, bad):
+    import emu
+    cc = emu.compiler()
+    if not cc:
+        bad.append("edit: no host C compiler")
+        return
+    exe = os.path.join(d, "edit_model" + (".exe" if os.name == "nt" else ""))
+    utils = os.path.join(ROOT, "sw", "utils")
+    r = subprocess.run([cc, "-O1", "-std=c11", "-Wall", "-Wextra", "-I", os.path.join(utils, "common"),
+                        "-I", os.path.join(utils, "edit"), "-o", exe, os.path.join(HERE, "edit_model.c"),
+                        os.path.join(utils, "edit", "text.c"), os.path.join(utils, "edit", "undo.c")],
+                       capture_output=True, text=True)
+    if r.returncode:
+        bad.append(f"edit: {r.stderr.strip()}")
+        return
+    r = subprocess.run([exe], capture_output=True, text=True, timeout=300)
+    if r.returncode:
+        bad.append(f"edit: the text, unlike the model's: {r.stdout.strip()} (exit {r.returncode})")
+
+
+def check_edit(d, board, px, bad):
+    import sdcard
+
+    def put(name, data):
+        path = os.path.join(d, name.lower())
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+
+    notes = "".join(f"line {i} of the notes\n" for i in range(1, 41)).encode()
+    wide = b"short\n" + b"".join(b"%d," % i for i in range(60)) + b"\n\ta tab\nlast, no end"
+    big = b"".join(b"%04d some words to fill this line\n" % i for i in range(1, 1700))
+    files = [(px["edit"], "EDIT", False), (put("NOTES", notes), "NOTES", True), (put("WIDE", wide), "WIDE", True),
+             (put("HELLO", b'10 PRINT "HELLO"\n20 GOTO 10\n'), "HELLO", False), (put("BIG", big), "BIG", True)]
+    run = ['RUN "SD:EDIT"\n', "P", "P"]
+    nth = lambda k: ["DOWN"] * k + ["\n", "P"]         # (the k-th file of the list opened)
+    save = ["^S", "P", "P", "P"]
+
+    def edit(tag, seq, seconds, expected, want_files):
+        img = card(d, board, files)
+        lines = emulate(d, board, img, run + seq, seconds)
+        want(f"edit {board} {tag}", lines, expected, bad)
+        for name, data in want_files.items():
+            out = os.path.join(d, "got")
+            if os.path.exists(out):
+                os.remove(out)
+            with QUIET, contextlib.redirect_stdout(io.StringIO()):
+                sdcard.main([img, "get", name, out])
+            got = open(out, "rb").read() if os.path.exists(out) else None
+            if got != data:
+                bad.append(f"edit {board} {tag}: {name} on the card is {got and got[:80]!r}, "
+                           f"{got and len(got)} bytes, not {data[:80]!r}, {len(data)}")
+
+    edit("list", [], 6, ["^ EDIT: OPEN FLASH SD RAM", "^ EDIT PROG", "^ NOTES DATA", "^ HELLO BASIC 28"], {})
+    n = notes.split(b"\n")
+    edit("keys", nth(1) + ["END", "!", "\n", "PGDN", "PGUP", "2\tb", "LEFT", "\b", "DOWN", "DOWN", "END",
+                           "DEL", "P"] + save, 13, ["^ EDIT SD:NOTES", "SAVED"],
+         {"NOTES": b"\n".join([n[0] + b"!", b"2b", n[1], n[2] + n[3]] + n[4:])})
+    edit("a long line", nth(2) + ["DOWN", "END", "END!", "P"] + save, 11, ["^ EDIT SD:WIDE L2 C175", "SAVED"],
+         {"WIDE": wide.replace(b"59,\n", b"59,END!\n")})
+    edit("find, replace, undo, blocks",
+         nth(1) + ["^F", "LINE 9 \n", "P", "^X", "P", "^L", "2\n", "P", "^V", "P",       # (line 9 to line 2)
+                   "^R", "notes\n", "P", "text\n", "P", "y", "P", "a", "P", "P", "^U", "HOME", "P",  # (undone)
+                   "^M", "DOWN", "DOWN", "ESC", "c", "P", "^O", "P", "P", "P", "DOWN", "\n", "P", "y", "P", "P",
+                   "END", "^V", "P"] + save, 22, ["^ EDIT SD:WIDE", "SAVED"],
+         {"WIDE": b"short" + b"\n".join([n[1], n[2], b""]) + wide[5:], "NOTES": notes})
+    edit("a BASIC program", ["n", "P", '10 PRINT "EDIT"\n20 PRINT 6*7', "ESC", "s", "f", "P", "prog\n", "P", "P",
+                             "y", "P", "P", "P", "^Q", "P", "P", 'LOAD "PROG"\n', "LIST\n", "RUN\n"], 17,
+         ['LOAD "PROG"', "LIST", '10 PRINT "EDIT"', "20 PRINT 6*7", "RUN", "EDIT", "42"], {})
+    edit("a line without its number", nth(3) + ["DOWN", "PRINT 1\n", "^S", "P", "P"], 10,
+         ["^ EDIT SD:HELLO * L2 C1", "LOAD FORGETS THIS LINE. SAVE? (Y/N)"],
+         {"HELLO": b'10 PRINT "HELLO"\n20 GOTO 10\n'})
+    edit("a big file", nth(4) + ["P", "P", "P", "A", "END", "END", "Z"] + save + ["P", "P", "P"], 20,
+         ["^ EDIT SD:BIG L1700 C2", "SAVED"], {"BIG": b"A" + big + b"Z"})
+    if board == "tang9k":                       # (the same code: one board is enough)
+        one = put("ONE", b"one\n")
+        files += [(one, f"F{k}", True) for k in range(128 - len(files))]
+        edit("a full card", ["n", "P", "abc", "^S", "s", "P", "x\n", "P", "P", "P", "P"], 13,
+             ["^ EDIT (NEW) * L1 C4", "abc", "NOT SAVED: DISK FULL"], {"F0": b"one\n"})
+
+
 def check(d):
     import asm11
     import build
@@ -262,9 +354,12 @@ def check(d):
         fault_px[board] = build.build("system", board, out=os.path.join(d, board, "fault"),
                                       defines=["FRAMES=16", "FAULT=3"], quiet=True)
     check_disasm(d, bad)
+    check_edit_model(d, bad)
     jobs = [(check_files, os.path.join(d, "files9"), "tang9k", px["tang9k"]),
             (check_files, os.path.join(d, "files20"), "tang20k", px["tang20k"]),
             (check_memory, os.path.join(d, "memory"), px["tang9k"]),
+            (check_edit, os.path.join(d, "edit9"), "tang9k", px["tang9k"]),
+            (check_edit, os.path.join(d, "edit20"), "tang20k", px["tang20k"]),
             (check_system, os.path.join(d, "system9"), "tang9k", px["tang9k"], test_px["tang9k"],
              fault_px["tang9k"]),
             (check_system, os.path.join(d, "system20"), "tang20k", px["tang20k"], test_px["tang20k"],
@@ -285,7 +380,7 @@ def check(d):
     for b in bad:
         print("  " + b)
     sizes = ", ".join(f"{os.path.basename(p)} {os.path.getsize(p)}" for p in px["tang9k"].values())
-    print("FAIL" if bad else f"PASS: the native utilities (Files, Memory, System; the disassembler "
+    print("FAIL" if bad else f"PASS: the native utilities (Files, Memory, System, Edit; the disassembler "
                              f"as the emulator's; {sizes} bytes)")
     return not bad
 
