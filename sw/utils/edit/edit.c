@@ -1,0 +1,393 @@
+/* edit.c - Edit: a text editor on the machine itself (docs/utils.md section 5)
+ *
+ * It opens a BASIC program or a text (data) of the flash, the SD card or the
+ * RAM disk, of up to 65024 characters, in the extra memory (text.c). Row 0
+ * says the file, the line and the column; the text has rows 1-28, and goes
+ * sideways for the lines longer than 40 characters.
+ */
+#include <errno.h>
+#include <string.h>
+#include "disk.h"
+#include "text.h"
+#include "ui.h"
+
+#define ROWS 28                 /* of text, from row 1 */
+#define TOP_ROW 1
+#define LIST_ROW 2
+#define LIST_ROWS 24
+#define MSG_ROW 29
+#define TAB_W 8
+
+/* keys.s: the keys libsys does not give */
+void keys_on(void);
+int keys_extra(void);
+#define K_END  0401
+#define K_PGUP 0402
+#define K_PGDN 0403
+
+static struct file doc;         /* the file being edited */
+static int doc_dev;
+
+static unsigned cur;            /* the cursor: a position of the text, */
+static unsigned cur_bol;        /* the start of its line, */
+static unsigned cur_line;       /* the line's number (from 0) */
+static int cur_col;             /* and its column on the screen (tabs counted) */
+static int want;                /* the column up and down try to keep */
+static unsigned top, top_line;  /* the first line shown: its start, its number */
+static int left;                /* the first column shown */
+
+static char line[48];
+
+static void message(const char *s, int colour)
+{
+    ui_fill(0, MSG_ROW, UI_COLS, colour);
+    ui_text(0, MSG_ROW, s, colour);
+}
+
+static void failed(const char *what)
+{
+    strcpy(line, what);
+    strcat(line, ": ");
+    strcat(line, dk_error());
+    message(line, UI_WARN);
+}
+
+static int key(void)
+{
+    int c;
+    for (;;) {
+        if ((c = keys_extra()) || (c = ui_poll()) >= 0)
+            return c;
+        cpu_wait();             /* (the keyboard interrupts) */
+    }
+}
+
+/* ------------------------------------------------------------- columns */
+static int char_w(int c, int col)
+{
+    return c == '\t' ? TAB_W - col % TAB_W : 1;
+}
+
+/* the column of pos on the line from bol */
+static int col_of(unsigned bol, unsigned pos)
+{
+    int col = 0;
+    while (bol < pos)
+        col += char_w(tx_get(bol++), col);
+    return col;
+}
+
+/* the position on the line from bol nearest to col, not past it */
+static unsigned at_col(unsigned bol, int col)
+{
+    unsigned end = tx_len();
+    int c = 0, ch;
+    while (bol < end && (ch = tx_get(bol)) != '\n') {
+        c += char_w(ch, c);
+        if (c > col)
+            break;
+        bol++;
+    }
+    return bol;
+}
+
+/* ------------------------------------------------------------ the screen */
+
+/* the line from pos on row (from column left) -> the next line's start, or
+   0xffff after the last one */
+static unsigned draw_line(int row, unsigned pos)
+{
+    volatile uint16_t *p = &UI_CELL(0, row);
+    unsigned end = tx_len();
+    int col = 0, c = 0;
+    ui_fill(0, row, UI_COLS, UI_TEXT);
+    while (pos < end && (c = tx_get(pos)) != '\n' && col < left + UI_COLS) {
+        if (c != '\t' && col >= left)
+            p[col - left] = (c < 020 ? '.' : c) | (c < 020 ? UI_DIM : UI_TEXT) << 8;
+        col += char_w(c, col);
+        pos++;
+    }
+    if (pos < end && c != '\n') {               /* (it goes on to the right) */
+        p[UI_COLS - 1] = (p[UI_COLS - 1] & 0377) | UI_WARN << 8;
+        pos = tx_eol(pos);
+    }
+    return pos < end ? pos + 1 : 0xffff;
+}
+
+static void draw_text(void)
+{
+    unsigned pos = top;
+    for (int r = 0; r < ROWS; r++) {
+        if (pos == 0xffff)
+            ui_fill(0, TOP_ROW + r, UI_COLS, UI_TEXT);
+        else
+            pos = draw_line(TOP_ROW + r, pos);
+    }
+}
+
+static uint16_t under;          /* the cell under the cursor */
+
+static void cursor(int on)
+{
+    volatile uint16_t *p = &UI_CELL(cur_col - left, TOP_ROW + (int)(cur_line - top_line));
+    if (on) {
+        under = *p;
+        *p = (under & 0377) | UI_SEL << 8;
+    } else
+        *p = under;
+}
+
+static void status(void)
+{
+    char n[8];
+    ui_bar(0, " EDIT");
+    ui_text(7, 0, dk_path(doc_dev, doc.name), UI_BAR);
+    strcpy(line, "L");
+    strcat(line, ui_dec(n, (unsigned long)cur_line + 1, 1));
+    strcat(line, " C");
+    strcat(line, ui_dec(n, cur_col + 1, 1));
+    ui_text(29, 0, line, UI_BAR);
+}
+
+static void help(void)
+{
+    char n[8];
+    ui_bar(MSG_ROW, " ESC FILES");
+    ui_text(14, MSG_ROW, dk_kinds[doc.kind], UI_BAR);
+    ui_text(26, MSG_ROW, ui_dec(n, tx_len(), 5), UI_BAR);
+    ui_text(32, MSG_ROW, "BYTES", UI_BAR);
+}
+
+/* the cursor's line at most n lines below the first one shown */
+static void set_top(unsigned n)
+{
+    top = cur_bol;
+    top_line = cur_line;
+    while (n-- && top) {
+        top = tx_bol(top - 1);
+        top_line--;
+    }
+}
+
+/* the text shown so that the cursor is seen: drawn again if it moves */
+static void show(int redraw)
+{
+    if (cur_line < top_line || cur_line - top_line >= ROWS) {
+        if (cur_line + 1 == top_line)
+            set_top(0);
+        else if (cur_line - top_line == ROWS)
+            set_top(ROWS - 1);
+        else
+            set_top(ROWS / 2);
+        redraw = 1;
+    }
+    if (cur_col < left || cur_col >= left + UI_COLS) {
+        left = cur_col < UI_COLS ? 0 : (cur_col - UI_COLS + TAB_W) / TAB_W * TAB_W;
+        redraw = 1;
+    }
+    if (redraw)
+        draw_text();
+    status();
+    cursor(1);
+    scr_unmap();
+}
+
+/* ------------------------------------------------------------- movement */
+static void go(unsigned pos)            /* (on the cursor's line) */
+{
+    cur = pos;
+    want = cur_col = col_of(cur_bol, cur);
+}
+
+static int line_up(void)
+{
+    if (!cur_bol)
+        return 0;
+    cur_bol = tx_bol(cur_bol - 1);
+    cur_line--;
+    return 1;
+}
+
+static int line_down(void)
+{
+    unsigned e = tx_eol(cur_bol);
+    if (e >= tx_len())
+        return 0;
+    cur_bol = e + 1;
+    cur_line++;
+    return 1;
+}
+
+static void keep_col(void)
+{
+    cur = at_col(cur_bol, want);
+    cur_col = col_of(cur_bol, cur);
+}
+
+/* the cursor moved by c -> 1 if the text must be drawn again */
+static int move(int c)
+{
+    int n = 1;
+    unsigned row = cur_line - top_line, was = cur_line;
+    switch (c) {
+    case K_LEFT:
+        if (cur > cur_bol)
+            go(cur - 1);
+        else if (line_up())
+            go(tx_eol(cur_bol));
+        break;
+    case K_RIGHT:
+        if (cur < tx_eol(cur))
+            go(cur + 1);
+        else if (line_down())
+            go(cur_bol);
+        break;
+    case K_HOME:                        /* the line's start; there, the text's */
+        if (cur == cur_bol)
+            cur_bol = cur_line = 0;
+        go(cur_bol);
+        break;
+    case K_END:                         /* the line's end; there, the text's */
+        if (cur == tx_eol(cur))
+            while (line_down())
+                ;
+        go(tx_eol(cur_bol));
+        break;
+    case K_PGUP:
+        n = ROWS - 1;
+        /* fall through */
+    case K_UP:
+        while (n-- && line_up())
+            ;
+        keep_col();
+        break;
+    case K_PGDN:
+        n = ROWS - 1;
+        /* fall through */
+    case K_DOWN:
+        while (n-- && line_down())
+            ;
+        keep_col();
+        break;
+    }
+    if ((c == K_PGUP || c == K_PGDN) && cur_line != was) {
+        set_top(row);                   /* (the cursor on the same row) */
+        return 1;
+    }
+    return 0;
+}
+
+static void edit(void)
+{
+    cur = cur_bol = cur_line = top = top_line = 0;
+    cur_col = want = left = 0;
+    help();
+    show(1);
+    for (;;) {
+        int c = key();
+        if (c == K_ESC)
+            break;
+        cursor(0);
+        show(move(c));
+    }
+    scr_unmap();
+}
+
+/* ------------------------------------------------------------- the files */
+static int dev, sel, first;
+
+static void draw_files(int ok)
+{
+    char n[8];
+    ui_clear(UI_TEXT);
+    ui_bar(0, " EDIT: OPEN");
+    for (int d = 0; d < 3; d++) {
+        int colour = d == dev ? UI_SEL : UI_BAR;
+        ui_fill(16 + 8 * d, 0, 7, colour);
+        ui_text(17 + 8 * d, 0, dk_devs[d], colour);
+    }
+    for (int k = first; k < nfiles && k < first + LIST_ROWS; k++) {
+        int row = LIST_ROW + k - first;
+        int colour = k == sel ? UI_SEL : files[k].kind == 2 ? UI_DIM : UI_TEXT;
+        ui_fill(0, row, UI_COLS, colour);
+        ui_text(1, row, files[k].name, colour);
+        ui_text(19, row, dk_kinds[files[k].kind], colour);
+        ui_text(26, row, files[k].lenh ? " >64K" : ui_dec(n, files[k].len, 6), colour);
+    }
+    if (ok && !nfiles)
+        ui_text(1, LIST_ROW, "(NO FILES)", UI_DIM);
+    ui_bar(28, " ENTER EDIT  TAB DEVICE  ESC THE BASIC");
+}
+
+/* a file chosen from the lists -> its number, or -1 with Esc */
+static int choose(void)
+{
+    int again = 1, ok = 0;
+    for (;;) {
+        if (again) {
+            message("READING...", UI_TEXT);
+            ok = dk_list(dev) == 0;
+            if (sel >= nfiles)
+                sel = first = 0;
+        }
+        draw_files(ok);
+        if (again && !ok)
+            failed(dk_devs[dev]);
+        again = 0;
+        int c = key();
+        if (c == K_ESC)
+            return -1;
+        if (c == K_TAB || c == K_RIGHT || c == K_LEFT) {
+            dev = (dev + (c == K_LEFT ? 2 : 1)) % 3;
+            sel = first = 0;
+            again = 1;
+        } else if (c == K_DOWN && sel + 1 < nfiles)
+            sel++;
+        else if (c == K_UP && sel)
+            sel--;
+        else if (c == K_HOME)
+            sel = 0;
+        else if (c == K_ENTER && ok && nfiles)
+            return sel;
+        if (sel < first)
+            first = sel;
+        if (sel >= first + LIST_ROWS)
+            first = sel - LIST_ROWS + 1;
+    }
+}
+
+static int open_file(struct file *f)
+{
+    if (f->kind == 2) {
+        message("A PROGRAM FOR THE CPU: NOT A TEXT", UI_WARN);
+        return -1;
+    }
+    message("READING...", UI_TEXT);
+    if (!f->lenh && f->len > TEXT_MAX)
+        errno = EFBIG;
+    else if (scr_load(dev, f) == 0) {
+        doc = *f;
+        doc_dev = dev;
+        tx_loaded(f->len);
+        return 0;
+    }
+    failed("OPEN");
+    return -1;
+}
+
+int main(void)
+{
+    keys_on();
+    dev = 1;                            /* (the card first) */
+    for (;;) {
+        int k = choose();
+        if (k < 0)
+            break;
+        if (open_file(&files[k]) == 0)
+            edit();
+        else
+            key();                      /* (the message seen) */
+    }
+    ui_clear(UI_TEXT);
+    return 0;
+}

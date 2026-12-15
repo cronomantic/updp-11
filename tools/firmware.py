@@ -49,7 +49,8 @@ class BuildError(Exception):
 def sources():
     """Every source of the boot image (for knowing when to build it again)."""
     import glob
-    return (glob.glob(os.path.join(LIBSYS_DIR, "*")) + glob.glob(os.path.join(BASIC_DIR, "*")))
+    return [f for d in (LIBSYS_DIR, os.path.join(LIBSYS_DIR, "obj"), BASIC_DIR)
+            for f in glob.glob(os.path.join(d, "*.*"))]
 
 
 @one_at_a_time(lambda board="tang9k", d=None, *a, **k: d or os.path.join(ROOT, "build", board, "basic"))
