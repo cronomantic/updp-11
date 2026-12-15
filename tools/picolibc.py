@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from buildlock import one_at_a_time  # noqa: E402
 
 PICO = os.path.join(ROOT, "sw", "cc11", "picolibc")
 LIST = os.path.join(PICO, "sources.txt")
@@ -45,6 +46,7 @@ def obj_name(src):
     return src[:-2].replace("/", "_") + ".o"
 
 
+@one_at_a_time(lambda force=False, jobs=None, out=OUT: out)
 def build(force=False, jobs=None, out=OUT):
     import asm11
     cc11, as11, ar11 = asm11.tool("cc11"), asm11.tool("as11"), asm11.tool("ar11")

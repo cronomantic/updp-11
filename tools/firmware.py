@@ -26,6 +26,8 @@ import os
 import subprocess
 from collections import namedtuple
 
+from buildlock import one_at_a_time
+
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 LIBSYS_DIR = os.path.join(ROOT, "sw", "libsys")
 BASIC_DIR = os.path.join(ROOT, "sw", "basic")
@@ -50,6 +52,7 @@ def sources():
     return (glob.glob(os.path.join(LIBSYS_DIR, "*")) + glob.glob(os.path.join(BASIC_DIR, "*")))
 
 
+@one_at_a_time(lambda board="tang9k", d=None, *a, **k: d or os.path.join(ROOT, "build", board, "basic"))
 def build(board="tang9k", d=None, order=None, soc_dir=None):
     """The boot image of a board, built into d (build/<board>/basic by default),
     with the SoC's symbols of soc_dir (sw/socs/<board> by default).

@@ -35,6 +35,7 @@ import firmware  # noqa: E402
 import font  # noqa: E402
 import socgen  # noqa: E402
 from asm11 import AsmError  # noqa: E402
+from buildlock import one_at_a_time  # noqa: E402
 
 
 class ImageError(Exception):
@@ -101,6 +102,7 @@ def run_time(toml, soc, out, inc):
         raise ImageError(f"cc11's run-time: {e}")
 
 
+@one_at_a_time(lambda profile, out=None, *a, **k: out or out_dir(profile))
 def build(profile, out=None, force=False, quiet=True):
     """Builds the images of a profile (a name or a .toml) into out
     (build/<profile>/ by default); returns {kind: path} of the ones it has:

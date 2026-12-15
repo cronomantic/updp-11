@@ -56,6 +56,7 @@ GUI_EXE = os.path.join(GUI_BUILD, "updp11gui" + (".exe" if os.name == "nt" else 
 MSYS_BIN = r"C:\msys64\ucrt64\bin"
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from buildlock import one_at_a_time  # noqa: E402
 
 
 def compiler():
@@ -96,6 +97,7 @@ def copy_dlls(bindir, name, dest, seen=None):
             copy_dlls(bindir, line.split("DLL Name:")[1].strip(), dest, seen)
 
 
+@one_at_a_time(lambda quiet=False, exe=EXE, sdl=True: os.path.dirname(os.path.abspath(exe)))
 def build(quiet=False, exe=EXE, sdl=True):
     """Builds the emulator (into exe) if needed; returns the executable.
     With sdl, it tries with SDL3 (the window) first, and without it if it fails."""
@@ -137,6 +139,7 @@ def gui_env():
     return env
 
 
+@one_at_a_time(lambda quiet=False: GUI_BUILD)
 def build_gui(quiet=False):
     """Builds the desktop application (emu/gui, CMake + Ninja or the default
     generator) if a source is newer; on Windows it also puts the Qt and SDL3

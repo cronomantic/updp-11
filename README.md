@@ -76,8 +76,9 @@ python sim/run.py -j 1      # one at a time (by default, as many at a time as co
 ```
 
 By default the tests run in parallel, one per core, each in its own build directory
-(`sim/build/j/<test>`); `-j N` sets how many at a time. At the end each test is listed as
-`OK`, `FAIL` or `SKIP`.
+(`sim/build/j/<test>`); what they share (`build/`, the emulator) is built by one at a time
+([tools/buildlock.py](tools/buildlock.py)). `-j N` sets how many at a time.
+At the end each test is listed as `OK`, `FAIL` or `SKIP`.
 
 GitHub Actions (`.github/workflows/tests.yml`) runs them all on every push to `main` and
 every pull request, on Ubuntu with `iverilog`, and clang and `lli` as cc11's oracle. Every

@@ -73,8 +73,9 @@ python sim/run.py -j 1      # de una en una (por defecto, tantas a la vez como n
 ```
 
 Por defecto las pruebas van en paralelo, una por núcleo, cada una en su directorio
-(`sim/build/j/<prueba>`); `-j N` fija cuántas a la vez. Al final cada prueba sale como `OK`,
-`FAIL` o `SKIP`.
+(`sim/build/j/<prueba>`); lo que comparten (`build/`, el emulador) lo compila una cada vez
+([tools/buildlock.py](tools/buildlock.py)); `-j N` fija cuántas a la vez. Al final
+cada prueba sale como `OK`, `FAIL` o `SKIP`.
 
 GitHub Actions (`.github/workflows/tests.yml`) las pasa todas en cada push a `main` y en cada
 pull request, en Ubuntu con `iverilog`, y clang y `lli` como oráculo de cc11. Cada noche (y a

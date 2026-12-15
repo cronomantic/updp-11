@@ -25,6 +25,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from buildlock import one_at_a_time  # noqa: E402
 
 CC11 = os.path.join(ROOT, "sw", "cc11")
 LIBC = os.path.join(CC11, "libc")
@@ -56,6 +57,7 @@ def run(cmd, what):
         raise BuildError(f"{what}: {(r.stderr or r.stdout).strip()}")
 
 
+@one_at_a_time(lambda board="tang9k", out=None, *a, **k: out or os.path.join(ROOT, "build", board, "cc11"))
 def build(board="tang9k", out=None, soc_dir=None, force=False, libsys=None):
     """The run-time of a board into out (build/<board>/cc11 by default), with
     the SoC's symbols of soc_dir; libsys: its libsys.a if already built (the
