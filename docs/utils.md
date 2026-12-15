@@ -343,7 +343,14 @@ from `ld11 --sym`) through the debugger, and the CPU halted and run again to end
 `tools/typein.py`): EDIT changed a text with every order of its menu but Save as and Find
 again, and one of 57 KB at both ends (saved in under 3 s), both compared byte by byte on the
 PC, and wrote a BASIC program on the flash, which the BASIC loaded and ran. ASM built
-`greet.s` with libsys in 2.3 s, a program with macros in 1.3 s and one of 1080 lines in 7.0 s
-(6.8 on the emulator), the same bytes as `as11` and `ld11`; it ran the first two and came back
-to the text, and showed the errors of a wrong one. End, Page Up, Page Down and the Ctrl keys
+`greet.s` with libsys in 2.3 s, a program with macros in 1.3 s and one of 1080 lines in 7.0
+s (6.8 on the emulator; the times are a little long, as the debugger stopped the CPU to look
+at the screen), the same bytes as `as11` and `ld11`; it ran the first two and came back to
+the text, and showed the errors of a wrong one. End, Page Up, Page Down and the Ctrl keys
 were not tried there: they need a keyboard.
+
+**On the Tang Nano 20K** (2026-12-15, the same way), EDIT passed the same tests, and ASM
+built `greet.s` in 1.1 s (0.8 s the next times), the program with macros in 0.6 s and the
+one of 1080 lines in 2.7 s, with the debugger away. That one came out with a wrong bit: the
+board's cache, which failed now and then ([tang20k.md](tang20k.md) §3). With the cache
+corrected, the same bytes as `as11`, five times out of five.

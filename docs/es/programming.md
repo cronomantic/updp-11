@@ -828,6 +828,8 @@ Detalles que muestra:
 - [sw/examples/greet.s](../../sw/examples/greet.s): un programa con libsys (su pantalla y su
   teclado por interrupciones), para `as11` y `ld11` o para Asm, el ensamblador de la propia
   máquina ([utils.md](utils.md) §6).
+- [sw/examples/cachetest.s](../../sw/examples/cachetest.s): prueba de la caché de una placa,
+  para lanzarla desde el BASIC ([tang20k.md](tang20k.md) §3).
 - [sw/examples/memtest.s](../../sw/examples/memtest.s): prueba de los 56 KB de RAM con la SRAM
   serie ([soc.md](soc.md) §6): cinco pasadas (cuatro de palabra y una por bytes) que escriben y
   comprueban `003000`–`016777` y `020000`–`157777`; ante un error dice la dirección, lo

@@ -87,8 +87,13 @@ module updp11_cache #(
     // -------------------------------------------------------------------
     // Memories: data (two byte banks) and tags, one per line
     // -------------------------------------------------------------------
-    reg  [7:0]    dlo [0:(1 << DW) - 1];
-    reg  [7:0]    dhi [0:(1 << DW) - 1];
+    // The data go in banks of 2048 x 8, each one a block RAM 8 bits wide. As two
+    // plain memories of 16384 x 8, Gowin makes them of blocks 1 bit wide, and on
+    // the Tang Nano 20K those blocks now and then also wrote the data of the
+    // previous write into the new row (docs/tang20k.md section 3; the test for the
+    // board, sw/examples/cachetest.s)
+    localparam integer BW = (DW > 11) ? 11 : DW;        // word in its bank
+    localparam integer NB = 1 << (DW - BW);             // banks
     reg  [XW-1:0] tmem [0:(1 << IW) - 1];
 
     reg  [DW-1:0] d_ra, d_wa;
@@ -97,16 +102,33 @@ module updp11_cache #(
     reg  [1:0]    d_we;
     reg  [XW-1:0] t_wd;
     reg           t_we;
-    reg  [15:0]   d_q;
+    wire [15:0]   d_q;
     reg  [XW-1:0] t_q;
     wire          t_valid = t_q[TW + 1];
     wire          t_dirty = t_q[TW];
     wire [TW-1:0] t_tag   = t_q[TW-1:0];
 
+    wire [4:0]    d_wb = d_wa >> BW;    // the bank written
+    reg  [4:0]    d_rb;                 // and the one read
+    wire [15:0]   bank_q [0:NB];        // the data read, through the banks up to each one
+    genvar        g;
+    generate for (g = 0; g < NB; g = g + 1) begin : bank
+        reg [7:0] lo [0:(1 << BW) - 1];
+        reg [7:0] hi [0:(1 << BW) - 1];
+        reg [7:0] lo_q, hi_q;
+        always @(posedge clk) begin
+            if (d_we[0] && d_wb == g) lo[d_wa[BW-1:0]] <= d_wd[7:0];
+            if (d_we[1] && d_wb == g) hi[d_wa[BW-1:0]] <= d_wd[15:8];
+            lo_q <= lo[d_ra[BW-1:0]];
+            hi_q <= hi[d_ra[BW-1:0]];
+        end
+        assign bank_q[g+1] = bank_q[g] | ({hi_q, lo_q} & {16{d_rb == g}});
+    end endgenerate
+    assign bank_q[0] = 16'd0;
+    assign d_q = bank_q[NB];
+
     always @(posedge clk) begin
-        if (d_we[0]) dlo[d_wa] <= d_wd[7:0];
-        if (d_we[1]) dhi[d_wa] <= d_wd[15:8];
-        d_q <= {dhi[d_ra], dlo[d_ra]};
+        d_rb <= d_ra >> BW;
         if (t_we) tmem[t_wa] <= t_wd;
         t_q <= tmem[t_ra];
     end

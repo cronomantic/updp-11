@@ -139,6 +139,22 @@ ignoradas, los datos de escritura del blitter tomados en sus lecturas; y del pue
 sonido: sus palabras dadas a otro cliente, sus tandas nunca atendidas, su ocupado sin las
 lecturas en vuelo, su dirección sin avanzar.
 
+**Los bloques de 1 bit de la caché.** La caché ([soc.md](soc.md) §6) está en bloques de RAM, y
+como una memoria de 16384 × 8 para cada byte Gowin la hace con bloques **de 1 bit de ancho**.
+En la placa esos bloques fallaban de vez en cuando: al escribir una palabra pocos ciclos
+después de entrar una línea, un bloque escribía también su bit de la última palabra de la
+línea en la fila nueva, y así cambiaba un bit de otra palabra de la caché. Hizo falta un
+programa de 1080 líneas en ASM ([utils.md](utils.md) §6) para verlo: un byte mal de 3228,
+siempre el mismo. No era el emplazamiento (otros fallaban igual, en otros bits), ni los
+tiempos de las escrituras (al informe de Gowin le sobraban 17 ns de *setup* y 0,5 de *hold*;
+cambiándolas a mitad de ciclo quedaban errores), ni la habilitación de los bloques (siempre
+activa, igual). **En bancos de 2048 × 8, con bloques de 8 bits de ancho, no falla**, con los
+mismos bloques y un reloj más rápido. No se sabe por qué fallan los de 1 bit; eran los únicos
+del diseño, y las simulaciones no pueden enseñarlo. La Tang Nano 9K tenía la caché en bloques
+de 4 bits; ahora los tiene también de 8.
+[sw/examples/cachetest.s](../../sw/examples/cachetest.s) es la prueba para una placa: 78
+errores en una pasada con la caché vieja, ninguno en cuatro con la nueva.
+
 ## 4. El sonido: HDMI y el altavoz
 
 El sonido es la mezcla del sonido por muestras ([audio.md](audio.md): ocho voces de la VRAM,

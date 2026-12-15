@@ -134,6 +134,21 @@ PRECHARGE before tRAS, a command before tRFC, the masks ignored, the blitter's w
 taken on its reads; and of the sound's port: its words given to another client, its runs
 never served, its busy without the reads in flight, its address not moving on.
 
+**The cache's blocks of 1 bit.** The cache ([soc.md](soc.md) §6) is in block RAMs, and as one
+memory of 16384 × 8 for each byte Gowin makes it of blocks **1 bit wide**. On the board those
+blocks failed now and then: when a word was written a few cycles after a line had come in,
+one block also wrote its bit of the line's last word into the new row, so one bit of another
+word of the cache changed. It took a program of 1080 lines in ASM ([utils.md](utils.md) §6)
+to see it: one wrong byte of 3228, always the same one. It was not the placement (others
+failed the same, in other bits), nor the writes' timing (Gowin's report had 17 ns of set-up
+and 0.5 of hold to spare; changing them in the middle of the cycle left some errors), nor the
+blocks' enable (always on, the same). **As banks of 2048 × 8, blocks 8 bits wide, it does not
+fail**, with as many blocks and a faster clock. Why the 1-bit ones do is not known; they were
+the only ones of the design, and the simulations cannot show it. The Tang Nano 9K had its
+cache in blocks of 4 bits; it has them of 8 now too.
+[sw/examples/cachetest.s](../sw/examples/cachetest.s) is the test for a board: 78 errors in a
+run with the old cache, none in four with the new one.
+
 ## 4. Sound: HDMI and the speaker
 
 The sound is the mix of the sound by samples ([audio.md](audio.md): eight voices from the
