@@ -874,7 +874,7 @@ def cc_available():
 ON_REQUEST = {"ddr3", "ddr3_updp11", "cc11_torture"}
 
 # Long tests first, to spread the parallel work better
-SLOW = ["ddr3_updp11", "ddr3", "cc11_torture", "cc11_suites", "diag", "gcc", "firmware_tang9k", "firmware_tang20k", "firmware_primer20k", "maindec", "unified_core", "core", "unified_directed",
+SLOW = ["ddr3_updp11", "ddr3", "cc11_torture", "cc11_suites", "games_opt", "diag", "gcc", "firmware_tang9k", "firmware_tang20k", "firmware_primer20k", "maindec", "unified_core", "core", "unified_directed",
         "directed", "flash", "soc_sram_1k", "soc_sram", "soc_dbg_sram", "sd_hc", "sd_sc",
         "socgen", "mapping", "diag_irq", "basic", "emu", "cc"]
 

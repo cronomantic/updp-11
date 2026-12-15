@@ -23,10 +23,11 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import pixart  # noqa: E402
 
 
-def build(game_dir, sources, px=None, defines=(), png=None, quiet=False, out=None, flags=()):
+def build(game_dir, sources, px=None, defines=(), png=None, quiet=False, out=None, flags=(), banks=()):
     """Builds it, the generated art in out (build/games/<game> by default),
-    with cc11's options flags (-O0, -Os) if any; returns the executable's path
-    (raises on an error)."""
+    with cc11's options flags (-O0, -Os) if any; banks: the files whose code
+    goes to bank 1, 2... (cc11 --bank), a list of each, textgame.c among them;
+    returns the executable's path (raises on an error)."""
     name = os.path.basename(os.path.normpath(game_dir))
     out = out or os.path.join(ROOT, "build", "games", name)
     os.makedirs(out, exist_ok=True)
@@ -38,8 +39,11 @@ def build(game_dir, sources, px=None, defines=(), png=None, quiet=False, out=Non
             raise RuntimeError("pixart failed")
     cmd = [CC11] + list(flags) + ["--board", BOARD, "-I", out, "-I", game_dir, "-I", HERE, "-o", px]
     cmd += [f"-D{d}" for d in defines]
-    cmd += [os.path.join(game_dir, s) for s in sources]
-    cmd += [os.path.join(HERE, "textgame.c"), os.path.join(out, "art.c")]
+    path = {s: os.path.join(game_dir, s) for s in sources}
+    path["textgame.c"] = os.path.join(HERE, "textgame.c")
+    cmd += [p for s, p in path.items() if not any(s in b for b in banks)] + [os.path.join(out, "art.c")]
+    for n, b in enumerate(banks, 1):
+        cmd += ["--bank", str(n)] + [path[s] for s in b]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         raise RuntimeError(f"cc11 failed:\n{r.stdout}{r.stderr}")

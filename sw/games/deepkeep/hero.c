@@ -1,4 +1,4 @@
-/* hero.c - Deepkeep: the hero, his moves and the stairs */
+/* hero.c - Deepkeep: the hero, his levels, his moves and the stairs */
 #include "game.h"
 
 #ifndef START
@@ -24,6 +24,25 @@ void hero_start(void)
     hero.alive = 1;
     hero.step = 0;
     hero.potions = 0;
+}
+
+int xp_next(void)
+{
+    return 10 * hero.level * hero.level;            /* 10, 40, 90, 160... */
+}
+
+void level_up(void)
+{
+    while (hero.xp >= xp_next()) {
+        hero.level++;
+        hero.max_hp += 3;
+        hero.hp += 3;
+        hero.atk++;
+        if (hero.level % 3 == 0)
+            hero.def++;
+        msg_num("YOU REACH LEVEL ", hero.level, "");
+        events |= EV_LEVEL;
+    }
 }
 
 void floor_enter(void)

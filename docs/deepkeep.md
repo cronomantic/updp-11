@@ -73,10 +73,11 @@ a floor of health), gold, swords and armour (+1), a scroll with the floor's map.
 
 | File | |
 |---|---|
-| `deepkeep.c` | the main loop, the status and messages, the title, the end, the states of the demonstration, the sound of each turn |
+| `deepkeep.c` | the main loop, the status, the title, the end, the states of the demonstration, the sound of each turn |
+| `messages.c` | the last two messages |
 | `floor.c` | a floor from its depth; what the hero sees; the map drawn |
-| `hero.c` | the hero: his moves, potions, the stairs |
-| `monsters.c` | the monsters and things of a floor, the fights, experience and levels |
+| `hero.c` | the hero: his levels, moves, potions, the stairs |
+| `monsters.c` | the monsters and things of a floor, the fights |
 | `pilot.c` | the autopilot |
 | `art.txt` | the characters and the sounds |
 

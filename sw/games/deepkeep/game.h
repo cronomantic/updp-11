@@ -55,6 +55,8 @@ extern struct hero hero;
 void hero_start(void);
 void hero_move(int dir);                /* a turn's move (or DRINK) */
 #define DRINK 5
+int xp_next(void);                      /* the experience for the next level */
+void level_up(void);                    /* his experience may have reached it */
 void floor_enter(void);                 /* the hero on a new floor (hero.depth) */
 extern unsigned game_no;                /* the games played: each its own floors */
 extern int deepest;                     /* (with DEBUG) the deepest floor reached */
@@ -81,7 +83,6 @@ struct item *item_at(int x, int y);
 void hero_attacks(struct monster *m);
 void hero_picks(struct item *it);
 void monsters_turn(void);
-int xp_next(void);                      /* the experience for the next level */
 int monster_atk(const struct monster *m);   /* as deep as it is */
 int monster_def(const struct monster *m);
 
@@ -97,9 +98,10 @@ int monster_def(const struct monster *m);
 #define EV_DEATH 0400
 extern unsigned events;
 
-/* The messages (deepkeep.c): the last two at the bottom */
+/* The messages (messages.c): the last two at the bottom */
 void msg(const char *s);
 void msg_num(const char *a, int n, const char *b);
+void msg_clear(void);                   /* (none kept; the rows as they are) */
 
 /* The autopilot (pilot.c) */
 int pilot(void);

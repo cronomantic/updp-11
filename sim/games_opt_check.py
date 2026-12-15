@@ -2,18 +2,19 @@
 each game of sw/games built by cc11 with -O0 (the generator without the
 optimizer), the default and -Os, run on the emulator, playing by itself.
 
-  - the text games (Gemfall, Crosstide, Salvo, Deepkeep), built with -D DEBUG
-    and FRAMES=1800 (held at their frame 1800, 30 s), at 45 s; Stardrift,
-    built with -D DEBUG, at 40 s; all on the Tang Nano 20K, the fastest;
+  - the text games (Gemfall, Crosstide, Salvo, Deepkeep, Coil, Rebound),
+    built with -D DEBUG and FRAMES=1800 (held at their frame 1800, 30 s), at
+    45 s; Stardrift, built with -D DEBUG, at 40 s; all on the Tang Nano 20K,
+    the fastest;
   - the builds of a game give the same text screen (but the frames dropped,
     which each build has its own) and the same picture.
 
--O0 only for Gemfall and Crosstide, at 150 s (slower, their frames lag; on
-the Tang Nano 9K Crosstide's play then parts, as its pilot sees the frames
-dropped): with -O0 Deepkeep and Stardrift do not fit in the memory, and
-Salvo's 41 KB of code would put libsys in page 5, libsys's window into the
-extra memory (ld11 refuses it: it did not start). The others are compared
-with -O and -Os.
+With -O0 at 150 s (slower, their frames lag; on the Tang Nano 9K Crosstide's
+play then parts, as its pilot sees the frames dropped). Salvo's and Deepkeep's
+code does not fit so below libsys's window (page 5): most of it goes in banks
+(O0_BANKS in their build.py, ld11 --bank), which also tries the banks on real
+programs. Not Stardrift, compared with -O and -Os only: its data and the
+libraries alone fill the resident part.
 
 A game plays by its frames, the same whatever the code's speed: a
 difference is the code the optimizer made doing something else (it found
@@ -36,7 +37,7 @@ import gemfall_check  # noqa: E402  (game_build, read_bmp, emulate)
 
 TEXT = ["gemfall", "crosstide", "salvo", "deepkeep", "coil", "rebound"]
 GAMES = TEXT + ["stardrift"]
-WITH_O0 = ["gemfall", "crosstide"]              # (the others too big with -O0)
+WITH_O0 = TEXT
 BUILDS = [("O0", ["-O0"]), ("O", []), ("Os", ["-Os"])]
 FRAME = re.compile(r"F(\d+)")
 ROWS = 29 * 16                  # (the picture but its bottom line: the frames dropped)

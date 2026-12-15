@@ -74,10 +74,11 @@ por piso), oro, espadas y armaduras (+1), un pergamino con el mapa del piso.
 
 | Fichero | |
 |---|---|
-| `deepkeep.c` | el bucle principal, el estado y los mensajes, el título, el final, los estados de la demostración, el sonido de cada turno |
+| `deepkeep.c` | el bucle principal, el estado, el título, el final, los estados de la demostración, el sonido de cada turno |
+| `messages.c` | los dos últimos mensajes |
 | `floor.c` | un piso a partir de su profundidad; lo que ve el héroe; el dibujo del mapa |
-| `hero.c` | el héroe: sus movimientos, las pociones, la escalera |
-| `monsters.c` | los monstruos y objetos de un piso, los combates, la experiencia y los niveles |
+| `hero.c` | el héroe: sus niveles, sus movimientos, las pociones, la escalera |
+| `monsters.c` | los monstruos y objetos de un piso, los combates |
 | `pilot.c` | el piloto automático |
 | `art.txt` | los caracteres y los sonidos |
 

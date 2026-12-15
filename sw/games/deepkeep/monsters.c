@@ -1,5 +1,5 @@
 /* monsters.c - Deepkeep: what lives on a floor and what lies about it; the
-   fights; experience and levels */
+   fights */
 #include "game.h"
 
 const struct kind kinds[KINDS] = {
@@ -88,25 +88,6 @@ int monster_atk(const struct monster *m)
 int monster_def(const struct monster *m)
 {
     return kinds[m->kind].def + (hero.depth - 1) / 4;
-}
-
-int xp_next(void)
-{
-    return 10 * hero.level * hero.level;            /* 10, 40, 90, 160... */
-}
-
-static void level_up(void)
-{
-    while (hero.xp >= xp_next()) {
-        hero.level++;
-        hero.max_hp += 3;
-        hero.hp += 3;
-        hero.atk++;
-        if (hero.level % 3 == 0)
-            hero.def++;
-        msg_num("YOU REACH LEVEL ", hero.level, "");
-        events |= EV_LEVEL;
-    }
 }
 
 static void say(const char *a, const char *name, const char *b)
