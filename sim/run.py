@@ -450,6 +450,11 @@ def post_basic():
     return basic_check.check()
 
 
+def post_asm_native():
+    import asm_native_check
+    return asm_native_check.check(os.path.join(BUILD, "asm_native"))
+
+
 def post_asm():
     import asm_check
     return asm_check.check()
@@ -743,6 +748,8 @@ TESTS = {
     "basic": (None, [], None, [], post_basic),
     # The assembler's features (as11, toolchain/src/as11.c, through tools/asm11.py)
     "asm": (None, [], None, [], post_asm),
+    # The assembler that runs on the machine (sw/utils/asm), on the PC, against as11
+    "asm_native": (None, [], None, [], post_asm_native),
     # Objects, the linker and the librarian (as11 -o, ld11, ar11)
     "ld": (None, [], None, [], post_ld),
     # Python only: the 6502 emulator, and the 6502 -> PDP-11 converter against it
