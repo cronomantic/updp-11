@@ -7,7 +7,9 @@ characters into its keyboard buffer (kb_buf, a ring of 16) through the
 debugger, waiting for room as the BASIC takes them, so each line is entered as
 if typed (and checked as such). --new types NEW first; --run, RUN at the end.
 The program is UTF-8 text (the Spanish letters become the console's codes, as
-in tools/sdcard.py). For a long program, tools/flash.py basic put is faster.
+in tools/sdcard.py). A blank line is an Enter alone: nothing for the BASIC, an
+answer for a program that waits for a key. For a long program, tools/flash.py
+basic put is faster.
 
 The keys go to whatever runs: the BASIC, or an executable started from it
 (docs/loader.md), which has its own copy of libsys and so its own buffer, at
@@ -141,7 +143,7 @@ def main():
     import sdcard
     from updp11dbg import Debugger, DebugError
     try:
-        lines = sdcard.to_console(open(o.file, encoding="utf-8").read()).split(b"\n")[:-1]
+        lines = sdcard.to_console(open(o.file, encoding="utf-8").read(), blank=True).split(b"\n")[:-1]
         port = o.port or load.find_port()
         with Debugger(port) as d:
             t = Typist(d, *symbols())

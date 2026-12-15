@@ -80,12 +80,17 @@ def charset():
     return to_pc, {ch: code for code, ch in to_pc.items()}
 
 
-def to_console(text):
+def to_console(text, blank=False):
+    """A text in the console's codes, each line ended by a 10; its blank lines
+    are left out (a program has none) but with blank (tools/typein.py: an Enter)."""
     _, to_code = charset()
     out = bytearray()
-    for n, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n"), 1):
-        if not line.strip():
-            continue                        # blank lines: nothing for the BASIC
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if not lines[-1]:
+        lines.pop()                         # (after the last line's end)
+    for n, line in enumerate(lines, 1):
+        if not blank and not line.strip():
+            continue
         for ch in line:
             if ch in to_code:
                 out.append(to_code[ch])

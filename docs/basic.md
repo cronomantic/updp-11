@@ -240,7 +240,8 @@ in the RAM, so the BASIC that was running is lost, and the board boots again whe
 program into the running BASIC, putting the characters into the keyboard buffer through the
 debugger, as if typed: slower, but the program in memory and the variables stay. The keys
 go to whatever runs, also to an executable started from the BASIC, which has a buffer of its
-own: the tool looks for it at each key, through the keyboard vector.
+own: the tool looks for it at each key, through the keyboard vector. A blank line of the file
+is an Enter alone.
 
 **On the PC**, [tools/sdcard.py](../tools/sdcard.py) reads and writes the programs of a card
 in this format, of an image of one (as the emulator's `emu/build/tang9k/sd.img`) or, with
