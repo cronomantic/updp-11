@@ -2,8 +2,8 @@
  *
  * It opens a BASIC program or a text (data) of the flash, the SD card or the
  * RAM disk, of up to 65024 characters, in the extra memory (text.c). Row 0
- * says the file, the line and the column; the text has rows 1-28, and goes
- * sideways for the lines longer than 40 characters.
+ * says the file, the line and the column (* if it has changes); the text has
+ * rows 1-28, and goes sideways for the lines longer than 40 characters.
  */
 #include <errno.h>
 #include <string.h>
@@ -24,9 +24,11 @@ int keys_extra(void);
 #define K_END  0401
 #define K_PGUP 0402
 #define K_PGDN 0403
+#define K_MENU 0404             /* Esc: not K_ESC, which is also the code of a letter */
 
 static struct file doc;         /* the file being edited */
 static int doc_dev;
+static int dirty;               /* it has changes not saved */
 
 static unsigned cur;            /* the cursor: a position of the text, */
 static unsigned cur_bol;        /* the start of its line, */
@@ -56,7 +58,11 @@ static int key(void)
 {
     int c;
     for (;;) {
-        if ((c = keys_extra()) || (c = ui_poll()) >= 0)
+        if (kb_break) {
+            kb_break = 0;
+            return K_MENU;
+        }
+        if ((c = keys_extra()) || (c = k_key()) >= 0)
             return c;
         cpu_wait();             /* (the keyboard interrupts) */
     }
@@ -147,6 +153,8 @@ static void status(void)
     strcat(line, " C");
     strcat(line, ui_dec(n, cur_col + 1, 1));
     ui_text(29, 0, line, UI_BAR);
+    if (dirty)
+        ui_text(27, 0, "*", UI_BAR);
 }
 
 static void help(void)
@@ -169,7 +177,10 @@ static void set_top(unsigned n)
     }
 }
 
-/* the text shown so that the cursor is seen: drawn again if it moves */
+/* the text shown so that the cursor is seen: drawn again if it moves, or as
+   redraw says */
+#define LINE 1                          /* the cursor's line */
+#define ALL 2
 static void show(int redraw)
 {
     if (cur_line < top_line || cur_line - top_line >= ROWS) {
@@ -179,14 +190,16 @@ static void show(int redraw)
             set_top(ROWS - 1);
         else
             set_top(ROWS / 2);
-        redraw = 1;
+        redraw = ALL;
     }
     if (cur_col < left || cur_col >= left + UI_COLS) {
         left = cur_col < UI_COLS ? 0 : (cur_col - UI_COLS + TAB_W) / TAB_W * TAB_W;
-        redraw = 1;
+        redraw = ALL;
     }
-    if (redraw)
+    if (redraw == ALL)
         draw_text();
+    else if (redraw)
+        draw_line(TOP_ROW + (int)(cur_line - top_line), cur_bol);
     status();
     cursor(1);
     scr_unmap();
@@ -224,7 +237,7 @@ static void keep_col(void)
     cur_col = col_of(cur_bol, cur);
 }
 
-/* the cursor moved by c -> 1 if the text must be drawn again */
+/* the cursor moved by c -> what to draw again (show) */
 static int move(int c)
 {
     int n = 1;
@@ -272,25 +285,88 @@ static int move(int c)
     }
     if ((c == K_PGUP || c == K_PGDN) && cur_line != was) {
         set_top(row);                   /* (the cursor on the same row) */
-        return 1;
+        return ALL;
     }
     return 0;
 }
 
+/* -------------------------------------------------------------- editing */
+static int full;                        /* (its message is shown) */
+
+/* a character at the cursor -> what to draw again */
+static int type(int c)
+{
+    if (tx_insert(cur, c) < 0) {
+        message("THE TEXT IS FULL: 65024 CHARACTERS", UI_WARN);
+        full = 1;
+        return 0;
+    }
+    dirty = 1;
+    cur++;
+    if (c != '\n') {
+        go(cur);
+        return LINE;
+    }
+    cur_bol = cur;
+    cur_line++;
+    go(cur);
+    return ALL;
+}
+
+/* the character at the cursor goes -> what to draw again */
+static int erase(void)
+{
+    if (cur == tx_len())
+        return 0;
+    int lf = tx_get(cur) == '\n';
+    tx_delete(cur);
+    dirty = 1;
+    return lf ? ALL : LINE;
+}
+
+/* a key -> what to draw again */
+static int press(int c)
+{
+    if (c == K_ENTER)
+        return type('\n');
+    if (c == K_TAB || (c >= 020 && c < 0400))   /* (020-037: the Spanish letters) */
+        return type(c);
+    if (c == K_DEL)
+        return erase();
+    if (c == K_BS) {
+        if (!cur)
+            return 0;
+        move(K_LEFT);
+        return erase();
+    }
+    return move(c);
+}
+
+/* are the changes to be lost, if any? */
+static int lose(void)
+{
+    return !dirty || ui_yes(MSG_ROW, "LOSE THE CHANGES? (Y/N)");
+}
+
 static void edit(void)
 {
+    dirty = full = 0;
     cur = cur_bol = cur_line = top = top_line = 0;
     cur_col = want = left = 0;
     help();
-    show(1);
+    show(ALL);
     for (;;) {
         int c = key();
-        if (c == K_ESC)
+        if (c == K_MENU && lose())
             break;
+        unsigned len = tx_len();
+        int was_full = full;
+        full = 0;
         cursor(0);
-        show(move(c));
+        show(c == K_MENU ? 0 : press(c));
+        if (c == K_MENU || ((was_full || tx_len() != len) && !full))
+            help();
     }
-    scr_unmap();
 }
 
 /* ------------------------------------------------------------- the files */
@@ -335,7 +411,7 @@ static int choose(void)
             failed(dk_devs[dev]);
         again = 0;
         int c = key();
-        if (c == K_ESC)
+        if (c == K_MENU)
             return -1;
         if (c == K_TAB || c == K_RIGHT || c == K_LEFT) {
             dev = (dev + (c == K_LEFT ? 2 : 1)) % 3;
