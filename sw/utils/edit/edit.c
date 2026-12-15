@@ -4,10 +4,13 @@
  * RAM disk, of up to 65024 characters, in the extra memory (text.c). Row 0
  * says the file, the line and the column (* if it has changes); the text has
  * rows 1-28, and goes sideways for the lines longer than 40 characters.
+ *
+ * With -D ASM it is Asm, the editor and the assembler (../asm) in one.
  */
 #include <errno.h>
 #include <string.h>
 #include "disk.h"
+#include "edit.h"
 #include "text.h"
 #include "ui.h"
 #include "undo.h"
@@ -16,7 +19,6 @@
 #define TOP_ROW 1
 #define LIST_ROW 2
 #define LIST_ROWS 24
-#define MSG_ROW 29
 #define TAB_W 8
 #define MARKED UI_COLOUR(15, 4)  /* white on red */
 
@@ -24,11 +26,14 @@
 void keys_on(void);
 int keys_extra(void);
 int keys_down(void);
-#define K_END  0401
-#define K_PGUP 0402
-#define K_PGDN 0403
-#define K_CTRL 01000            /* + a key's code: with Ctrl */
-#define K_MENU 0404             /* Esc: not K_ESC, which is also the code of a letter */
+
+#ifdef ASM
+#define NAME "ASM"
+#define REGIONS 5               /* (../asm/asm.h) */
+#else
+#define NAME "EDIT"
+#define REGIONS 3               /* the text, its changes and what is copied */
+#endif
 
 static struct file doc;         /* the file being edited (no name: a new one) */
 static int doc_dev;
@@ -46,13 +51,13 @@ static unsigned mark = TX_NONE; /* the other end of what is marked, if any */
 
 static char line[48];
 
-static void message(const char *s, int colour)
+void message(const char *s, int colour)
 {
     ui_fill(0, MSG_ROW, UI_COLS, colour);
     ui_text(0, MSG_ROW, s, colour);
 }
 
-static void failed(const char *what)
+void failed(const char *what)
 {
     strcpy(line, what);
     strcat(line, ": ");
@@ -60,7 +65,7 @@ static void failed(const char *what)
     message(line, UI_WARN);
 }
 
-static int key(void)
+int key(void)
 {
     int c;
     for (;;) {
@@ -79,7 +84,7 @@ static int key(void)
     }
 }
 
-static int yes(const char *question)
+int yes(const char *question)
 {
     message(question, UI_WARN);
     for (;;) {
@@ -94,7 +99,7 @@ static int yes(const char *question)
 /* A line asked for on the bottom row, after what: into buf (up to max
    characters), which has the last answer; a first character typed instead of
    Enter or Backspace writes over it -> its length, or -1 with Esc */
-static int ask(const char *what, char *buf, int max, int upper)
+int ask(const char *what, char *buf, int max, int upper)
 {
     int col = strlen(what) + 2, w = UI_COLS - col, len = strlen(buf), fresh = 1;
     for (;;) {
@@ -204,7 +209,7 @@ static void cursor(int on)
 static void status(void)
 {
     char n[8];
-    ui_bar(0, " EDIT");
+    ui_bar(0, " " NAME);
     ui_text(7, 0, doc.name[0] ? dk_path(doc_dev, doc.name) : "(NEW)", UI_BAR);
     strcpy(line, "L");
     strcat(line, ui_dec(n, (unsigned long)cur_line + 1, 1));
@@ -609,10 +614,15 @@ static int not_basic(unsigned *pos, unsigned *lines)
     return 0;
 }
 
-/* is there room on device d for the text as name? -> 0, or -1 (errno) */
-static int fits(int d, const char *name)
+/* is there room on device d for a file of len bytes (a slot) as name? -> 0, or
+   -1 (errno) */
+int fits(int d, const char *name, unsigned long len)
 {
-    unsigned old = 0, need = 1 + dk_blocks(tx_len());
+    unsigned old = 0, need = 1 + (unsigned)((len + 511) / 512);
+    if (len > TEXT_MAX) {
+        errno = EFBIG;
+        return -1;
+    }
     if (dk_list(d) < 0)
         return -1;
     for (int k = 0; k < nfiles; k++)
@@ -634,7 +644,7 @@ static int write_to(int d, const char *name)
     tx_together();
     struct file f = doc;
     f.len = tx_len();
-    if (fits(d, name) < 0 || scr_save(d, &f, name) < 0) {
+    if (fits(d, name, f.len) < 0 || scr_save(d, &f, name) < 0) {
         failed("NOT SAVED");
         return 0;
     }
@@ -661,9 +671,14 @@ static int good_basic(void)
     return anyway;
 }
 
-static int ask_device(void)
+int is_text(int d, const char *name)
 {
-    message("TO WHICH? F FLASH  S SD  R RAM  ESC NO", UI_WARN);
+    return d == doc_dev && !strcmp(name, doc.name);
+}
+
+int which_device(const char *question)
+{
+    message(question, UI_WARN);
     for (;;) {
         int c = key();
         if (c == K_MENU) return -1;
@@ -683,7 +698,7 @@ static void save(int as)
     as |= !doc.name[0];
     strcpy(name, doc.name);
     if (as) {
-        if ((d = ask_device()) < 0) {
+        if ((d = which_device("TO WHICH? F FLASH  S SD  R RAM  ESC NO")) < 0) {
             help();
             return;
         }
@@ -790,7 +805,15 @@ static void replace(void)
     said(done, " REPLACED");
 }
 
-static void to_line(void)
+void to_line(unsigned n)
+{
+    go_to(0);
+    while (n && line_down())            /* (no further than the last one) */
+        n--;
+    go(cur_bol);
+}
+
+static void ask_line(void)
 {
     static char num[6];
     if (ask("LINE:", num, 5, 0) <= 0) {
@@ -800,10 +823,7 @@ static void to_line(void)
     unsigned long n = 0;
     for (char *p = num; *p >= '0' && *p <= '9'; p++)
         n = n * 10 + *p - '0';
-    go_to(0);
-    while (n > 1 && line_down())        /* (no further than the last one) */
-        n--;
-    go(cur_bol);
+    to_line(n > 0177777 ? 0177777 : n ? (unsigned)n - 1 : 0);
     help();
 }
 
@@ -823,6 +843,9 @@ static const struct item {
     {'G', 0x34, 14, 1, "FIND AGAIN"},
     {'R', 0x2d, 14, 2, "REPLACE"},
     {'L', 0x4b, 14, 3, "LINE"},
+#ifdef ASM
+    {'B', 0x32, 14, 4, "BUILD"},
+#endif
     {'M', 0x3a, 28, 0, "MARK"},
     {'C', 0, 28, 1, "COPY"},            /* (Ctrl+C is Esc: then C) */
     {'X', 0x22, 28, 2, "CUT"},
@@ -881,8 +904,14 @@ static int command(int *c)
         replace();
         return 0;
     case 'L':
-        to_line();
+        ask_line();
         return 0;
+#ifdef ASM
+    case 'B':
+        unmark();
+        build();
+        return 0;
+#endif
     case 'M':
         mark = mark == TX_NONE ? cur : TX_NONE;
         break;
@@ -943,7 +972,7 @@ static void draw_files(int ok)
 {
     char n[8];
     ui_clear(UI_TEXT);
-    ui_bar(0, " EDIT: OPEN");
+    ui_bar(0, " " NAME ": OPEN");
     for (int d = 0; d < 3; d++) {
         int colour = d == dev ? UI_SEL : UI_BAR;
         ui_fill(16 + 8 * d, 0, 7, colour);
@@ -1035,9 +1064,9 @@ int main(void)
 {
     keys_on();
     ui_clear(UI_TEXT);
-    scr_regions = 3;                    /* the text, its changes and what is copied */
+    scr_regions = REGIONS;
     if (scr_room(0) < 0) {
-        failed("EDIT");
+        failed(NAME);
         key();
         return 1;
     }
