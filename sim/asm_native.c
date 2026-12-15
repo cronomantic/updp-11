@@ -1,7 +1,7 @@
 /* asm_native.c - the native assembler (sw/utils/asm) on the PC, for comparing it
  * with as11 (sim/asm_native_check.py)
  *
- *   asm_native FILE...     for each source: "OK passes entry low length" and the
+ *   asm_native FILE...     for each source: "OK passes entry low length size" and the
  *                          code in hexadecimal, or "ERR n" and "file|line|message|word"
  *                          for each error kept (file: empty, or one included)
  *
@@ -59,7 +59,7 @@ void scr_put(int r, unsigned off, const void *from, unsigned n)
 }
 
 /* (next to the source: the tests run there) */
-long as_include(const char *name, unsigned off, unsigned max)
+long as_include(const char *name, int region, unsigned off, unsigned max)
 {
     static unsigned char buf[65536];
     FILE *f = fopen(name, "rb");
@@ -70,7 +70,7 @@ long as_include(const char *name, unsigned off, unsigned max)
     fclose(f);
     if (n > max)
         return -1;
-    scr_put(R_INC, off, buf, n);
+    scr_put(region, off, buf, n);
     return (long)n;
 }
 
@@ -84,7 +84,7 @@ int main(int argc, char **argv)
             return 2;
         }
         scr_unmap();
-        memset(mem, 0x55, sizeof mem);
+        memset(mem, 0x55, (size_t)R_LIB * 65536);     /* (the library stays from one to the next) */
         n = (unsigned)fread(mem[0], 1, 65536, f);
         fclose(f);
         printf("FILE %s\n", argv[a]);
@@ -94,7 +94,7 @@ int main(int argc, char **argv)
         }
         tx_loaded(n);
         if (as_run()) {
-            printf("OK %u %u %u %lu\n", as_passes, as_entry, as_low, as_len);
+            printf("OK %u %u %u %lu %lu\n", as_passes, as_entry, as_low, as_len, as_size);
             for (unsigned long k = 0; k < as_len; k++)
                 printf("%02x", mem[R_CODE][as_low + k]);
             printf("\n");

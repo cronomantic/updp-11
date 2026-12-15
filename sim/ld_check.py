@@ -338,7 +338,7 @@ def on_model(d):
 LIB_MODS = {
     "a": "\t.globl fa\n\t.text\nfa:\tmov #1, r0\n\trts pc\n",
     "b": "\t.globl fb, fc\n\t.text\nfb:\tjsr pc, fc\n\trts pc\n",
-    "c": "\t.globl fc\n\t.text\nfc:\tmov #3, r1\n\trts pc\n",
+    "c": "\t.globl fc\nonly_here = 3\n\t.text\nfc:\tmov #only_here, r1\nback:\trts pc\n",
     "d": "\t.globl fd\n\t.text\nfd:\thalt\n",
 }
 
@@ -379,10 +379,21 @@ def library(d):
         run([asm11.tool("ar11"), "x", lib, "c.o"], cwd=os.path.join(dd, "x"))
         if open(os.path.join(dd, "x", "c.o"), "rb").read() != open(objs[2], "rb").read():
             errs.append("ar11 x: c.o is not the same")
+        # ar11 s: smaller, and the same program with it
+        rc, _, err = run([asm11.tool("ar11"), "s", os.path.join(dd, "s.a"), lib])
+        rc2, _, err2 = run([asm11.tool("ld11"), "-o", os.path.join(dd, "s.px")] + main + [os.path.join(dd, "s.a")])
+        if rc or rc2:
+            errs.append(f"ar11 s: {err} {err2}")
+        elif open(os.path.join(dd, "s.px"), "rb").read() != open(os.path.join(dd, "p.px"), "rb").read():
+            errs.append("ar11 s: another program with it")
+        else:
+            a, b = (open(os.path.join(dd, f), "rb").read() for f in ("lib.a", "s.a"))
+            if any(n not in a or n in b for n in (b"ONLY_HERE", b"BACK")) or b"FC" not in b or len(b) >= len(a):
+                errs.append("ar11 s: the local symbols are still there, or a global is not")
     for e in errs:
         print(f"ERROR lib: {e}")
     if not errs:
-        print("ok  lib: a library, its index, extract; only the members needed (a, b and c for b)")
+        print("ok  lib: a library, its index, extract, strip; only the members needed (a, b and c for b)")
     return not errs
 
 

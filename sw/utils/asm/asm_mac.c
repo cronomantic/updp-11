@@ -201,7 +201,7 @@ static int holds(const char *word, char *args)
         capitals(b);
         return (k == IDN) == !strcmp(a, b);
     }
-    v = (int16_t)expr(args);
+    v = (int16_t)number(args);
     switch (k) {
     case EQ:
     case Z:
@@ -535,7 +535,7 @@ static void repeat(int d, char *rest)
     if (!(g.body = collect(0)))
         return;
     if (d == D_REPT) {
-        g.left = expr(rest);
+        g.left = number(rest);
         if (g.left >= 0x8000u)
             g.left = 0;
     } else {

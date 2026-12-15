@@ -99,8 +99,12 @@ static int reg_arg(char *a)
 
 static void word_of(const struct operand *o)
 {
-    if (o->words)
-        emit(o->pcrel ? (uint16_t)(o->w - (pc + 2)) : o->w);
+    if (!o->words)
+        ;
+    else if (o->pcrel)
+        emit_rel(o->w, o->seg);
+    else
+        emit_word(o->w, o->seg);
 }
 
 static int out_of_reach(uint16_t target, uint16_t from)
@@ -109,8 +113,13 @@ static int out_of_reach(uint16_t target, uint16_t from)
     return (off & 1) || (uint16_t)(off + 256) > 510;
 }
 
+/* (the target's segment: last_seg) */
 static void branch(uint16_t code, uint16_t target, uint16_t from)
 {
+    if (final_pass && last_seg != cur_seg) {
+        fail("a branch to another section", "");
+        return;
+    }
     if (final_pass && out_of_reach(target, from)) {
         fail("branch out of range", "");
         return;
@@ -127,7 +136,7 @@ static int next_long(int far)
         fail("too many jumps", "");
         return 0;
     }
-    if (!final_pass && !(*p & bit) && !undef && far) {
+    if (!final_pass && !(*p & bit) && !undef && (far || last_seg != cur_seg)) {
         *p |= bit;
         changed = 1;
     }
@@ -144,7 +153,7 @@ static void jump(uint16_t code, uint16_t target, uint16_t from)
     if (code != 0000400)                /* (not JBR) */
         emit((code ^ 0000400) | 2);     /* over the JMP */
     emit(0000167);
-    emit((uint16_t)(target - (pc + 2)));
+    emit_rel(target, last_seg);
 }
 
 static void sob(int jsob, int r, uint16_t target, uint16_t from)
@@ -154,7 +163,9 @@ static void sob(int jsob, int r, uint16_t target, uint16_t from)
     if (jsob && next_long(far)) {       /* DEC and JNE */
         emit(0005300 | r);
         jump(0001000, target, (uint16_t)(from + 2));
-    } else if (final_pass && far)
+    } else if (final_pass && last_seg != cur_seg)
+        fail("SOB to another section", "");
+    else if (final_pass && far)
         fail("SOB out of range", "");
     else
         emit(0077000 | r << 6 | (back >> 1 & 077));
@@ -243,13 +254,13 @@ void instruction(const char *name, char *args)
     case MARK:
     case SPL:
         if ((x = need(&args))) {
-            v = expr(x);
+            v = number(x);
             emit(o->code | (v & (o->kind == MARK ? 077 : 7)));
         }
         break;
     case TRAPS:
         x = next_arg(&args);
-        v = x && *x ? expr(x) : 0;
+        v = x && *x ? number(x) : 0;
         emit(o->code | (v & 0377));
     }
 }

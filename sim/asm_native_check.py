@@ -7,7 +7,10 @@ as11, on the PC: the same code, entry address and errors (test "asm_native").
   - what is at the limits of each thing (edges), right and wrong;
   - the same programs with characters changed at random: the errors are told on
     the same lines, with the same words (the native's messages are shorter);
-  - the sources of the repository it can take.
+  - the sources of the repository it can take;
+  - programs with sections and externals, with what as11 and ld11 make of them
+    and a library: some made at random, and the board's libsys.a (as ar11 s
+    leaves it for the machine; ld11 takes it whole).
 
   python sim/asm_native_check.py [N] [--seed S]
 """
@@ -225,6 +228,136 @@ class Gen2(Gen):
         return "\n".join(x for x in out if max(map(len, x.split("\n"))) <= 120) + "\n"
 
 
+class Gen3(Gen):
+    """Programs with .text, .data, .bss and .globl, and the modules of a library"""
+    def ref(self):
+        """An address, or a number"""
+        r = self.r
+        k = r.random()
+        if k < .45:
+            t = r.choice(self.labels)
+        elif k < .75 and self.exts:
+            t = r.choice(self.exts)
+        elif k < .80:
+            t = "."
+        elif k < .85:
+            return f"{r.choice(self.labels)}-{r.choice(self.labels)}"       # (often an error)
+        elif k < .87:
+            return self.expr()
+        else:
+            return r.choice(["K1", "0", "177776", "K1*3", "10."])
+        return self.case(t) + r.choice(["", "", "", "+2", "-4", "+K1", "+<K1*2>"])
+
+    def operand(self):
+        g = self.r.choice(REGS)
+        return self.r.choice([g, g, f"({g})", f"({g})+", f"-({g})", f"{self.ref()}({g})", f"@{self.ref()}({g})", f"#{self.ref()}", f"#{self.ref()}",
+                              f"@#{self.ref()}", self.ref(), self.ref(), f"@{self.ref()}"])
+
+    def piece(self, sect, names):
+        """Lines of a section, with the labels names"""
+        r = self.r
+        out = []
+        for name in names:
+            for _ in range(r.randrange(0, 4)):
+                x = r.random()
+                if sect == "bss" and x < .97:
+                    out.append(r.choice([".blkw 3", ".blkb 1", ".blkb 2", ".even", ". = .+4", ".blkw K1", ".even\n\t.blkw 0"]))
+                elif sect == "data" and x < .9:
+                    out.append(r.choice([f".even\n\t.word {self.ref()}, {self.ref()}", ".byte 1", ".byte 1, 2", ".asciz /abc/", ".even", ". = .+2",
+                                         ".blkb 3", f".even\n\tmov {self.operand()}, {self.operand()}"]))
+                elif x < .5:
+                    out.append(f"{r.choice(TWO)} {self.operand()}, {self.operand()}")
+                elif x < .62:
+                    out.append(f"jsr pc, {self.ref()}")
+                elif x < .74:
+                    out.append(f"j{r.choice(BRANCH)[1:] if r.random() < .7 else 'br'} {r.choice(self.labels + self.exts)}")
+                elif x < .78:
+                    out.append(f"jsob r2, {r.choice(names)}")
+                elif x < .80:
+                    out.append(r.choice([f"br {r.choice(names)}", f"bne {r.choice(self.labels)}", f"sob r1, {r.choice(names)}"]))
+                elif x < .82:
+                    out.append(r.choice(["1$: br 1$", "jbr 2$\n\t.blkw 200\n2$: nop"]))
+                elif x < .83:
+                    out.append(r.choice([f".blkw {self.ref()}", f".byte {self.ref()}", f".if eq {self.ref()}\n\t.endc", f"emt {self.ref()}",
+                                         f".rept {self.ref()}&1\n\t.endr", f". = {self.ref()}", f".ascii <{self.ref()}>\n\t.even"]))
+                elif x < .88:
+                    out.append(f".blkw {r.choice([1, 5, 100, 177])}")
+                else:
+                    out.append(r.choice([f".word {self.ref()}", "nop", f"clr {self.operand()}"]))
+            out.append(f"{name}:")
+        return "".join(x + "\n" if x[-1] == ":" else "\t" + x + "\n" for x in out)
+
+    def module(self, prefix, glob, exts, most=4, consts=()):
+        """A source: some of its labels are glob, and it refers to exts"""
+        r = self.r
+        own = glob + [f"{prefix}{k}" for k in range(r.randrange(1, 5))]
+        r.shuffle(own)
+        self.labels, self.consts, self.exts = own, ["K1"], exts
+        out = ["K1 = 2"]
+        g = glob + exts + [c.split()[0] for c in consts]
+        r.shuffle(g)
+        out += ["\t.globl " + ", ".join(g[k:k + 4]) for k in range(0, len(g), 4)] + list(consts)
+        k = 0
+        while k < len(own):
+            n = r.randrange(1, most)
+            sect = r.choice(["text", "text", "data", "bss"])
+            out.append(f"\t.{sect}")
+            out.append(self.piece(sect, own[k:k + n]).rstrip("\n"))
+            k += n
+        return "\n".join(out) + "\n"
+
+    def library(self, nmod, good):
+        """The modules, which are good, and what they define"""
+        r = self.r
+        glob = [[f"G{m}{c}" for c in "abc"[:r.randrange(1, 4)]] for m in range(nmod)]
+        every = sum(glob, [])
+        mods = []
+        for m in range(nmod):
+            exts = r.sample([g for g in every if g not in glob[m]], min(r.randrange(0, 4), len(every) - len(glob[m])))
+            if r.random() < .5:         # (the program's, if it has it)
+                exts.append(r.choice(["HOOK"] * 7 + ["NOWHERE"]))
+            consts = [f"C{m} = {r.randrange(100)}."] if r.random() < .3 else []
+            t = self.module("M", glob[m], exts, consts=consts)
+            while not good(t):
+                t = self.module("M", glob[m], exts, consts=consts)
+            mods.append(t)
+            every += [c.split()[0] for c in consts]
+        return mods, every
+
+    def program(self, names):
+        """A program that uses some of the names"""
+        r = self.r
+        exts = r.sample(names, min(r.choice([0, 1, 2, 3, 6]), len(names)))
+        if r.random() < .1:
+            exts.append("nope")
+        glob = [x for x in ["HOOK", "MINE", r.choice(names)] if r.random() < (.8 if x == "HOOK" else .05) and x not in exts]
+        t = self.module("L", glob, exts, most=r.choice([2, 4]))
+        if exts and r.random() < .2:
+            t += f"al = {r.choice(exts)}+2\n\t.text\n\tjsr pc, al\n\tmov #al, r0\n" + r.choice(["", "", "\t.globl al\n"])
+        if r.random() < .03:
+            t += f"\t.{r.choice(['text', 'data', 'bss'])}\n\t.blkb {r.choice(['40000', '57000', '70000', '157000', '177777'])}\n"
+        return t + r.choice(["", f"\t.end {r.choice(self.labels)}\n", "\t.end\n"])
+
+
+def object_edges():
+    """Programs with sections, at the limits"""
+    out = []
+    for body in (".text", ".data", ".bss", ".globl a", ".text\na: .byte 1", ".text\n.byte 1\n.data\n.bss\n", ".bss\n.blkb 1", ".text\n.byte 1\n.data\n.byte 2\n.bss\na: .blkb 1\n.data\n.even\n.word a",
+                 "foo:\t.text", "nop\n.data", ".globl", ".globl a,", ".globl 5", ".globl a b", ".globl a\n.word a", ".globl a\n.end a", ".globl a\na = 5\n.word a",
+                 ".globl a\na: .word a", ".globl nope", ".text 5", ".bss\n.word 1", ".bss\nnop", ".bss\n.byte 1", ".bss\n.ascii /a/", ".bss\n.blkb 1\n.word 1", ".bss\n.blkb 1\n.blkw 0",
+                 ".bss\n.blkb 1\n.blkw 1", ".text\n. = 1000", ".text\n. = .+6\n. = .-4\nnop", ".text\na: nop\n.data\n. = a", ".data\nb: .word 1\n.text\nbr b", ".data\nb: .word 1\n.text\nsob r1,b",
+                 ".data\nb: .word 1\n.text\njbr b\njne b\njsob r1,b", ".data\nb: .word 1\n.text\na: .word a+b", ".data\nb: .word 1\n.text\na: .word -b", ".data\nb: .word 1\n.text\na: .word b*2",
+                 ".data\nb: .word 1\n.text\na: .word b-a", ".data\nb: .word 1\nc:\n.text\na: .word c-b, b-c, <b-c>*2, 5+b, b+5, +b, --5", ".text\na: .word --a", ".text\na: nop\nb: .word <a+b>-a", ".text\na: nop\nb: .word a/0",
+                 ".text\n.word 5/0, 5", ".text\na: mov 177776, r0\n.word .", ".text\nx = a\na: .word x", ".if eq 1\n.text\n.endc\nnop", "; .text\nnop\n.word .", ".macro m\n.data\n.endm\nnop\nm\n.word .",
+                 ".irpc x,<t>\n.x'ext\n.endr\nnop", ".text\na: nop\n.data\na: nop", ".text\nx = .\n.data\nx = .\n.word x", "a: .text\nb: .word a, b", ".rept 2\n.text\nnop\n.data\n.byte 5\n.endr",
+                 ".text\n.blkb 157000\n", ".text\n.blkb 156777\n", ".text\n.blkb 157001\n", ".bss\n.blkb 157000\n.text\n.byte 1", ".text\n.blkb 177777\n.blkb 2", ".text\n1$: br 1$\n.data\n.word 1$", ".text\n.if df a\nhalt\n.endc\n.globl a",
+                 *(f".text\na: {x}" for x in ("emt a", "trap a", "mark a", "spl a", ".byte a", ".blkb a", ".blkw a", "nop\n.if eq a\n.endc", ".iif gt a, nop",
+                                              "nop\n.rept a\n.endr", ".ascii <a>\n.even", "emt a-a+5", "nop\n.rept b-a\nnop\n.endr\nb:", "mov a(r1), @a(r2)", "mov @a, @#a")),
+                 "TEXT = 5\n.word TEXT", ".TEXT\n.DATA\n.Word 1"):
+        out.append("".join((x if re.match(r"\w+:|\w+ =", x) else "\t" + x) + "\n" for x in body.split("\n")))
+    return out
+
+
 def edges():
     """Programs at the limits: the last distance a jump reaches and the first it does not..."""
     out = []
@@ -355,9 +488,11 @@ def native(exe, d, names):
             lines = part.split("\n")
             head = lines[1].split()
             if head[0] == "OK":
-                out[lines[0]] = "ok", (int(head[2]), int(head[3]), int(head[3]) + int(head[4]), bytes.fromhex(lines[2]))
+                low, n, size = map(int, head[3:6])
+                out[lines[0]] = "ok", (int(head[2]), low, low + n, bytes.fromhex(lines[2])), size
             else:
-                out[lines[0]] = "err", [(x.split("|")[0], int(x.split("|")[1]), x.split("|")[2]) for x in lines[2:] if x]
+                e = [x.split("|") for x in lines[2:] if x]
+                out[lines[0]] = "err", [(x[0], int(x[1]), x[2]) for x in e], [x[3] for x in e]
     return out
 
 
@@ -394,6 +529,124 @@ def compare(want, got):
     return None
 
 
+# (the native's errors that are ld11's)
+LINK = {"not here nor in LIBSYS.A": "undefined: {}", "LIBSYS.A needs it": "undefined: {}", "it is in LIBSYS.A too": "{}: defined in",
+        "LIBSYS.A goes past 117777": "past 117777", "the program goes past 157777": "the program goes past"}
+
+
+WHOLE = ("a global cannot be another's", "the entry must be in this source")
+
+
+def linked(d, name, lib):
+    """What as11 and ld11 make of a program with sections -> ("ok", (entry, low, high, code), size),
+    as11's ("err", errors) or ld11's ("link", its text)"""
+    import asm11
+    o, px = name[:-2] + ".o", name[:-2] + ".px"
+    r = subprocess.run([asm11.tool("as11"), "-o", o, name], cwd=d, capture_output=True, text=True, encoding="latin-1")
+    if r.returncode:
+        if r.stderr.startswith("as11: "):       # (of the whole object)
+            return "whole", r.stderr
+        return as11(d, name)
+    with open(os.path.join(d, o), "rb") as f:
+        if f.read(4) != b"uPO1":                # (without sections, after all)
+            w = as11(d, name)
+            return w + (w[1][2] - w[1][1],) if w[0] == "ok" else w
+    r = subprocess.run([asm11.tool("ld11"), "-o", px, o, lib], cwd=d, capture_output=True, text=True, encoding="latin-1")
+    if r.returncode:
+        return "link", r.stderr
+    with open(os.path.join(d, px), "rb") as f:
+        b = f.read()
+    w = [b[k] | b[k + 1] << 8 for k in range(0, 28, 2)]
+    return "ok", (w[4], w[8], w[8] + w[9], b[28:]), w[10]
+
+
+def compare_linked(want, got):
+    if got[0] == "err" and want[0] != "link":           # (as11 stops before linking, or looking at it all)
+        k = [i for i, e in enumerate(got[1]) if e[2] not in LINK and e[2] not in WHOLE]
+        got = ("err", [got[1][i] for i in k]) if k else got
+    if want[0] == "whole":
+        return None if got[0] == "err" and any(e[2] in WHOLE or e[2] in LINK for e in got[1]) else f"as11: {want[1]}; the native takes it"
+    if want[0] != "link":
+        if want[0] == got[0] == "ok" and want[2] != got[2]:
+            return f"in memory {want[2]} bytes, the native {got[2]}"
+        return compare(want, got)
+    if got[0] != "err" or any(e[2] not in LINK for e in got[1]):
+        return f"ld11: {want[1][:200]}; native {got[0]} {str(got[1])[:200]}"
+    # (with two things wrong, each may tell another first: ld11 looks for what is
+    # defined twice, for what is undefined, and only then at the sizes)
+    told = [LINK[e[2]].format(what) for e, what in zip(got[1], got[2])]
+    if any(t in want[1] for t in told) or ("needs it" in got[1][0][2] and "defined in" in want[1]):
+        return None
+    return f"{got[1][0][2]} {got[2][0]}; ld11: {want[1][:300]}"
+
+
+def libraries(d, r, n):
+    """Directories with a library each, LIBSYS.A, and the names in it: n made at random, and the boards'"""
+    import asm11
+    import images
+    out = []
+
+    def run(cmd, where):
+        x = subprocess.run(cmd, cwd=where, capture_output=True, text=True)
+        if x.returncode:
+            raise RuntimeError(f"{' '.join(cmd)}: {x.stderr}")
+    for k in range(n):
+        x = os.path.join(d, f"lib{k}")
+        os.makedirs(x, exist_ok=True)
+        made = []
+
+        def good(t):
+            m = f"mod{len(made)}"
+            with open(os.path.join(x, m + ".s"), "w", newline="\n") as f:
+                f.write(t)
+            if subprocess.run([asm11.tool("as11"), "-o", m + ".o", m + ".s"], cwd=x, capture_output=True).returncode:
+                return False
+            made.append(m)
+            return True
+        mods, names = Gen3(r).library(r.choice([1, 2, 5, 9]), good)
+        os.makedirs(os.path.join(x, "whole"), exist_ok=True)        # (ld11 knows libsys by its name)
+        run([asm11.tool("ar11"), "c", "whole/libsys.a"] + [f"mod{m}.o" for m in range(len(mods))], x)
+        out.append((x, "whole/libsys.a", [m for m in names if m not in ("HOOK", "NOWHERE")]))
+    for b in ("tang9k", "tang20k"):
+        x = os.path.join(d, b)
+        os.makedirs(x, exist_ok=True)
+        images.build(b)
+        lib = os.path.join(ROOT, "build", b, "cc11", "libsys.a")
+        t = subprocess.run([asm11.tool("ar11"), "t", lib], capture_output=True, text=True).stdout
+        out.append((x, lib, re.findall(r"(?m)^    (\S+)$", t)))
+    for x, lib, _ in out:
+        run([asm11.tool("ar11"), "s", "LIBSYS.A", lib], x)
+    return out
+
+
+def check_linked(d, exe, n, seed):
+    """-> (the differences, how many programs of each kind)"""
+    r = random.Random(seed)
+    bad, count, jobs = [], {"ok": 0, "err": 0, "link": 0, "whole": 0, "odd": 0}, []
+    edge = object_edges()
+    with ThreadPoolExecutor(os.cpu_count()) as ex:
+        for k, (x, lib, names) in enumerate(libraries(d, r, max(n // 20, 4))):
+            tests = [Gen3(r).program(names) for _ in range(20)] + (edge if not k else [])
+            if names:                           # libsys below page 5, or not, or the whole too long
+                tests += [f"\t.globl {names[0]}\n\t.{s}\n\t.blkb {v:o}\n\t.text\n\tjsr pc,{names[0]}\n"
+                          for s in ("text", "data") for v in (0o100000, 0o114770, 0o116776, 0o150000)]
+                # (it is used in the second pass, but not in the last)
+                tests.append(f"\t.globl {names[0]}\n\t.text\n\tnop\n\t.if eq y\n\t.word {names[0]}\n\t.endc\ny = x\nx = 1\n")
+            files = [f"t{i}.s" for i in range(len(tests))]
+            for f, t in zip(files, tests):
+                with open(os.path.join(x, f), "w", newline="\n") as h:
+                    h.write(t)
+            jobs.append((x, files, native(exe, x, files), [ex.submit(linked, x, f, lib) for f in files]))
+        for x, files, got, want in jobs:
+            for f, w in zip(files, want):
+                w = w.result()
+                e = compare_linked(w, got[f])
+                count[w[0]] += 1
+                if e:
+                    bad.append(f"{os.path.basename(x)}/{f}: {e}")
+    return bad, count
+
+
 def check(d, n=400, seed=1):
     import asm11
     import emu
@@ -402,8 +655,8 @@ def check(d, n=400, seed=1):
     exe = os.path.join(d, "asm_native" + (".exe" if os.name == "nt" else ""))
     u = os.path.join(ROOT, "sw", "utils")
     cmd = [emu.compiler(), "-O1", "-std=c11", "-Wall", "-Wextra", "-o", exe, os.path.join(HERE, "asm_native.c")]
-    cmd += [os.path.join(u, "asm", f) for f in ("asm_sym.c", "asm_expr.c", "asm_ins.c", "asm_line.c", "asm_src.c", "asm_mac.c")]
-    cmd += [os.path.join(u, "edit", "text.c")] + sum([["-I", os.path.join(u, x)] for x in ("common", "edit", "asm")], [])
+    cmd += [os.path.join(u, "asm", f) for f in ("asm_sym.c", "asm_expr.c", "asm_ins.c", "asm_line.c", "asm_src.c", "asm_mac.c", "asm_link.c")]
+    cmd += [os.path.join(u, "edit", "text.c")] + sum([["-I", os.path.join(u, x)] for x in ("common", "edit", "asm")], ["-I", os.path.join(ROOT, "toolchain", "src")])
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode or r.stderr.strip():
         print(f"FAIL: the native assembler does not build:\n{r.stderr}")
@@ -438,13 +691,16 @@ def check(d, n=400, seed=1):
         count["limit" if e == "limit" else w[0]] += 1
         if e and e != "limit":
             bad.append(f"{real[int(name[1:-2])][0] if name[0] == 'r' else name}: {e}")
+    more, kinds = check_linked(d, exe, n, seed)
+    bad += more
     for b in bad[:20]:
         print("  " + b)
     if bad:
-        print(f"FAIL: the native assembler, unlike as11 in {len(bad)} of {len(tests)} programs (in {d})")
+        print(f"FAIL: the native assembler, unlike as11 in {len(bad)} of {len(tests) + sum(kinds.values())} programs (in {d})")
     else:
         print(f"PASS: the native assembler as as11: {count['ok']} programs with the same code, {count['err']} with the same "
-              f"errors ({len(real)} sources of the repository; {count['limit']} too long for it)")
+              f"errors ({len(real)} sources of the repository; {count['limit']} too long for it); with "
+              f"sections and a library {kinds['ok']} linked as ld11, {kinds['err'] + kinds['whole']} with as11's errors, {kinds['link']} with ld11's")
     return not bad
 
 

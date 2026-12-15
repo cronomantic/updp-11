@@ -107,7 +107,7 @@ static void include(const char *name)
             return;
         }
         scr_unmap();
-        len = as_include(name, off, 0xff00u - off);
+        len = as_include(name, R_INC, off, 0xff00u - off);
         if (len < 0) {
             fail("cannot find", name);
             return;
@@ -169,6 +169,7 @@ int src_line(char *raw)
         pos += k;
     raw[k] = 0;
     open[level].pos = (uint16_t)(pos < len ? pos + 1 : len);
+    as_look(raw);
     if (!as_err && included(raw, name))
         include(name);
     return 1;

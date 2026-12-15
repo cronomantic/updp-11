@@ -27,7 +27,7 @@ static void add_number(unsigned long n)
 }
 
 /* --------------------------------------------------- the files included */
-static long include_from(int d, const char *name, unsigned off, unsigned max)
+static long include_from(int d, const char *name, int region, unsigned off, unsigned max)
 {
     static unsigned char buf[256];
     unsigned n = 0, k = 0;
@@ -43,7 +43,7 @@ static long include_from(int d, const char *name, unsigned off, unsigned max)
             return -1;
         buf[k++] = (unsigned char)c;
         if (k == sizeof buf || n + 1 == st_len) {
-            scr_put(R_INC, off, buf, k);
+            scr_put(region, off, buf, k);
             scr_unmap();
             off += k;
             k = 0;
@@ -53,7 +53,7 @@ static long include_from(int d, const char *name, unsigned off, unsigned max)
 }
 
 /* on the device of the text, or else on the card, the flash or the RAM disk */
-long as_include(const char *name, unsigned off, unsigned max)
+long as_include(const char *name, int region, unsigned off, unsigned max)
 {
     static const unsigned char others[3] = {1, 0, 2};
     char s[17];
@@ -62,10 +62,10 @@ long as_include(const char *name, unsigned off, unsigned max)
     for (k = 0; k < 16 && name[k]; k++)
         s[k] = (char)ui_upper(name[k]);
     s[k] = 0;
-    n = include_from(doc_dev, s, off, max);
+    n = include_from(doc_dev, s, region, off, max);
     for (k = 0; k < 3 && n < 0; k++)
         if (others[k] != doc_dev)
-            n = include_from(others[k], s, off, max);
+            n = include_from(others[k], s, region, off, max);
     return n;
 }
 
@@ -171,7 +171,7 @@ static int write_px(int d, const char *as)
         return -1;
     if (put2('u' | 'P' << 8) || put2('X' | '1' << 8) || put2(1) || put2(0) || put2(as_entry) ||
         put2(STACK) || put2(1) || put2(sum) ||
-        put2(as_low) || put2(len) || put2(len) || put2(0) || put2(PX_HEAD) || put2(0))
+        put2(as_low) || put2(len) || put2((unsigned)as_size) || put2(0) || put2(PX_HEAD) || put2(0))
         return -1;
     for (unsigned k = 0, n; k < len; k += n) {
         n = len - k < sizeof buf ? len - k : sizeof buf;
@@ -198,7 +198,7 @@ static int assemble(void)
         message("THERE IS NO CODE", UI_WARN);
         return 0;
     }
-    if (as_low < 01000 || as_low + as_len > 0160000ul || as_low & 1) {
+    if (as_low < 01000 || as_low + as_size > 0160000ul || as_low & 1) {
         message("THE CODE GOES OUT OF 001000-157777", UI_WARN);
         return 0;
     }

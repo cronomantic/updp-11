@@ -1,6 +1,7 @@
-"""Builds the native utilities (docs/utils.md): Files, Memory, System and Edit, an
-executable of each for each board (cc11 --board: the flash's slots and the
-RAM's frames are the board's), build/utils/<board>/<NAME>.px.
+"""Builds the native utilities (docs/utils.md): Files, Memory, System, Edit and Asm,
+an executable of each for each board (cc11 --board: the flash's slots and the
+RAM's frames are the board's), build/utils/<board>/<NAME>.px; and with Asm the
+board's library for its programs, LIBSYS.A.
 
   python sw/utils/build.py [--board B]... [UTILITY]...
 
@@ -20,10 +21,10 @@ BOARDS = ("tang9k", "tang20k", "primer20k")
 # utility: (its file name on the machine, its sources in sw/utils/<utility>, and
 # cc11's options among them: --bank N, for the code of those that follow)
 UTILS = {
-    "asm": ("ASM", ["-DASM", "-DMAXF=128", "-I", "../edit", "asm_sym.c", "asm_expr.c", "asm_line.c", "asm_src.c",
-                    "../edit/text.c", "../edit/undo.c", "../edit/keys.s", "../common/disk.c",
+    "asm": ("ASM", ["-DASM", "-DMAXF=128", "-I", "../edit", "-I", "../../../toolchain/src", "asm_sym.c", "asm_expr.c", "asm_line.c",
+                    "../edit/text.c", "../edit/keys.s", "../common/disk.c",
                     "--bank", "1", "../edit/edit.c", "--bank", "2", "build.c", "asm_ins.c", "--bank", "3", "asm_mac.c",
-                    "--bank", "0"]),
+                    "--bank", "4", "asm_link.c", "asm_src.c", "../edit/undo.c", "--bank", "0"]),
     "edit": ("EDIT", ["edit.c", "text.c", "undo.c", "keys.s", "../common/disk.c"]),
     "files": ("FILES", ["files.c", "../common/disk.c"]),
     "memory": ("MEMORY", ["memory.c", "disasm.c"]),
@@ -51,7 +52,23 @@ def build(util, board, out=None, defines=(), quiet=False):
         raise RuntimeError(f"cc11 failed ({util}, {board}):\n{r.stdout}{r.stderr}")
     if not quiet:
         print(f"{px}: {os.path.getsize(px)} bytes")
+    if util == "asm":
+        library(board, out, quiet)
     return px
+
+
+def library(board, out=None, quiet=False):
+    """LIBSYS.A: the board's libsys.a for Asm, with only what its linker needs -> its path"""
+    import asm11
+    out = out or os.path.join(ROOT, "build", "utils", board)
+    lib = os.path.join(out, "LIBSYS.A")
+    r = subprocess.run([asm11.tool("ar11"), "s", lib, os.path.join(ROOT, "build", board, "cc11", "libsys.a")],
+                       capture_output=True, text=True)
+    if r.returncode:
+        raise RuntimeError(f"ar11 failed ({board}):\n{r.stderr}")
+    if not quiet:
+        print(f"{lib}: {os.path.getsize(lib)} bytes")
+    return lib
 
 
 def main(argv=None):

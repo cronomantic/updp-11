@@ -200,7 +200,12 @@ tiene cada banco.
 **El bibliotecario**, [ar11](../../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (crear),
 `ar11 t lib.a` (los miembros y sus globales), `ar11 x lib.a [miembro...]` (extraer). La
 biblioteca guarda los objetos enteros y un índice de los globales que definen (uno débil puede
-estar en dos miembros, los demás nombres solo en uno).
+estar en dos miembros, los demás nombres solo en uno). `ar11 s sal.a lib.a` copia una
+biblioteca solo con los símbolos que hacen falta para enlazar, los globales y los externos
+que se usan: `libsys.a` queda en un tercio, porque cada módulo lleva dentro las constantes
+del SoC. Es la `LIBSYS.A` con la que enlaza el ensamblador de la propia máquina
+(`sw/utils/asm`); `ld11` da el mismo programa con ella, pero `--sym` no conoce los símbolos
+locales.
 
 `tools/asm11.py` compila los tres (`asm11.tool("ld11")`); la prueba `ld`
 ([sim/ld_check.py](../../sim/ld_check.py)) enlaza programas aleatorios repartidos en 2 a 4

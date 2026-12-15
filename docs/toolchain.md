@@ -188,7 +188,11 @@ each bank holds.
 **The librarian**, [ar11](../toolchain/src/ar11.c): `ar11 c lib.a a.o b.o` (create),
 `ar11 t lib.a` (the members and their globals), `ar11 x lib.a [member...]` (extract). The
 library keeps whole objects and an index of the globals they define (a weak one may be in
-two members, the other names only in one).
+two members, the other names only in one). `ar11 s out.a lib.a` copies a library with only
+the symbols a link needs, the globals and the externals used: `libsys.a` is a third of the
+size, since every module of it carries the SoC's constants. It is the `LIBSYS.A` that the
+machine's own assembler links with (`sw/utils/asm`); `ld11` gives the same program with it,
+but `--sym` does not know the local symbols.
 
 `tools/asm11.py` builds the three (`asm11.tool("ld11")`); the test `ld`
 ([sim/ld_check.py](../sim/ld_check.py)) links random programs split into 2 to 4 modules and

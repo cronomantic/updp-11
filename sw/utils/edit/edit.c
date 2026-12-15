@@ -28,7 +28,8 @@ int keys_down(void);
 
 #ifdef ASM
 #define NAME "ASM"
-#define REGIONS 5               /* (../asm/asm.h) */
+#include "../asm/asm.h"
+#define REGIONS AS_REGIONS
 #else
 #define NAME "EDIT"
 #define REGIONS 3               /* the text, its changes and what is copied */

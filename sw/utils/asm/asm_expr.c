@@ -3,6 +3,7 @@
 #include "asm.h"
 
 uint8_t undef;
+uint16_t last_seg;
 
 int is_digit(int c)
 {
@@ -94,7 +95,7 @@ static int token(void)
     return t;
 }
 
-static uint16_t number(void)
+static uint16_t constant(void)
 {
     uint16_t v = 0;
     int base = 8, k = 0, n = tokn;
@@ -119,22 +120,46 @@ static uint16_t number(void)
 static uint16_t term(int t)
 {
     uint16_t v = 0;
+    int flags;
+    last_seg = SEG_ABS;
     if (t == T_NUMBER)
-        return number();
-    if (tokn == 1 && *tok == '.')
+        return constant();
+    if (tokn == 1 && *tok == '.') {
+        last_seg = cur_seg;
         return pc;
-    if (sym_get(tok, tokn, &v) & S_VALUE)
+    }
+    flags = sym_get(tok, tokn, &v);
+    if (flags & S_VALUE) {
+        last_seg = sym_e.seg;
         return v;
+    }
+    if ((flags & S_GLOBL) && as_passes) {       /* (in the first one it may come later) */
+        last_seg = sym_at;
+        return 0;
+    }
     if (final_pass && !as_err)
         fail_n(t == T_LOCAL ? "local label not defined in this block" : "undefined symbol", tok, tokn);
     undef = 1;
     return 0;
 }
 
+/* The segment of a + b, or a - b: an address and a number, or the distance between
+   two of the same one */
+static uint16_t seg_add(uint16_t a, uint16_t b, int minus)
+{
+    if (b == SEG_ABS)
+        return a;
+    if (!minus && a == SEG_ABS)
+        return b;
+    if (final_pass && !(minus && a == b))
+        fail("not relocatable", "");
+    return SEG_ABS;
+}
+
 /* from left to right, up to its end or (inside < >) the > */
 static uint16_t sum(int inside)
 {
-    uint16_t total = 0, v;
+    uint16_t total = 0, v, seg = SEG_ABS;
     char op = '+';
     int neg = 0, expect = 1, t;
     while ((t = token()) != T_END) {
@@ -160,8 +185,16 @@ static uint16_t sum(int inside)
         v = c ? sum(1) : term(t);
         if (as_err)
             return 0;
-        if (neg)
+        if (neg) {
             v = (uint16_t)-v;
+            last_seg = seg_add(SEG_ABS, last_seg, 1);
+        }
+        if (op == '+' || op == '-')
+            seg = seg_add(seg, last_seg, op == '-');
+        else if (seg | last_seg)
+            seg = seg_add(1, 2, 0);     /* (wrong) */
+        if (as_err)
+            return 0;
         switch (op) {
         case '+':
             total = (uint16_t)(total + v);
@@ -197,6 +230,7 @@ static uint16_t sum(int inside)
         fail("unbalanced <>", "");
     else if (!inside && t != T_END)
         fail(INVALID, "");
+    last_seg = seg;
     return total;
 }
 
@@ -224,7 +258,21 @@ uint16_t expr(char *s)
     return v;
 }
 
+uint16_t number(char *s)
+{
+    uint16_t v = expr(s);
+    if (last_seg && final_pass && !as_err)
+        fail("an address where a number goes", trim(s));
+    return v;
+}
+
 /* ------------------------------------------------------------- operands */
+static void value(struct operand *o, char *s)
+{
+    o->w = expr(s);
+    o->seg = last_seg;
+}
+
 int reg_number(const char *s, int n)
 {
     int a, b;
@@ -269,21 +317,21 @@ void operand(char *s, struct operand *o)
     o->words = 1;
     if (def && s[1] == '#') {
         o->field = 037;
-        o->w = expr(s + 2);
+        value(o, s + 2);
         return;
     }
     if (*s == '#') {
         o->field = 027;
-        o->w = expr(s + 1);
+        value(o, s + 1);
         return;
     }
     if (n > 4 && s[n - 1] == ')' && s[n - 4] == '(' && (r = reg_number(s + n - 3, 2)) >= 0) {
         s[n - 4] = 0;                   /* x(R), @x(R) */
         o->field = (uint8_t)((6 + def) << 3 | r);
-        o->w = expr(s + def);
+        value(o, s + def);
         return;
     }
     o->field = def ? 077 : 067;
     o->pcrel = 1;
-    o->w = expr(s + def);
+    value(o, s + def);
 }

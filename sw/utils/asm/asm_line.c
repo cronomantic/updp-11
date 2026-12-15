@@ -7,7 +7,7 @@
 struct as_error as_errors[AS_ERRORS];
 unsigned as_nerrors;
 uint16_t as_low, as_entry;
-unsigned long as_len;
+unsigned long as_len, as_size;
 unsigned as_passes;
 
 const char *as_err;
@@ -15,6 +15,13 @@ static char err_what[20];
 uint8_t final_pass, changed;
 uint16_t pc;
 static uint8_t ended, has_entry, wrote;
+static uint8_t again;                   /* the source has sections: from the start */
+static uint8_t placed;                  /* every section has its place */
+
+uint8_t as_object, seg_used;
+uint16_t cur_seg, seg_base[SEGS];
+unsigned long seg_size[SEGS];
+static uint16_t seg_pc[SEGS];
 
 void as_stop(void)
 {
@@ -39,46 +46,87 @@ void fail(const char *msg, const char *what)
 
 /* ------------------------------------------------------------- the code */
 
+/* the section goes as far as end, at least */
+static void grown(unsigned long end)
+{
+    if (end > seg_size[cur_seg])
+        seg_size[cur_seg] = end;
+}
+
 /* n bytes at pc, which do not go past 177777 */
 static void write_code(const void *b, unsigned n)
 {
-    if (final_pass) {
+    if (final_pass && placed) {
         uint16_t end = (uint16_t)(pc + (n - 1));
-        scr_put(R_CODE, pc, b, n);
+        scr_put(R_CODE, (uint16_t)(pc + seg_base[cur_seg]), b, n);
         if (!wrote || pc < as_low)
             as_low = pc;
         if (!wrote || end > last)
             last = end;
         wrote = 1;
     }
+    grown((unsigned long)pc + n);
     pc = (uint16_t)(pc + n);
+}
+
+static const char BSS[] = "a bss section holds only .blkw, .blkb";
+
+static int in_bss(void)
+{
+    if (cur_seg == SEG_BSS)
+        fail(BSS, "");
+    return cur_seg == SEG_BSS;
 }
 
 void emit_byte(int b)
 {
     uint8_t c = (uint8_t)b;
-    if (!as_err)
+    if (!as_err && !in_bss())
         write_code(&c, 1);
+}
+
+/* can a word go here? */
+static int word_here(void)
+{
+    if (as_err || in_bss())
+        return 0;
+    if (pc & 1)
+        fail("word at odd address", "");
+    return !as_err;
 }
 
 void emit(uint16_t w)
 {
-    uint8_t b[2];
-    if (as_err)
-        return;
-    if (pc & 1) {
-        fail("word at odd address", "");
-        return;
-    }
-    b[0] = (uint8_t)w;
-    b[1] = (uint8_t)(w >> 8);
-    write_code(b, 2);
+    if (word_here())
+        write_code(&w, 2);
+}
+
+static uint16_t base_of(uint16_t seg)
+{
+    return seg < SEGS ? seg_base[seg] : sym_address(seg);
+}
+
+void emit_word(uint16_t w, uint16_t seg)
+{
+    if (word_here())
+        emit((uint16_t)(w + base_of(seg)));
+}
+
+void emit_rel(uint16_t target, uint16_t seg)
+{
+    if (word_here())
+        emit((uint16_t)(target + base_of(seg) - (seg_base[cur_seg] + pc + 2)));
 }
 
 static const char none[64];
 
 static void zeros(uint16_t n)
 {
+    if (cur_seg == SEG_BSS) {
+        grown((unsigned long)pc + n);
+        pc = (uint16_t)(pc + n);
+        return;
+    }
     while (n) {
         unsigned k = n < sizeof none ? n : sizeof none;
         if (pc > 0xffffu - (k - 1))
@@ -245,7 +293,8 @@ static void text(char *p)
 
 static const char directives[DIRECTIVES][8] = {
     "IF", "IFF", "IFT", "IFTF", "ENDC", "MACRO", "REPT", "IRP", "IRPC", "MEXIT", "ENDM", "ENDR",
-    "ASCII", "ASCIZ", "BYTE", "WORD", "BLKB", "BLKW", "EVEN", "END", "ERROR", "IIF", "INCLUDE"};
+    "ASCII", "ASCIZ", "BYTE", "WORD", "BLKB", "BLKW", "EVEN", "END", "ERROR", "IIF", "INCLUDE",
+    "TEXT", "DATA", "BSS", "GLOBL"};
 
 int as_directive(const char *s)
 {
@@ -264,6 +313,40 @@ int as_directive(const char *s)
     return -1;
 }
 
+void as_look(char *raw)
+{
+    char *p = skip(raw), *q;
+    int n;
+    if (as_object || as_passes)
+        return;
+    while ((q = label(p, &n)))
+        p = q;
+    if (as_directive(p) >= D_TEXT)
+        as_object = again = ended = 1;
+}
+
+static void section(int s)
+{
+    seg_pc[cur_seg] = pc;
+    cur_seg = (uint16_t)s;
+    pc = seg_pc[s];
+    seg_used |= (uint8_t)(1 << s);
+}
+
+static void globl(char *args)
+{
+    char *a, *e;
+    do {
+        a = next_arg(&args);
+        for (e = a; a && is_name(*e); e++)
+            ;
+        if (!a || *e || !is_name1(*a))
+            fail(".globl needs names", a ? a : "");
+        else
+            sym_globl(a, (int)(e - a));
+    } while (args && !as_err);
+}
+
 static void statement(char *s);
 
 static void directive(int d, char *rest)
@@ -280,11 +363,12 @@ static void directive(int d, char *rest)
     case D_BYTE:
     case D_WORD:
         while (!as_err && (a = next_arg(&args))) {
-            v = expr(a);
             if (d == D_BYTE)
-                emit_byte(v);
-            else
-                emit(v);
+                emit_byte(number(a));
+            else {
+                v = expr(a);
+                emit_word(v, last_seg);
+            }
         }
         break;
     case D_BLKB:
@@ -293,8 +377,8 @@ static void directive(int d, char *rest)
             fail("an operand is missing", "");
             break;
         }
-        v = expr(a);
-        if (as_err || !v)
+        v = number(a);
+        if (as_err || (!v && cur_seg != SEG_BSS))
             break;
         if (d == D_BLKB)
             zeros(v);
@@ -307,13 +391,16 @@ static void directive(int d, char *rest)
         break;
     case D_EVEN:
         pc = (uint16_t)((pc + 1) & ~1u);
+        grown(pc);
         break;
     case D_END:
         ended = 1;
         if ((a = next_arg(&args)) && *a) {
             v = expr(a);
+            if (last_seg >= SEGS && final_pass && !as_err)
+                fail("the entry must be in this source", "");
             if (!as_err) {
-                as_entry = v;
+                as_entry = (uint16_t)(v + (last_seg < SEGS ? seg_base[last_seg] : 0));
                 has_entry = 1;
             }
         }
@@ -325,6 +412,17 @@ static void directive(int d, char *rest)
     case D_IIF:
         if ((a = mac_iif(rest)))
             statement(a);
+        break;
+    case D_TEXT:
+    case D_DATA:
+    case D_BSS:
+    case D_GLOBL:
+        if (!as_object)                 /* (the word came out of a macro) */
+            fail("unknown instruction", "");
+        else if (d == D_GLOBL)
+            globl(args);
+        else
+            section(d - D_TEXT + SEG_TEXT);
     }                                   /* (D_INCLUDE: src_line has gone into it) */
 }
 
@@ -332,7 +430,7 @@ static void statement(char *s)
 {
     char *r, *e;
     int n, flags;
-    uint16_t v = 0;
+    uint16_t v = 0, old;
     while ((r = label(s, &n))) {
         flags = sym_get(s, n, &v);
         if (as_err)
@@ -343,7 +441,7 @@ static void statement(char *s)
         }
         if (!is_digit(*s))
             sym_block++;
-        sym_set(s, n, pc, S_LABEL | S_HERE);
+        sym_set(s, n, pc, cur_seg, S_LABEL | S_HERE);
         if (as_err)
             return;
         s = r;
@@ -353,8 +451,12 @@ static void statement(char *s)
     r = skip(s + 1);
     if (*s == '.' && *r == '=' && *skip(r + 1)) {
         v = expr(r + 1);
-        if (!as_err)
+        if (final_pass && !as_err && last_seg != cur_seg)
+            fail("in a section, . takes an address of the same section", "");
+        if (!as_err) {
             pc = v;
+            grown(pc);
+        }
         return;
     }
     if (is_name1(*s)) {
@@ -368,8 +470,10 @@ static void statement(char *s)
                 return;
             }
             v = expr(r + 1);
-            if (!as_err)
-                sym_set(s, n, v, 0);
+            if (last_seg >= SEGS && final_pass && !as_err && (sym_get(s, n, &old) & S_GLOBL))
+                fail_n("a global cannot be another's", s, n);
+            else if (!as_err)
+                sym_set(s, n, v, last_seg, 0);
             return;
         }
     }
@@ -431,6 +535,11 @@ static void pass(void)
     char raw[AS_LINE + 2];
     pc = 0;
     ended = has_entry = wrote = changed = 0;
+    memset(seg_pc, 0, sizeof seg_pc);
+    memset(seg_size, 0, sizeof seg_size);
+    cur_seg = SEG_ABS;
+    if (as_object)                      /* (it begins in .text) */
+        section(SEG_TEXT);
     ins_pass();
     sym_pass();
     src_pass();
@@ -457,37 +566,56 @@ static void pass(void)
 
 #define MAX_PASSES 30
 
+/* an error of the whole program */
+static void general(void)
+{
+    at_line.file = 0;
+    at_line.line = 0;
+    keep_error();
+}
+
 int as_run(void)
 {
     int settled;
     as_nerrors = as_passes = 0;
     as_low = as_entry = 0;
-    as_len = 0;
-    final_pass = 0;
-    sym_clear();
-    ins_clear();
+    as_len = as_size = 0;
+    final_pass = as_object = seg_used = 0;
+    memset(seg_base, 0, sizeof seg_base);
     src_clear();
     do {
+        if (!as_passes) {
+            sym_clear();
+            ins_clear();
+        }
+        again = 0;
         pass();
+        if (again) {
+            settled = 0;
+            continue;
+        }
         settled = sym_settled() && !changed && as_passes;
         as_passes++;
     } while (!settled && as_passes < MAX_PASSES);
     if (!settled) {
         final_pass = 1;
-        at_line.file = 0;
-        at_line.line = 0;
         fail("the sizes do not settle", "");
-        keep_error();
+        general();
         scr_unmap();
         return 0;
     }
     for (unsigned k = 0; k < 0x10000ul / sizeof none; k++)
         scr_put(R_CODE, k * (unsigned)sizeof none, none, sizeof none);
     final_pass = 1;
+    placed = !as_object || as_link();
+    if (!placed)
+        general();
     pass();
     as_passes++;
-    if (wrote)
-        as_len = (unsigned long)(last - as_low) + 1;
+    if (as_object)
+        as_low = BASE;
+    else if (wrote)
+        as_size = as_len = (unsigned long)(last - as_low) + 1;
     if (!has_entry)
         as_entry = as_low;
     scr_unmap();
