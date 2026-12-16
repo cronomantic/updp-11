@@ -209,11 +209,13 @@ class Debugger:
         """Display register (what the CPU writes to 177570)."""
         return self.check(self.command(GETDISP), "display").value
 
-    def wmem_block(self, items, window=64):
+    def wmem_block(self, items, window=8):
         """Write [(address, word), ...] in batches of `window` commands without
         waiting for each reply (USB latency dominates when waiting one by one).
         The board copes: each command takes 6 bytes to arrive and its reply 5
-        to leave. Those that fail or do not answer are retried one by one."""
+        to leave. But on the Tang Nano 20K batches of 16 or more lose commands,
+        and the retries made the writes 7 times slower; 8 is as fast as 12.
+        Those that fail or do not answer are retried one by one."""
         items = list(items)
         for i in range(0, len(items), window):
             chunk = items[i:i + window]
