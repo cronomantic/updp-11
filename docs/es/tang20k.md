@@ -153,7 +153,8 @@ mismos bloques y un reloj más rápido. No se sabe por qué fallan los de 1 bit;
 del diseño, y las simulaciones no pueden enseñarlo. La Tang Nano 9K tenía la caché en bloques
 de 4 bits; ahora los tiene también de 8.
 [sw/examples/cachetest.s](../../sw/examples/cachetest.s) es la prueba para una placa: 78
-errores en una pasada con la caché vieja, ninguno en cuatro con la nueva.
+errores en una pasada con la caché vieja, ninguno en cuatro con la nueva. La Tang
+Nano 9K no da ninguno con ninguna de las dos.
 
 ## 4. El sonido: HDMI y el altavoz
 

@@ -147,7 +147,8 @@ fail**, with as many blocks and a faster clock. Why the 1-bit ones do is not kno
 the only ones of the design, and the simulations cannot show it. The Tang Nano 9K had its
 cache in blocks of 4 bits; it has them of 8 now too.
 [sw/examples/cachetest.s](../sw/examples/cachetest.s) is the test for a board: 78 errors in a
-run with the old cache, none in four with the new one.
+run with the old cache, none in four with the new one. The Tang Nano 9K gives none with
+either.
 
 ## 4. Sound: HDMI and the speaker
 
